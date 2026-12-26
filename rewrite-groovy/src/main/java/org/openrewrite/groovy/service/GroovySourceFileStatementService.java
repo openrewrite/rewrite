@@ -24,15 +24,15 @@ import java.util.List;
 
 public class GroovySourceFileStatementService extends SourceFileStatementService {
 
-    @Override
-    public List<Statement> getStatements(JavaSourceFile cu) {
-        return cu instanceof G.CompilationUnit ? ((G.CompilationUnit) cu).getStatements() : super.getStatements(cu);
-    }
+  @Override
+  public List<Statement> getStatements(JavaSourceFile cu) {
+    return cu instanceof G.CompilationUnit ? ((G.CompilationUnit) cu).getStatements() : super.getStatements(cu);
+  }
 
-    @Override
-    public JavaSourceFile withStatements(JavaSourceFile cu, List<Statement> statements) {
-        return cu instanceof G.CompilationUnit ?
-                ((G.CompilationUnit) cu).withStatements(statements) :
-                super.withStatements(cu, statements);
-    }
+  @Override
+  public JavaSourceFile withStatements(JavaSourceFile cu, List<Statement> statements) {
+    return cu instanceof G.CompilationUnit ?
+      ((G.CompilationUnit) cu).withStatements(statements) :
+      super.withStatements(cu, statements);
+  }
 }

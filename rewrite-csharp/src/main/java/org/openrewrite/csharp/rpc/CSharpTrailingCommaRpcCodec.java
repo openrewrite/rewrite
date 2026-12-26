@@ -33,26 +33,26 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
  */
 public class CSharpTrailingCommaRpcCodec extends DynamicDispatchRpcCodec<TrailingComma> {
 
-    @Override
-    public String getSourceFileType() {
-        return Cs.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Cs.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends TrailingComma> getType() {
-        return TrailingComma.class;
-    }
+  @Override
+  public Class<? extends TrailingComma> getType() {
+    return TrailingComma.class;
+  }
 
-    @Override
-    public void rpcSend(TrailingComma after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getSuffix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(TrailingComma after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getSuffix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public TrailingComma rpcReceive(TrailingComma before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withSuffix(q.receive(before.getSuffix(), space -> new CSharpReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public TrailingComma rpcReceive(TrailingComma before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withSuffix(q.receive(before.getSuffix(), space -> new CSharpReceiver().visitSpace(space, q)));
+  }
 }

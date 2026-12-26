@@ -27,20 +27,226 @@ import static org.openrewrite.gradle.Assertions.buildGradleKts;
 @SuppressWarnings("GroovyAssignabilityCheck")
 class DependencyConstraintToRuleTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new DependencyConstraintToRule());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new DependencyConstraintToRule());
+  }
 
-    @DocumentExample
-    @Test
-    void newResolutionStrategyBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
+  @DocumentExample
+  @Test
+  void newResolutionStrategyBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              constraints {
+                  implementation('com.fasterxml.jackson.core:jackson-core:2.12.5') {
+                      because 'CVE-2024-BAD'
+                  }
               }
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+              resolutionStrategy.eachDependency { details ->
+                  if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-core') {
+                      details.useVersion('2.12.5')
+                      details.because('CVE-2024-BAD')
+                  }
+              }
+          }
+          dependencies {
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void separatedFromWhatPrecedesItAsTheDependenciesBlockIs() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          description = "Scan Tools"
+
+          dependencies {
+              constraints {
+                  implementation('com.fasterxml.jackson.core:jackson-core:2.12.5')
+              }
+
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+
+          description = "Scan Tools"
+
+          configurations.all {
+              resolutionStrategy.eachDependency { details ->
+                  if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-core') {
+                      details.useVersion('2.12.5')
+                  }
+              }
+          }
+
+          dependencies {
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void newResolutionStrategyBlockKts() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              id("java")
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              constraints {
+                  implementation("com.fasterxml.jackson.core:jackson-core:2.12.5") {
+                      because("CVE-2024-BAD")
+                  }
+              }
+              implementation("org.openrewrite:rewrite-java:7.0.0")
+          }
+          """,
+        """
+          plugins {
+              id("java")
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+              resolutionStrategy.eachDependency {
+                  if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
+                      useVersion("2.12.5")
+                      because("CVE-2024-BAD")
+                  }
+              }
+          }
+          dependencies {
+              implementation("org.openrewrite:rewrite-java:7.0.0")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void existingResolutionStrategyBlockWithoutParameterKts() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              id("java")
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+              resolutionStrategy.eachDependency {
+                  applyCveFixes()
+              }
+          }
+          dependencies {
+              constraints {
+                  implementation("com.fasterxml.jackson.core:jackson-core:2.12.5")
+              }
+              implementation("org.openrewrite:rewrite-java:7.0.0")
+          }
+          fun DependencyResolveDetails.applyCveFixes() {
+          }
+          """,
+        """
+          plugins {
+              id("java")
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+              resolutionStrategy.eachDependency {
+                  if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
+                      useVersion("2.12.5")
+                  }
+                  applyCveFixes()
+              }
+          }
+          dependencies {
+              implementation("org.openrewrite:rewrite-java:7.0.0")
+          }
+          fun DependencyResolveDetails.applyCveFixes() {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void existingResolutionStrategyBlockWithoutParameter() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+              resolutionStrategy.eachDependency {
+                  println it.requested
+              }
+          }
+          dependencies {
+              constraints {
+                  implementation('com.fasterxml.jackson.core:jackson-core:2.12.5')
+              }
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+              resolutionStrategy.eachDependency {
+                  if (it.requested.group == 'com.fasterxml.jackson.core' && it.requested.name == 'jackson-core') {
+                      it.useVersion('2.12.5')
+                  }
+                  println it.requested
+              }
+          }
+          dependencies {
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void buildscript() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
               repositories { mavenCentral() }
               dependencies {
                   constraints {
@@ -48,367 +254,161 @@ class DependencyConstraintToRuleTest implements RewriteTest {
                           because 'CVE-2024-BAD'
                       }
                   }
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
+                  classpath 'org.openrewrite:rewrite-java:7.0.0'
               }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-              configurations.all {
-                  resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-core') {
-                          details.useVersion('2.12.5')
-                          details.because('CVE-2024-BAD')
-                      }
-                  }
-              }
-              dependencies {
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void separatedFromWhatPrecedesItAsTheDependenciesBlockIs() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              description = "Scan Tools"
-
-              dependencies {
-                  constraints {
-                      implementation('com.fasterxml.jackson.core:jackson-core:2.12.5')
-                  }
-
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-
-              description = "Scan Tools"
-
-              configurations.all {
-                  resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-core') {
-                          details.useVersion('2.12.5')
-                      }
-                  }
-              }
-
-              dependencies {
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void newResolutionStrategyBlockKts() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  id("java")
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  constraints {
-                      implementation("com.fasterxml.jackson.core:jackson-core:2.12.5") {
-                          because("CVE-2024-BAD")
-                      }
-                  }
-                  implementation("org.openrewrite:rewrite-java:7.0.0")
-              }
-              """,
-            """
-              plugins {
-                  id("java")
-              }
-              repositories { mavenCentral() }
-              configurations.all {
-                  resolutionStrategy.eachDependency {
-                      if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
-                          useVersion("2.12.5")
-                          because("CVE-2024-BAD")
-                      }
-                  }
-              }
-              dependencies {
-                  implementation("org.openrewrite:rewrite-java:7.0.0")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void existingResolutionStrategyBlockWithoutParameterKts() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  id("java")
-              }
-              repositories { mavenCentral() }
-              configurations.all {
-                  resolutionStrategy.eachDependency {
-                      applyCveFixes()
-                  }
-              }
-              dependencies {
-                  constraints {
-                      implementation("com.fasterxml.jackson.core:jackson-core:2.12.5")
-                  }
-                  implementation("org.openrewrite:rewrite-java:7.0.0")
-              }
-              fun DependencyResolveDetails.applyCveFixes() {
-              }
-              """,
-            """
-              plugins {
-                  id("java")
-              }
-              repositories { mavenCentral() }
-              configurations.all {
-                  resolutionStrategy.eachDependency {
-                      if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
-                          useVersion("2.12.5")
-                      }
-                      applyCveFixes()
-                  }
-              }
-              dependencies {
-                  implementation("org.openrewrite:rewrite-java:7.0.0")
-              }
-              fun DependencyResolveDetails.applyCveFixes() {
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void existingResolutionStrategyBlockWithoutParameter() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-              configurations.all {
-                  resolutionStrategy.eachDependency {
-                      println it.requested
-                  }
-              }
-              dependencies {
-                  constraints {
-                      implementation('com.fasterxml.jackson.core:jackson-core:2.12.5')
-                  }
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-              configurations.all {
-                  resolutionStrategy.eachDependency {
-                      if (it.requested.group == 'com.fasterxml.jackson.core' && it.requested.name == 'jackson-core') {
-                          it.useVersion('2.12.5')
-                      }
-                      println it.requested
-                  }
-              }
-              dependencies {
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void buildscript() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  repositories { mavenCentral() }
-                  dependencies {
-                      constraints {
-                          implementation('com.fasterxml.jackson.core:jackson-core:2.12.5') {
-                              because 'CVE-2024-BAD'
-                          }
-                      }
-                      classpath 'org.openrewrite:rewrite-java:7.0.0'
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void updateExistingResolutionStrategyBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-              configurations.all {
-                    resolutionStrategy.eachDependency { d ->
-                        if (d.requested.group == 'com.whatever' && d.requested.name == 'doesntmatter') {
-                            d.useVersion('1.2.3')
-                        } else {
-                            // foo
-                        }
+  @Test
+  void updateExistingResolutionStrategyBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+                resolutionStrategy.eachDependency { d ->
+                    if (d.requested.group == 'com.whatever' && d.requested.name == 'doesntmatter') {
+                        d.useVersion('1.2.3')
+                    } else {
+                        // foo
                     }
+                }
+          }
+          dependencies {
+              constraints {
+                  implementation('com.fasterxml.jackson.core:jackson-core:2.12.5')
               }
-              dependencies {
-                  constraints {
-                      implementation('com.fasterxml.jackson.core:jackson-core:2.12.5')
-                  }
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-              configurations.all {
-                    resolutionStrategy.eachDependency { d ->
-                        if (d.requested.group == 'com.whatever' && d.requested.name == 'doesntmatter') {
-                            d.useVersion('1.2.3')
-                        } else if (d.requested.group == 'com.fasterxml.jackson.core' && d.requested.name == 'jackson-core') {
-                            d.useVersion('2.12.5')
-                        } else {
-                            // foo
-                        }
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+                resolutionStrategy.eachDependency { d ->
+                    if (d.requested.group == 'com.whatever' && d.requested.name == 'doesntmatter') {
+                        d.useVersion('1.2.3')
+                    } else if (d.requested.group == 'com.fasterxml.jackson.core' && d.requested.name == 'jackson-core') {
+                        d.useVersion('2.12.5')
+                    } else {
+                        // foo
                     }
-              }
-              dependencies {
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
-              }
-              """
-          )
-        );
-    }
+                }
+          }
+          dependencies {
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void leaveDifficultConstraintAlone() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  constraints {
-                      implementation('com.fasterxml.jackson.core:jackson-core') {
-                          // This is hard to convert to a resolution strategy block so better to do nothing
-                          version {
-                                strictly '[2.12.4, 2.12.5['
-                                reject '2.12.3'
-                          }
+  @Test
+  void leaveDifficultConstraintAlone() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+          dependencies {
+              constraints {
+                  implementation('com.fasterxml.jackson.core:jackson-core') {
+                      // This is hard to convert to a resolution strategy block so better to do nothing
+                      version {
+                            strictly '[2.12.4, 2.12.5['
+                            reject '2.12.3'
                       }
-                      implementation('org.yaml:snakeyaml:2.2')
                   }
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
+                  implementation('org.yaml:snakeyaml:2.2')
               }
-              """,
-            """
-              plugins {
-                  id 'java'
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          repositories { mavenCentral() }
+          configurations.all {
+              resolutionStrategy.eachDependency { details ->
+                  if (details.requested.group == 'org.yaml' && details.requested.name == 'snakeyaml') {
+                      details.useVersion('2.2')
+                  }
               }
+          }
+          dependencies {
+              constraints {
+                  implementation('com.fasterxml.jackson.core:jackson-core') {
+                      // This is hard to convert to a resolution strategy block so better to do nothing
+                      version {
+                            strictly '[2.12.4, 2.12.5['
+                            reject '2.12.3'
+                      }
+                  }
+              }
+              implementation 'org.openrewrite:rewrite-java:7.0.0'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void buildscriptWithExistingResolutionStrategy() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
               repositories { mavenCentral() }
               configurations.all {
                   resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == 'org.yaml' && details.requested.name == 'snakeyaml') {
-                          details.useVersion('2.2')
+                      if (details.requested.group == 'some' && details.requested.name == 'other') {
+                          details.useVersion('1.2.3')
+                          details.because('CVE-2025-EXISTING')
                       }
                   }
               }
-              dependencies {
-                  constraints {
-                      implementation('com.fasterxml.jackson.core:jackson-core') {
-                          // This is hard to convert to a resolution strategy block so better to do nothing
-                          version {
-                                strictly '[2.12.4, 2.12.5['
-                                reject '2.12.3'
-                          }
-                      }
-                  }
-                  implementation 'org.openrewrite:rewrite-java:7.0.0'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void buildscriptWithExistingResolutionStrategy() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  repositories { mavenCentral() }
-                  configurations.all {
-                      resolutionStrategy.eachDependency { details ->
-                          if (details.requested.group == 'some' && details.requested.name == 'other') {
-                              details.useVersion('1.2.3')
-                              details.because('CVE-2025-EXISTING')
-                          }
-                      }
+          }
+          dependencies {
+              constraints {
+                  implementation('com.fasterxml.jackson.core:jackson-core:2.12.5') {
+                      because 'CVE-2024-BAD'
                   }
               }
-              dependencies {
-                  constraints {
-                      implementation('com.fasterxml.jackson.core:jackson-core:2.12.5') {
-                          because 'CVE-2024-BAD'
-                      }
-                  }
-              }
-              """,
-            """
-              buildscript {
-                  repositories { mavenCentral() }
-                  configurations.all {
-                      resolutionStrategy.eachDependency { details ->
-                          if (details.requested.group == 'some' && details.requested.name == 'other') {
-                              details.useVersion('1.2.3')
-                              details.because('CVE-2025-EXISTING')
-                          }
-                      }
-                  }
-              }
+          }
+          """,
+        """
+          buildscript {
+              repositories { mavenCentral() }
               configurations.all {
                   resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-core') {
-                          details.useVersion('2.12.5')
-                          details.because('CVE-2024-BAD')
+                      if (details.requested.group == 'some' && details.requested.name == 'other') {
+                          details.useVersion('1.2.3')
+                          details.because('CVE-2025-EXISTING')
                       }
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          configurations.all {
+              resolutionStrategy.eachDependency { details ->
+                  if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-core') {
+                      details.useVersion('2.12.5')
+                      details.because('CVE-2024-BAD')
+                  }
+              }
+          }
+          """
+      )
+    );
+  }
 }

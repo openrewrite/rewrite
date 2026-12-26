@@ -31,46 +31,46 @@ import org.openrewrite.xml.tree.Xml;
 @EqualsAndHashCode(callSuper = false)
 public class AddCommentToMavenDependency extends Recipe {
 
-    @Option(displayName = "XPath",
-            description = "An XPath expression used to find matching tags.",
-            example = "/project/dependencies/dependency")
-    String xPath;
+  @Option(displayName = "XPath",
+    description = "An XPath expression used to find matching tags.",
+    example = "/project/dependencies/dependency")
+  String xPath;
 
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.",
-            example = "com.google.guava")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.",
+    example = "com.google.guava")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.",
-            example = "guava")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.",
+    example = "guava")
+  String artifactId;
 
-    @Option(displayName = "Comment text",
-            description = "The text to add as a comment..",
-            example = "This is excluded due to CVE <X> and will be removed when we upgrade the next version is available.")
-    String commentText;
+  @Option(displayName = "Comment text",
+    description = "The text to add as a comment..",
+    example = "This is excluded due to CVE <X> and will be removed when we upgrade the next version is available.")
+  String commentText;
 
-    String displayName = "Add a comment to a `Maven` dependency or plugin";
+  String displayName = "Add a comment to a `Maven` dependency or plugin";
 
-    String description = "Adds a comment as the first element in a `Maven` dependency or plugin.";
+  String description = "Adds a comment as the first element in a `Maven` dependency or plugin.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            final XPathMatcher matcher = new XPathMatcher(xPath);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      final XPathMatcher matcher = new XPathMatcher(xPath);
 
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                if (matcher.matches(getCursor()) &&
-                        (isDependencyTag(groupId, artifactId) || isPluginTag(groupId, artifactId)) &&
-                        t.getContent() != null) {
-                    return Comments.of(new Cursor(getCursor().getParentOrThrow(), t))
-                            .comment(commentText, Placement.FIRST_CHILD);
-                }
-                return t;
-            }
-        };
-    }
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        if (matcher.matches(getCursor()) &&
+          (isDependencyTag(groupId, artifactId) || isPluginTag(groupId, artifactId)) &&
+          t.getContent() != null) {
+          return Comments.of(new Cursor(getCursor().getParentOrThrow(), t))
+            .comment(commentText, Placement.FIRST_CHILD);
+        }
+        return t;
+      }
+    };
+  }
 }

@@ -33,72 +33,72 @@ import static org.openrewrite.maven.MavenVisitor.*;
 
 @Getter
 public class MavenDownloadingExceptions extends Exception {
-    /**
-     * Exceptions tied to one or more direct dependencies, parent, or
-     * dependency management dependencies.
-     */
-    private final List<MavenDownloadingException> exceptions = new ArrayList<>();
+  /**
+   * Exceptions tied to one or more direct dependencies, parent, or
+   * dependency management dependencies.
+   */
+  private final List<MavenDownloadingException> exceptions = new ArrayList<>();
 
-    /**
-     * The resolution result with every scope that did resolve, when other scopes failed.
-     * Callers can keep this model along with the failure.
-     */
-    @Nullable
-    private MavenResolutionResult partialResult;
+  /**
+   * The resolution result with every scope that did resolve, when other scopes failed.
+   * Callers can keep this model along with the failure.
+   */
+  @Nullable
+  private MavenResolutionResult partialResult;
 
-    public MavenDownloadingExceptions setPartialResult(@Nullable MavenResolutionResult partialResult) {
-        this.partialResult = partialResult;
-        return this;
+  public MavenDownloadingExceptions setPartialResult(@Nullable MavenResolutionResult partialResult) {
+    this.partialResult = partialResult;
+    return this;
+  }
+
+  public static MavenDownloadingExceptions append(@Nullable MavenDownloadingExceptions current,
+    MavenDownloadingException exception) {
+    if (current == null) {
+      current = new MavenDownloadingExceptions();
+    }
+    current.addSuppressed(exception);
+    current.exceptions.add(exception);
+    return current;
+  }
+
+  public static MavenDownloadingExceptions append(@Nullable MavenDownloadingExceptions current,
+    MavenDownloadingExceptions exceptions) {
+    if (current == null) {
+      current = new MavenDownloadingExceptions();
+    }
+    exceptions.getExceptions().forEach(current::addSuppressed);
+    current.exceptions.addAll(exceptions.getExceptions());
+    return current;
+  }
+
+  public Xml.Document warn(Xml.Document document) {
+    Map<GroupArtifact, List<MavenDownloadingException>> byGav = new HashMap<>();
+    for (MavenDownloadingException exception : exceptions) {
+      byGav.computeIfAbsent(new GroupArtifact(exception.getRoot().getGroupId(),
+        exception.getRoot().getArtifactId()), ga -> new ArrayList<>()).add(exception);
     }
 
-    public static MavenDownloadingExceptions append(@Nullable MavenDownloadingExceptions current,
-                                                    MavenDownloadingException exception) {
-        if (current == null) {
-            current = new MavenDownloadingExceptions();
-        }
-        current.addSuppressed(exception);
-        current.exceptions.add(exception);
-        return current;
-    }
+    return (Xml.Document) new XmlIsoVisitor<Integer>() {
+      @Override
+      public boolean isAcceptable(SourceFile sourceFile, Integer integer) {
+        return sourceFile instanceof Xml.Document;
+      }
 
-    public static MavenDownloadingExceptions append(@Nullable MavenDownloadingExceptions current,
-                                                    MavenDownloadingExceptions exceptions) {
-        if (current == null) {
-            current = new MavenDownloadingExceptions();
-        }
-        exceptions.getExceptions().forEach(current::addSuppressed);
-        current.exceptions.addAll(exceptions.getExceptions());
-        return current;
-    }
-
-    public Xml.Document warn(Xml.Document document) {
-        Map<GroupArtifact, List<MavenDownloadingException>> byGav = new HashMap<>();
-        for (MavenDownloadingException exception : exceptions) {
-            byGav.computeIfAbsent(new GroupArtifact(exception.getRoot().getGroupId(),
-                    exception.getRoot().getArtifactId()), ga -> new ArrayList<>()).add(exception);
-        }
-
-        return (Xml.Document) new XmlIsoVisitor<Integer>() {
-            @Override
-            public boolean isAcceptable(SourceFile sourceFile, Integer integer) {
-                return sourceFile instanceof Xml.Document;
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, Integer integer) {
+        Xml.Tag t = tag;
+        for (GroupArtifact ga : byGav.keySet()) {
+          boolean hasException = (DEPENDENCY_MATCHER.matches(getCursor()) || MANAGED_DEPENDENCY_MATCHER.matches(getCursor()) || PARENT_MATCHER.matches(getCursor())) &&
+            tag.getChildValue("groupId").map(a -> ga.getGroupId().equals(a)).orElse(false) &&
+            tag.getChildValue("artifactId").map(a -> ga.getArtifactId().equals(a)).orElse(false);
+          if (hasException) {
+            for (MavenDownloadingException exception : byGav.get(ga)) {
+              t = Markup.warn(t, exception);
             }
-
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, Integer integer) {
-                Xml.Tag t = tag;
-                for (GroupArtifact ga : byGav.keySet()) {
-                    boolean hasException = (DEPENDENCY_MATCHER.matches(getCursor()) || MANAGED_DEPENDENCY_MATCHER.matches(getCursor()) || PARENT_MATCHER.matches(getCursor())) &&
-                                           tag.getChildValue("groupId").map(a -> ga.getGroupId().equals(a)).orElse(false) &&
-                                           tag.getChildValue("artifactId").map(a -> ga.getArtifactId().equals(a)).orElse(false);
-                    if (hasException) {
-                        for (MavenDownloadingException exception : byGav.get(ga)) {
-                            t = Markup.warn(t, exception);
-                        }
-                    }
-                }
-                return super.visitTag(t, integer);
-            }
-        }.visitNonNull(document, 0);
-    }
+          }
+        }
+        return super.visitTag(t, integer);
+      }
+    }.visitNonNull(document, 0);
+  }
 }

@@ -29,25 +29,25 @@ import java.util.Map;
  */
 @Value
 class ParseProject implements RpcRequest {
-    Path projectPath;
+  Path projectPath;
 
-    @Nullable
-    List<String> exclusions;
+  @Nullable
+  List<String> exclusions;
 
-    @Nullable
-    Path relativeTo;
+  @Nullable
+  Path relativeTo;
 
-    /**
-     * Parser options, as on {@link GoParseRequest#getOptions()}.
-     */
-    @Nullable
-    Map<String, String> options;
+  /**
+   * Parser options, as on {@link GoParseRequest#getOptions()}.
+   */
+  @Nullable
+  Map<String, String> options;
 
-    ParseProject(Path projectPath, @Nullable List<String> exclusions, @Nullable Path relativeTo,
-                 @Nullable Map<String, String> options) {
-        this.projectPath = projectPath;
-        this.exclusions = exclusions;
-        this.relativeTo = relativeTo;
-        this.options = options;
-    }
+  ParseProject(Path projectPath, @Nullable List<String> exclusions, @Nullable Path relativeTo,
+    @Nullable Map<String, String> options) {
+    this.projectPath = projectPath;
+    this.exclusions = exclusions;
+    this.relativeTo = relativeTo;
+    this.options = options;
+  }
 }

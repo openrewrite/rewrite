@@ -27,18 +27,18 @@ import java.util.function.Supplier;
  * issuing it knows: which of two racing requests can see the other's result.
  */
 final class Io<T> {
-    final int id;
-    final Promise<T> promise;
-    final Set<Integer> causal;
+  final int id;
+  final Promise<T> promise;
+  final Set<Integer> causal;
 
-    private Io(int id, Promise<T> promise, Set<Integer> causal) {
-        this.id = id;
-        this.promise = promise;
-        this.causal = causal;
-    }
+  private Io(int id, Promise<T> promise, Set<Integer> causal) {
+    this.id = id;
+    this.promise = promise;
+    this.causal = causal;
+  }
 
-    static <T> Io<T> issue(EventLoop loop, Set<Integer> causal, Supplier<T> perform) {
-        int id = loop.issued();
-        return new Io<>(id, loop.request(perform), new LinkedHashSet<>(causal));
-    }
+  static <T> Io<T> issue(EventLoop loop, Set<Integer> causal, Supplier<T> perform) {
+    int id = loop.issued();
+    return new Io<>(id, loop.request(perform), new LinkedHashSet<>(causal));
+  }
 }

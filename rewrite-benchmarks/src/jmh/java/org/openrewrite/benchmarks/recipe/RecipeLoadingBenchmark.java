@@ -55,71 +55,71 @@ import static java.util.stream.Collectors.toList;
 @State(Scope.Benchmark)
 public class RecipeLoadingBenchmark {
 
-    Path recipeJar;
-    List<Path> dependencyPaths;
+  Path recipeJar;
+  List<Path> dependencyPaths;
 
-    @Setup(Level.Trial)
-    public void setup() {
-        // Parse java.class.path to find the rewrite-java shadow JAR and dependencies.
-        String classpath = System.getProperty("java.class.path");
-        List<Path> allPaths = Arrays.stream(classpath.split(System.getProperty("path.separator")))
-                .map(Paths::get)
-                .filter(Files::exists)
-                .collect(toList());
+  @Setup(Level.Trial)
+  public void setup() {
+    // Parse java.class.path to find the rewrite-java shadow JAR and dependencies.
+    String classpath = System.getProperty("java.class.path");
+    List<Path> allPaths = Arrays.stream(classpath.split(System.getProperty("path.separator")))
+      .map(Paths::get)
+      .filter(Files::exists)
+      .collect(toList());
 
-        for (Path p : allPaths) {
-            String name = p.getFileName().toString();
-            // The shadow JAR (rewrite-java-8.80.0-SNAPSHOT.jar), not version-specific
-            // JARs like rewrite-java-21-*.jar or auxiliary JARs like rewrite-java-lombok-*.jar
-            if (name.startsWith("rewrite-java-") && name.endsWith(".jar") &&
-                    !name.matches("rewrite-java-\\d{1,2}-.*") &&
-                    !name.contains("test") && !name.contains("tck") && !name.contains("lombok")) {
-                recipeJar = p;
-                break;
-            }
-        }
-        if (recipeJar == null) {
-            throw new IllegalStateException("Could not find rewrite-java JAR on classpath. " +
-                    "Available: " + allPaths.stream().map(p -> p.getFileName().toString())
-                    .filter(n -> n.contains("rewrite")).collect(joining(", ")));
-        }
-
-        dependencyPaths = allPaths.stream()
-                .filter(p -> !p.equals(recipeJar))
-                .collect(toList());
+    for (Path p : allPaths) {
+      String name = p.getFileName().toString();
+      // The shadow JAR (rewrite-java-8.80.0-SNAPSHOT.jar), not version-specific
+      // JARs like rewrite-java-21-*.jar or auxiliary JARs like rewrite-java-lombok-*.jar
+      if (name.startsWith("rewrite-java-") && name.endsWith(".jar") &&
+        !name.matches("rewrite-java-\\d{1,2}-.*") &&
+        !name.contains("test") && !name.contains("tck") && !name.contains("lombok")) {
+        recipeJar = p;
+        break;
+      }
+    }
+    if (recipeJar == null) {
+      throw new IllegalStateException("Could not find rewrite-java JAR on classpath. " +
+        "Available: " + allPaths.stream().map(p -> p.getFileName().toString())
+        .filter(n -> n.contains("rewrite")).collect(joining(", ")));
     }
 
-    @Benchmark
-    public void scanJar(Blackhole bh) {
-        try (RecipeClassLoader classLoader = new RecipeClassLoader(recipeJar, dependencyPaths)) {
-            Environment env = Environment.builder()
-                    .scanJar(recipeJar, dependencyPaths, classLoader)
-                    .build();
-            Collection<RecipeDescriptor> descriptors = env.listRecipeDescriptors();
-            bh.consume(descriptors.size());
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
-    }
+    dependencyPaths = allPaths.stream()
+      .filter(p -> !p.equals(recipeJar))
+      .collect(toList());
+  }
 
-    @Benchmark
-    public void fullClassLoaderScan(Blackhole bh) {
-        try (RecipeClassLoader classLoader = new RecipeClassLoader(recipeJar, dependencyPaths)) {
-            Environment env = Environment.builder()
-                    .load(new ClasspathScanningLoader(new Properties(), classLoader))
-                    .build();
-            Collection<RecipeDescriptor> descriptors = env.listRecipeDescriptors();
-            bh.consume(descriptors.size());
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+  @Benchmark
+  public void scanJar(Blackhole bh) {
+    try (RecipeClassLoader classLoader = new RecipeClassLoader(recipeJar, dependencyPaths)) {
+      Environment env = Environment.builder()
+        .scanJar(recipeJar, dependencyPaths, classLoader)
+        .build();
+      Collection<RecipeDescriptor> descriptors = env.listRecipeDescriptors();
+      bh.consume(descriptors.size());
+    } catch (Exception e) {
+      throw new RuntimeException(e);
     }
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(RecipeLoadingBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
+  @Benchmark
+  public void fullClassLoaderScan(Blackhole bh) {
+    try (RecipeClassLoader classLoader = new RecipeClassLoader(recipeJar, dependencyPaths)) {
+      Environment env = Environment.builder()
+        .load(new ClasspathScanningLoader(new Properties(), classLoader))
+        .build();
+      Collection<RecipeDescriptor> descriptors = env.listRecipeDescriptors();
+      bh.consume(descriptors.size());
+    } catch (Exception e) {
+      throw new RuntimeException(e);
     }
+  }
+
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(RecipeLoadingBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 }

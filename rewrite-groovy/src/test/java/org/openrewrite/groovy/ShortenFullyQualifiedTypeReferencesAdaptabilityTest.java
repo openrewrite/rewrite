@@ -27,92 +27,92 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class ShortenFullyQualifiedTypeReferencesAdaptabilityTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ShortenFullyQualifiedTypeReferences());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ShortenFullyQualifiedTypeReferences());
+  }
 
-    @Test
-    void safeRecipeSkipsGroovy() {
-        rewriteRun(
-          spec -> spec.recipe(new ShortenFullyQualifiedTypeReferencesSafely()),
-          groovy(
-            """
-              class T {
-                  java.util.List<String> list
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void safeRecipeSkipsGroovy() {
+    rewriteRun(
+      spec -> spec.recipe(new ShortenFullyQualifiedTypeReferencesSafely()),
+      groovy(
+        """
+          class T {
+              java.util.List<String> list
+          }
+          """
+      )
+    );
+  }
 
-    @DocumentExample
-    @Test
-    void importWithLeadingComment() {
-        rewriteRun(
-          groovy(
-            """
-              package foo
+  @DocumentExample
+  @Test
+  void importWithLeadingComment() {
+    rewriteRun(
+      groovy(
+        """
+          package foo
 
-              /* comment */
-              import java.util.List
+          /* comment */
+          import java.util.List
 
-              class Test {
-                  List<String> l = new java.util.ArrayList<>()
-              }
-              """,
-            """
-              package foo
+          class Test {
+              List<String> l = new java.util.ArrayList<>()
+          }
+          """,
+        """
+          package foo
 
-              /* comment */
-              import java.util.ArrayList
-              import java.util.List
+          /* comment */
+          import java.util.ArrayList
+          import java.util.List
 
-              class Test {
-                  List<String> l = new ArrayList<>()
-              }
-              """
-          )
-        );
-    }
+          class Test {
+              List<String> l = new ArrayList<>()
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3736")
-    @Test
-    void keepHeader() {
-        rewriteRun(
-          groovy(
-            """
-              /*
-               * header comment will be removed from this groovy script, but not from similar java file
-               */
-              import java.util.regex.Pattern
+  @Issue("https://github.com/openrewrite/rewrite/issues/3736")
+  @Test
+  void keepHeader() {
+    rewriteRun(
+      groovy(
+        """
+          /*
+           * header comment will be removed from this groovy script, but not from similar java file
+           */
+          import java.util.regex.Pattern
 
-              def pattern = Pattern.compile("pattern")
-              def list = new java.util.ArrayList<String>(1)
-              """,
-            """
-              /*
-               * header comment will be removed from this groovy script, but not from similar java file
-               */
-              import java.util.ArrayList
-              import java.util.regex.Pattern
+          def pattern = Pattern.compile("pattern")
+          def list = new java.util.ArrayList<String>(1)
+          """,
+        """
+          /*
+           * header comment will be removed from this groovy script, but not from similar java file
+           */
+          import java.util.ArrayList
+          import java.util.regex.Pattern
 
-              def pattern = Pattern.compile("pattern")
-              def list = new ArrayList<String>(1)
-              """
-          )
-        );
-    }
+          def pattern = Pattern.compile("pattern")
+          def list = new ArrayList<String>(1)
+          """
+      )
+    );
+  }
 
-    @Test
-    void propertyReadOfClassType() {
-        rewriteRun(
-          groovy(
-            """
-              def file = new File("build.gradle")
-              def parent = file.parentFile
-              """
-          )
-        );
-    }
+  @Test
+  void propertyReadOfClassType() {
+    rewriteRun(
+      groovy(
+        """
+          def file = new File("build.gradle")
+          def parent = file.parentFile
+          """
+      )
+    );
+  }
 }

@@ -24,49 +24,49 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class ChangeTagNameTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void renamesWhitelistToAllowlist() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeTagName("/virtual-patches/enhanced-virtual-patch/whitelist-pattern", "allowlist-pattern")),
-          xml(
-            """
-              <virtual-patches>
-                  <enhanced-virtual-patch id="evp-name" path="/[request-path]" variable="request.parameters.[paramName]" message="alphabet validation failed" enableAntisamy="false">
-                      <whitelist-pattern>^[a-zA-Z]+${'$'}</whitelist-pattern>
-                  </enhanced-virtual-patch>
-              </virtual-patches>
-              """,
-            """
-              <virtual-patches>
-                  <enhanced-virtual-patch id="evp-name" path="/[request-path]" variable="request.parameters.[paramName]" message="alphabet validation failed" enableAntisamy="false">
-                      <allowlist-pattern>^[a-zA-Z]+${'$'}</allowlist-pattern>
-                  </enhanced-virtual-patch>
-              </virtual-patches>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void renamesWhitelistToAllowlist() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeTagName("/virtual-patches/enhanced-virtual-patch/whitelist-pattern", "allowlist-pattern")),
+      xml(
+        """
+          <virtual-patches>
+              <enhanced-virtual-patch id="evp-name" path="/[request-path]" variable="request.parameters.[paramName]" message="alphabet validation failed" enableAntisamy="false">
+                  <whitelist-pattern>^[a-zA-Z]+${'$'}</whitelist-pattern>
+              </enhanced-virtual-patch>
+          </virtual-patches>
+          """,
+        """
+          <virtual-patches>
+              <enhanced-virtual-patch id="evp-name" path="/[request-path]" variable="request.parameters.[paramName]" message="alphabet validation failed" enableAntisamy="false">
+                  <allowlist-pattern>^[a-zA-Z]+${'$'}</allowlist-pattern>
+              </enhanced-virtual-patch>
+          </virtual-patches>
+          """
+      )
+    );
+  }
 
-    @Test
-    void htmlElementWhoseEndTagWasLeftOffGetsOneWhenRenamed() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeTagName("//p", "section")),
-          html(
-            "<div><p>one<p>two</div>",
-            "<div><section>one</section><section>two</section></div>"
-          )
-        );
-    }
+  @Test
+  void htmlElementWhoseEndTagWasLeftOffGetsOneWhenRenamed() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeTagName("//p", "section")),
+      html(
+        "<div><p>one<p>two</div>",
+        "<div><section>one</section><section>two</section></div>"
+      )
+    );
+  }
 
-    @Test
-    void htmlCaseOnlyRenameKeepsTheEndTagLeftOff() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeTagName("//LI", "li")),
-          html(
-            "<ul><LI>one<LI>two</ul>",
-            "<ul><li>one<li>two</ul>"
-          )
-        );
-    }
+  @Test
+  void htmlCaseOnlyRenameKeepsTheEndTagLeftOff() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeTagName("//LI", "li")),
+      html(
+        "<ul><LI>one<LI>two</ul>",
+        "<ul><li>one<li>two</ul>"
+      )
+    );
+  }
 }

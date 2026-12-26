@@ -27,96 +27,96 @@ import static org.openrewrite.python.Assertions.python;
 @SuppressWarnings("PyUnresolvedReferences")
 class MethodInvocationTest implements RewriteTest {
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "print()",
-      "print( )",
-      "print(42)",
-      "print( 42 )",
-      "print(1, 2, 3, 4)",
-      "print( 1, 2, 3, 4 )",
-      "print(1 , 2 , 3 , 4)",
-      "print(1, 2, 3, 4, sep='+')",
-      "print(1, 2, a=1, b=2)",
-      "print(1, 2, a =1, b =2)",
-      "print(1, 2, a= 1, b= 2)",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "print()",
+    "print( )",
+    "print(42)",
+    "print( 42 )",
+    "print(1, 2, 3, 4)",
+    "print( 1, 2, 3, 4 )",
+    "print(1 , 2 , 3 , 4)",
+    "print(1, 2, 3, 4, sep='+')",
+    "print(1, 2, a=1, b=2)",
+    "print(1, 2, a =1, b =2)",
+    "print(1, 2, a= 1, b= 2)",
     })
-    void print(@Language("py") String print) {
-        rewriteRun(python(print));
-    }
+  void print(@Language("py") String print) {
+    rewriteRun(python(print));
+  }
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "int.bit_length(42)",
-      "int .bit_length(42)",
-      "int. bit_length(42)",
-      "int.bit_length (42)",
-      "int.bit_length( 42)",
-      "int.bit_length(42 )",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "int.bit_length(42)",
+    "int .bit_length(42)",
+    "int. bit_length(42)",
+    "int.bit_length (42)",
+    "int.bit_length( 42)",
+    "int.bit_length(42 )",
     })
-    void qualifiedTarget(@Language("py") String arg) {
-        rewriteRun(python(arg));
-    }
+  void qualifiedTarget(@Language("py") String arg) {
+    rewriteRun(python(arg));
+  }
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "list().copy()",
-      "list() .copy()",
-      "list(). copy()",
-      "list().copy ()",
-      "list().copy( )",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "list().copy()",
+    "list() .copy()",
+    "list(). copy()",
+    "list().copy ()",
+    "list().copy( )",
     })
-    void methodInvocationOnExpressionTarget(@Language("py") String arg) {
-        rewriteRun(python(arg));
-    }
+  void methodInvocationOnExpressionTarget(@Language("py") String arg) {
+    rewriteRun(python(arg));
+  }
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "(list().copy)()",
-      "(list().copy) ()",
-      "(list().copy)( )",
-      "(list().count)(1)",
-      "(list().count) (1)",
-      "(list().count)( 1)",
-      "(list().count)(1 )",
-      "(list().count)(1,2)",
-      "(list().count) (1,2)",
-      "(list().count)( 1,2)",
-      "(list().count)(1 ,2)",
-      "(list().count)(1, 2)",
-      "(list().count)(1,2 )",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "(list().copy)()",
+    "(list().copy) ()",
+    "(list().copy)( )",
+    "(list().count)(1)",
+    "(list().count) (1)",
+    "(list().count)( 1)",
+    "(list().count)(1 )",
+    "(list().count)(1,2)",
+    "(list().count) (1,2)",
+    "(list().count)( 1,2)",
+    "(list().count)(1 ,2)",
+    "(list().count)(1, 2)",
+    "(list().count)(1,2 )",
     })
-    void methodInvocationOnCallable(@Language("py") String arg) {
-        rewriteRun(python(arg));
-    }
+  void methodInvocationOnCallable(@Language("py") String arg) {
+    rewriteRun(python(arg));
+  }
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "print(*x)",
-      "print(* x)",
-      "print(**x)",
-      "print(** x)",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "print(*x)",
+    "print(* x)",
+    "print(**x)",
+    "print(** x)",
     })
-    void specialArg(@Language("py") String arg) {
-        rewriteRun(python(arg));
-    }
+  void specialArg(@Language("py") String arg) {
+    rewriteRun(python(arg));
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-python/issues/39")
-    @Test
-    void parameterPadding() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo ( ) :
-                      pass
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-python/issues/39")
+  @Test
+  void parameterPadding() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo ( ) :
+                  pass
+          """
+      )
+    );
+  }
 }

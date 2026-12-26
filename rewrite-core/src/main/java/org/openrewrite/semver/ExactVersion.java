@@ -25,40 +25,40 @@ import org.openrewrite.Validated;
  */
 @Getter
 public class ExactVersion extends LatestRelease {
-    String version;
+  String version;
 
-    public ExactVersion(String pattern) {
-        super(null);
-        if (pattern.startsWith("=")) {
-            this.version = pattern.substring(1);
-        } else {
-            this.version = pattern;
-        }
+  public ExactVersion(String pattern) {
+    super(null);
+    if (pattern.startsWith("=")) {
+      this.version = pattern.substring(1);
+    } else {
+      this.version = pattern;
     }
+  }
 
-    @Override
-    public boolean isValid(@Nullable String currentVersion, String version) {
-        return this.version.equals(version);
-    }
+  @Override
+  public boolean isValid(@Nullable String currentVersion, String version) {
+    return this.version.equals(version);
+  }
 
-    public static Validated<ExactVersion> build(String pattern) {
-        if (pattern.startsWith("=")) {
-            return Validated.valid("exactVersion", new ExactVersion(pattern));
-        }
-        String versionOnly;
-        int hyphenIndex = pattern.indexOf('-');
-        if (hyphenIndex == -1) {
-            versionOnly = pattern;
-        } else {
-            versionOnly = pattern.substring(0, hyphenIndex);
-        }
-        if (versionOnly.startsWith("latest") ||
-            versionOnly.contains("x") ||
-            versionOnly.contains("^") ||
-            versionOnly.contains("~") ||
-            versionOnly.contains(" ")) {
-            return Validated.invalid("exactVersion", pattern, "not an exact version number");
-        }
-        return Validated.valid("exactVersion", new ExactVersion(pattern));
+  public static Validated<ExactVersion> build(String pattern) {
+    if (pattern.startsWith("=")) {
+      return Validated.valid("exactVersion", new ExactVersion(pattern));
     }
+    String versionOnly;
+    int hyphenIndex = pattern.indexOf('-');
+    if (hyphenIndex == -1) {
+      versionOnly = pattern;
+    } else {
+      versionOnly = pattern.substring(0, hyphenIndex);
+    }
+    if (versionOnly.startsWith("latest") ||
+      versionOnly.contains("x") ||
+      versionOnly.contains("^") ||
+      versionOnly.contains("~") ||
+      versionOnly.contains(" ")) {
+      return Validated.invalid("exactVersion", pattern, "not an exact version number");
+    }
+    return Validated.valid("exactVersion", new ExactVersion(pattern));
+  }
 }

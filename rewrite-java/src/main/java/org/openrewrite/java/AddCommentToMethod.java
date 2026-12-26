@@ -38,54 +38,54 @@ import java.util.regex.Pattern;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddCommentToMethod extends Recipe {
-    String displayName = "Add comment to method declarations";
+  String displayName = "Add comment to method declarations";
 
-    String description = "Add a comment to method declarations in a Java source file.";
+  String description = "Add a comment to method declarations in a Java source file.";
 
-    @Option(displayName = "Comment",
-            description = "The comment to add.",
-            example = "This is a comment.")
-    String comment;
+  @Option(displayName = "Comment",
+    description = "The comment to add.",
+    example = "This is a comment.")
+  String comment;
 
-    @Option(displayName = "Method pattern",
-            description = "A pattern to match methods to add the comment to. " + MethodMatcher.METHOD_PATTERN_DECLARATIONS_DESCRIPTION,
-            example = "java.util.List add*(..)")
-    String methodPattern;
+  @Option(displayName = "Method pattern",
+    description = "A pattern to match methods to add the comment to. " + MethodMatcher.METHOD_PATTERN_DECLARATIONS_DESCRIPTION,
+    example = "java.util.List add*(..)")
+  String methodPattern;
 
-    @Option(displayName = "Multiline",
-            description = "Comments use by default single line // but they can use multiline /* */.",
-            required = false)
-    @Nullable
-    Boolean isMultiline;
+  @Option(displayName = "Multiline",
+    description = "Comments use by default single line // but they can use multiline /* */.",
+    required = false)
+  @Nullable
+  Boolean isMultiline;
 
-    private static final Pattern NEWLINE = Pattern.compile("\\R");
+  private static final Pattern NEWLINE = Pattern.compile("\\R");
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(MethodMatcher.validate(methodPattern));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
-        return Preconditions.check(new DeclaresMethod<>(methodMatcher), new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
-                J.ClassDeclaration cd = getCursor().firstEnclosingOrThrow(J.ClassDeclaration.class);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
+    return Preconditions.check(new DeclaresMethod<>(methodMatcher), new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+        J.MethodDeclaration m = super.visitMethodDeclaration(method, ctx);
+        J.ClassDeclaration cd = getCursor().firstEnclosingOrThrow(J.ClassDeclaration.class);
 
-                if (methodMatcher.matches(m, cd)) {
-                    boolean createMultiline = Boolean.TRUE.equals(isMultiline);
-                    Matcher matcher = NEWLINE.matcher(comment);
-                    String newCommentText = matcher.find() ?
-                            matcher.replaceAll(createMultiline ? m.getPrefix().getWhitespace() : " ") : comment;
-                    Comments comments = Comments.of(new Cursor(getCursor().getParentOrThrow(), m));
-                    return createMultiline ?
-                            comments.multilineComment(newCommentText) :
-                            comments.comment(newCommentText);
-                }
-                return m;
-            }
-        });
-    }
+        if (methodMatcher.matches(m, cd)) {
+          boolean createMultiline = Boolean.TRUE.equals(isMultiline);
+          Matcher matcher = NEWLINE.matcher(comment);
+          String newCommentText = matcher.find() ?
+            matcher.replaceAll(createMultiline ? m.getPrefix().getWhitespace() : " ") : comment;
+          Comments comments = Comments.of(new Cursor(getCursor().getParentOrThrow(), m));
+          return createMultiline ?
+            comments.multilineComment(newCommentText) :
+            comments.comment(newCommentText);
+        }
+        return m;
+      }
+    });
+  }
 }

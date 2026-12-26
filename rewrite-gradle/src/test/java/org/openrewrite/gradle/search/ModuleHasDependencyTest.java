@@ -28,147 +28,147 @@ import static org.openrewrite.java.Assertions.*;
 
 class ModuleHasDependencyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.recipe(new ModuleHasDependency("org.openrewrite.recipe", "rewrite-spring", null, null, null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.recipe(new ModuleHasDependency("org.openrewrite.recipe", "rewrite-spring", null, null, null));
+  }
 
-    @DocumentExample
-    @Test
-    void findPlugin() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi()),
-          mavenProject("multi-project-build",
-            settingsGradle("""
-              include 'project-applies-openrewrite-plugin'
-              include 'other-project'
-              """),
-            mavenProject("project-applies-openrewrite-plugin",
-              buildGradle(
-                """
-                  plugins {
-                      id 'java'
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      implementation 'org.openrewrite.recipe:rewrite-spring:6.7.0'
-                  }
-                  """,
-                """
-                  /*~~(Module has dependency: org.openrewrite.recipe:rewrite-spring)~~>*/plugins {
-                      id 'java'
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      implementation 'org.openrewrite.recipe:rewrite-spring:6.7.0'
-                  }
-                  """
-              ),
-              srcMainJava(
-                java("""
-                    class A {}
-                    """,
-                  """
-                    /*~~(Module has dependency: org.openrewrite.recipe:rewrite-spring)~~>*/class A {}
-                    """)
-              )
-            ),
-            mavenProject("other-project",
-              buildGradle(
-                """
-                  plugins {
-                    id 'java'
-                  }
-                  repositories {
-                    mavenCentral()
-                  }
-                  dependencies {
-                      implementation 'org.openrewrite:rewrite-gradle:8.52.0'
-                  }
-                  """
-              ),
-              srcMainJava(
-                java("""
-                  class B {}
-                  """)
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void onlyDirectSkipsTransitiveMatch() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new ModuleHasDependency("org.springframework", "spring-beans", null, null, true)),
-          mavenProject("project",
-            buildGradle(
+  @DocumentExample
+  @Test
+  void findPlugin() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi()),
+      mavenProject("multi-project-build",
+        settingsGradle("""
+          include 'project-applies-openrewrite-plugin'
+          include 'other-project'
+          """),
+        mavenProject("project-applies-openrewrite-plugin",
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'org.openrewrite.recipe:rewrite-spring:6.7.0'
+              }
+              """,
+            """
+              /*~~(Module has dependency: org.openrewrite.recipe:rewrite-spring)~~>*/plugins {
+                  id 'java'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'org.openrewrite.recipe:rewrite-spring:6.7.0'
+              }
               """
-                plugins {
-                    id 'java'
-                }
-                repositories {
-                    mavenCentral()
-                }
-                dependencies {
-                    implementation 'org.springframework.boot:spring-boot-starter-actuator:3.0.0'
-                }
-                """
-            ),
-            srcMainJava(
-              java("""
-                class A {}
+          ),
+          srcMainJava(
+            java("""
+              class A {}
+              """,
+              """
+                /*~~(Module has dependency: org.openrewrite.recipe:rewrite-spring)~~>*/class A {}
                 """)
-            )
           )
-        );
-    }
+        ),
+        mavenProject("other-project",
+          buildGradle(
+            """
+              plugins {
+                id 'java'
+              }
+              repositories {
+                mavenCentral()
+              }
+              dependencies {
+                  implementation 'org.openrewrite:rewrite-gradle:8.52.0'
+              }
+              """
+          ),
+          srcMainJava(
+            java("""
+              class B {}
+              """)
+          )
+        )
+      )
+    );
+  }
 
-    @Test
-    void onlyDirectStillMarksDirectMatch() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new ModuleHasDependency("org.springframework", "spring-beans", null, null, true)),
-          mavenProject("project",
-            buildGradle(
-              """
-                plugins {
-                    id 'java'
-                }
-                repositories {
-                    mavenCentral()
-                }
-                dependencies {
-                    implementation 'org.springframework:spring-beans:6.0.0'
-                }
-                """,
-              """
-                /*~~(Module has dependency: org.springframework:spring-beans)~~>*/plugins {
-                    id 'java'
-                }
-                repositories {
-                    mavenCentral()
-                }
-                dependencies {
-                    implementation 'org.springframework:spring-beans:6.0.0'
-                }
-                """
-            ),
-            srcMainJava(
-              java("""
-                class A {}
-                """,
-                """
-                /*~~(Module has dependency: org.springframework:spring-beans)~~>*/class A {}
-                """)
-            )
-          )
-        );
-    }
+  @Test
+  void onlyDirectSkipsTransitiveMatch() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new ModuleHasDependency("org.springframework", "spring-beans", null, null, true)),
+      mavenProject("project",
+        buildGradle(
+          """
+            plugins {
+                id 'java'
+            }
+            repositories {
+                mavenCentral()
+            }
+            dependencies {
+                implementation 'org.springframework.boot:spring-boot-starter-actuator:3.0.0'
+            }
+            """
+        ),
+        srcMainJava(
+          java("""
+            class A {}
+            """)
+        )
+      )
+    );
+  }
+
+  @Test
+  void onlyDirectStillMarksDirectMatch() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new ModuleHasDependency("org.springframework", "spring-beans", null, null, true)),
+      mavenProject("project",
+        buildGradle(
+          """
+            plugins {
+                id 'java'
+            }
+            repositories {
+                mavenCentral()
+            }
+            dependencies {
+                implementation 'org.springframework:spring-beans:6.0.0'
+            }
+            """,
+          """
+            /*~~(Module has dependency: org.springframework:spring-beans)~~>*/plugins {
+                id 'java'
+            }
+            repositories {
+                mavenCentral()
+            }
+            dependencies {
+                implementation 'org.springframework:spring-beans:6.0.0'
+            }
+            """
+        ),
+        srcMainJava(
+          java("""
+            class A {}
+            """,
+            """
+              /*~~(Module has dependency: org.springframework:spring-beans)~~>*/class A {}
+              """)
+        )
+      )
+    );
+  }
 }

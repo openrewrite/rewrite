@@ -30,7 +30,7 @@ import java.util.UUID;
 @Value
 @With
 public class MultilineScalarChanged implements Marker {
-    UUID id;
-    boolean added;
-    int indent;
+  UUID id;
+  boolean added;
+  int indent;
 }

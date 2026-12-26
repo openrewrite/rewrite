@@ -34,59 +34,59 @@ import static org.openrewrite.golang.Assertions.goSum;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class GoSumParserTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void singleModulePair() {
-        rewriteRun(
-                goSum(
-                        """
-                                github.com/stretchr/testify v1.8.0 h1:aaaa=
-                                github.com/stretchr/testify v1.8.0/go.mod h1:bbbb=
-                                """,
-                        spec -> spec.afterRecipe(doc -> {
-                            assertThat(doc.getLines()).hasSize(2);
-                            GoSum.Line zip = doc.getLines().get(0).getElement();
-                            assertThat(zip.getModulePath()).isEqualTo("github.com/stretchr/testify");
-                            assertThat(zip.getVersion()).isEqualTo("v1.8.0");
-                            assertThat(zip.isGoMod()).isFalse();
-                            assertThat(zip.getHash()).isEqualTo("h1:aaaa=");
+  @Test
+  void singleModulePair() {
+    rewriteRun(
+      goSum(
+        """
+          github.com/stretchr/testify v1.8.0 h1:aaaa=
+          github.com/stretchr/testify v1.8.0/go.mod h1:bbbb=
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          assertThat(doc.getLines()).hasSize(2);
+          GoSum.Line zip = doc.getLines().get(0).getElement();
+          assertThat(zip.getModulePath()).isEqualTo("github.com/stretchr/testify");
+          assertThat(zip.getVersion()).isEqualTo("v1.8.0");
+          assertThat(zip.isGoMod()).isFalse();
+          assertThat(zip.getHash()).isEqualTo("h1:aaaa=");
 
-                            GoSum.Line mod = doc.getLines().get(1).getElement();
-                            assertThat(mod.isGoMod()).isTrue();
-                            assertThat(mod.getHash()).isEqualTo("h1:bbbb=");
-                        })
-                )
-        );
-    }
+          GoSum.Line mod = doc.getLines().get(1).getElement();
+          assertThat(mod.isGoMod()).isTrue();
+          assertThat(mod.getHash()).isEqualTo("h1:bbbb=");
+        })
+      )
+    );
+  }
 
-    @Test
-    void multipleModulesWithBlankLine() {
-        rewriteRun(
-                goSum(
-                        """
-                                github.com/a/b v1.0.0 h1:aaaa=
-                                github.com/a/b v1.0.0/go.mod h1:bbbb=
+  @Test
+  void multipleModulesWithBlankLine() {
+    rewriteRun(
+      goSum(
+        """
+          github.com/a/b v1.0.0 h1:aaaa=
+          github.com/a/b v1.0.0/go.mod h1:bbbb=
 
-                                github.com/c/d v2.3.4 h1:cccc=
-                                github.com/c/d v2.3.4/go.mod h1:dddd=
-                                """,
-                        spec -> spec.afterRecipe(doc -> assertThat(doc.getLines()).hasSize(4))
-                )
-        );
-    }
+          github.com/c/d v2.3.4 h1:cccc=
+          github.com/c/d v2.3.4/go.mod h1:dddd=
+          """,
+        spec -> spec.afterRecipe(doc -> assertThat(doc.getLines()).hasSize(4))
+      )
+    );
+  }
 }

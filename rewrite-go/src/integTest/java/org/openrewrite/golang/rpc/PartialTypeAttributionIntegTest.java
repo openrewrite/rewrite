@@ -33,52 +33,52 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class PartialTypeAttributionIntegTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(Paths.get("build/rewrite-go-rpc").toAbsolutePath())
-                .log(tempDir.resolve("go-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(Paths.get("build/rewrite-go-rpc").toAbsolutePath())
+      .log(tempDir.resolve("go-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void unresolvableImportIsMarkedOnTheCompilationUnit() {
-        SourceFile cu = GolangParser.builder().build().parse(
-          """
-            package main
+  @Test
+  void unresolvableImportIsMarkedOnTheCompilationUnit() {
+    SourceFile cu = GolangParser.builder().build().parse(
+      """
+        package main
 
-            import "example.com/definitely/not/here"
+        import "example.com/definitely/not/here"
 
-            func main() {
-            	here.Do()
-            }
-            """).findFirst().orElseThrow();
+        func main() {
+        	here.Do()
+        }
+        """).findFirst().orElseThrow();
 
-        assertThat(cu.getMarkers().findFirst(PartialTypeAttribution.class))
-          .hasValueSatisfying(m ->
-            assertThat(m.getReason()).contains("example.com/definitely/not/here"));
-    }
+    assertThat(cu.getMarkers().findFirst(PartialTypeAttribution.class))
+      .hasValueSatisfying(m ->
+        assertThat(m.getReason()).contains("example.com/definitely/not/here"));
+  }
 
-    @Test
-    void fullyAttributedCompilationUnitIsUnmarked() {
-        SourceFile cu = GolangParser.builder().build().parse(
-          """
-            package main
+  @Test
+  void fullyAttributedCompilationUnitIsUnmarked() {
+    SourceFile cu = GolangParser.builder().build().parse(
+      """
+        package main
 
-            import "strings"
+        import "strings"
 
-            func main() {
-            	_ = strings.ToUpper("x")
-            }
-            """).findFirst().orElseThrow();
+        func main() {
+        	_ = strings.ToUpper("x")
+        }
+        """).findFirst().orElseThrow();
 
-        assertThat(cu.getMarkers().findFirst(PartialTypeAttribution.class)).isEmpty();
-    }
+    assertThat(cu.getMarkers().findFirst(PartialTypeAttribution.class)).isEmpty();
+  }
 }

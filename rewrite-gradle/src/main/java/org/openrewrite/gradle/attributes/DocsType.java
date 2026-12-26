@@ -22,49 +22,49 @@ import org.openrewrite.maven.attributes.Attribute;
  * See Gradle javadocs for <a href="https://docs.gradle.org/current/javadoc/org/gradle/api/attributes/DocsType.html">org.gradle.api.attributes.DocsType</a>
  */
 public enum DocsType implements Attribute {
-    /**
-     * The typical documentation for Java APIs
-     */
-    JAVADOC,
+  /**
+   * The typical documentation for Java APIs
+   */
+  JAVADOC,
 
-    /**
-     * The source files of the module
-     */
-    SOURCES,
-    /**
-     * A user manual
-     */
-    USER_MANUAL,
-    /**
-     * Samples illustrating how to use the software module
-     */
-    SAMPLES,
-    /**
-     * The typical documentation for native APIs
-     */
-    DOXYGEN;
+  /**
+   * The source files of the module
+   */
+  SOURCES,
+  /**
+   * A user manual
+   */
+  USER_MANUAL,
+  /**
+   * Samples illustrating how to use the software module
+   */
+  SAMPLES,
+  /**
+   * The typical documentation for native APIs
+   */
+  DOXYGEN;
 
-    public static String key() {
-        return "org.gradle.docstype";
+  public static String key() {
+    return "org.gradle.docstype";
+  }
+
+  public static @Nullable DocsType from(@Nullable String docsType) {
+    if (docsType == null) {
+      return null;
     }
-
-    public static @Nullable DocsType from(@Nullable String docsType) {
-        if (docsType == null) {
-            return null;
-        }
-        switch (docsType) {
-            case "javadoc":
-                return DocsType.JAVADOC;
-            case "sources":
-                return DocsType.SOURCES;
-            case "user-manual":
-                return DocsType.USER_MANUAL;
-            case "samples":
-                return DocsType.SAMPLES;
-            case "doxygen":
-                return DocsType.DOXYGEN;
-            default:
-                return null;
-        }
+    switch(docsType) {
+      case "javadoc":
+        return DocsType.JAVADOC;
+      case "sources":
+        return DocsType.SOURCES;
+      case "user-manual":
+        return DocsType.USER_MANUAL;
+      case "samples":
+        return DocsType.SAMPLES;
+      case "doxygen":
+        return DocsType.DOXYGEN;
+      default:
+        return null;
     }
+  }
 }

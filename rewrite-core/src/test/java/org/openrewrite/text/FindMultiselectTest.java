@@ -25,65 +25,65 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class FindMultiselectTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void findText() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMultiselect("text", null, null, null)),
-          text(
-            """
-              This is text.
-              """,
-            """
-              This is ~~>text.
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findText() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMultiselect("text", null, null, null)),
+      text(
+        """
+          This is text.
+          """,
+        """
+          This is ~~>text.
+          """
+      )
+    );
+  }
 
-    @Test
-    void findRegexIgnoringCaseByDefault() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMultiselect("te[a-z]+", true, null, null)),
-          text(
-            """
-              This is Text.
-              """,
-            """
-              This is ~~>Text.
-              """
-          )
-        );
-    }
+  @Test
+  void findRegexIgnoringCaseByDefault() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMultiselect("te[a-z]+", true, null, null)),
+      text(
+        """
+          This is Text.
+          """,
+        """
+          This is ~~>Text.
+          """
+      )
+    );
+  }
 
-    @Test
-    void honorCaseSensitiveOption() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMultiselect("text", true, Set.of("Case-sensitive"), null)),
-          text(
-            """
-              Text and text.
-              """,
-            """
-              Text and ~~>text.
-              """
-          )
-        );
-    }
+  @Test
+  void honorCaseSensitiveOption() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMultiselect("text", true, Set.of("Case-sensitive"), null)),
+      text(
+        """
+          Text and text.
+          """,
+        """
+          Text and ~~>text.
+          """
+      )
+    );
+  }
 
-    @Test
-    void restrictToFilePattern() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMultiselect("text", null, null, "**/*.md")),
-          text(
-            "This is text.",
-            "This is ~~>text.",
-            spec -> spec.path("README.md")
-          ),
-          text(
-            "This is text.",
-            spec -> spec.path("notes.txt")
-          )
-        );
-    }
+  @Test
+  void restrictToFilePattern() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMultiselect("text", null, null, "**/*.md")),
+      text(
+        "This is text.",
+        "This is ~~>text.",
+        spec -> spec.path("README.md")
+      ),
+      text(
+        "This is text.",
+        spec -> spec.path("notes.txt")
+      )
+    );
+  }
 }

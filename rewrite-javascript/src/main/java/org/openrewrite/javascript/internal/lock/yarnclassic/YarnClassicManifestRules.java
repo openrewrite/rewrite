@@ -30,56 +30,56 @@ import static java.util.Collections.emptyList;
  */
 public final class YarnClassicManifestRules implements ManifestRules {
 
-    public static final YarnClassicManifestRules RULES = new YarnClassicManifestRules();
+  public static final YarnClassicManifestRules RULES = new YarnClassicManifestRules();
 
-    private YarnClassicManifestRules() {
-    }
+  private YarnClassicManifestRules() {
+  }
 
-    @Override
-    public OverridePlace overridePlace(String rootManifest, @Nullable Map<String, @Nullable Object> workspace,
-                                       int release) {
-        return OverridePlace.RESOLUTIONS;
-    }
+  @Override
+  public OverridePlace overridePlace(String rootManifest, @Nullable Map<String, @Nullable Object> workspace,
+    int release) {
+    return OverridePlace.RESOLUTIONS;
+  }
 
-    // override-key-versioned-parent
-    @Override
-    public @Nullable String overrideDeclined(String packageName, List<DependencyPathSegment> path) {
-        for (DependencyPathSegment segment : path) {
-            if (segment.getVersion() != null) {
-                return "yarn matches a resolution's path by package names only, not " + segment.getName() + "@" +
-                       segment.getVersion();
-            }
-        }
-        return null;
+  // override-key-versioned-parent
+  @Override
+  public @Nullable String overrideDeclined(String packageName, List<DependencyPathSegment> path) {
+    for (DependencyPathSegment segment : path) {
+      if (segment.getVersion() != null) {
+        return "yarn matches a resolution's path by package names only, not " + segment.getName() + "@" +
+          segment.getVersion();
+      }
     }
+    return null;
+  }
 
-    // matched from the root (small-resolutions-parent-not-root), the first key of the same glob being the one applied
-    @Override
-    public String overrideKey(String packageName, List<DependencyPathSegment> path, List<String> existing) {
-        StringBuilder key = new StringBuilder(path.isEmpty() ? "" : "**/");
-        for (DependencyPathSegment segment : path) {
-            key.append(segment.getName()).append('/');
-        }
-        String written = key.append(packageName).toString();
-        String glob = ResolutionMap.globPattern(written);
-        for (String other : existing) {
-            if (glob != null && glob.equals(ResolutionMap.globPattern(other))) {
-                return other;
-            }
-        }
-        return written;
+  // matched from the root (small-resolutions-parent-not-root), the first key of the same glob being the one applied
+  @Override
+  public String overrideKey(String packageName, List<DependencyPathSegment> path, List<String> existing) {
+    StringBuilder key = new StringBuilder(path.isEmpty() ? "" : "**/");
+    for (DependencyPathSegment segment : path) {
+      key.append(segment.getName()).append('/');
     }
+    String written = key.append(packageName).toString();
+    String glob = ResolutionMap.globPattern(written);
+    for (String other : existing) {
+      if (glob != null && glob.equals(ResolutionMap.globPattern(other))) {
+        return other;
+      }
+    }
+    return written;
+  }
 
-    @Override
-    public @Nullable String outranked(String packageName, List<String> keys,
-                                      Map<String, @Nullable Object> resolutions) {
-        List<String> before = ResolutionMap.triedBefore(resolutions, overrideKey(packageName, emptyList(), keys));
-        return before.isEmpty() ? null : "yarn applies " + String.join(", ", before) +
-                                         " before a global override of " + packageName;
-    }
+  @Override
+  public @Nullable String outranked(String packageName, List<String> keys,
+    Map<String, @Nullable Object> resolutions) {
+    List<String> before = ResolutionMap.triedBefore(resolutions, overrideKey(packageName, emptyList(), keys));
+    return before.isEmpty() ? null : "yarn applies " + String.join(", ", before) +
+      " before a global override of " + packageName;
+  }
 
-    @Override
-    public List<String> sortedOnAdd(String field) {
-        return DEPENDENCY_FIELDS;
-    }
+  @Override
+  public List<String> sortedOnAdd(String field) {
+    return DEPENDENCY_FIELDS;
+  }
 }

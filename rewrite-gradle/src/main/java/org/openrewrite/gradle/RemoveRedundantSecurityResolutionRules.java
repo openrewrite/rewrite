@@ -37,47 +37,47 @@ import static java.util.Collections.singleton;
 @EqualsAndHashCode(callSuper = false)
 public class RemoveRedundantSecurityResolutionRules extends Recipe {
 
-    private static final String DEFAULT_SECURITY_PATTERN = "(CVE-\\d|GHSA-[a-z0-9])";
+  private static final String DEFAULT_SECURITY_PATTERN = "(CVE-\\d|GHSA-[a-z0-9])";
 
-    @Option(displayName = "Security pattern",
-            description = "A regular expression pattern to identify security-related resolution rules by matching " +
-                          "against the `because` clause. Rules matching this pattern will be considered for removal. " +
-                          "The pattern is searched within the clause, so a `because` containing multiple identifiers " +
-                          "(e.g., `CVE-2024-1234, GHSA-abcd-1234-efgh`) will match if any identifier matches. " +
-                          "Default pattern matches CVE identifiers (e.g., `CVE-2024-1234`) and GitHub Security " +
-                          "Advisory identifiers (e.g., `GHSA-xxxx-xxxx-xxxx`).",
-            example = "(CVE-\\d|GHSA-[a-z0-9])",
-            required = false)
-    @Nullable
-    String securityPattern;
+  @Option(displayName = "Security pattern",
+    description = "A regular expression pattern to identify security-related resolution rules by matching " +
+      "against the `because` clause. Rules matching this pattern will be considered for removal. " +
+      "The pattern is searched within the clause, so a `because` containing multiple identifiers " +
+      "(e.g., `CVE-2024-1234, GHSA-abcd-1234-efgh`) will match if any identifier matches. " +
+      "Default pattern matches CVE identifiers (e.g., `CVE-2024-1234`) and GitHub Security " +
+      "Advisory identifiers (e.g., `GHSA-xxxx-xxxx-xxxx`).",
+    example = "(CVE-\\d|GHSA-[a-z0-9])",
+    required = false)
+  @Nullable
+  String securityPattern;
 
-    String displayName = "Remove redundant security resolution rules";
+  String displayName = "Remove redundant security resolution rules";
 
-    String description = "Remove `resolutionStrategy.eachDependency` rules that pin dependencies to versions that are already " +
-               "being managed by a platform/BOM to equal or newer versions. Only removes rules that have a security " +
-               "advisory identifier (CVE or GHSA) in the `because` clause, unless a custom pattern is specified.";
+  String description = "Remove `resolutionStrategy.eachDependency` rules that pin dependencies to versions that are already " +
+    "being managed by a platform/BOM to equal or newer versions. Only removes rules that have a security " +
+    "advisory identifier (CVE or GHSA) in the `because` clause, unless a custom pattern is specified.";
 
-    Set<String> tags = singleton("security");
+  Set<String> tags = singleton("security");
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        Pattern compiledPattern = Pattern.compile(
-                securityPattern != null ? securityPattern : DEFAULT_SECURITY_PATTERN,
-                Pattern.CASE_INSENSITIVE
-        );
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    Pattern compiledPattern = Pattern.compile(
+      securityPattern != null ? securityPattern : DEFAULT_SECURITY_PATTERN,
+      Pattern.CASE_INSENSITIVE
+    );
 
-        LatestIntegration comparator = new LatestIntegration(null);
-        return Preconditions.check(new IsBuildGradle<>(), new RemoveResolutionRules() {
-            @Override
-            protected boolean isCandidate(GroupArtifactVersion pin, @Nullable String because, boolean inBuildscript, ExecutionContext ctx) {
-                return because != null && compiledPattern.matcher(because).find();
-            }
+    LatestIntegration comparator = new LatestIntegration(null);
+    return Preconditions.check(new IsBuildGradle<>(), new RemoveResolutionRules() {
+      @Override
+      protected boolean isCandidate(GroupArtifactVersion pin, @Nullable String because, boolean inBuildscript, ExecutionContext ctx) {
+        return because != null && compiledPattern.matcher(because).find();
+      }
 
-            @Override
-            protected boolean isRedundant(GroupArtifactVersion pin, List<String> versionsWithoutPin) {
-                return !versionsWithoutPin.isEmpty() &&
-                       versionsWithoutPin.stream().allMatch(v -> !v.isEmpty() && comparator.compare(null, v, pin.getVersion()) >= 0);
-            }
-        });
-    }
+      @Override
+      protected boolean isRedundant(GroupArtifactVersion pin, List<String> versionsWithoutPin) {
+        return !versionsWithoutPin.isEmpty() &&
+          versionsWithoutPin.stream().allMatch(v -> !v.isEmpty() && comparator.compare(null, v, pin.getVersion()) >= 0);
+      }
+    });
+  }
 }

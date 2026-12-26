@@ -44,77 +44,77 @@ import java.util.Map;
  */
 public class RepositorySystemSessionFactory implements Closeable {
 
-    @Getter
-    private final RepositorySystem repositorySystem = new SystemSupplier().get();
+  @Getter
+  private final RepositorySystem repositorySystem = new SystemSupplier().get();
 
-    // Selects in-memory locks instead of Maven Resolver's default file locks.
-    static final String NAMED_LOCK_FACTORY_KEY = "aether.syncContext.named.factory";
-    static final String NAMED_LOCK_FACTORY_LOCAL = "rwlock-local";
+  // Selects in-memory locks instead of Maven Resolver's default file locks.
+  static final String NAMED_LOCK_FACTORY_KEY = "aether.syncContext.named.factory";
+  static final String NAMED_LOCK_FACTORY_LOCAL = "rwlock-local";
 
-    // Shared by every session, so pom and model results are reused across builds.
-    private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
+  // Shared by every session, so pom and model results are reused across builds.
+  private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
 
-    /**
-     * Opens a session that uses a private local repository. Its settings match the sessions that Maven 3.9 opens.
-     *
-     * @param localRepositoryScratch a private directory for this run, so resolution never writes to {@code ~/.m2}
-     * @param settings               the session's mirrors, credentials and repository requests
-     */
-    public CloseableSession newSession(Path localRepositoryScratch, ResolverSettings settings) {
-        SessionBuilder builder = new SessionBuilderSupplier(repositorySystem).get()
-                .setCache(repositoryCache)
-                .setConfigProperty(ConfigurationProperties.USER_AGENT, userAgent())
-                .withLocalRepositoryBaseDirectories(localRepositoryScratch)
-                .setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_IGNORE)
-                // Use each repository's own update policy.
-                .setUpdatePolicy(null)
-                // Cache only "not found" answers for metadata. MavenPomCache remembers missing poms.
-                .setResolutionErrorPolicy(
-                        new SimpleResolutionErrorPolicy(0, ResolutionErrorPolicy.CACHE_NOT_FOUND))
-                // Search the repositories that dependency poms declare for their own dependencies too.
-                .setIgnoreArtifactDescriptorRepositories(false)
-                // Tolerate missing or invalid dependency poms, as mvn dependency:tree does.
-                .setArtifactDescriptorPolicy(new SimpleArtifactDescriptorPolicy(true, true))
-                // Use in-memory locks. No other process shares this local repository, and file locks keep files open
-                // until a large project runs out of file handles.
-                .setConfigProperty(NAMED_LOCK_FACTORY_KEY, NAMED_LOCK_FACTORY_LOCAL)
-                // Mirror and authenticate repositories that poms declare, the same way as the request repositories.
-                .setMirrorSelector(settings.mirrorSelector())
-                .setAuthenticationSelector(settings.authenticationSelector())
-                .setConfigProperty(ResolverSettings.SESSION_KEY, settings);
-        return builder.build();
-    }
+  /**
+   * Opens a session that uses a private local repository. Its settings match the sessions that Maven 3.9 opens.
+   *
+   * @param localRepositoryScratch a private directory for this run, so resolution never writes to {@code ~/.m2}
+   * @param settings               the session's mirrors, credentials and repository requests
+   */
+  public CloseableSession newSession(Path localRepositoryScratch, ResolverSettings settings) {
+    SessionBuilder builder = new SessionBuilderSupplier(repositorySystem).get()
+      .setCache(repositoryCache)
+      .setConfigProperty(ConfigurationProperties.USER_AGENT, userAgent())
+      .withLocalRepositoryBaseDirectories(localRepositoryScratch)
+      .setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_IGNORE)
+      // Use each repository's own update policy.
+      .setUpdatePolicy(null)
+      // Cache only "not found" answers for metadata. MavenPomCache remembers missing poms.
+      .setResolutionErrorPolicy(
+        new SimpleResolutionErrorPolicy(0, ResolutionErrorPolicy.CACHE_NOT_FOUND))
+      // Search the repositories that dependency poms declare for their own dependencies too.
+      .setIgnoreArtifactDescriptorRepositories(false)
+      // Tolerate missing or invalid dependency poms, as mvn dependency:tree does.
+      .setArtifactDescriptorPolicy(new SimpleArtifactDescriptorPolicy(true, true))
+      // Use in-memory locks. No other process shares this local repository, and file locks keep files open
+      // until a large project runs out of file handles.
+      .setConfigProperty(NAMED_LOCK_FACTORY_KEY, NAMED_LOCK_FACTORY_LOCAL)
+      // Mirror and authenticate repositories that poms declare, the same way as the request repositories.
+      .setMirrorSelector(settings.mirrorSelector())
+      .setAuthenticationSelector(settings.authenticationSelector())
+      .setConfigProperty(ResolverSettings.SESSION_KEY, settings);
+    return builder.build();
+  }
 
-    private static String userAgent() {
-        return "OpenRewrite-Maven (Java " + System.getProperty("java.version") + "; " +
-                System.getProperty("os.name") + " " + System.getProperty("os.version") + ")";
+  private static String userAgent() {
+    return "OpenRewrite-Maven (Java " + System.getProperty("java.version") + "; " +
+      System.getProperty("os.name") + " " + System.getProperty("os.version") + ")";
+  }
+
+  @Override
+  public void close() {
+    repositorySystem.shutdown();
+  }
+
+  /**
+   * Maven Resolver's standard {@link RepositorySystemSupplier} with two changes.
+   * {@link HttpSenderTransporter.Factory} is the only HTTP transport. Repository filters are off, because they
+   * download extra files that Maven 3.9 does not. {@link DependencyGraphCollector.SystemSupplier} extends this class,
+   * so it gets the same changes.
+   */
+  static class SystemSupplier extends RepositorySystemSupplier {
+
+    @Override
+    protected Map<String, TransporterFactory> createTransporterFactories() {
+      Map<String, TransporterFactory> factories = new HashMap<>();
+      factories.put(FileTransporterFactory.NAME, new FileTransporterFactory());
+      // No Apache transport, so HttpSenderTransporter handles every http and https request.
+      factories.put("openrewrite-http", new HttpSenderTransporter.Factory());
+      return factories;
     }
 
     @Override
-    public void close() {
-        repositorySystem.shutdown();
+    protected Map<String, RemoteRepositoryFilterSource> createRemoteRepositoryFilterSources() {
+      return new HashMap<>();
     }
-
-    /**
-     * Maven Resolver's standard {@link RepositorySystemSupplier} with two changes.
-     * {@link HttpSenderTransporter.Factory} is the only HTTP transport. Repository filters are off, because they
-     * download extra files that Maven 3.9 does not. {@link DependencyGraphCollector.SystemSupplier} extends this class,
-     * so it gets the same changes.
-     */
-    static class SystemSupplier extends RepositorySystemSupplier {
-
-        @Override
-        protected Map<String, TransporterFactory> createTransporterFactories() {
-            Map<String, TransporterFactory> factories = new HashMap<>();
-            factories.put(FileTransporterFactory.NAME, new FileTransporterFactory());
-            // No Apache transport, so HttpSenderTransporter handles every http and https request.
-            factories.put("openrewrite-http", new HttpSenderTransporter.Factory());
-            return factories;
-        }
-
-        @Override
-        protected Map<String, RemoteRepositoryFilterSource> createRemoteRepositoryFilterSources() {
-            return new HashMap<>();
-        }
-    }
+  }
 }

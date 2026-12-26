@@ -28,43 +28,43 @@ import static java.util.Objects.requireNonNull;
 
 public class CountLinesVisitor extends JavaVisitor<AtomicInteger> {
 
-    @Override
-    public J visit(@Nullable Tree tree, AtomicInteger count) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-            // Skip compilation unit prefix and EOF
-            if (cu.getPackageDeclaration() != null) {
-                // Package often does not have a prefix to count newlines within
-                count.incrementAndGet();
-            }
-            count.getAndAdd(cu.getImports().size());
-            for (J.ClassDeclaration c : cu.getClasses()) {
-                visit(c, count);
-            }
-            return cu;
-        }
-        return super.visit(tree, count);
+  @Override
+  public J visit(@Nullable Tree tree, AtomicInteger count) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+      // Skip compilation unit prefix and EOF
+      if (cu.getPackageDeclaration() != null) {
+        // Package often does not have a prefix to count newlines within
+        count.incrementAndGet();
+      }
+      count.getAndAdd(cu.getImports().size());
+      for (J.ClassDeclaration c : cu.getClasses()) {
+        visit(c, count);
+      }
+      return cu;
     }
+    return super.visit(tree, count);
+  }
 
-    @Override
-    public J visitBlock(J.Block block, AtomicInteger count) {
-        // Skip whitespace related to opening and closing braces
-        // Lines of code count shouldn't change based on curly brace placement
-        for (Statement s : block.getStatements()) {
-            visit(s, count);
-        }
-        return block;
+  @Override
+  public J visitBlock(J.Block block, AtomicInteger count) {
+    // Skip whitespace related to opening and closing braces
+    // Lines of code count shouldn't change based on curly brace placement
+    for (Statement s : block.getStatements()) {
+      visit(s, count);
     }
+    return block;
+  }
 
-    @Override
-    public Space visitSpace(Space space, Space.Location loc, AtomicInteger count) {
-        if (space.getWhitespace().contains("\n")) {
-            count.incrementAndGet();
-        }
-        return super.visitSpace(space, loc, count);
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, AtomicInteger count) {
+    if (space.getWhitespace().contains("\n")) {
+      count.incrementAndGet();
     }
+    return super.visitSpace(space, loc, count);
+  }
 
-    public static int countLines(Tree tree) {
-        return new CountLinesVisitor().reduce(tree, new AtomicInteger()).get();
-    }
+  public static int countLines(Tree tree) {
+    return new CountLinesVisitor().reduce(tree, new AtomicInteger()).get();
+  }
 }

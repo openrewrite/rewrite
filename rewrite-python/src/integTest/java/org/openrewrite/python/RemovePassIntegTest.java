@@ -45,128 +45,128 @@ import static org.openrewrite.python.Assertions.python;
  */
 class RemovePassIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
-                .log(tempDir.resolve("python-rpc.log"))
-                .traceRpcMessages()
-        );
-    }
+  @BeforeEach
+  void before() {
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
+      .log(tempDir.resolve("python-rpc.log"))
+      .traceRpcMessages()
+    );
+  }
 
-    @AfterEach
-    void after() throws IOException {
-        PythonRewriteRpc.shutdownCurrent();
-        // Reset factory to default so other tests don't inherit a log path
-        // pointing at this test's (soon-to-be-deleted) temp directory
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
-        if (Files.exists(tempDir.resolve("python-rpc.log"))) {
-            System.out.println("=== Python RPC Log ===");
-            System.out.println(Files.readString(tempDir.resolve("python-rpc.log")));
-        }
+  @AfterEach
+  void after() throws IOException {
+    PythonRewriteRpc.shutdownCurrent();
+    // Reset factory to default so other tests don't inherit a log path
+    // pointing at this test's (soon-to-be-deleted) temp directory
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
+    if (Files.exists(tempDir.resolve("python-rpc.log"))) {
+      System.out.println("=== Python RPC Log ===");
+      System.out.println(Files.readString(tempDir.resolve("python-rpc.log")));
     }
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.validateRecipeSerialization(false);
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.validateRecipeSerialization(false);
+  }
 
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void removesPassFromFunctionWithOtherStatements() {
-        Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
-        rewriteRun(
-                spec -> spec.recipe(removePass),
-                python(
-                        """
-                        def foo():
-                            pass
-                            x = 1
-                        """,
-                        """
-                        def foo():
-                            x = 1
-                        """
-                )
-        );
-    }
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void removesPassFromFunctionWithOtherStatements() {
+    Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
+    rewriteRun(
+      spec -> spec.recipe(removePass),
+      python(
+        """
+          def foo():
+              pass
+              x = 1
+          """,
+        """
+          def foo():
+              x = 1
+          """
+      )
+    );
+  }
 
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void keepsPassWhenOnlyStatementInFunction() {
-        Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
-        rewriteRun(
-                spec -> spec.recipe(removePass),
-                python(
-                        """
-                        def foo():
-                            pass
-                        """
-                )
-        );
-    }
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void keepsPassWhenOnlyStatementInFunction() {
+    Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
+    rewriteRun(
+      spec -> spec.recipe(removePass),
+      python(
+        """
+          def foo():
+              pass
+          """
+      )
+    );
+  }
 
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void removesPassFromClassMethod() {
-        Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
-        rewriteRun(
-                spec -> spec.recipe(removePass),
-                python(
-                        """
-                        class Foo:
-                            def bar(self):
-                                pass
-                                x = 1
-                        """,
-                        """
-                        class Foo:
-                            def bar(self):
-                                x = 1
-                        """
-                )
-        );
-    }
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void removesPassFromClassMethod() {
+    Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
+    rewriteRun(
+      spec -> spec.recipe(removePass),
+      python(
+        """
+          class Foo:
+              def bar(self):
+                  pass
+                  x = 1
+          """,
+        """
+          class Foo:
+              def bar(self):
+                  x = 1
+          """
+      )
+    );
+  }
 
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void removesPassFromIfBlock() {
-        Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
-        rewriteRun(
-                spec -> spec.recipe(removePass),
-                python(
-                        """
-                        if True:
-                            pass
-                            x = 1
-                        """,
-                        """
-                        if True:
-                            x = 1
-                        """
-                )
-        );
-    }
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void removesPassFromIfBlock() {
+    Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
+    rewriteRun(
+      spec -> spec.recipe(removePass),
+      python(
+        """
+          if True:
+              pass
+              x = 1
+          """,
+        """
+          if True:
+              x = 1
+          """
+      )
+    );
+  }
 
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void keepsPassWhenOnlyDocstringInFunction() {
-        Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
-        rewriteRun(
-                spec -> spec.recipe(removePass),
-                python(
-                        """
-                        def foo():
-                            \"\"\"This is a docstring.\"\"\"
-                            pass
-                        """
-                )
-        );
-    }
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void keepsPassWhenOnlyDocstringInFunction() {
+    Recipe removePass = client().prepareRecipe("org.openrewrite.python.RemovePass", Map.of());
+    rewriteRun(
+      spec -> spec.recipe(removePass),
+      python(
+        """
+          def foo():
+              \"\"\"This is a docstring.\"\"\"
+              pass
+          """
+      )
+    );
+  }
 
-    private PythonRewriteRpc client() {
-        return PythonRewriteRpc.getOrStart();
-    }
+  private PythonRewriteRpc client() {
+    return PythonRewriteRpc.getOrStart();
+  }
 }

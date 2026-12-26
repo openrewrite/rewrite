@@ -28,55 +28,55 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class XmlCommentServiceTest implements RewriteTest {
 
-    @Test
-    void firstChildPlacementCoversTheCommentsOpeningTheTag() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
-              @Override
-              public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                  if (!"properties".equals(tag.getName())) {
-                      return super.visitTag(tag, ctx);
-                  }
-                  Comments comments = Comments.of(getCursor());
-                  return comments.hasComment(" capped ", FIRST_CHILD) ?
-                    comments.removeComment(" capped ", FIRST_CHILD) :
-                    tag;
-              }
-          })),
-          xml(
-            """
-              <project>
-                  <properties>
-                      <!-- capped -->
-                      <java.version>24</java.version>
-                      <!-- capped -->
-                      <kotlin.version><!-- capped -->1.9.0</kotlin.version>
-                  </properties>
-                  <profiles>
-                      <profile>
-                          <properties>
-                              <!-- capped -->
-                          </properties>
-                      </profile>
-                  </profiles>
-              </project>
-              """,
-            """
-              <project>
-                  <properties>
-                      <java.version>24</java.version>
-                      <!-- capped -->
-                      <kotlin.version><!-- capped -->1.9.0</kotlin.version>
-                  </properties>
-                  <profiles>
-                      <profile>
-                          <properties>
-                          </properties>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void firstChildPlacementCoversTheCommentsOpeningTheTag() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
+        @Override
+        public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+          if (!"properties".equals(tag.getName())) {
+            return super.visitTag(tag, ctx);
+          }
+          Comments comments = Comments.of(getCursor());
+          return comments.hasComment(" capped ", FIRST_CHILD) ?
+            comments.removeComment(" capped ", FIRST_CHILD) :
+            tag;
+        }
+      })),
+      xml(
+        """
+          <project>
+              <properties>
+                  <!-- capped -->
+                  <java.version>24</java.version>
+                  <!-- capped -->
+                  <kotlin.version><!-- capped -->1.9.0</kotlin.version>
+              </properties>
+              <profiles>
+                  <profile>
+                      <properties>
+                          <!-- capped -->
+                      </properties>
+                  </profile>
+              </profiles>
+          </project>
+          """,
+        """
+          <project>
+              <properties>
+                  <java.version>24</java.version>
+                  <!-- capped -->
+                  <kotlin.version><!-- capped -->1.9.0</kotlin.version>
+              </properties>
+              <profiles>
+                  <profile>
+                      <properties>
+                      </properties>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
 }

@@ -37,31 +37,31 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class RemoveImportBenchmark {
 
-    @Benchmark
-    public void removeImport(JavaCompilationUnitState state) {
-        new Recipe() {
-            @Override
-            public String getDisplayName() {
-                return "Remove Function";
-            }
+  @Benchmark
+  public void removeImport(JavaCompilationUnitState state) {
+    new Recipe() {
+      @Override
+      public String getDisplayName() {
+        return "Remove Function";
+      }
 
-            @Override
-            public String getDescription() {
-                return "Remove function.";
-            }
+      @Override
+      public String getDescription() {
+        return "Remove function.";
+      }
 
-            @Override
-            public TreeVisitor<?, ExecutionContext> getVisitor() {
-                return new RemoveImport<>("java.util.function.Function");
-            }
-        }.run(state.getSourceSet(), new InMemoryExecutionContext());
-    }
+      @Override
+      public TreeVisitor<?, ExecutionContext> getVisitor() {
+        return new RemoveImport<>("java.util.function.Function");
+      }
+    }.run(state.getSourceSet(), new InMemoryExecutionContext());
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(RemoveImportBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(RemoveImportBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 }

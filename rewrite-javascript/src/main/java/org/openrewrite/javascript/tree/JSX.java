@@ -34,484 +34,484 @@ import java.util.UUID;
 @SuppressWarnings("unused")
 public interface JSX extends JS {
 
-    /**
-     * Represents a JSX tag. There are two variants:
-     * 1. Self-closing tag: Has selfClosing property, no children or closingName
-     * 2. Tag with children: Has children and closingName properties, no selfClosing
-     */
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class Tag implements JSX, Expression {
+  /**
+   * Represents a JSX tag. There are two variants:
+   * 1. Self-closing tag: Has selfClosing property, no children or closingName
+   * 2. Tag with children: Has children and closingName properties, no selfClosing
+   */
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class Tag implements JSX, Expression {
 
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
 
-        @Getter
-        @With
-        @EqualsAndHashCode.Include
-        UUID id;
+    @Getter
+    @With
+    @EqualsAndHashCode.Include
+    UUID id;
 
-        @Getter
-        @With
-        Space prefix;
+    @Getter
+    @With
+    Space prefix;
 
-        @Getter
-        @With
-        Markers markers;
+    @Getter
+    @With
+    Markers markers;
 
-        JLeftPadded<NameTree> openName;
+    JLeftPadded<NameTree> openName;
 
-        public NameTree getOpenName() {
-            return openName.getElement();
-        }
-
-        public Tag withOpenName(NameTree openName) {
-            return getPadding().withOpenName(JLeftPadded.withElement(this.openName, openName));
-        }
-
-        @Nullable
-        JContainer<Expression> typeArguments;
-
-        public @Nullable JContainer<Expression> getTypeArguments() {
-            return typeArguments;
-        }
-
-        public Tag withTypeArguments(@Nullable JContainer<Expression> typeArguments) {
-            return getPadding().withTypeArguments(typeArguments);
-        }
-
-        @Getter
-        @With
-        Space afterName;
-
-        // TODO: should we add a `JsxAttributeLike` interface as a super type for `Attribute` and `SpreadAttribute`?
-        List<JRightPadded<JSX>> attributes;
-
-        public List<JSX> getAttributes() {
-            return JRightPadded.getElements(attributes);
-        }
-
-        public Tag withAttributes(List<JSX> attributes) {
-            return getPadding().withAttributes(JRightPadded.withElements(this.attributes, attributes));
-        }
-
-        @Getter
-        @With
-        @Nullable
-        Space selfClosing;
-
-        @Getter
-        @With
-        @Nullable
-        List<Expression> children;
-
-        @Nullable
-        JLeftPadded<J> closingName;
-
-        public @Nullable J getClosingName() {
-            return closingName == null ? null : closingName.getElement();
-        }
-
-        @Getter
-        @With
-        @Nullable
-        Space afterClosingName;
-
-        @Getter
-        @With
-        JavaType.@Nullable Method methodType;
-
-        @Override
-        public JavaType getType() {
-            // TODO
-            return JavaType.Unknown.getInstance();
-        }
-
-        @Override
-        public <T extends J> T withType(@Nullable JavaType type) {
-            // TODO
-            return (T) this;
-        }
-
-        @Override
-        public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
-            return v.visitJsxTag(this, p);
-        }
-
-        public boolean isSelfClosing() {
-            return selfClosing != null;
-        }
-
-        public boolean hasChildren() {
-            return children != null && closingName != null;
-        }
-
-        @Transient
-        @Override
-        public CoordinateBuilder.Expression getCoordinates() {
-            return new CoordinateBuilder.Expression(this);
-        }
-
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
-
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final JSX.Tag t;
-
-            public JLeftPadded<NameTree> getOpenName() {
-                return t.openName;
-            }
-
-            public Tag withOpenName(JLeftPadded<NameTree> openName) {
-                return t.openName == openName ? t : new Tag(t.id, t.prefix, t.markers, openName, t.typeArguments, t.afterName, t.attributes, t.selfClosing, t.children, t.closingName, t.afterClosingName, t.methodType);
-            }
-
-            public @Nullable JContainer<Expression> getTypeArguments() {
-                return t.typeArguments;
-            }
-
-            public Tag withTypeArguments(@Nullable JContainer<Expression> typeArguments) {
-                return t.typeArguments == typeArguments ? t : new Tag(t.id, t.prefix, t.markers, t.openName, typeArguments, t.afterName, t.attributes, t.selfClosing, t.children, t.closingName, t.afterClosingName, t.methodType);
-            }
-
-            public List<JRightPadded<JSX>> getAttributes() {
-                return t.attributes;
-            }
-
-            public Tag withAttributes(List<JRightPadded<JSX>> attributes) {
-                return t.attributes == attributes ? t : new Tag(t.id, t.prefix, t.markers, t.openName, t.typeArguments, t.afterName, attributes, t.selfClosing, t.children, t.closingName, t.afterClosingName, t.methodType);
-            }
-
-            public @Nullable JLeftPadded<J> getClosingName() {
-                return t.closingName;
-            }
-
-            public Tag withClosingName(@Nullable JLeftPadded<J> closingName) {
-                return t.closingName == closingName ? t : new Tag(t.id, t.prefix, t.markers, t.openName, t.typeArguments, t.afterName, t.attributes, t.selfClosing, t.children, closingName, t.afterClosingName, t.methodType);
-            }
-        }
+    public NameTree getOpenName() {
+      return openName.getElement();
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class Attribute implements JSX {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
-
-        @Getter
-        @With
-        @EqualsAndHashCode.Include
-        UUID id;
-
-        @Getter
-        @With
-        Space prefix;
-
-        @Getter
-        @With
-        Markers markers;
-
-        @Getter
-        @With
-        NameTree key;
-
-        @Nullable
-        JLeftPadded<Expression> value;
-
-        public @Nullable Expression getValue() {
-            return value == null ? null : value.getElement();
-        }
-
-        public Attribute withValue(@Nullable Expression value) {
-            return getPadding().withValue(value == null ? null : JLeftPadded.withElement(this.value, value));
-        }
-
-        @Override
-        public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
-            return v.visitJsxAttribute(this, p);
-        }
-
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
-
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final JSX.Attribute t;
-
-            public @Nullable JLeftPadded<Expression> getValue() {
-                return t.value;
-            }
-
-            public Attribute withValue(@Nullable JLeftPadded<Expression> value) {
-                return t.value == value ? t : new Attribute(t.id, t.prefix, t.markers, t.key, value);
-            }
-        }
+    public Tag withOpenName(NameTree openName) {
+      return getPadding().withOpenName(JLeftPadded.withElement(this.openName, openName));
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class SpreadAttribute implements JSX {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    @Nullable
+    JContainer<Expression> typeArguments;
 
-        @Getter
-        @With
-        @EqualsAndHashCode.Include
-        UUID id;
-
-        @Getter
-        @With
-        Space prefix;
-
-        @Getter
-        @With
-        Markers markers;
-
-        @Getter
-        @With
-        Space dots;
-
-        JRightPadded<Expression> expression;
-
-        public Expression getExpression() {
-            return expression.getElement();
-        }
-
-        public SpreadAttribute withExpression(Expression expression) {
-            return getPadding().withExpression(this.expression.withElement(expression));
-        }
-
-        @Override
-        public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
-            return v.visitJsxSpreadAttribute(this, p);
-        }
-
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
-
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final JSX.SpreadAttribute t;
-
-            public JRightPadded<Expression> getExpression() {
-                return t.expression;
-            }
-
-            public SpreadAttribute withExpression(JRightPadded<Expression> expression) {
-                return t.expression == expression ? t : new SpreadAttribute(t.id, t.prefix, t.markers, t.dots, expression);
-            }
-        }
+    public @Nullable JContainer<Expression> getTypeArguments() {
+      return typeArguments;
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class EmbeddedExpression implements JSX, Expression {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
-
-        @Getter
-        @With
-        @EqualsAndHashCode.Include
-        UUID id;
-
-        @Getter
-        @With
-        Space prefix;
-
-        @Getter
-        @With
-        Markers markers;
-
-        JRightPadded<Expression> expression;
-
-        public Expression getExpression() {
-            return expression.getElement();
-        }
-
-        public EmbeddedExpression withExpression(Expression expression) {
-            return getPadding().withExpression(this.expression.withElement(expression));
-        }
-
-        @Override
-        public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
-            return v.visitJsxEmbeddedExpression(this, p);
-        }
-
-        @Override
-        public @Nullable JavaType getType() {
-            return expression.getElement().getType();
-        }
-
-        @Override
-        public <T extends J> T withType(@Nullable JavaType type) {
-            //noinspection unchecked
-            return (T) withExpression(getExpression().withType(type));
-        }
-
-        @Transient
-        @Override
-        public CoordinateBuilder.Expression getCoordinates() {
-            return new CoordinateBuilder.Expression(this);
-        }
-
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
-
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final JSX.EmbeddedExpression t;
-
-            public JRightPadded<Expression> getExpression() {
-                return t.expression;
-            }
-
-            public EmbeddedExpression withExpression(JRightPadded<Expression> expression) {
-                return t.expression == expression ? t : new EmbeddedExpression(t.id, t.prefix, t.markers, expression);
-            }
-        }
+    public Tag withTypeArguments(@Nullable JContainer<Expression> typeArguments) {
+      return getPadding().withTypeArguments(typeArguments);
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class NamespacedName implements JSX, NameTree {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    @Getter
+    @With
+    Space afterName;
 
-        @Getter
-        @With
-        @EqualsAndHashCode.Include
-        UUID id;
+    // TODO: should we add a `JsxAttributeLike` interface as a super type for `Attribute` and `SpreadAttribute`?
+    List<JRightPadded<JSX>> attributes;
 
-        @Getter
-        @With
-        Space prefix;
-
-        @Getter
-        @With
-        Markers markers;
-
-        @Getter
-        @With
-        J.Identifier namespace;
-
-        JLeftPadded<J.Identifier> name;
-
-        public J.Identifier getName() {
-            return name.getElement();
-        }
-
-        public NamespacedName withName(J.Identifier name) {
-            return getPadding().withName(this.name.withElement(name));
-        }
-
-        @Override
-        public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
-            return v.visitJsxNamespacedName(this, p);
-        }
-
-        @Override
-        public JavaType getType() {
-            // TODO
-            return JavaType.Unknown.getInstance();
-        }
-
-        @Override
-        public <T extends J> T withType(@Nullable JavaType type) {
-            // TODO
-            //noinspection unchecked
-            return (T) this;
-        }
-
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
-
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final JSX.NamespacedName t;
-
-            public JLeftPadded<J.Identifier> getName() {
-                return t.name;
-            }
-
-            public NamespacedName withName(JLeftPadded<J.Identifier> name) {
-                return t.name == name ? t : new NamespacedName(t.id, t.prefix, t.markers, t.namespace, name);
-            }
-        }
+    public List<JSX> getAttributes() {
+      return JRightPadded.getElements(attributes);
     }
+
+    public Tag withAttributes(List<JSX> attributes) {
+      return getPadding().withAttributes(JRightPadded.withElements(this.attributes, attributes));
+    }
+
+    @Getter
+    @With
+    @Nullable
+    Space selfClosing;
+
+    @Getter
+    @With
+    @Nullable
+    List<Expression> children;
+
+    @Nullable
+    JLeftPadded<J> closingName;
+
+    public @Nullable J getClosingName() {
+      return closingName == null ? null : closingName.getElement();
+    }
+
+    @Getter
+    @With
+    @Nullable
+    Space afterClosingName;
+
+    @Getter
+    @With
+    JavaType.@Nullable Method methodType;
+
+    @Override
+    public JavaType getType() {
+      // TODO
+      return JavaType.Unknown.getInstance();
+    }
+
+    @Override
+    public <T extends J> T withType(@Nullable JavaType type) {
+      // TODO
+      return (T) this;
+    }
+
+    @Override
+    public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
+      return v.visitJsxTag(this, p);
+    }
+
+    public boolean isSelfClosing() {
+      return selfClosing != null;
+    }
+
+    public boolean hasChildren() {
+      return children != null && closingName != null;
+    }
+
+    @Transient
+    @Override
+    public CoordinateBuilder.Expression getCoordinates() {
+      return new CoordinateBuilder.Expression(this);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
+    @RequiredArgsConstructor
+    public static class Padding {
+      private final JSX.Tag t;
+
+      public JLeftPadded<NameTree> getOpenName() {
+        return t.openName;
+      }
+
+      public Tag withOpenName(JLeftPadded<NameTree> openName) {
+        return t.openName == openName ? t : new Tag(t.id, t.prefix, t.markers, openName, t.typeArguments, t.afterName, t.attributes, t.selfClosing, t.children, t.closingName, t.afterClosingName, t.methodType);
+      }
+
+      public @Nullable JContainer<Expression> getTypeArguments() {
+        return t.typeArguments;
+      }
+
+      public Tag withTypeArguments(@Nullable JContainer<Expression> typeArguments) {
+        return t.typeArguments == typeArguments ? t : new Tag(t.id, t.prefix, t.markers, t.openName, typeArguments, t.afterName, t.attributes, t.selfClosing, t.children, t.closingName, t.afterClosingName, t.methodType);
+      }
+
+      public List<JRightPadded<JSX>> getAttributes() {
+        return t.attributes;
+      }
+
+      public Tag withAttributes(List<JRightPadded<JSX>> attributes) {
+        return t.attributes == attributes ? t : new Tag(t.id, t.prefix, t.markers, t.openName, t.typeArguments, t.afterName, attributes, t.selfClosing, t.children, t.closingName, t.afterClosingName, t.methodType);
+      }
+
+      public @Nullable JLeftPadded<J> getClosingName() {
+        return t.closingName;
+      }
+
+      public Tag withClosingName(@Nullable JLeftPadded<J> closingName) {
+        return t.closingName == closingName ? t : new Tag(t.id, t.prefix, t.markers, t.openName, t.typeArguments, t.afterName, t.attributes, t.selfClosing, t.children, closingName, t.afterClosingName, t.methodType);
+      }
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class Attribute implements JSX {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
+
+    @Getter
+    @With
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    @Getter
+    @With
+    Space prefix;
+
+    @Getter
+    @With
+    Markers markers;
+
+    @Getter
+    @With
+    NameTree key;
+
+    @Nullable
+    JLeftPadded<Expression> value;
+
+    public @Nullable Expression getValue() {
+      return value == null ? null : value.getElement();
+    }
+
+    public Attribute withValue(@Nullable Expression value) {
+      return getPadding().withValue(value == null ? null : JLeftPadded.withElement(this.value, value));
+    }
+
+    @Override
+    public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
+      return v.visitJsxAttribute(this, p);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
+    @RequiredArgsConstructor
+    public static class Padding {
+      private final JSX.Attribute t;
+
+      public @Nullable JLeftPadded<Expression> getValue() {
+        return t.value;
+      }
+
+      public Attribute withValue(@Nullable JLeftPadded<Expression> value) {
+        return t.value == value ? t : new Attribute(t.id, t.prefix, t.markers, t.key, value);
+      }
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class SpreadAttribute implements JSX {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
+
+    @Getter
+    @With
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    @Getter
+    @With
+    Space prefix;
+
+    @Getter
+    @With
+    Markers markers;
+
+    @Getter
+    @With
+    Space dots;
+
+    JRightPadded<Expression> expression;
+
+    public Expression getExpression() {
+      return expression.getElement();
+    }
+
+    public SpreadAttribute withExpression(Expression expression) {
+      return getPadding().withExpression(this.expression.withElement(expression));
+    }
+
+    @Override
+    public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
+      return v.visitJsxSpreadAttribute(this, p);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
+    @RequiredArgsConstructor
+    public static class Padding {
+      private final JSX.SpreadAttribute t;
+
+      public JRightPadded<Expression> getExpression() {
+        return t.expression;
+      }
+
+      public SpreadAttribute withExpression(JRightPadded<Expression> expression) {
+        return t.expression == expression ? t : new SpreadAttribute(t.id, t.prefix, t.markers, t.dots, expression);
+      }
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class EmbeddedExpression implements JSX, Expression {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
+
+    @Getter
+    @With
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    @Getter
+    @With
+    Space prefix;
+
+    @Getter
+    @With
+    Markers markers;
+
+    JRightPadded<Expression> expression;
+
+    public Expression getExpression() {
+      return expression.getElement();
+    }
+
+    public EmbeddedExpression withExpression(Expression expression) {
+      return getPadding().withExpression(this.expression.withElement(expression));
+    }
+
+    @Override
+    public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
+      return v.visitJsxEmbeddedExpression(this, p);
+    }
+
+    @Override
+    public @Nullable JavaType getType() {
+      return expression.getElement().getType();
+    }
+
+    @Override
+    public <T extends J> T withType(@Nullable JavaType type) {
+      //noinspection unchecked
+      return (T) withExpression(getExpression().withType(type));
+    }
+
+    @Transient
+    @Override
+    public CoordinateBuilder.Expression getCoordinates() {
+      return new CoordinateBuilder.Expression(this);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
+    @RequiredArgsConstructor
+    public static class Padding {
+      private final JSX.EmbeddedExpression t;
+
+      public JRightPadded<Expression> getExpression() {
+        return t.expression;
+      }
+
+      public EmbeddedExpression withExpression(JRightPadded<Expression> expression) {
+        return t.expression == expression ? t : new EmbeddedExpression(t.id, t.prefix, t.markers, expression);
+      }
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class NamespacedName implements JSX, NameTree {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
+
+    @Getter
+    @With
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    @Getter
+    @With
+    Space prefix;
+
+    @Getter
+    @With
+    Markers markers;
+
+    @Getter
+    @With
+    J.Identifier namespace;
+
+    JLeftPadded<J.Identifier> name;
+
+    public J.Identifier getName() {
+      return name.getElement();
+    }
+
+    public NamespacedName withName(J.Identifier name) {
+      return getPadding().withName(this.name.withElement(name));
+    }
+
+    @Override
+    public <P> J acceptJavaScript(JavaScriptVisitor<P> v, P p) {
+      return v.visitJsxNamespacedName(this, p);
+    }
+
+    @Override
+    public JavaType getType() {
+      // TODO
+      return JavaType.Unknown.getInstance();
+    }
+
+    @Override
+    public <T extends J> T withType(@Nullable JavaType type) {
+      // TODO
+      //noinspection unchecked
+      return (T) this;
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
+    @RequiredArgsConstructor
+    public static class Padding {
+      private final JSX.NamespacedName t;
+
+      public JLeftPadded<J.Identifier> getName() {
+        return t.name;
+      }
+
+      public NamespacedName withName(JLeftPadded<J.Identifier> name) {
+        return t.name == name ? t : new NamespacedName(t.id, t.prefix, t.markers, t.namespace, name);
+      }
+    }
+  }
 }

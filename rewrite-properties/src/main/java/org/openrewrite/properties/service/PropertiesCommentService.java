@@ -41,148 +41,148 @@ import static org.openrewrite.Tree.randomId;
 @Incubating(since = "8.86.0")
 public class PropertiesCommentService extends CommentService {
 
-    private static final Pattern NEWLINE = Pattern.compile("\\R");
+  private static final Pattern NEWLINE = Pattern.compile("\\R");
 
-    @Override
-    public List<String> getComments(Cursor cursor) {
-        Properties.File file = parentFile(cursor);
-        List<Properties.Content> content = file == null ? null : file.getContent();
-        if (content == null) {
-            return emptyList();
-        }
-        int idx = indexOf(content, cursor.getValue());
-        if (idx < 0) {
-            return emptyList();
-        }
-        List<String> texts = new ArrayList<>();
-        for (int i = runStart(content, idx); i < idx; i++) {
-            texts.add(((Properties.Comment) content.get(i)).getMessage());
-        }
-        return texts;
+  @Override
+  public List<String> getComments(Cursor cursor) {
+    Properties.File file = parentFile(cursor);
+    List<Properties.Content> content = file == null ? null : file.getContent();
+    if (content == null) {
+      return emptyList();
     }
-
-    @Override
-    public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement) {
-        // Properties comments are flat siblings of the file, so FIRST_CHILD behaves as BEFORE.
-        Properties.File file = parentFile(cursor);
-        if (file == null) {
-            return (Tree) cursor.getValue();
-        }
-        List<Properties.Content> content = file.getContent();
-        int idx = indexOf(content, cursor.getValue());
-        if (idx < 0) {
-            return file;
-        }
-        // Idempotency is scoped to the insertion point (Placement.BEFORE): skip only when the comment
-        // immediately preceding the element is already equivalent. Scanning the whole preceding run
-        // (as getComments does) would misfire here, because a neighbouring property that has been
-        // commented out is itself a Properties.Comment and so merges into the run, letting an
-        // equivalent comment belonging to an earlier property suppress this one.
-        if (idx > 0 && content.get(idx - 1) instanceof Properties.Comment &&
-                equivalent(((Properties.Comment) content.get(idx - 1)).getMessage(), text)) {
-            return file;
-        }
-        Properties.Content element = content.get(idx);
-        // The comment takes over the element's prefix, so it lands exactly where the element was.
-        String prefix = element.getPrefix();
-        Properties.Comment comment = new Properties.Comment(randomId(), prefix, Markers.EMPTY,
-                Properties.Comment.Delimiter.HASH_TAG, NEWLINE.matcher(text).replaceAll(" "));
-        String indent = prefix.substring(prefix.lastIndexOf('\n') + 1);
-        Properties.Content newElement = (Properties.Content) element.withPrefix(lineSeparator(file) + indent);
-        List<Properties.Content> newContent = new ArrayList<>(content);
-        newContent.set(idx, newElement);
-        newContent.add(idx, comment);
-        return file.withContent(newContent);
+    int idx = indexOf(content, cursor.getValue());
+    if (idx < 0) {
+      return emptyList();
     }
-
-    @Override
-    public Tree removeComment(Cursor cursor, String text) {
-        Properties.File file = parentFile(cursor);
-        if (file == null) {
-            return (Tree) cursor.getValue();
-        }
-        if (!hasComment(cursor, text)) {
-            return file;
-        }
-        List<Properties.Content> content = file.getContent();
-        int idx = indexOf(content, cursor.getValue());
-        int runStart = runStart(content, idx);
-        List<Properties.Content> newContent = new ArrayList<>();
-        for (int i = 0; i < content.size(); i++) {
-            Properties.Content c = content.get(i);
-            if (i >= runStart && i < idx && text.equals(((Properties.Comment) c).getMessage())) {
-                continue;
-            }
-            newContent.add(c);
-        }
-        return file.withContent(newContent);
+    List<String> texts = new ArrayList<>();
+    for (int i = runStart(content, idx); i < idx; i++) {
+      texts.add(((Properties.Comment) content.get(i)).getMessage());
     }
+    return texts;
+  }
 
-    @Override
-    public Tree replaceComment(Cursor cursor, String existingText, String newText) {
-        Properties.File file = parentFile(cursor);
-        if (file == null) {
-            return (Tree) cursor.getValue();
-        }
-        if (existingText.equals(newText) || !hasComment(cursor, existingText)) {
-            return file;
-        }
-        List<Properties.Content> content = file.getContent();
-        int idx = indexOf(content, cursor.getValue());
-        int runStart = runStart(content, idx);
-        List<Properties.Content> newContent = new ArrayList<>();
-        for (int i = 0; i < content.size(); i++) {
-            Properties.Content c = content.get(i);
-            if (i >= runStart && i < idx && existingText.equals(((Properties.Comment) c).getMessage())) {
-                newContent.add(((Properties.Comment) c).withMessage(newText));
-            } else {
-                newContent.add(c);
-            }
-        }
-        return file.withContent(newContent);
+  @Override
+  public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement) {
+    // Properties comments are flat siblings of the file, so FIRST_CHILD behaves as BEFORE.
+    Properties.File file = parentFile(cursor);
+    if (file == null) {
+      return (Tree) cursor.getValue();
     }
-
-    private static String lineSeparator(Properties.File file) {
-        if (file.getEof().indexOf('\r') >= 0) {
-            return "\r\n";
-        }
-        // The parser splits on '\n', so a comment line's trailing CR lands in its message rather than
-        // in the next element's prefix.
-        for (Properties.Content c : file.getContent()) {
-            if (c.getPrefix().indexOf('\r') >= 0 ||
-                    c instanceof Properties.Comment && ((Properties.Comment) c).getMessage().indexOf('\r') >= 0) {
-                return "\r\n";
-            }
-        }
-        return "\n";
+    List<Properties.Content> content = file.getContent();
+    int idx = indexOf(content, cursor.getValue());
+    if (idx < 0) {
+      return file;
     }
-
-    private static Properties.@Nullable File parentFile(Cursor cursor) {
-        Cursor parent = cursor.getParentTreeCursor();
-        return parent.getValue() instanceof Properties.File ? parent.getValue() : null;
+    // Idempotency is scoped to the insertion point (Placement.BEFORE): skip only when the comment
+    // immediately preceding the element is already equivalent. Scanning the whole preceding run
+    // (as getComments does) would misfire here, because a neighbouring property that has been
+    // commented out is itself a Properties.Comment and so merges into the run, letting an
+    // equivalent comment belonging to an earlier property suppress this one.
+    if (idx > 0 && content.get(idx - 1) instanceof Properties.Comment &&
+      equivalent(((Properties.Comment) content.get(idx - 1)).getMessage(), text)) {
+      return file;
     }
+    Properties.Content element = content.get(idx);
+    // The comment takes over the element's prefix, so it lands exactly where the element was.
+    String prefix = element.getPrefix();
+    Properties.Comment comment = new Properties.Comment(randomId(), prefix, Markers.EMPTY,
+      Properties.Comment.Delimiter.HASH_TAG, NEWLINE.matcher(text).replaceAll(" "));
+    String indent = prefix.substring(prefix.lastIndexOf('\n') + 1);
+    Properties.Content newElement = (Properties.Content) element.withPrefix(lineSeparator(file) + indent);
+    List<Properties.Content> newContent = new ArrayList<>(content);
+    newContent.set(idx, newElement);
+    newContent.add(idx, comment);
+    return file.withContent(newContent);
+  }
 
-    /**
-     * @return The index of {@code element} within {@code content} by reference identity, or -1.
-     */
-    private static int indexOf(List<Properties.Content> content, Object element) {
-        for (int i = 0; i < content.size(); i++) {
-            if (content.get(i) == element) {
-                return i;
-            }
-        }
-        return -1;
+  @Override
+  public Tree removeComment(Cursor cursor, String text) {
+    Properties.File file = parentFile(cursor);
+    if (file == null) {
+      return (Tree) cursor.getValue();
     }
+    if (!hasComment(cursor, text)) {
+      return file;
+    }
+    List<Properties.Content> content = file.getContent();
+    int idx = indexOf(content, cursor.getValue());
+    int runStart = runStart(content, idx);
+    List<Properties.Content> newContent = new ArrayList<>();
+    for (int i = 0; i < content.size(); i++) {
+      Properties.Content c = content.get(i);
+      if (i >= runStart && i < idx && text.equals(((Properties.Comment) c).getMessage())) {
+        continue;
+      }
+      newContent.add(c);
+    }
+    return file.withContent(newContent);
+  }
 
-    /**
-     * @return The index at which the contiguous run of {@link Properties.Comment} siblings immediately
-     * preceding {@code idx} begins (equal to {@code idx} when there are none).
-     */
-    private static int runStart(List<Properties.Content> content, int idx) {
-        int i = idx;
-        while (i - 1 >= 0 && content.get(i - 1) instanceof Properties.Comment) {
-            i--;
-        }
+  @Override
+  public Tree replaceComment(Cursor cursor, String existingText, String newText) {
+    Properties.File file = parentFile(cursor);
+    if (file == null) {
+      return (Tree) cursor.getValue();
+    }
+    if (existingText.equals(newText) || !hasComment(cursor, existingText)) {
+      return file;
+    }
+    List<Properties.Content> content = file.getContent();
+    int idx = indexOf(content, cursor.getValue());
+    int runStart = runStart(content, idx);
+    List<Properties.Content> newContent = new ArrayList<>();
+    for (int i = 0; i < content.size(); i++) {
+      Properties.Content c = content.get(i);
+      if (i >= runStart && i < idx && existingText.equals(((Properties.Comment) c).getMessage())) {
+        newContent.add(((Properties.Comment) c).withMessage(newText));
+      } else {
+        newContent.add(c);
+      }
+    }
+    return file.withContent(newContent);
+  }
+
+  private static String lineSeparator(Properties.File file) {
+    if (file.getEof().indexOf('\r') >= 0) {
+      return "\r\n";
+    }
+    // The parser splits on '\n', so a comment line's trailing CR lands in its message rather than
+    // in the next element's prefix.
+    for (Properties.Content c : file.getContent()) {
+      if (c.getPrefix().indexOf('\r') >= 0 ||
+        c instanceof Properties.Comment && ((Properties.Comment) c).getMessage().indexOf('\r') >= 0) {
+        return "\r\n";
+      }
+    }
+    return "\n";
+  }
+
+  private static Properties.@Nullable File parentFile(Cursor cursor) {
+    Cursor parent = cursor.getParentTreeCursor();
+    return parent.getValue() instanceof Properties.File ? parent.getValue() : null;
+  }
+
+  /**
+   * @return The index of {@code element} within {@code content} by reference identity, or -1.
+   */
+  private static int indexOf(List<Properties.Content> content, Object element) {
+    for (int i = 0; i < content.size(); i++) {
+      if (content.get(i) == element) {
         return i;
+      }
     }
+    return -1;
+  }
+
+  /**
+   * @return The index at which the contiguous run of {@link Properties.Comment} siblings immediately
+     * preceding {@code idx} begins (equal to {@code idx} when there are none).
+   */
+  private static int runStart(List<Properties.Content> content, int idx) {
+    int i = idx;
+    while (i - 1 >= 0 && content.get(i - 1) instanceof Properties.Comment) {
+      i--;
+    }
+    return i;
+  }
 }

@@ -32,54 +32,54 @@ import java.nio.file.Path;
  */
 public class IsBuildGradle<P> extends TreeVisitor<Tree, P> {
 
-    /**
-     * Only match the project's build script, not a `dependencies.gradle` or similar file applied with
-     * `apply from:`.
-     */
-    boolean exactMatch;
+  /**
+   * Only match the project's build script, not a `dependencies.gradle` or similar file applied with
+   * `apply from:`.
+   */
+  boolean exactMatch;
 
-    public IsBuildGradle() {
-        this(false);
-    }
+  public IsBuildGradle() {
+    this(false);
+  }
 
-    public IsBuildGradle(boolean exactMatch) {
-        this.exactMatch = exactMatch;
-    }
+  public IsBuildGradle(boolean exactMatch) {
+    this.exactMatch = exactMatch;
+  }
 
-    @Override
-    public @Nullable Tree preVisit(@NonNull Tree tree, P p) {
-        stopAfterPreVisit();
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile sourceFile = (JavaSourceFile) tree;
-            if (exactMatch) {
-                return isBuildFile(sourceFile) ? SearchResult.found(sourceFile) : tree;
-            }
-            if (matches(sourceFile.getSourcePath())) {
-                return SearchResult.found(sourceFile);
-            }
-        }
-        return tree;
+  @Override
+  public @Nullable Tree preVisit(@NonNull Tree tree, P p) {
+    stopAfterPreVisit();
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile sourceFile = (JavaSourceFile) tree;
+      if (exactMatch) {
+        return isBuildFile(sourceFile) ? SearchResult.found(sourceFile) : tree;
+      }
+      if (matches(sourceFile.getSourcePath())) {
+        return SearchResult.found(sourceFile);
+      }
     }
+    return tree;
+  }
 
-    /**
-     * Compared by suffix because {@link GradleProject#getBuildFilePath()} is relative to the project directory
-     * while source paths are relative to the repository root.
-     */
-    private static boolean isBuildFile(SourceFile sourceFile) {
-        String buildFilePath = sourceFile.getMarkers().findFirst(GradleProject.class)
-                .map(GradleProject::getBuildFilePath)
-                .orElse(null);
-        Path sourcePath = sourceFile.getSourcePath();
-        if (buildFilePath == null || buildFilePath.isEmpty()) {
-            return sourcePath.endsWith("build.gradle") || sourcePath.endsWith("build.gradle.kts");
-        }
-        return sourcePath.endsWith(buildFilePath);
+  /**
+   * Compared by suffix because {@link GradleProject#getBuildFilePath()} is relative to the project directory
+   * while source paths are relative to the repository root.
+   */
+  private static boolean isBuildFile(SourceFile sourceFile) {
+    String buildFilePath = sourceFile.getMarkers().findFirst(GradleProject.class)
+      .map(GradleProject::getBuildFilePath)
+      .orElse(null);
+    Path sourcePath = sourceFile.getSourcePath();
+    if (buildFilePath == null || buildFilePath.isEmpty()) {
+      return sourcePath.endsWith("build.gradle") || sourcePath.endsWith("build.gradle.kts");
     }
+    return sourcePath.endsWith(buildFilePath);
+  }
 
-    public static boolean matches(Path sourcePath) {
-        return (sourcePath.toString().endsWith(".gradle") ||
-                sourcePath.toString().endsWith(".gradle.kts")) &&
-               !(sourcePath.toString().endsWith("settings.gradle") ||
-                 sourcePath.toString().endsWith("settings.gradle.kts"));
-    }
+  public static boolean matches(Path sourcePath) {
+    return (sourcePath.toString().endsWith(".gradle") ||
+      sourcePath.toString().endsWith(".gradle.kts")) &&
+      !(sourcePath.toString().endsWith("settings.gradle") ||
+        sourcePath.toString().endsWith("settings.gradle.kts"));
+  }
 }

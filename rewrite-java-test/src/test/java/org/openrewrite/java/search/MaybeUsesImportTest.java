@@ -23,81 +23,81 @@ import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class MaybeUsesImportTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void usesType() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new MaybeUsesImport<>("java.util.Collections"))),
-          java(
-            """
-              import java.io.File;
-              import java.util.Collections;
-              import java.util.Collections.Inner;
-              import java.util.List;
-              import static java.util.*;
-              import static java.util.Collections.Inner.something;
-              import static java.util.Collections.singleton;
-              import static java.util.Collections.*;
-              import java.util.Map;
+  @DocumentExample
+  @Test
+  void usesType() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new MaybeUsesImport<>("java.util.Collections"))),
+      java(
+        """
+          import java.io.File;
+          import java.util.Collections;
+          import java.util.Collections.Inner;
+          import java.util.List;
+          import static java.util.*;
+          import static java.util.Collections.Inner.something;
+          import static java.util.Collections.singleton;
+          import static java.util.Collections.*;
+          import java.util.Map;
 
-              class Test {
-              }
-              """,
-            """
-              import java.io.File;
-              /*~~>*/import java.util.Collections;
-              /*~~>*/import java.util.Collections.Inner;
-              import java.util.List;
-              /*~~>*/import static java.util.*;
-              /*~~>*/import static java.util.Collections.Inner.something;
-              /*~~>*/import static java.util.Collections.singleton;
-              /*~~>*/import static java.util.Collections.*;
-              import java.util.Map;
+          class Test {
+          }
+          """,
+        """
+          import java.io.File;
+          /*~~>*/import java.util.Collections;
+          /*~~>*/import java.util.Collections.Inner;
+          import java.util.List;
+          /*~~>*/import static java.util.*;
+          /*~~>*/import static java.util.Collections.Inner.something;
+          /*~~>*/import static java.util.Collections.singleton;
+          /*~~>*/import static java.util.Collections.*;
+          import java.util.Map;
 
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    /**
-     * Type wildcards are greedy.
-     */
-    @Test
-    void usesTypeWildcard() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new MaybeUsesImport<>("java.util.*"))),
-          java(
-            """
-              import java.io.File;
-              import java.util.Collections;
-              import java.util.Collections.Inner;
-              import java.util.List;
-              import static java.util.*;
-              import static java.util.Collections.Inner.something;
-              import static java.util.Collections.singleton;
-              import static java.util.Collections.*;
-              import java.util.concurrent.ConcurrentHashMap;
+  /**
+   * Type wildcards are greedy.
+   */
+  @Test
+  void usesTypeWildcard() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new MaybeUsesImport<>("java.util.*"))),
+      java(
+        """
+          import java.io.File;
+          import java.util.Collections;
+          import java.util.Collections.Inner;
+          import java.util.List;
+          import static java.util.*;
+          import static java.util.Collections.Inner.something;
+          import static java.util.Collections.singleton;
+          import static java.util.Collections.*;
+          import java.util.concurrent.ConcurrentHashMap;
 
-              class Test {
-              }
-              """,
-            """
-              import java.io.File;
-              /*~~>*/import java.util.Collections;
-              /*~~>*/import java.util.Collections.Inner;
-              /*~~>*/import java.util.List;
-              /*~~>*/import static java.util.*;
-              /*~~>*/import static java.util.Collections.Inner.something;
-              /*~~>*/import static java.util.Collections.singleton;
-              /*~~>*/import static java.util.Collections.*;
-              /*~~>*/import java.util.concurrent.ConcurrentHashMap;
+          class Test {
+          }
+          """,
+        """
+          import java.io.File;
+          /*~~>*/import java.util.Collections;
+          /*~~>*/import java.util.Collections.Inner;
+          /*~~>*/import java.util.List;
+          /*~~>*/import static java.util.*;
+          /*~~>*/import static java.util.Collections.Inner.something;
+          /*~~>*/import static java.util.Collections.singleton;
+          /*~~>*/import static java.util.Collections.*;
+          /*~~>*/import java.util.concurrent.ConcurrentHashMap;
 
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          class Test {
+          }
+          """
+      )
+    );
+  }
 }

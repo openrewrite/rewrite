@@ -24,57 +24,57 @@ import static org.openrewrite.python.Assertions.python;
 
 class BinaryTest implements RewriteTest {
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "1+2",
-      "1+ 2",
-      "1 +2",
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "1+2",
+    "1+ 2",
+    "1 +2",
     })
-    void binaryOperatorSpacing(@Language("py") String expr) {
-        rewriteRun(python(expr));
-    }
+  void binaryOperatorSpacing(@Language("py") String expr) {
+    rewriteRun(python(expr));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"-", "+", "*", "/", "//", "**", "%", "@"})
-    void arithmeticOperator(String op) {
-        rewriteRun(python("1 %s 2".formatted(op)));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"-", "+", "*", "/", "//", "**", "%", "@"})
+  void arithmeticOperator(String op) {
+    rewriteRun(python("1 %s 2".formatted(op)));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"&", "|", "^", ">>", "<<"})
-    void bitwiseOperator(String op) {
-        rewriteRun(python("1 %s 2".formatted(op)));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"&", "|", "^", ">>", "<<"})
+  void bitwiseOperator(String op) {
+    rewriteRun(python("1 %s 2".formatted(op)));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"==", "!=", "<", ">", "<=", ">="})
-    void comparisonOperator(String op) {
-        rewriteRun(python("1 %s 2".formatted(op)));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"==", "!=", "<", ">", "<=", ">="})
+  void comparisonOperator(String op) {
+    rewriteRun(python("1 %s 2".formatted(op)));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"or", "and", "is", "is not", "in", "not in"})
-    void booleanOperator(String op) {
-        rewriteRun(python("x %s y".formatted(op)));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"or", "and", "is", "is not", "in", "not in"})
+  void booleanOperator(String op) {
+    rewriteRun(python("x %s y".formatted(op)));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "in", " in", "in ",
-      "not in", " not in", "not in ",
-      "==", " ==", "== "
-    })
-    void magicMethodOperatorSpacing(String op) {
-        rewriteRun(python("(x)%s(y)".formatted(op)));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "in", " in", "in ",
+    "not in", " not in", "not in ",
+    "==", " ==", "== "
+  })
+  void magicMethodOperatorSpacing(String op) {
+    rewriteRun(python("(x)%s(y)".formatted(op)));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "not in", "not  in", " not  in", "not  in ",
-      "is not", "is  not", " is  not", "is  not "
-    })
-    void operatorInternalSpacing(String op) {
-        rewriteRun(python("(x)%s(y)".formatted(op)));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "not in", "not  in", " not  in", "not  in ",
+    "is not", "is  not", " is  not", "is  not "
+  })
+  void operatorInternalSpacing(String op) {
+    rewriteRun(python("(x)%s(y)".formatted(op)));
+  }
 }

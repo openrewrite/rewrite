@@ -33,58 +33,58 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ParserTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8707")
-    @Test
-    void inferredLambdaParametersAfterLombokBuilderInvocationArePrintIdempotent() {
-        String source = """
-          import java.util.List;
-          import java.util.Map;
-          import java.util.stream.Collectors;
-          import java.util.stream.Stream;
-          import lombok.Builder;
+  @Issue("https://github.com/openrewrite/rewrite/issues/8707")
+  @Test
+  void inferredLambdaParametersAfterLombokBuilderInvocationArePrintIdempotent() {
+    String source = """
+      import java.util.List;
+      import java.util.Map;
+      import java.util.stream.Collectors;
+      import java.util.stream.Stream;
+      import lombok.Builder;
 
-          class RoundTrip {
-              void convert(Map<String, List<String>> first, Map<String, List<String>> second) {
-                  Map<String, List<String>> merged = Stream.concat(first.entrySet().stream(), second.entrySet().stream())
-                      .collect(Collectors.toMap(Map.Entry::getKey,
-                          entry -> ResultView.builder()
-                              .value(entry.getKey())
-                              .details(entry.getValue())
-                              .build(),
-                          (a, b) -> {
-                              a.addAll(b);
-                              return a;
-                          }));
-              }
+      class RoundTrip {
+          void convert(Map<String, List<String>> first, Map<String, List<String>> second) {
+              Map<String, List<String>> merged = Stream.concat(first.entrySet().stream(), second.entrySet().stream())
+                  .collect(Collectors.toMap(Map.Entry::getKey,
+                      entry -> ResultView.builder()
+                          .value(entry.getKey())
+                          .details(entry.getValue())
+                          .build(),
+                      (a, b) -> {
+                          a.addAll(b);
+                          return a;
+                      }));
           }
+      }
 
-          @Builder
-          class ResultView {
-              String value;
-              List<String> details;
-          }
-          """;
+      @Builder
+      class ResultView {
+          String value;
+          List<String> details;
+      }
+      """;
 
-        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.putMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, false);
-        SourceFile parsed = JavaParser.fromJavaVersion()
-          .classpath("lombok")
-          .build()
-          .parse(ctx, source)
-          .findFirst()
-          .get();
+    InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+    ctx.putMessage(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, false);
+    SourceFile parsed = JavaParser.fromJavaVersion()
+      .classpath("lombok")
+      .build()
+      .parse(ctx, source)
+      .findFirst()
+      .get();
 
-        assertThat(parsed.printAll()).isEqualTo(source);
-    }
+    assertThat(parsed.printAll()).isEqualTo(source);
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/pull/4914")
-    @Test
-    void parseString() throws Exception {
-        // path needs to be resolvable from `rewrite-java-8` etc.
-        Path targetFile = Paths.get("../rewrite-java-tck/src/main/java/org/openrewrite/java/tree/ParserTest.java");
-        @SuppressWarnings("SimplifyStreamApiCallChains") List<SourceFile> ignore = JavaParser.fromJavaVersion()
-          .build()
-          .parse(new String(Files.readAllBytes(targetFile)))
-          .collect(toList());
-    }
+  @Issue("https://github.com/openrewrite/rewrite/pull/4914")
+  @Test
+  void parseString() throws Exception {
+    // path needs to be resolvable from `rewrite-java-8` etc.
+    Path targetFile = Paths.get("../rewrite-java-tck/src/main/java/org/openrewrite/java/tree/ParserTest.java");
+    @SuppressWarnings("SimplifyStreamApiCallChains") List<SourceFile> ignore = JavaParser.fromJavaVersion()
+      .build()
+      .parse(new String(Files.readAllBytes(targetFile)))
+      .collect(toList());
+  }
 }

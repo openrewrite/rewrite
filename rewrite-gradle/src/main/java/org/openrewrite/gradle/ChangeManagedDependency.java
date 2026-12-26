@@ -47,133 +47,133 @@ import static java.util.Objects.requireNonNull;
 @RequiredArgsConstructor
 public class ChangeManagedDependency extends Recipe {
 
-    @EqualsAndHashCode.Exclude
-    transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
+  @EqualsAndHashCode.Exclude
+  transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
-    @Option(displayName = "Old groupId",
-            description = "The old groupId to replace. The groupId is the first part of a dependency coordinate 'com.google.guava:guava:VERSION'. Supports glob expressions.",
-            example = "org.openrewrite.recipe")
-    String oldGroupId;
+  @Option(displayName = "Old groupId",
+    description = "The old groupId to replace. The groupId is the first part of a dependency coordinate 'com.google.guava:guava:VERSION'. Supports glob expressions.",
+    example = "org.openrewrite.recipe")
+  String oldGroupId;
 
-    @Option(displayName = "Old artifactId",
-            description = "The old artifactId to replace. The artifactId is the second part of a dependency coordinate 'com.google.guava:guava:VERSION'. Supports glob expressions.",
-            example = "rewrite-testing-frameworks")
-    String oldArtifactId;
+  @Option(displayName = "Old artifactId",
+    description = "The old artifactId to replace. The artifactId is the second part of a dependency coordinate 'com.google.guava:guava:VERSION'. Supports glob expressions.",
+    example = "rewrite-testing-frameworks")
+  String oldArtifactId;
 
-    @Option(displayName = "New groupId",
-            description = "The new groupId to use. Defaults to the existing group id.",
-            example = "corp.internal.openrewrite.recipe",
-            required = false)
-    @Nullable
-    String newGroupId;
+  @Option(displayName = "New groupId",
+    description = "The new groupId to use. Defaults to the existing group id.",
+    example = "corp.internal.openrewrite.recipe",
+    required = false)
+  @Nullable
+  String newGroupId;
 
-    @Option(displayName = "New artifactId",
-            description = "The new artifactId to use. Defaults to the existing artifact id.",
-            example = "rewrite-testing-frameworks",
-            required = false)
-    @Nullable
-    String newArtifactId;
+  @Option(displayName = "New artifactId",
+    description = "The new artifactId to use. Defaults to the existing artifact id.",
+    example = "rewrite-testing-frameworks",
+    required = false)
+  @Nullable
+  String newArtifactId;
 
-    @Option(displayName = "New version",
-            description = "An exact version number or node-style semver selector used to select the version number. " +
-                    "You can also use `latest.release` for the latest available version and `latest.patch` if " +
-                    "the current version is a valid semantic version. For more details, you can look at the documentation " +
-                    "page of [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors).",
-            example = "29.X",
-            required = false)
-    @Nullable
-    String newVersion;
+  @Option(displayName = "New version",
+    description = "An exact version number or node-style semver selector used to select the version number. " +
+      "You can also use `latest.release` for the latest available version and `latest.patch` if " +
+      "the current version is a valid semantic version. For more details, you can look at the documentation " +
+      "page of [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors).",
+    example = "29.X",
+    required = false)
+  @Nullable
+  String newVersion;
 
-    @Option(displayName = "Version pattern",
-            description = "Allows version selection to be extended beyond the original Node Semver semantics. So for example," +
-                    "Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
-            example = "-jre",
-            required = false)
-    @Nullable
-    String versionPattern;
+  @Option(displayName = "Version pattern",
+    description = "Allows version selection to be extended beyond the original Node Semver semantics. So for example," +
+      "Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
+    example = "-jre",
+    required = false)
+  @Nullable
+  String versionPattern;
 
-    String displayName = "Change Gradle managed dependency";
+  String displayName = "Change Gradle managed dependency";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s`", oldGroupId, oldArtifactId);
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s`", oldGroupId, oldArtifactId);
+  }
+
+  String description = "Change a Gradle managed dependency coordinates. The `newGroupId` or `newArtifactId` **MUST** be different from before.\n" +
+    "For now, only Spring Dependency Management Plugin entries are supported and no other forms of managed dependencies (yet).";
+
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate();
+    if (newVersion != null) {
+      validated = validated.and(Semver.validate(newVersion, versionPattern));
     }
+    validated = validated.and(Validated.required("newGroupId", newGroupId).or(Validated.required("newArtifactId", newArtifactId)));
+    return validated.and(Validated.test(
+      "coordinates",
+      "newGroupId OR newArtifactId must be different from before",
+      this,
+      r -> {
+        boolean sameGroupId = StringUtils.isBlank(r.newGroupId) || Objects.equals(r.oldGroupId, r.newGroupId);
+        boolean sameArtifactId = StringUtils.isBlank(r.newArtifactId) || Objects.equals(r.oldArtifactId, r.newArtifactId);
+        return !(sameGroupId && sameArtifactId);
+      }
+    ));
+  }
 
-    String description = "Change a Gradle managed dependency coordinates. The `newGroupId` or `newArtifactId` **MUST** be different from before.\n" +
-                "For now, only Spring Dependency Management Plugin entries are supported and no other forms of managed dependencies (yet).";
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new FindGradleProject(FindGradleProject.SearchCriteria.Marker).getVisitor(), new JavaIsoVisitor<ExecutionContext>() {
 
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate();
-        if (newVersion != null) {
-            validated = validated.and(Semver.validate(newVersion, versionPattern));
+      private final DependencyMatcher depMatcher = requireNonNull(DependencyMatcher.build(oldGroupId + ":" + oldArtifactId).getValue());
+
+      @Override
+      public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+        return sourceFile instanceof G.CompilationUnit || sourceFile instanceof K.CompilationUnit;
+      }
+
+      @Override
+      public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+        J t = super.visit(tree, ctx);
+        if (t instanceof JavaSourceFile && t != tree) {
+          Optional<GradleProject> maybeGp = tree.getMarkers().findFirst(GradleProject.class);
+          if (maybeGp.isPresent()) {
+            GradleProject gp = SpringManagedVersions.update(updateGradleModel(maybeGp.get(), ctx), tree, t, ctx);
+            t = t.withMarkers(t.getMarkers().setByType(gp));
+          }
+          JavaSourceSet.markDirty(ctx, (SourceFile) t);
         }
-        validated = validated.and(Validated.required("newGroupId", newGroupId).or(Validated.required("newArtifactId", newArtifactId)));
-        return validated.and(Validated.test(
-                "coordinates",
-                "newGroupId OR newArtifactId must be different from before",
-                this,
-                r -> {
-                    boolean sameGroupId = StringUtils.isBlank(r.newGroupId) || Objects.equals(r.oldGroupId, r.newGroupId);
-                    boolean sameArtifactId = StringUtils.isBlank(r.newArtifactId) || Objects.equals(r.oldArtifactId, r.newArtifactId);
-                    return !(sameGroupId && sameArtifactId);
-                }
-        ));
-    }
+        return t;
+      }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new FindGradleProject(FindGradleProject.SearchCriteria.Marker).getVisitor(), new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
 
-            private final DependencyMatcher depMatcher = requireNonNull(DependencyMatcher.build(oldGroupId + ":" + oldArtifactId).getValue());
+        return new SpringDependencyManagementPluginEntry.Matcher().groupId(oldGroupId).artifactId(oldArtifactId)
+          .get(getCursor())
+          .map(dep -> dep.withGroupArtifactVersion(depMatcher, newGroupId, newArtifactId, newVersion, versionPattern, metadataFailures, ctx))
+          .map(Trait::getTree)
+          .orElse(m);
+      }
 
-            @Override
-            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-                return sourceFile instanceof G.CompilationUnit || sourceFile instanceof K.CompilationUnit;
+      private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {
+        return gp.mapConfigurations(
+          conf -> conf.mapDependencies(requested -> {
+            if (!depMatcher.matches(requested.getGroupId(), requested.getArtifactId())) {
+              return requested;
             }
-
-            @Override
-            public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                J t = super.visit(tree, ctx);
-                if (t instanceof JavaSourceFile && t != tree) {
-                    Optional<GradleProject> maybeGp = tree.getMarkers().findFirst(GradleProject.class);
-                    if (maybeGp.isPresent()) {
-                        GradleProject gp = SpringManagedVersions.update(updateGradleModel(maybeGp.get(), ctx), tree, t, ctx);
-                        t = t.withMarkers(t.getMarkers().setByType(gp));
-                    }
-                    JavaSourceSet.markDirty(ctx, (SourceFile) t);
-                }
-                return t;
+            GroupArtifactVersion gav = requested.getGav();
+            if (newGroupId != null) {
+              gav = gav.withGroupId(newGroupId);
             }
-
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-
-                return new SpringDependencyManagementPluginEntry.Matcher().groupId(oldGroupId).artifactId(oldArtifactId)
-                        .get(getCursor())
-                        .map(dep -> dep.withGroupArtifactVersion(depMatcher, newGroupId, newArtifactId, newVersion, versionPattern, metadataFailures, ctx))
-                        .map(Trait::getTree)
-                        .orElse(m);
+            if (newArtifactId != null) {
+              gav = gav.withArtifactId(newArtifactId);
             }
-
-            private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {
-                return gp.mapConfigurations(
-                        conf -> conf.mapDependencies(requested -> {
-                            if (!depMatcher.matches(requested.getGroupId(), requested.getArtifactId())) {
-                                return requested;
-                            }
-                            GroupArtifactVersion gav = requested.getGav();
-                            if (newGroupId != null) {
-                                gav = gav.withGroupId(newGroupId);
-                            }
-                            if (newArtifactId != null) {
-                                gav = gav.withArtifactId(newArtifactId);
-                            }
-                            return gav == requested.getGav() ? requested : requested.withGav(gav);
-                        }, gp.getMavenRepositories(), ctx),
-                        ctx);
-            }
-        });
-    }
+            return gav == requested.getGav() ? requested : requested.withGav(gav);
+          }, gp.getMavenRepositories(), ctx),
+          ctx);
+      }
+    });
+  }
 }

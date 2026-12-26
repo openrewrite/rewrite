@@ -35,154 +35,154 @@ import java.util.List;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeDependencyExtension extends Recipe {
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
-            example = "com.fasterxml.jackson*")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
+    example = "com.fasterxml.jackson*")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
-            example = "jackson-module*")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
+    example = "jackson-module*")
+  String artifactId;
 
-    @Option(displayName = "New extension",
-            description = "An artifact extension.",
-            example = "jar")
-    String newExtension;
+  @Option(displayName = "New extension",
+    description = "An artifact extension.",
+    example = "jar")
+  String newExtension;
 
-    @Option(displayName = "Dependency configuration",
-            description = "The dependency configuration to search for dependencies in.",
-            example = "api",
-            required = false)
-    @Nullable
-    String configuration;
+  @Option(displayName = "Dependency configuration",
+    description = "The dependency configuration to search for dependencies in.",
+    example = "api",
+    required = false)
+  @Nullable
+  String configuration;
 
-    String displayName = "Change a Gradle dependency extension";
+  String displayName = "Change a Gradle dependency extension";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s` to `%s`", groupId, artifactId, newExtension);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s` to `%s`", groupId, artifactId, newExtension);
+  }
 
-    String description = "Changes extension of an existing dependency declared in `build.gradle` files.";
+  String description = "Changes extension of an existing dependency declared in `build.gradle` files.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(DependencyMatcher.build(groupId + ":" + artifactId));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(DependencyMatcher.build(groupId + ":" + artifactId));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new GroovyIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new IsBuildGradle<>(), new GroovyIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
 
-                GradleDependency.Matcher gradleDependencyMatcher = new GradleDependency.Matcher()
-                        .configuration(configuration)
-                        .groupId(groupId)
-                        .artifactId(artifactId);
+        GradleDependency.Matcher gradleDependencyMatcher = new GradleDependency.Matcher()
+          .configuration(configuration)
+          .groupId(groupId)
+          .artifactId(artifactId);
 
-                if (!gradleDependencyMatcher.get(getCursor()).isPresent()) {
-                    return m;
-                }
+        if (!gradleDependencyMatcher.get(getCursor()).isPresent()) {
+          return m;
+        }
 
-                List<Expression> depArgs = m.getArguments();
-                if (depArgs.get(0) instanceof J.Literal) {
-                    String gav = (String) ((J.Literal) depArgs.get(0)).getValue();
-                    if (gav != null) {
-                        Dependency dependency = DependencyNotation.parse(gav);
-                        if (dependency != null && !newExtension.equals(dependency.getType())) {
-                            Dependency newDependency = dependency.withType(newExtension);
-                            m = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> ChangeStringLiteral.withStringValue((J.Literal) arg, DependencyNotation.toStringNotation(newDependency))));
-                        }
-                    }
-                } else if (depArgs.get(0) instanceof G.MapEntry) {
-                    G.MapEntry extensionEntry = null;
-                    String groupId = null;
-                    String artifactId = null;
-                    String extension = null;
-
-                    for (Expression e : depArgs) {
-                        if (!(e instanceof G.MapEntry)) {
-                            continue;
-                        }
-                        G.MapEntry arg = (G.MapEntry) e;
-                        if (!(arg.getKey() instanceof J.Literal) || !(arg.getValue() instanceof J.Literal)) {
-                            continue;
-                        }
-                        J.Literal key = (J.Literal) arg.getKey();
-                        J.Literal value = (J.Literal) arg.getValue();
-                        if (!(key.getValue() instanceof String) || !(value.getValue() instanceof String)) {
-                            continue;
-                        }
-                        String keyValue = (String) key.getValue();
-                        String valueValue = (String) value.getValue();
-                        if ("group".equals(keyValue)) {
-                            groupId = valueValue;
-                        } else if ("name".equals(keyValue)) {
-                            artifactId = valueValue;
-                        } else if ("ext".equals(keyValue) && !newExtension.equals(valueValue)) {
-                            extensionEntry = arg;
-                            extension = valueValue;
-                        }
-                    }
-                    if (groupId == null || artifactId == null || extension == null) {
-                        return m;
-                    }
-                    G.MapEntry finalExtension = extensionEntry;
-                    m = m.withArguments(ListUtils.map(m.getArguments(), arg -> {
-                        if (arg == finalExtension) {
-                            return finalExtension.withValue(ChangeStringLiteral.withStringValue(
-                                    (J.Literal) finalExtension.getValue(), newExtension));
-                        }
-                        return arg;
-                    }));
-                } else if (depArgs.get(0) instanceof G.MapLiteral) {
-                    G.MapLiteral map = (G.MapLiteral) depArgs.get(0);
-                    G.MapEntry extensionEntry = null;
-                    String groupId = null;
-                    String artifactId = null;
-                    String extension = null;
-
-                    for (G.MapEntry arg : map.getElements()) {
-                        if (!(arg.getKey() instanceof J.Literal) || !(arg.getValue() instanceof J.Literal)) {
-                            continue;
-                        }
-                        J.Literal key = (J.Literal) arg.getKey();
-                        J.Literal value = (J.Literal) arg.getValue();
-                        if (!(key.getValue() instanceof String) || !(value.getValue() instanceof String)) {
-                            continue;
-                        }
-                        String keyValue = (String) key.getValue();
-                        String valueValue = (String) value.getValue();
-                        if ("group".equals(keyValue)) {
-                            groupId = valueValue;
-                        } else if ("name".equals(keyValue)) {
-                            artifactId = valueValue;
-                        } else if ("ext".equals(keyValue) && !newExtension.equals(valueValue)) {
-                            extensionEntry = arg;
-                            extension = valueValue;
-                        }
-                    }
-                    if (groupId == null || artifactId == null || extension == null) {
-                        return m;
-                    }
-                    G.MapEntry finalExtension = extensionEntry;
-                    m = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> {
-                        G.MapLiteral mapLiteral = (G.MapLiteral) arg;
-                        return mapLiteral.withElements(ListUtils.map(mapLiteral.getElements(), e -> {
-                            if (e == finalExtension) {
-                                return finalExtension.withValue(ChangeStringLiteral.withStringValue(
-                                        (J.Literal) finalExtension.getValue(), newExtension));
-                            }
-                            return e;
-                        }));
-                    }));
-                }
-
-                return m;
+        List<Expression> depArgs = m.getArguments();
+        if (depArgs.get(0) instanceof J.Literal) {
+          String gav = (String) ((J.Literal) depArgs.get(0)).getValue();
+          if (gav != null) {
+            Dependency dependency = DependencyNotation.parse(gav);
+            if (dependency != null && !newExtension.equals(dependency.getType())) {
+              Dependency newDependency = dependency.withType(newExtension);
+              m = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> ChangeStringLiteral.withStringValue((J.Literal) arg, DependencyNotation.toStringNotation(newDependency))));
             }
-        });
-    }
+          }
+        } else if (depArgs.get(0) instanceof G.MapEntry) {
+          G.MapEntry extensionEntry = null;
+          String groupId = null;
+          String artifactId = null;
+          String extension = null;
+
+          for (Expression e : depArgs) {
+            if (!(e instanceof G.MapEntry)) {
+              continue;
+            }
+            G.MapEntry arg = (G.MapEntry) e;
+            if (!(arg.getKey() instanceof J.Literal) || !(arg.getValue() instanceof J.Literal)) {
+              continue;
+            }
+            J.Literal key = (J.Literal) arg.getKey();
+            J.Literal value = (J.Literal) arg.getValue();
+            if (!(key.getValue() instanceof String) || !(value.getValue() instanceof String)) {
+              continue;
+            }
+            String keyValue = (String) key.getValue();
+            String valueValue = (String) value.getValue();
+            if ("group".equals(keyValue)) {
+              groupId = valueValue;
+            } else if ("name".equals(keyValue)) {
+              artifactId = valueValue;
+            } else if ("ext".equals(keyValue) && !newExtension.equals(valueValue)) {
+              extensionEntry = arg;
+              extension = valueValue;
+            }
+          }
+          if (groupId == null || artifactId == null || extension == null) {
+            return m;
+          }
+          G.MapEntry finalExtension = extensionEntry;
+          m = m.withArguments(ListUtils.map(m.getArguments(), arg -> {
+            if (arg == finalExtension) {
+              return finalExtension.withValue(ChangeStringLiteral.withStringValue(
+                (J.Literal) finalExtension.getValue(), newExtension));
+            }
+            return arg;
+          }));
+        } else if (depArgs.get(0) instanceof G.MapLiteral) {
+          G.MapLiteral map = (G.MapLiteral) depArgs.get(0);
+          G.MapEntry extensionEntry = null;
+          String groupId = null;
+          String artifactId = null;
+          String extension = null;
+
+          for (G.MapEntry arg : map.getElements()) {
+            if (!(arg.getKey() instanceof J.Literal) || !(arg.getValue() instanceof J.Literal)) {
+              continue;
+            }
+            J.Literal key = (J.Literal) arg.getKey();
+            J.Literal value = (J.Literal) arg.getValue();
+            if (!(key.getValue() instanceof String) || !(value.getValue() instanceof String)) {
+              continue;
+            }
+            String keyValue = (String) key.getValue();
+            String valueValue = (String) value.getValue();
+            if ("group".equals(keyValue)) {
+              groupId = valueValue;
+            } else if ("name".equals(keyValue)) {
+              artifactId = valueValue;
+            } else if ("ext".equals(keyValue) && !newExtension.equals(valueValue)) {
+              extensionEntry = arg;
+              extension = valueValue;
+            }
+          }
+          if (groupId == null || artifactId == null || extension == null) {
+            return m;
+          }
+          G.MapEntry finalExtension = extensionEntry;
+          m = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> {
+            G.MapLiteral mapLiteral = (G.MapLiteral) arg;
+            return mapLiteral.withElements(ListUtils.map(mapLiteral.getElements(), e -> {
+              if (e == finalExtension) {
+                return finalExtension.withValue(ChangeStringLiteral.withStringValue(
+                  (J.Literal) finalExtension.getValue(), newExtension));
+              }
+              return e;
+            }));
+          }));
+        }
+
+        return m;
+      }
+    });
+  }
 }

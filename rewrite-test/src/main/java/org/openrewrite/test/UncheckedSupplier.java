@@ -21,14 +21,14 @@ import java.util.function.Supplier;
 
 @LoathingOfOthers("Checked Exceptions")
 public interface UncheckedSupplier<T> extends Supplier<T> {
-    @Override
-    default T get() {
-        try {
-            return getThrows();
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+  @Override
+  default T get() {
+    try {
+      return getThrows();
+    } catch (Exception e) {
+      throw new RuntimeException(e);
     }
+  }
 
-    T getThrows() throws Exception;
+  T getThrows() throws Exception;
 }

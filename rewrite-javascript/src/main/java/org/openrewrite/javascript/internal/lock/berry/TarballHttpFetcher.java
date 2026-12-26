@@ -23,16 +23,16 @@ import org.openrewrite.javascript.internal.lock.CannotKnow;
  */
 final class TarballHttpFetcher implements Fetcher {
 
-    @Override
-    public boolean supports(Locator locator, FetchOptions opts) {
-        return TarballHttpResolver.isTgzUrl(locator.reference, opts.getProject().configuration.getRelease());
-    }
+  @Override
+  public boolean supports(Locator locator, FetchOptions opts) {
+    return TarballHttpResolver.isTgzUrl(locator.reference, opts.getProject().configuration.getRelease());
+  }
 
-    @Override
-    public @Nullable String fetch(Locator locator, FetchOptions opts) {
-        return Cache.fetchPackageFromCache(locator, () -> {
-            throw new CannotKnow("the checksum of the remote tarball " + StructUtils.stringifyLocator(locator) +
-                                 " (the lockfile records none)");
-        }, opts.getProject());
-    }
+  @Override
+  public @Nullable String fetch(Locator locator, FetchOptions opts) {
+    return Cache.fetchPackageFromCache(locator, () -> {
+      throw new CannotKnow("the checksum of the remote tarball " + StructUtils.stringifyLocator(locator) +
+        " (the lockfile records none)");
+    }, opts.getProject());
+  }
 }

@@ -31,7 +31,7 @@ import java.util.UUID;
 @Value
 @With
 public class FunctionKeyword implements Marker {
-    UUID id;
-    Space prefix;
-    String keyword;
+  UUID id;
+  Space prefix;
+  String keyword;
 }

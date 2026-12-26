@@ -25,142 +25,142 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 @SuppressWarnings("unused")
 class FunctionTypeTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/326")
-    @Test
-    void functionWithFunctionTypeParameter() {
-        rewriteRun(
-          kotlin(
-            """
-              class GradleSpigotDependencyLoaderTestBuilder(
-                  var init: TestInitializer.() -> Unit = {}
-              )
-
-              class TestInitializer(
-                  val resourcesDir: String
-              )
-
-              fun runTest() {
-                  val builder = GradleSpigotDependencyLoaderTestBuilder()
-                  builder.init(TestInitializer("null"))
-              }
-              """
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/326")
+  @Test
+  void functionWithFunctionTypeParameter() {
+    rewriteRun(
+      kotlin(
+        """
+          class GradleSpigotDependencyLoaderTestBuilder(
+              var init: TestInitializer.() -> Unit = {}
           )
-        );
-    }
 
-    @Test
-    void nested() {
-        rewriteRun(
-          kotlin(
-            """
-              val f: ((Int) -> Boolean) -> Boolean = { true }
-              """
+          class TestInitializer(
+              val resourcesDir: String
           )
-        );
-    }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/310")
-    @Test
-    void generic() {
-        rewriteRun(
-          kotlin(
-            """
-              val f: Function<() -> Boolean> = { { true } }
-              """
-          )
-        );
-    }
+          fun runTest() {
+              val builder = GradleSpigotDependencyLoaderTestBuilder()
+              builder.init(TestInitializer("null"))
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void namedParameter() {
-        rewriteRun(
-          kotlin(
-            """
-              val f: (  p   :    Any ) -> Boolean = { true }
-              """
-          )
-        );
-    }
+  @Test
+  void nested() {
+    rewriteRun(
+      kotlin(
+        """
+          val f: ((Int) -> Boolean) -> Boolean = { true }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/275")
-    @Test
-    void parenthesizedNullableType() {
-        rewriteRun(
-          kotlin(
-            """
-              val v: (  (   Int )  -> Any) /*c1*/  ? = null
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/310")
+  @Test
+  void generic() {
+    rewriteRun(
+      kotlin(
+        """
+          val f: Function<() -> Boolean> = { { true } }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/365")
-    @Test
-    void parenthesizedNullableTypeWithTrailingComment() {
-        rewriteRun(
-          kotlin(
-            """
-              val v: (  (   Int )  -> Any /*C*/)  ? = null
-              """
-          )
-        );
-    }
+  @Test
+  void namedParameter() {
+    rewriteRun(
+      kotlin(
+        """
+          val f: (  p   :    Any ) -> Boolean = { true }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/292")
-    @Test
-    void functionTypeParentheses() {
-        rewriteRun(
-          kotlin(
-            """
-              fun readMetadata(lookup: ((Class<Metadata>) -> Metadata?/*22*/)): Metadata {
-                  return null!!
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/275")
+  @Test
+  void parenthesizedNullableType() {
+    rewriteRun(
+      kotlin(
+        """
+          val v: (  (   Int )  -> Any) /*c1*/  ? = null
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/445")
-    @Test
-    void functionTypeWithModifiers() {
-        rewriteRun(
-          kotlin(
-            """
-              fun foo() :   suspend    ( param : Int )  -> Unit = { }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/365")
+  @Test
+  void parenthesizedNullableTypeWithTrailingComment() {
+    rewriteRun(
+      kotlin(
+        """
+          val v: (  (   Int )  -> Any /*C*/)  ? = null
+          """
+      )
+    );
+  }
 
-    @ExpectedToFail
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/553")
-    @Test
-    void trailingAnnotation() {
-        rewriteRun(
-          kotlin(
-            """
-              @Target(AnnotationTarget.TYPE)
-              @Retention(AnnotationRetention.SOURCE)
-              annotation class Anno
-              abstract class  Test   :    suspend @Anno (  )   ->    String
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/292")
+  @Test
+  void functionTypeParentheses() {
+    rewriteRun(
+      kotlin(
+        """
+          fun readMetadata(lookup: ((Class<Metadata>) -> Metadata?/*22*/)): Metadata {
+              return null!!
+          }
+          """
+      )
+    );
+  }
 
-    @ExpectedToFail
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/571")
-    @Test
-    void suspendBeforeParenthesized() {
-        rewriteRun(
-          kotlin(
-            """
-              class SomeReceiver
-              suspend inline fun SomeReceiver  .   method(
-                crossinline body  : suspend  (    SomeReceiver .  () -> Unit    )
-              ) {}
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/445")
+  @Test
+  void functionTypeWithModifiers() {
+    rewriteRun(
+      kotlin(
+        """
+          fun foo() :   suspend    ( param : Int )  -> Unit = { }
+          """
+      )
+    );
+  }
+
+  @ExpectedToFail
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/553")
+  @Test
+  void trailingAnnotation() {
+    rewriteRun(
+      kotlin(
+        """
+          @Target(AnnotationTarget.TYPE)
+          @Retention(AnnotationRetention.SOURCE)
+          annotation class Anno
+          abstract class  Test   :    suspend @Anno (  )   ->    String
+          """
+      )
+    );
+  }
+
+  @ExpectedToFail
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/571")
+  @Test
+  void suspendBeforeParenthesized() {
+    rewriteRun(
+      kotlin(
+        """
+          class SomeReceiver
+          suspend inline fun SomeReceiver  .   method(
+            crossinline body  : suspend  (    SomeReceiver .  () -> Unit    )
+          ) {}
+          """
+      )
+    );
+  }
 }

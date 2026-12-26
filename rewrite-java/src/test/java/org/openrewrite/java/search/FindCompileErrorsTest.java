@@ -27,36 +27,36 @@ import static org.openrewrite.test.TypeValidation.all;
 
 class FindCompileErrorsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipes(new FindCompileErrors());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipes(new FindCompileErrors());
+  }
 
-    @DocumentExample
-    @Test
-    void javaVisitorHandlesErroneousNodes() {
-        rewriteRun(
-          spec -> spec.dataTable(CompileErrors.Row.class,
-            rows -> assertThat(rows).singleElement().satisfies(row -> {
-                assertThat(row.getSourceFile()).isEqualTo("A.java");
-                assertThat(row.getCode()).isEqualTo("\n        owner");
-            })).typeValidationOptions(all().erroneous(false)),
-          java(
-            """
-              class A {
-                  void test() {
-                      owner
-                  }
+  @DocumentExample
+  @Test
+  void javaVisitorHandlesErroneousNodes() {
+    rewriteRun(
+      spec -> spec.dataTable(CompileErrors.Row.class,
+        rows -> assertThat(rows).singleElement().satisfies(row -> {
+          assertThat(row.getSourceFile()).isEqualTo("A.java");
+          assertThat(row.getCode()).isEqualTo("\n        owner");
+        })).typeValidationOptions(all().erroneous(false)),
+      java(
+        """
+          class A {
+              void test() {
+                  owner
               }
-              """,
-            """
-              class A {
-                  void test() {
-                      /*~~>*/owner
-                  }
+          }
+          """,
+        """
+          class A {
+              void test() {
+                  /*~~>*/owner
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

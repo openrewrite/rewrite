@@ -36,45 +36,45 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 class RubyPrinterTest implements RewriteTest {
 
-    @Test
-    void fencedMarkersCloseAroundEveryTree() {
-        rewriteRun(
-          ruby(
-            """
-              x = begin
-                1
-              end
-              if x
-                x
-              end
-              while x do
-                x -= 1
-              end
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(unclosedFences(cu)).isEmpty())
-          )
-        );
-    }
+  @Test
+  void fencedMarkersCloseAroundEveryTree() {
+    rewriteRun(
+      ruby(
+        """
+          x = begin
+            1
+          end
+          if x
+            x
+          end
+          while x do
+            x -= 1
+          end
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(unclosedFences(cu)).isEmpty())
+      )
+    );
+  }
 
-    private static Set<String> unclosedFences(SourceFile cu) {
-        Map<String, String> trees = new HashMap<>();
-        SourceFile marked = (SourceFile) new RubyVisitor<Integer>() {
-            @Override
-            public J postVisit(J tree, Integer p) {
-                SearchResult found = new SearchResult(randomId(), null);
-                trees.put("{{" + found.getId() + "}}", tree.getClass().getSimpleName());
-                return tree.withMarkers(tree.getMarkers().add(found));
-            }
-        }.visitNonNull(cu, 0);
-        Map<String, Integer> fences = new HashMap<>();
-        Matcher fence = Pattern.compile("\\{\\{[0-9a-f-]{36}}}")
-          .matcher(marked.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.FENCED)));
-        while (fence.find()) {
-            fences.merge(fence.group(), 1, Integer::sum);
-        }
-        return fences.entrySet().stream()
-          .filter(e -> e.getValue() != 2)
-          .map(e -> trees.get(e.getKey()))
-          .collect(toSet());
+  private static Set<String> unclosedFences(SourceFile cu) {
+    Map<String, String> trees = new HashMap<>();
+    SourceFile marked = (SourceFile) new RubyVisitor<Integer>() {
+      @Override
+      public J postVisit(J tree, Integer p) {
+        SearchResult found = new SearchResult(randomId(), null);
+        trees.put("{{" + found.getId() + "}}", tree.getClass().getSimpleName());
+        return tree.withMarkers(tree.getMarkers().add(found));
+      }
+    }.visitNonNull(cu, 0);
+    Map<String, Integer> fences = new HashMap<>();
+    Matcher fence = Pattern.compile("\\{\\{[0-9a-f-]{36}}}")
+      .matcher(marked.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.FENCED)));
+    while (fence.find()) {
+      fences.merge(fence.group(), 1, Integer::sum);
     }
+    return fences.entrySet().stream()
+      .filter(e -> e.getValue() != 2)
+      .map(e -> trees.get(e.getKey()))
+      .collect(toSet());
+  }
 }

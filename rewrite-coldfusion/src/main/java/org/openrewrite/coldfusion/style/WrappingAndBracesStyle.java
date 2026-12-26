@@ -28,58 +28,58 @@ import org.openrewrite.style.StyleHelper;
 @With
 public class WrappingAndBracesStyle implements Style {
 
+  /**
+   * Whether a block written on one line, as {@code if (x) { return; }}, stays on it.
+   */
+  Boolean keepSimpleBlocksInOneLine;
+
+  Braces braces;
+  KeywordsAfterBlock keywordsAfterBlock;
+
+  /**
+   * Whether a <code>{</code> starts a line of its own rather than ending the line before it.
+   */
+  @Value
+  @With
+  public static class Braces {
     /**
-     * Whether a block written on one line, as {@code if (x) { return; }}, stays on it.
+     * The body of a component.
      */
-    Boolean keepSimpleBlocksInOneLine;
-
-    Braces braces;
-    KeywordsAfterBlock keywordsAfterBlock;
-
-    /**
-     * Whether a <code>{</code> starts a line of its own rather than ending the line before it.
-     */
-    @Value
-    @With
-    public static class Braces {
-        /**
-         * The body of a component.
-         */
-        Boolean componentOnNewLine;
-
-        /**
-         * The body of a function.
-         */
-        Boolean functionOnNewLine;
-
-        /**
-         * The body of {@code if}, {@code else}, a loop, {@code switch}, {@code try}, {@code catch}, {@code finally}
-         * and a tag written as a statement, as {@code lock}.
-         */
-        Boolean statementOnNewLine;
-    }
+    Boolean componentOnNewLine;
 
     /**
-     * Whether a keyword that follows a block's <code>}</code> starts a line of its own.
+     * The body of a function.
      */
-    @Value
-    @With
-    public static class KeywordsAfterBlock {
-        Boolean elseOnNewLine;
+    Boolean functionOnNewLine;
 
-        /**
-         * {@code catch} and {@code finally}.
-         */
-        Boolean catchOnNewLine;
+    /**
+     * The body of {@code if}, {@code else}, a loop, {@code switch}, {@code try}, {@code catch}, {@code finally}
+     * and a tag written as a statement, as {@code lock}.
+     */
+    Boolean statementOnNewLine;
+  }
 
-        /**
-         * The {@code while} of {@code do {} while (x)}.
-         */
-        Boolean whileOnNewLine;
-    }
+  /**
+   * Whether a keyword that follows a block's <code>}</code> starts a line of its own.
+   */
+  @Value
+  @With
+  public static class KeywordsAfterBlock {
+    Boolean elseOnNewLine;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(CFFormat.wrappingAndBraces(), this);
-    }
+    /**
+     * {@code catch} and {@code finally}.
+     */
+    Boolean catchOnNewLine;
+
+    /**
+     * The {@code while} of {@code do {} while (x)}.
+     */
+    Boolean whileOnNewLine;
+  }
+
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(CFFormat.wrappingAndBraces(), this);
+  }
 }

@@ -23,69 +23,69 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class DelegationTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/145")
-    @Test
-    void delegationByMap() {
-        rewriteRun(
-          kotlin(
-            """
-              class Foo (map : Map<String , Any?>) {
-                  val bar : String by map
-                  val baz : Int by map
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/145")
+  @Test
+  void delegationByMap() {
+    rewriteRun(
+      kotlin(
+        """
+          class Foo (map : Map<String , Any?>) {
+              val bar : String by map
+              val baz : Int by map
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/269")
+  @Test
+  void delegationToProperty() {
+    rewriteRun(
+      kotlin(
+        """
+          var topLevelInt: Int = 0
+          class ClassWithDelegate(val anotherClassInt: Int)
+
+          class MyClass(var memberInt: Int, val anotherClassInstance: ClassWithDelegate) {
+              var delegatedToMember: Int by this::memberInt
+              var delegatedToTopLevel: Int by ::topLevelInt
+
+              val delegatedToAnotherClass: Int by anotherClassInstance::anotherClassInt
+          }
+          var MyClass.extDelegated: Int by ::topLevelInt
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/269")
+  @Test
+  void classWithDelegation() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test(base: Collection<Any>) :  Collection< Any >   by    base
+          """
+      )
+    );
+  }
+
+  @Test
+  void delegationByObservable() {
+    rewriteRun(
+      kotlin(
+        """
+          import kotlin.properties.Delegates
+
+          class User {
+              var name: String by Delegates.observable("<no name>") {
+                  prop, old, new ->
+                  println("$old -> $new")
               }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/269")
-    @Test
-    void delegationToProperty() {
-        rewriteRun(
-          kotlin(
-            """
-              var topLevelInt: Int = 0
-              class ClassWithDelegate(val anotherClassInt: Int)
-
-              class MyClass(var memberInt: Int, val anotherClassInstance: ClassWithDelegate) {
-                  var delegatedToMember: Int by this::memberInt
-                  var delegatedToTopLevel: Int by ::topLevelInt
-
-                  val delegatedToAnotherClass: Int by anotherClassInstance::anotherClassInt
-              }
-              var MyClass.extDelegated: Int by ::topLevelInt
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/269")
-    @Test
-    void classWithDelegation() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test(base: Collection<Any>) :  Collection< Any >   by    base
-              """
-          )
-        );
-    }
-
-    @Test
-    void delegationByObservable() {
-        rewriteRun(
-          kotlin(
-            """
-              import kotlin.properties.Delegates
-
-              class User {
-                  var name: String by Delegates.observable("<no name>") {
-                      prop, old, new ->
-                      println("$old -> $new")
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

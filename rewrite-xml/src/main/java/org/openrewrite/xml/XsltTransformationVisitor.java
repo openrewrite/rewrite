@@ -35,51 +35,51 @@ import java.io.IOException;
 @Incubating(since = "8.30.0")
 public class XsltTransformationVisitor extends XmlVisitor<ExecutionContext> {
 
-    private final String xslt;
+  private final String xslt;
 
-    @Override
-    public Xml visitDocument(Xml.Document document, ExecutionContext executionContext) {
-        Xml.Document d = (Xml.Document) super.visitDocument(document, executionContext);
-        return transform(d, xslt);
+  @Override
+  public Xml visitDocument(Xml.Document document, ExecutionContext executionContext) {
+    Xml.Document d = (Xml.Document) super.visitDocument(document, executionContext);
+    return transform(d, xslt);
+  }
+
+  private static Xml.Document transform(Xml.Document document, String xslt) {
+    try {
+      Source xsltSource = new StreamSource(new ByteArrayInputStream(xslt.getBytes()));
+      Transformer transformer = TransformerFactory.newInstance().newTransformer(xsltSource);
+
+      String originalDocument = document.printAll();
+      Source text = new StreamSource(new ByteArrayInputStream(originalDocument.getBytes()));
+      try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
+        transformer.transform(text, new StreamResult(os));
+        Xml.Document transformed = document.withRoot(Xml.Tag.build(os.toString().replace("\r", "")));
+        return transformed.printAll().equals(originalDocument) ? document : transformed;
+      }
+    } catch (IOException | TransformerException e) {
+      throw new RuntimeException("XSLT transformation exception: " + e.getMessage(), e);
     }
+  }
 
-    private static Xml.Document transform(Xml.Document document, String xslt) {
-        try {
-            Source xsltSource = new StreamSource(new ByteArrayInputStream(xslt.getBytes()));
-            Transformer transformer = TransformerFactory.newInstance().newTransformer(xsltSource);
+  /**
+   * Transform XML content using XSLT transformation. There are no formatting guarantees with this transformation.
+   *
+   * @param xmlContent XML content to transform
+   * @param xslt       XSLT transformation
+   * @return Transformed XML content
+   */
+  @SuppressWarnings("unused")
+  public static Xml.Tag transformTag(@Language("xml") String xmlContent, @Language("xslt") String xslt) {
+    try {
+      Source xsltSource = new StreamSource(new ByteArrayInputStream(xslt.getBytes()));
+      Transformer transformer = TransformerFactory.newInstance().newTransformer(xsltSource);
 
-            String originalDocument = document.printAll();
-            Source text = new StreamSource(new ByteArrayInputStream(originalDocument.getBytes()));
-            try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
-                transformer.transform(text, new StreamResult(os));
-                Xml.Document transformed = document.withRoot(Xml.Tag.build(os.toString().replace("\r", "")));
-                return transformed.printAll().equals(originalDocument) ? document : transformed;
-            }
-        } catch (IOException | TransformerException e) {
-            throw new RuntimeException("XSLT transformation exception: " + e.getMessage(), e);
-        }
+      Source text = new StreamSource(new ByteArrayInputStream(xmlContent.getBytes()));
+      try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+        transformer.transform(text, new StreamResult(baos));
+        return Xml.Tag.build(baos.toString());
+      }
+    } catch (IOException | TransformerException e) {
+      throw new RuntimeException("XSLT transformation exception: " + e.getMessage(), e);
     }
-
-    /**
-     * Transform XML content using XSLT transformation. There are no formatting guarantees with this transformation.
-     *
-     * @param xmlContent XML content to transform
-     * @param xslt       XSLT transformation
-     * @return Transformed XML content
-     */
-    @SuppressWarnings("unused")
-    public static Xml.Tag transformTag(@Language("xml") String xmlContent, @Language("xslt") String xslt) {
-        try {
-            Source xsltSource = new StreamSource(new ByteArrayInputStream(xslt.getBytes()));
-            Transformer transformer = TransformerFactory.newInstance().newTransformer(xsltSource);
-
-            Source text = new StreamSource(new ByteArrayInputStream(xmlContent.getBytes()));
-            try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-                transformer.transform(text, new StreamResult(baos));
-                return Xml.Tag.build(baos.toString());
-            }
-        } catch (IOException | TransformerException e) {
-            throw new RuntimeException("XSLT transformation exception: " + e.getMessage(), e);
-        }
-    }
+  }
 }

@@ -36,86 +36,86 @@ import static java.util.Collections.emptyList;
 @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
 @Getter
 public class MavenMetadata {
-    public static final MavenMetadata EMPTY = new MavenMetadata(new MavenMetadata.Versioning(emptyList(), emptyList(), null, null, null, null));
+  public static final MavenMetadata EMPTY = new MavenMetadata(new MavenMetadata.Versioning(emptyList(), emptyList(), null, null, null, null));
 
-    Versioning versioning;
+  Versioning versioning;
 
-    public MavenMetadata(Versioning versioning) {
-        this.versioning = versioning;
+  public MavenMetadata(Versioning versioning) {
+    this.versioning = versioning;
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Getter
+  public static class Versioning {
+
+    List<String> versions;
+
+    @Nullable
+    List<SnapshotVersion> snapshotVersions;
+
+    @Nullable
+    Snapshot snapshot;
+
+    @Nullable
+    ZonedDateTime lastUpdated;
+
+    @Nullable
+    String release;
+
+    @Nullable
+    String latest;
+
+    @JsonCreator
+    public Versioning(
+      @JacksonXmlElementWrapper(localName = "versions") List<String> versions,
+      @JacksonXmlElementWrapper(localName = "snapshotVersions") @Nullable List<SnapshotVersion> snapshotVersions,
+      @Nullable Snapshot snapshot,
+      @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyyMMddHHmmss", timezone = "UTC") @Nullable ZonedDateTime lastUpdated,
+      @Nullable String latest,
+      @Nullable String release) {
+      this.versions = versions;
+      this.snapshotVersions = snapshotVersions;
+      this.snapshot = snapshot;
+      this.lastUpdated = lastUpdated;
+      this.latest = latest;
+      this.release = release;
     }
+  }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Getter
-    public static class Versioning {
-
-        List<String> versions;
-
-        @Nullable
-        List<SnapshotVersion> snapshotVersions;
-
-        @Nullable
-        Snapshot snapshot;
-
-        @Nullable
-        ZonedDateTime lastUpdated;
-
-        @Nullable
-        String release;
-
-        @Nullable
-        String latest;
-
-        @JsonCreator
-        public Versioning(
-                @JacksonXmlElementWrapper(localName = "versions") List<String> versions,
-                @JacksonXmlElementWrapper(localName = "snapshotVersions") @Nullable List<SnapshotVersion> snapshotVersions,
-                @Nullable Snapshot snapshot,
-                @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyyMMddHHmmss", timezone = "UTC") @Nullable ZonedDateTime lastUpdated,
-                @Nullable String latest,
-                @Nullable String release) {
-            this.versions = versions;
-            this.snapshotVersions = snapshotVersions;
-            this.snapshot = snapshot;
-            this.lastUpdated = lastUpdated;
-            this.latest = latest;
-            this.release = release;
-        }
+  public static MavenMetadata parse(InputStream document) {
+    try {
+      return MavenXmlMapper.readMapper().readValue(document, MavenMetadata.class);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    public static MavenMetadata parse(InputStream document) {
-        try {
-            return MavenXmlMapper.readMapper().readValue(document, MavenMetadata.class);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  public static @Nullable MavenMetadata parse(byte[] document) throws IOException {
+    MavenMetadata metadata = MavenXmlMapper.readMapper().readValue(document, MavenMetadata.class);
+    if (metadata != null && metadata.getVersioning() != null && metadata.getVersioning().getVersions() == null) {
+      return new MavenMetadata(new Versioning(
+        emptyList(),
+        metadata.getVersioning().getSnapshotVersions(),
+        metadata.getVersioning().getSnapshot(),
+        metadata.getVersioning().getLastUpdated(),
+        metadata.getVersioning().getRelease(),
+        metadata.getVersioning().getLatest()));
     }
+    return metadata;
+  }
 
-    public static @Nullable MavenMetadata parse(byte[] document) throws IOException {
-        MavenMetadata metadata = MavenXmlMapper.readMapper().readValue(document, MavenMetadata.class);
-        if (metadata != null && metadata.getVersioning() != null && metadata.getVersioning().getVersions() == null) {
-            return new MavenMetadata(new Versioning(
-                    emptyList(),
-                    metadata.getVersioning().getSnapshotVersions(),
-                    metadata.getVersioning().getSnapshot(),
-                    metadata.getVersioning().getLastUpdated(),
-                    metadata.getVersioning().getRelease(),
-                    metadata.getVersioning().getLatest()));
-        }
-        return metadata;
-    }
+  @Value
+  public static class Snapshot {
+    String timestamp;
+    String buildNumber;
+  }
 
-    @Value
-    public static class Snapshot {
-        String timestamp;
-        String buildNumber;
-    }
-
-    @Value
-    public static class SnapshotVersion {
-        String extension;
-        String value;
-        String updated;
-        @Nullable
-        String classifier;
-    }
+  @Value
+  public static class SnapshotVersion {
+    String extension;
+    String value;
+    String updated;
+    @Nullable
+    String classifier;
+  }
 }

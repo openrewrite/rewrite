@@ -29,33 +29,33 @@ import static java.util.Collections.nCopies;
 
 @State(Scope.Benchmark)
 public class JavaFiles {
-    List<Path> sourceFiles;
+  List<Path> sourceFiles;
 
-    @Setup(Level.Trial)
-    public void setup() throws URISyntaxException, IOException {
-        Path dir = Files.createTempDirectory("java-files-benchmark");
+  @Setup(Level.Trial)
+  public void setup() throws URISyntaxException, IOException {
+    Path dir = Files.createTempDirectory("java-files-benchmark");
 
-        Path test = dir.resolve("test");
-        if(!test.toFile().mkdirs()) {
-            throw new RuntimeException("Unable to create directory");
-        }
-
-        sourceFiles = new ArrayList<>(100);
-        // to add some "meat to the bones"
-        String whitespace = String.join("", nCopies(1_000, " "));
-        for (int i = 0; i < 100; i++) {
-            Path path = test.resolve("Test" + i + ".java");
-            Files.writeString(path, "package test; class Test%d {%s}".formatted(i, whitespace));
-            sourceFiles.add(path);
-        }
+    Path test = dir.resolve("test");
+    if (!test.toFile().mkdirs()) {
+      throw new RuntimeException("Unable to create directory");
     }
 
-    @TearDown(Level.Trial)
-    public void tearDown(Blackhole hole) {
-        hole.consume(sourceFiles.size());
+    sourceFiles = new ArrayList<>(100);
+    // to add some "meat to the bones"
+    String whitespace = String.join("", nCopies(1_000, " "));
+    for (int i = 0; i < 100; i++) {
+      Path path = test.resolve("Test" + i + ".java");
+      Files.writeString(path, "package test; class Test%d {%s}".formatted(i, whitespace));
+      sourceFiles.add(path);
     }
+  }
 
-    public List<Path> getSourceFiles() {
-        return sourceFiles;
-    }
+  @TearDown(Level.Trial)
+  public void tearDown(Blackhole hole) {
+    hole.consume(sourceFiles.size());
+  }
+
+  public List<Path> getSourceFiles() {
+    return sourceFiles;
+  }
 }

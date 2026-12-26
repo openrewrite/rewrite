@@ -22,128 +22,128 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class AssignmentTest implements RewriteTest {
 
-    @Test
-    void simpleAssignment() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              var x = 1
-              x = 5
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void simpleAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 1
+            x = 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void compoundAssignmentAdd() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              var x = 1
-              x += 1
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void compoundAssignmentAdd() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 1
+            x += 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void compoundAssignmentSubtract() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              var x = 10
-              x -= 5
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void compoundAssignmentSubtract() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 10
+            x -= 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void compoundAssignmentMultiply() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              var x = 2
-              x *= 3
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void compoundAssignmentMultiply() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 2
+            x *= 3
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void compoundAssignmentDivide() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              var x = 10
-              x /= 2
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void compoundAssignmentDivide() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 10
+            x /= 2
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldAssignment() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              obj.field = 42
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void fieldAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            obj.field = 42
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void arrayAssignment() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              arr(0) = 10
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void arrayAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            arr(0) = 10
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tupleDestructuringDeclaration() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              var (a, b) = (1, 2)
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void tupleDestructuringDeclaration() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var (a, b) = (1, 2)
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tupleReassignment() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              var a = 1
-              var b = 2
-              a = 3
-              b = 4
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void tupleReassignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var a = 1
+            var b = 2
+            a = 3
+            b = 4
+          }
+          """
+      )
+    );
+  }
 }

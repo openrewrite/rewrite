@@ -42,41 +42,41 @@ import static java.util.Collections.emptySet;
 @Getter
 @EqualsAndHashCode(callSuper = true)
 public class Autodetect extends NamedStyles implements RpcCodec<Autodetect> {
-    private static final String NAME = "org.openrewrite.javascript.Autodetect";
-    private static final String DISPLAY_NAME = "Auto-detected";
-    private static final String DESCRIPTION = "Automatically detect styles from a repository's existing code.";
+  private static final String NAME = "org.openrewrite.javascript.Autodetect";
+  private static final String DISPLAY_NAME = "Auto-detected";
+  private static final String DESCRIPTION = "Automatically detect styles from a repository's existing code.";
 
-    @JsonCreator
-    public Autodetect(UUID id, Collection<Style> styles) {
-        super(id, NAME, DISPLAY_NAME, DESCRIPTION, emptySet(), styles);
-    }
+  @JsonCreator
+  public Autodetect(UUID id, Collection<Style> styles) {
+    super(id, NAME, DISPLAY_NAME, DESCRIPTION, emptySet(), styles);
+  }
 
-    @Override
-    public Autodetect withId(UUID id) {
-        return id == getId() ? this : new Autodetect(id, getStyles());
-    }
+  @Override
+  public Autodetect withId(UUID id) {
+    return id == getId() ? this : new Autodetect(id, getStyles());
+  }
 
-    @Override
-    public Autodetect withStyles(Collection<Style> styles) {
-        return styles == getStyles() ? this : new Autodetect(getId(), styles);
-    }
+  @Override
+  public Autodetect withStyles(Collection<Style> styles) {
+    return styles == getStyles() ? this : new Autodetect(getId(), styles);
+  }
 
-    private static List<Style> stylesAsList(Autodetect a) {
-        Collection<Style> styles = a.getStyles();
-        //noinspection ConstantValue
-        return styles == null ? emptyList() : new ArrayList<>(styles);
-    }
+  private static List<Style> stylesAsList(Autodetect a) {
+    Collection<Style> styles = a.getStyles();
+    //noinspection ConstantValue
+    return styles == null ? emptyList() : new ArrayList<>(styles);
+  }
 
-    @Override
-    public void rpcSend(Autodetect after, RpcSendQueue q) {
-        q.getAndSend(after, NamedStyles::getId);
-        q.getAndSendList(after, Autodetect::stylesAsList, s -> s.getClass().getName(), null);
-    }
+  @Override
+  public void rpcSend(Autodetect after, RpcSendQueue q) {
+    q.getAndSend(after, NamedStyles::getId);
+    q.getAndSendList(after, Autodetect::stylesAsList, s -> s.getClass().getName(), null);
+  }
 
-    @Override
-    public Autodetect rpcReceive(Autodetect before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withStyles(q.receiveList(stylesAsList(before), null));
-    }
+  @Override
+  public Autodetect rpcReceive(Autodetect before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withStyles(q.receiveList(stylesAsList(before), null));
+  }
 }

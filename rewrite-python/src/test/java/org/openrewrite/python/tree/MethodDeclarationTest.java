@@ -26,107 +26,107 @@ import static org.openrewrite.python.Assertions.python;
 
 class MethodDeclarationTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "",
-      "a",
-      "a, b",
-      "a, b, c=1",
-      "a, b, *args",
-      "a, b, *args, **kwargs",
-      "a, b, *args, **kwargs",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "",
+    "a",
+    "a, b",
+    "a, b, c=1",
+    "a, b, *args",
+    "a, b, *args, **kwargs",
+    "a, b, *args, **kwargs",
     })
-    void functionDefinition(@Language("py") String args) {
-        rewriteRun(
-          python(
-            """
-              def foo(%s):
-                  pass
-              """.formatted(args)
-          )
-        );
-    }
+  void functionDefinition(@Language("py") String args) {
+    rewriteRun(
+      python(
+        """
+          def foo(%s):
+              pass
+          """.formatted(args)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @Python3Only
-    @ValueSource(strings = {
-      "a, b, *, c=1"
-    })
-    void functionDefinitionKeywordOnly(@Language("py") String args) {
-        rewriteRun(
-          python(
-            """
-              def foo(%s):
-                  pass
-              """.formatted(args)
-          )
-        );
-    }
+  @ParameterizedTest
+  @Python3Only
+  @ValueSource(strings = {
+    "a, b, *, c=1"
+  })
+  void functionDefinitionKeywordOnly(@Language("py") String args) {
+    rewriteRun(
+      python(
+        """
+          def foo(%s):
+              pass
+          """.formatted(args)
+      )
+    );
+  }
 
-    @Test
-    void methodDefinition() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo():
-                      pass
-              """
-          )
-        );
-    }
-
-    @Test
-    void methodDefinitionWithDocstring() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo():
-                      \"""sa docstring comment\"""
-                      pass
-              """
-          )
-        );
-    }
-
-
-    @Test
-    void decorator() {
-        rewriteRun(
-          python(
-            """
-              @something
+  @Test
+  void methodDefinition() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
               def foo():
                   pass
-              """
-          )
-        );
-    }
+          """
+      )
+    );
+  }
 
-    @Test
-    void decoratorWithParams() {
-        rewriteRun(
-          python(
-            """
-              @something(1, 2, 3)
+  @Test
+  void methodDefinitionWithDocstring() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
               def foo():
+                  \"""sa docstring comment\"""
                   pass
-              """
-          )
-        );
-    }
+          """
+      )
+    );
+  }
 
-    @Python3Only
-    @Test
-    void typedParams() {
-        rewriteRun(
-          python(
-            """
-              def foo(a: int = 0, b: str = ''):
-                  pass
-              """
-          )
-        );
-    }
+
+  @Test
+  void decorator() {
+    rewriteRun(
+      python(
+        """
+          @something
+          def foo():
+              pass
+          """
+      )
+    );
+  }
+
+  @Test
+  void decoratorWithParams() {
+    rewriteRun(
+      python(
+        """
+          @something(1, 2, 3)
+          def foo():
+              pass
+          """
+      )
+    );
+  }
+
+  @Python3Only
+  @Test
+  void typedParams() {
+    rewriteRun(
+      python(
+        """
+          def foo(a: int = 0, b: str = ''):
+              pass
+          """
+      )
+    );
+  }
 }

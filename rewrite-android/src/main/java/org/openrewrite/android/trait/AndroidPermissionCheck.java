@@ -41,73 +41,73 @@ import java.util.List;
 @Incubating(since = "8.65.0")
 @Value
 public class AndroidPermissionCheck implements Trait<J.MethodInvocation> {
-    Cursor cursor;
+  Cursor cursor;
 
-    /**
-     * The permission string expression (typically a {@code Manifest.permission.*}
-     * constant or a string literal). For the static {@code ContextCompat} form, this
-     * is the second argument; for the instance form, the first.
-     */
-    public Expression getPermissionExpression() {
-        J.MethodInvocation mi = getTree();
-        List<Expression> args = mi.getArguments();
-        return args.size() == 2 ? args.get(1) : args.get(0);
+  /**
+   * The permission string expression (typically a {@code Manifest.permission.*}
+   * constant or a string literal). For the static {@code ContextCompat} form, this
+   * is the second argument; for the instance form, the first.
+   */
+  public Expression getPermissionExpression() {
+    J.MethodInvocation mi = getTree();
+    List<Expression> args = mi.getArguments();
+    return args.size() == 2 ? args.get(1) : args.get(0);
+  }
+
+  public static class Matcher extends SimpleTraitMatcher<AndroidPermissionCheck> {
+    private static final String CONTEXT_COMPAT_FQN = "androidx.core.content.ContextCompat";
+    private static final String SUPPORT_CONTEXT_COMPAT_FQN = "android.support.v4.content.ContextCompat";
+
+    @Override
+    public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<AndroidPermissionCheck, P> visitor) {
+      return new JavaVisitor<P>() {
+        @Override
+        public J visitMethodInvocation(J.MethodInvocation method, P p) {
+          AndroidPermissionCheck check = test(getCursor());
+          return check != null ?
+            (J) visitor.visit(check, p) :
+            super.visitMethodInvocation(method, p);
+        }
+      };
     }
 
-    public static class Matcher extends SimpleTraitMatcher<AndroidPermissionCheck> {
-        private static final String CONTEXT_COMPAT_FQN = "androidx.core.content.ContextCompat";
-        private static final String SUPPORT_CONTEXT_COMPAT_FQN = "android.support.v4.content.ContextCompat";
-
-        @Override
-        public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<AndroidPermissionCheck, P> visitor) {
-            return new JavaVisitor<P>() {
-                @Override
-                public J visitMethodInvocation(J.MethodInvocation method, P p) {
-                    AndroidPermissionCheck check = test(getCursor());
-                    return check != null ?
-                            (J) visitor.visit(check, p) :
-                            super.visitMethodInvocation(method, p);
-                }
-            };
-        }
-
-        @Override
-        protected @Nullable AndroidPermissionCheck test(Cursor cursor) {
-            Object value = cursor.getValue();
-            if (!(value instanceof J.MethodInvocation)) {
-                return null;
-            }
-            J.MethodInvocation mi = (J.MethodInvocation) value;
-            if (!"checkSelfPermission".equals(mi.getSimpleName())) {
-                return null;
-            }
-            List<Expression> args = mi.getArguments();
-            if (args.isEmpty() || args.get(0) instanceof J.Empty) {
-                return null;
-            }
-            // Instance-style: receiver is a Context-ish expression, single permission arg.
-            if (args.size() == 1) {
-                return new AndroidPermissionCheck(cursor);
-            }
-            // Static-style: ContextCompat.checkSelfPermission(context, permission).
-            if (args.size() == 2 && isContextCompatReceiver(mi.getSelect())) {
-                return new AndroidPermissionCheck(cursor);
-            }
-            return null;
-        }
-
-        private static boolean isContextCompatReceiver(@Nullable Expression select) {
-            if (select instanceof J.Identifier) {
-                String name = ((J.Identifier) select).getSimpleName();
-                return "ContextCompat".equals(name);
-            }
-            if (select instanceof J.FieldAccess) {
-                J.FieldAccess fa = (J.FieldAccess) select;
-                return "ContextCompat".equals(fa.getName().getSimpleName()) &&
-                        (fa.isFullyQualifiedClassReference(CONTEXT_COMPAT_FQN) ||
-                                fa.isFullyQualifiedClassReference(SUPPORT_CONTEXT_COMPAT_FQN));
-            }
-            return false;
-        }
+    @Override
+    protected @Nullable AndroidPermissionCheck test(Cursor cursor) {
+      Object value = cursor.getValue();
+      if (!(value instanceof J.MethodInvocation)) {
+        return null;
+      }
+      J.MethodInvocation mi = (J.MethodInvocation) value;
+      if (!"checkSelfPermission".equals(mi.getSimpleName())) {
+        return null;
+      }
+      List<Expression> args = mi.getArguments();
+      if (args.isEmpty() || args.get(0) instanceof J.Empty) {
+        return null;
+      }
+      // Instance-style: receiver is a Context-ish expression, single permission arg.
+      if (args.size() == 1) {
+        return new AndroidPermissionCheck(cursor);
+      }
+      // Static-style: ContextCompat.checkSelfPermission(context, permission).
+      if (args.size() == 2 && isContextCompatReceiver(mi.getSelect())) {
+        return new AndroidPermissionCheck(cursor);
+      }
+      return null;
     }
+
+    private static boolean isContextCompatReceiver(@Nullable Expression select) {
+      if (select instanceof J.Identifier) {
+        String name = ((J.Identifier) select).getSimpleName();
+        return "ContextCompat".equals(name);
+      }
+      if (select instanceof J.FieldAccess) {
+        J.FieldAccess fa = (J.FieldAccess) select;
+        return "ContextCompat".equals(fa.getName().getSimpleName()) &&
+          (fa.isFullyQualifiedClassReference(CONTEXT_COMPAT_FQN) ||
+            fa.isFullyQualifiedClassReference(SUPPORT_CONTEXT_COMPAT_FQN));
+      }
+      return false;
+    }
+  }
 }

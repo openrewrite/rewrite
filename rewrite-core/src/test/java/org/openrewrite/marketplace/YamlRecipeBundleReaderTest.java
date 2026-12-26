@@ -29,99 +29,99 @@ import static java.util.Collections.emptySet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class YamlRecipeBundleReaderTest {
-    private static final String YAML = """
+  private static final String YAML = """
+    type: specs.openrewrite.org/v1beta/recipe
+    name: com.example.text.FindAndReplace
+    displayName: Find and replace
+    description: Finds and replaces.
+    recipeList:
+      - org.openrewrite.text.Find:
+          find: hello
+    """;
+
+  private static RecipeMarketplace read(List<CategoryDescriptor> categoryOverride) {
+    return read(YAML, categoryOverride);
+  }
+
+  private static RecipeMarketplace read(String yaml, List<CategoryDescriptor> categoryOverride) {
+    RecipeBundle bundle = new RecipeBundle("yaml", "/recipes/example.yml", null, null, null);
+    return new YamlRecipeBundleReader(bundle,
+      new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)),
+      URI.create("file:///recipes/example.yml"),
+      new Properties(), new RecipeMarketplace(), emptyList(), categoryOverride).read();
+  }
+
+  private static String recipeNamed(String name) {
+    return """
       type: specs.openrewrite.org/v1beta/recipe
-      name: com.example.text.FindAndReplace
+      name: %s
       displayName: Find and replace
       description: Finds and replaces.
       recipeList:
         - org.openrewrite.text.Find:
             find: hello
-      """;
+      """.formatted(name);
+  }
 
-    private static RecipeMarketplace read(List<CategoryDescriptor> categoryOverride) {
-        return read(YAML, categoryOverride);
+  private static CategoryDescriptor category(String name) {
+    return new CategoryDescriptor(name, "", "", emptySet(), false, 0, false);
+  }
+
+  private static List<String> pathTo(RecipeMarketplace marketplace, String recipeName) {
+    return pathTo(marketplace.getRoot(), recipeName, emptyList());
+  }
+
+  private static List<String> pathTo(RecipeMarketplace.Category category, String recipeName, List<String> soFar) {
+    for (RecipeListing listing : category.getRecipes()) {
+      if (listing.getName().equals(recipeName)) {
+        return soFar;
+      }
     }
-
-    private static RecipeMarketplace read(String yaml, List<CategoryDescriptor> categoryOverride) {
-        RecipeBundle bundle = new RecipeBundle("yaml", "/recipes/example.yml", null, null, null);
-        return new YamlRecipeBundleReader(bundle,
-                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)),
-                URI.create("file:///recipes/example.yml"),
-                new Properties(), new RecipeMarketplace(), emptyList(), categoryOverride).read();
+    for (RecipeMarketplace.Category child : category.getCategories()) {
+      List<String> deeper = new java.util.ArrayList<>(soFar);
+      deeper.add(child.getDisplayName());
+      List<String> found = pathTo(child, recipeName, deeper);
+      if (found != null) {
+        return found;
+      }
     }
+    return null;
+  }
 
-    private static String recipeNamed(String name) {
-        return """
-          type: specs.openrewrite.org/v1beta/recipe
-          name: %s
-          displayName: Find and replace
-          description: Finds and replaces.
-          recipeList:
-            - org.openrewrite.text.Find:
-                find: hello
-          """.formatted(name);
-    }
+  @Test
+  void withoutAnOverrideTheCategoryIsInferredFromTheRecipeName() {
+    RecipeMarketplace marketplace = read(emptyList());
 
-    private static CategoryDescriptor category(String name) {
-        return new CategoryDescriptor(name, "", "", emptySet(), false, 0, false);
-    }
+    assertThat(marketplace.findRecipe("com.example.text.FindAndReplace")).isNotNull();
+    assertThat(pathTo(marketplace, "com.example.text.FindAndReplace"))
+      .as("the path comes from the recipe's own package, not from the caller")
+      .isNotEmpty();
+  }
 
-    private static List<String> pathTo(RecipeMarketplace marketplace, String recipeName) {
-        return pathTo(marketplace.getRoot(), recipeName, emptyList());
-    }
+  @Test
+  void twoSegmentReverseDnsPrefixesAreOmittedFromTheInferredPath() {
+    RecipeMarketplace marketplace = read(recipeNamed("uk.co.acme.recipes.FindAndReplace"), emptyList());
 
-    private static List<String> pathTo(RecipeMarketplace.Category category, String recipeName, List<String> soFar) {
-        for (RecipeListing listing : category.getRecipes()) {
-            if (listing.getName().equals(recipeName)) {
-                return soFar;
-            }
-        }
-        for (RecipeMarketplace.Category child : category.getCategories()) {
-            List<String> deeper = new java.util.ArrayList<>(soFar);
-            deeper.add(child.getDisplayName());
-            List<String> found = pathTo(child, recipeName, deeper);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
-    }
+    assertThat(pathTo(marketplace, "uk.co.acme.recipes.FindAndReplace"))
+      .as("both \"uk\" and \"uk.co\" are category roots, so the path starts at the publisher")
+      .containsExactly("Acme", "Recipes");
+  }
 
-    @Test
-    void withoutAnOverrideTheCategoryIsInferredFromTheRecipeName() {
-        RecipeMarketplace marketplace = read(emptyList());
+  @Test
+  void singleSegmentReverseDnsPrefixesAreOmittedFromTheInferredPath() {
+    RecipeMarketplace marketplace = read(recipeNamed("de.example.recipes.SomeRecipe"), emptyList());
 
-        assertThat(marketplace.findRecipe("com.example.text.FindAndReplace")).isNotNull();
-        assertThat(pathTo(marketplace, "com.example.text.FindAndReplace"))
-                .as("the path comes from the recipe's own package, not from the caller")
-                .isNotEmpty();
-    }
+    assertThat(pathTo(marketplace, "de.example.recipes.SomeRecipe"))
+      .as("\"de\" is a category root, so it is not rendered as a top level category")
+      .containsExactly("Example", "Recipes");
+  }
 
-    @Test
-    void twoSegmentReverseDnsPrefixesAreOmittedFromTheInferredPath() {
-        RecipeMarketplace marketplace = read(recipeNamed("uk.co.acme.recipes.FindAndReplace"), emptyList());
+  @Test
+  void anOverrideReplacesTheInferredCategoryPath() {
+    RecipeMarketplace marketplace = read(List.of(category("Custom"), category("Nested")));
 
-        assertThat(pathTo(marketplace, "uk.co.acme.recipes.FindAndReplace"))
-                .as("both \"uk\" and \"uk.co\" are category roots, so the path starts at the publisher")
-                .containsExactly("Acme", "Recipes");
-    }
-
-    @Test
-    void singleSegmentReverseDnsPrefixesAreOmittedFromTheInferredPath() {
-        RecipeMarketplace marketplace = read(recipeNamed("de.example.recipes.SomeRecipe"), emptyList());
-
-        assertThat(pathTo(marketplace, "de.example.recipes.SomeRecipe"))
-                .as("\"de\" is a category root, so it is not rendered as a top level category")
-                .containsExactly("Example", "Recipes");
-    }
-
-    @Test
-    void anOverrideReplacesTheInferredCategoryPath() {
-        RecipeMarketplace marketplace = read(List.of(category("Custom"), category("Nested")));
-
-        assertThat(pathTo(marketplace, "com.example.text.FindAndReplace"))
-                .as("the override is a path, shallowest to deepest, and supersedes the inferred one")
-                .containsExactly("Custom", "Nested");
-    }
+    assertThat(pathTo(marketplace, "com.example.text.FindAndReplace"))
+      .as("the override is a path, shallowest to deepest, and supersedes the inferred one")
+      .containsExactly("Custom", "Nested");
+  }
 }

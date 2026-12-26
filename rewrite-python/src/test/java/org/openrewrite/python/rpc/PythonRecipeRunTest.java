@@ -25,31 +25,31 @@ import static org.openrewrite.python.Assertions.python;
 
 class PythonRecipeRunTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.validateRecipeSerialization(false);
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.validateRecipeSerialization(false);
+  }
 
-    /**
-     * When a run ends, the JVM asks the Python process for the execution context, which is the one
-     * object it fetches from there that is no tree.
-     */
-    @Test
-    void recipeOfThePythonProcessRunToCompletion() {
-        Recipe removePass = PythonRewriteRpc.getOrStart().prepareRecipe("org.openrewrite.python.RemovePass", emptyMap());
-        rewriteRun(
-          spec -> spec.recipe(removePass),
-          python(
-            """
-              def foo():
-                  pass
-                  x = 1
-              """,
-            """
-              def foo():
-                  x = 1
-              """
-          )
-        );
-    }
+  /**
+   * When a run ends, the JVM asks the Python process for the execution context, which is the one
+   * object it fetches from there that is no tree.
+   */
+  @Test
+  void recipeOfThePythonProcessRunToCompletion() {
+    Recipe removePass = PythonRewriteRpc.getOrStart().prepareRecipe("org.openrewrite.python.RemovePass", emptyMap());
+    rewriteRun(
+      spec -> spec.recipe(removePass),
+      python(
+        """
+          def foo():
+              pass
+              x = 1
+          """,
+        """
+          def foo():
+              x = 1
+          """
+      )
+    );
+  }
 }

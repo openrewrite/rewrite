@@ -29,38 +29,38 @@ import org.openrewrite.xml.tree.Xml;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class EffectiveManagedDependencies extends Recipe {
-    transient ManagedDependencyGraph dependencyGraph = new ManagedDependencyGraph(this);
+  transient ManagedDependencyGraph dependencyGraph = new ManagedDependencyGraph(this);
 
-    String displayName = "Effective managed dependencies";
+  String displayName = "Effective managed dependencies";
 
-    String description = "Emit the data of binary dependency relationships.";
+  String description = "Emit the data of binary dependency relationships.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                MavenResolutionResult mrr = getResolutionResult();
-                emitParent(mrr, ctx);
-                return document;
-            }
-        };
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        MavenResolutionResult mrr = getResolutionResult();
+        emitParent(mrr, ctx);
+        return document;
+      }
+    };
+  }
+
+  private void emitParent(MavenResolutionResult mrr, ExecutionContext ctx) {
+    if (mrr.getParent() != null) {
+      dependencyGraph.insertRow(ctx, new ManagedDependencyGraph.Row(
+        String.format("%s:%s:%s", mrr.getPom().getGroupId(), mrr.getPom().getArtifactId(), mrr.getPom().getVersion()),
+        String.format("%s:%s:%s", mrr.getParent().getPom().getGroupId(),
+          mrr.getParent().getPom().getArtifactId(), mrr.getParent().getPom().getVersion())
+      ));
+
+      for (ResolvedManagedDependency managed : mrr.getPom().getDependencyManagement()) {
+        dependencyGraph.insertRow(ctx, new ManagedDependencyGraph.Row(
+          String.format("%s:%s:%s", mrr.getPom().getGroupId(), mrr.getPom().getArtifactId(), mrr.getPom().getVersion()),
+          String.format("%s:%s:%s", managed.getGroupId(), managed.getArtifactId(), managed.getVersion())
+        ));
+      }
     }
-
-    private void emitParent(MavenResolutionResult mrr, ExecutionContext ctx) {
-        if (mrr.getParent() != null) {
-            dependencyGraph.insertRow(ctx, new ManagedDependencyGraph.Row(
-                    String.format("%s:%s:%s", mrr.getPom().getGroupId(), mrr.getPom().getArtifactId(), mrr.getPom().getVersion()),
-                    String.format("%s:%s:%s", mrr.getParent().getPom().getGroupId(),
-                            mrr.getParent().getPom().getArtifactId(), mrr.getParent().getPom().getVersion())
-            ));
-
-            for (ResolvedManagedDependency managed : mrr.getPom().getDependencyManagement()) {
-                dependencyGraph.insertRow(ctx, new ManagedDependencyGraph.Row(
-                        String.format("%s:%s:%s", mrr.getPom().getGroupId(), mrr.getPom().getArtifactId(), mrr.getPom().getVersion()),
-                        String.format("%s:%s:%s", managed.getGroupId(), managed.getArtifactId(), managed.getVersion())
-                ));
-            }
-        }
-    }
+  }
 }

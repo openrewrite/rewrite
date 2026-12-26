@@ -24,63 +24,63 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class ReproducibleBuildsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipeFromResource("/META-INF/rewrite/maven.yml",
-                "org.openrewrite.maven.ReproducibleBuilds");
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipeFromResource("/META-INF/rewrite/maven.yml",
+      "org.openrewrite.maven.ReproducibleBuilds");
+  }
 
-    @DocumentExample
-    @Test
-    void appliesEncodingAndOutputTimestamp() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
-                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                  <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void appliesEncodingAndOutputTimestamp() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
+              <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+              <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void maven310DefaultsTheEncoding() {
-        rewriteRun(
-          spec -> spec.parser(MavenParser.builder().mavenVersion("3.10.2")),
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void maven310DefaultsTheEncoding() {
+    rewriteRun(
+      spec -> spec.parser(MavenParser.builder().mavenVersion("3.10.2")),
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
 }

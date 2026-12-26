@@ -23,35 +23,35 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings("InfiniteLoopStatement")
 class WhileLoopTest implements RewriteTest {
 
-    @SuppressWarnings("StatementWithEmptyBody")
-    @Test
-    void whileLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      while ( true ) { }
-                  }
+  @SuppressWarnings("StatementWithEmptyBody")
+  @Test
+  void whileLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  while ( true ) { }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("InfiniteRecursion")
-    @Test
-    void statementTerminatorForSingleLineWhileLoops() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      while ( true ) test();
-                  }
+  @SuppressWarnings("InfiniteRecursion")
+  @Test
+  void statementTerminatorForSingleLineWhileLoops() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  while ( true ) test();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

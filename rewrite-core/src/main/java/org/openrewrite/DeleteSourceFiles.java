@@ -26,31 +26,31 @@ import java.nio.file.PathMatcher;
 @EqualsAndHashCode(callSuper = false)
 public class DeleteSourceFiles extends Recipe {
 
-    @Option(displayName = "File pattern",
-            description = "A glob expression representing a file path to delete (relative to the project root).",
-            example = ".github/workflows/*.yml")
-    String filePattern;
+  @Option(displayName = "File pattern",
+    description = "A glob expression representing a file path to delete (relative to the project root).",
+    example = ".github/workflows/*.yml")
+  String filePattern;
 
-    String displayName = "Delete files";
+  String displayName = "Delete files";
 
-    String description = "Delete files by source path.";
+  String description = "Delete files by source path.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
 
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    SourceFile sourceFile = (SourceFile) tree;
-                    Path sourcePath = sourceFile.getSourcePath();
-                    PathMatcher pathMatcher = sourcePath.getFileSystem().getPathMatcher("glob:" + filePattern);
-                    if (pathMatcher.matches(sourcePath)) {
-                        return null;
-                    }
-                }
-                return tree;
-            }
-        };
-    }
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          SourceFile sourceFile = (SourceFile) tree;
+          Path sourcePath = sourceFile.getSourcePath();
+          PathMatcher pathMatcher = sourcePath.getFileSystem().getPathMatcher("glob:" + filePattern);
+          if (pathMatcher.matches(sourcePath)) {
+            return null;
+          }
+        }
+        return tree;
+      }
+    };
+  }
 }

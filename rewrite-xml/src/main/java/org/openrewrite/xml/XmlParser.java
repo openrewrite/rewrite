@@ -44,202 +44,202 @@ import java.util.stream.Stream;
 import static java.util.Collections.singletonList;
 
 public class XmlParser implements Parser {
-    private static final Set<String> ACCEPTED_FILE_EXTENSIONS = new HashSet<>(Arrays.asList(
-            "xml",
-            "wsdl",
-            "xhtml",
-            "xsd",
-            "xsl",
-            "xslt",
-            "xmi",
-            "tld",
-            "jxb",
-            "xjb",
-            // JSP documents and tag files in XML syntax
-            "jspx",
-            "tagx",
-            // WebSphere/Rational Application Developer object-relational mapping for CMP entity beans
-            "mapxmi",
-            "tblxmi",
-            "dbxmi",
-            "schxmi",
-            // Datastage file formats that are all xml under the hood
-            "det",
-            "pjb",
-            "qjb",
-            "sjb",
-            "prt",
-            "srt",
-            "psc",
-            "ssc",
-            "tbd",
-            "tfm",
-            "dqs",
-            "stp",
-            "dcn",
-            "pst",
-            // .NET project files
-            "csproj",
-            "vbproj",
-            "fsproj",
-            "props",
-            "targets",
-            "slnx",
-            // Other MSBuild project types. Bare `proj` and `dcproj` are deliberately absent:
-            // both extensions are also used for files that are not MSBuild XML.
-            "projitems",
-            "shproj",
-            "vcxproj",
-            "sqlproj",
-            "njsproj",
-            "pyproj",
-            "wapproj",
-            "ruleset",
-            "dotsettings",
-            // JasperReports files
-            "jrxml"
-            ));
+  private static final Set<String> ACCEPTED_FILE_EXTENSIONS = new HashSet<>(Arrays.asList(
+    "xml",
+    "wsdl",
+    "xhtml",
+    "xsd",
+    "xsl",
+    "xslt",
+    "xmi",
+    "tld",
+    "jxb",
+    "xjb",
+    // JSP documents and tag files in XML syntax
+    "jspx",
+    "tagx",
+    // WebSphere/Rational Application Developer object-relational mapping for CMP entity beans
+    "mapxmi",
+    "tblxmi",
+    "dbxmi",
+    "schxmi",
+    // Datastage file formats that are all xml under the hood
+    "det",
+    "pjb",
+    "qjb",
+    "sjb",
+    "prt",
+    "srt",
+    "psc",
+    "ssc",
+    "tbd",
+    "tfm",
+    "dqs",
+    "stp",
+    "dcn",
+    "pst",
+    // .NET project files
+    "csproj",
+    "vbproj",
+    "fsproj",
+    "props",
+    "targets",
+    "slnx",
+    // Other MSBuild project types. Bare `proj` and `dcproj` are deliberately absent:
+    // both extensions are also used for files that are not MSBuild XML.
+    "projitems",
+    "shproj",
+    "vcxproj",
+    "sqlproj",
+    "njsproj",
+    "pyproj",
+    "wapproj",
+    "ruleset",
+    "dotsettings",
+    // JasperReports files
+    "jrxml"
+  ));
 
-    private static final Set<String> HTML_FILE_EXTENSIONS = new HashSet<>(Arrays.asList(
-            "html",
-            "htm",
-            "jsp",
-            "jspf",
-            "tag"
-    ));
+  private static final Set<String> HTML_FILE_EXTENSIONS = new HashSet<>(Arrays.asList(
+    "html",
+    "htm",
+    "jsp",
+    "jspf",
+    "tag"
+  ));
+
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
+    ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
+    return acceptedInputs(sourceFiles).map(input -> {
+      parsingListener.startedParsing(input);
+      Path path = input.getRelativePath(relativeTo);
+      try (EncodingDetectingInputStream is = input.getSource(ctx)) {
+        String sourceStr = is.readFully();
+
+        boolean htmlMode = isHtml(path);
+        XMLLexer lexer = htmlMode ?
+          new HtmlXmlLexer(CharStreams.fromString(sourceStr)) :
+          new XMLLexer(CharStreams.fromString(sourceStr));
+        lexer.removeErrorListeners();
+        lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+
+        XMLParser parser = new XMLParser(new CommonTokenStream(lexer));
+        parser.htmlMode = htmlMode;
+        parser.removeErrorListeners();
+        parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+
+        Xml.Document document;
+        try {
+          XmlParserVisitor visitor = new XmlParserVisitor(
+            path,
+            input.getFileAttributes(),
+            sourceStr,
+            is.getCharset(),
+            is.isCharsetBomMarked(),
+            htmlMode
+          );
+          document = htmlMode ?
+            visitor.visitHtmlDocument(parser.htmlDocument()) :
+            visitor.visitDocument(parser.document());
+        } catch (XmlParserVisitor.ContentOutsideRootException e) {
+          if (!htmlMode) {
+            throw e;
+          }
+          // An HTML page with markup that closes no open element stays editable as text, marked so that it
+          // is still reported as not parsed as markup
+          PlainText text = PlainText.builder()
+            .sourcePath(path)
+            .charsetName(is.getCharset().name())
+            .charsetBomMarked(is.isCharsetBomMarked())
+            .fileAttributes(input.getFileAttributes())
+            .markers(Markers.build(singletonList(ParseExceptionResult.build(this, e))))
+            .text(sourceStr)
+            .build();
+          parsingListener.parsed(input, text);
+          return text;
+        }
+        parsingListener.parsed(input, document);
+        return requirePrintEqualsInput(document, input, relativeTo, ctx);
+      } catch (Throwable t) {
+        ctx.getOnError().accept(t);
+        return ParseError.build(this, input, relativeTo, ctx, t);
+      }
+    });
+  }
+
+  @Override
+  public Stream<SourceFile> parse(@Language("xml") String... sources) {
+    return parse(new InMemoryExecutionContext(), sources);
+  }
+
+  /// Whether a source at this path is parsed as HTML, which tolerates what HTML allows and XML does not.
+  public static boolean isHtml(Path sourcePath) {
+    return HTML_FILE_EXTENSIONS.contains(extension(sourcePath));
+  }
+
+  private static String extension(Path path) {
+    String p = path.toString();
+    int dot = p.lastIndexOf('.');
+    return 0 < dot && dot < (p.length() - 1) ? p.substring(dot + 1).toLowerCase() : "";
+  }
+
+  @Override
+  public boolean accept(Path path) {
+    String extension = extension(path);
+    if (ACCEPTED_FILE_EXTENSIONS.contains(extension) || HTML_FILE_EXTENSIONS.contains(extension)) {
+      return true;
+    }
+    String fileName = path.getFileName().toString().toLowerCase();
+    return "nuget.config".equals(fileName) ||
+      "packages.config".equals(fileName) ||
+      // WaveMaker project file, in the XML format of java.util.Properties
+      ".wmproject.properties".equals(fileName) ||
+      // .NET Framework app/web config and their XDT transform variants
+      // (e.g. Web.Release.config, App.Debug.config)
+      ((fileName.startsWith("app.") || fileName.startsWith("web.")) && fileName.endsWith(".config"));
+  }
+
+  @Override
+  public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+    return prefix.resolve("file.xml");
+  }
+
+  private static class ForwardingErrorListener extends BaseErrorListener {
+    private final Path sourcePath;
+    private final ExecutionContext ctx;
+
+    private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx) {
+      this.sourcePath = sourcePath;
+      this.ctx = ctx;
+    }
 
     @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
-        ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
-        return acceptedInputs(sourceFiles).map(input -> {
-            parsingListener.startedParsing(input);
-            Path path = input.getRelativePath(relativeTo);
-            try (EncodingDetectingInputStream is = input.getSource(ctx)) {
-                String sourceStr = is.readFully();
+    public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
+      int line, int charPositionInLine, String msg, RecognitionException e) {
+      ctx.getOnError().accept(new XmlParsingException(sourcePath,
+        String.format("Syntax error in %s at line %d:%d %s.", sourcePath, line, charPositionInLine, msg), e));
+    }
+  }
 
-                boolean htmlMode = isHtml(path);
-                XMLLexer lexer = htmlMode ?
-                        new HtmlXmlLexer(CharStreams.fromString(sourceStr)) :
-                        new XMLLexer(CharStreams.fromString(sourceStr));
-                lexer.removeErrorListeners();
-                lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+  public static Builder builder() {
+    return new Builder();
+  }
 
-                XMLParser parser = new XMLParser(new CommonTokenStream(lexer));
-                parser.htmlMode = htmlMode;
-                parser.removeErrorListeners();
-                parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+  public static class Builder extends org.openrewrite.Parser.Builder {
 
-                Xml.Document document;
-                try {
-                    XmlParserVisitor visitor = new XmlParserVisitor(
-                            path,
-                            input.getFileAttributes(),
-                            sourceStr,
-                            is.getCharset(),
-                            is.isCharsetBomMarked(),
-                            htmlMode
-                    );
-                    document = htmlMode ?
-                            visitor.visitHtmlDocument(parser.htmlDocument()) :
-                            visitor.visitDocument(parser.document());
-                } catch (XmlParserVisitor.ContentOutsideRootException e) {
-                    if (!htmlMode) {
-                        throw e;
-                    }
-                    // An HTML page with markup that closes no open element stays editable as text, marked so that it
-                    // is still reported as not parsed as markup
-                    PlainText text = PlainText.builder()
-                            .sourcePath(path)
-                            .charsetName(is.getCharset().name())
-                            .charsetBomMarked(is.isCharsetBomMarked())
-                            .fileAttributes(input.getFileAttributes())
-                            .markers(Markers.build(singletonList(ParseExceptionResult.build(this, e))))
-                            .text(sourceStr)
-                            .build();
-                    parsingListener.parsed(input, text);
-                    return text;
-                }
-                parsingListener.parsed(input, document);
-                return requirePrintEqualsInput(document, input, relativeTo, ctx);
-            } catch (Throwable t) {
-                ctx.getOnError().accept(t);
-                return ParseError.build(this, input, relativeTo, ctx, t);
-            }
-        });
+    public Builder() {
+      super(Xml.Document.class);
     }
 
     @Override
-    public Stream<SourceFile> parse(@Language("xml") String... sources) {
-        return parse(new InMemoryExecutionContext(), sources);
-    }
-
-    /// Whether a source at this path is parsed as HTML, which tolerates what HTML allows and XML does not.
-    public static boolean isHtml(Path sourcePath) {
-        return HTML_FILE_EXTENSIONS.contains(extension(sourcePath));
-    }
-
-    private static String extension(Path path) {
-        String p = path.toString();
-        int dot = p.lastIndexOf('.');
-        return 0 < dot && dot < (p.length() - 1) ? p.substring(dot + 1).toLowerCase() : "";
+    public XmlParser build() {
+      return new XmlParser();
     }
 
     @Override
-    public boolean accept(Path path) {
-        String extension = extension(path);
-        if (ACCEPTED_FILE_EXTENSIONS.contains(extension) || HTML_FILE_EXTENSIONS.contains(extension)) {
-            return true;
-        }
-        String fileName = path.getFileName().toString().toLowerCase();
-        return "nuget.config".equals(fileName) ||
-                "packages.config".equals(fileName) ||
-                // WaveMaker project file, in the XML format of java.util.Properties
-                ".wmproject.properties".equals(fileName) ||
-                // .NET Framework app/web config and their XDT transform variants
-                // (e.g. Web.Release.config, App.Debug.config)
-                ((fileName.startsWith("app.") || fileName.startsWith("web.")) && fileName.endsWith(".config"));
+    public String getDslName() {
+      return "xml";
     }
-
-    @Override
-    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-        return prefix.resolve("file.xml");
-    }
-
-    private static class ForwardingErrorListener extends BaseErrorListener {
-        private final Path sourcePath;
-        private final ExecutionContext ctx;
-
-        private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx) {
-            this.sourcePath = sourcePath;
-            this.ctx = ctx;
-        }
-
-        @Override
-        public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
-                                int line, int charPositionInLine, String msg, RecognitionException e) {
-            ctx.getOnError().accept(new XmlParsingException(sourcePath,
-                    String.format("Syntax error in %s at line %d:%d %s.", sourcePath, line, charPositionInLine, msg), e));
-        }
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends org.openrewrite.Parser.Builder {
-
-        public Builder() {
-            super(Xml.Document.class);
-        }
-
-        @Override
-        public XmlParser build() {
-            return new XmlParser();
-        }
-
-        @Override
-        public String getDslName() {
-            return "xml";
-        }
-    }
+  }
 }

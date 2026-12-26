@@ -23,12 +23,12 @@ import static org.openrewrite.python.Assertions.python;
 
 class ParenthesesTest implements RewriteTest {
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {"(42)", "( 42 )"})
-    void parentheses(String expr) {
-        rewriteRun(
-          python("n = %s".formatted(expr))
-        );
-    }
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {"(42)", "( 42 )"})
+  void parentheses(String expr) {
+    rewriteRun(
+      python("n = %s".formatted(expr))
+    );
+  }
 }

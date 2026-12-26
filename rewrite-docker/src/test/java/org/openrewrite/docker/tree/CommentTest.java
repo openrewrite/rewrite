@@ -22,73 +22,73 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class CommentTest implements RewriteTest {
 
-    @Test
-    void commentsAtTop() {
-        rewriteRun(
-          docker(
-            """
-              # This is a comment
-              # Another comment line
-              FROM ubuntu:20.04
-              """
-          )
-        );
-    }
+  @Test
+  void commentsAtTop() {
+    rewriteRun(
+      docker(
+        """
+          # This is a comment
+          # Another comment line
+          FROM ubuntu:20.04
+          """
+      )
+    );
+  }
 
-    @Test
-    void commentsInline() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04  # Base image
-              RUN apt-get update  # Update packages
-              """
-          )
-        );
-    }
+  @Test
+  void commentsInline() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04  # Base image
+          RUN apt-get update  # Update packages
+          """
+      )
+    );
+  }
 
-    @Test
-    void commentsBetweenInstructions() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              # Update and install dependencies
-              RUN apt-get update
-              # Install curl
-              RUN apt-get install -y curl
-              """
-          )
-        );
-    }
+  @Test
+  void commentsBetweenInstructions() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          # Update and install dependencies
+          RUN apt-get update
+          # Install curl
+          RUN apt-get install -y curl
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyLinesAndComments() {
-        rewriteRun(
-          docker(
-            """
-              # Base image
-              FROM ubuntu:20.04
+  @Test
+  void emptyLinesAndComments() {
+    rewriteRun(
+      docker(
+        """
+          # Base image
+          FROM ubuntu:20.04
 
-              # System updates
-              RUN apt-get update
+          # System updates
+          RUN apt-get update
 
-              # Install packages
-              RUN apt-get install -y curl wget
-              """
-          )
-        );
-    }
+          # Install packages
+          RUN apt-get install -y curl wget
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingCommentAfterImage() {
-        rewriteRun(
-          docker(
-            """
-              FROM 'ubuntu:22.04' # Trailing comment
-              RUN apt-get update
-              """
-          )
-        );
-    }
+  @Test
+  void trailingCommentAfterImage() {
+    rewriteRun(
+      docker(
+        """
+          FROM 'ubuntu:22.04' # Trailing comment
+          RUN apt-get update
+          """
+      )
+    );
+  }
 }

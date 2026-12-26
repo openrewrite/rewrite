@@ -33,43 +33,43 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class GroovyTemplateExplicitTypeArgParsingTest implements RewriteTest {
 
-    @Test
-    void groovyTemplateWithVoidMethodType() {
-        // When the Groovy compiler resolves a void method, contextFreeTemplate must
-        // use initializer block wrapping — bare assignments at class body level are
-        // not valid Groovy syntax.
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
-              @Override
-              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                  J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
-                  if ("version".equals(m.getSimpleName()) && m.getArguments().size() == 1 &&
-                      !(m.getArguments().get(0) instanceof J.Empty)) {
-                      return GroovyTemplate.apply("version = #{any()}",
-                              getCursor(), m.getCoordinates().replace(),
-                              m.getArguments().get(0));
-                  }
-                  return m;
+  @Test
+  void groovyTemplateWithVoidMethodType() {
+    // When the Groovy compiler resolves a void method, contextFreeTemplate must
+    // use initializer block wrapping — bare assignments at class body level are
+    // not valid Groovy syntax.
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+        @Override
+        public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
+          if ("version".equals(m.getSimpleName()) && m.getArguments().size() == 1 &&
+            !(m.getArguments().get(0) instanceof J.Empty)) {
+            return GroovyTemplate.apply("version = #{any()}",
+              getCursor(), m.getCoordinates().replace(),
+              m.getArguments().get(0));
+          }
+          return m;
+        }
+      })),
+      groovy(
+        """
+          class Config {
+              void version(String v) {}
+              void configure() {
+                  version('1.0')
               }
-          })),
-          groovy(
-            """
-              class Config {
-                  void version(String v) {}
-                  void configure() {
-                      version('1.0')
-                  }
+          }
+          """,
+        """
+          class Config {
+              void version(String v) {}
+              void configure() {
+                  version = '1.0'
               }
-              """,
-            """
-              class Config {
-                  void version(String v) {}
-                  void configure() {
-                      version = '1.0'
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

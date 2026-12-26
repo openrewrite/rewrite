@@ -32,47 +32,47 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class GoSumSerializationTest {
 
-    private static final ObjectMapper MAPPER = ObjectMappers.propertyBasedMapper(null);
+  private static final ObjectMapper MAPPER = ObjectMappers.propertyBasedMapper(null);
 
-    @Test
-    void lineElementsSurviveLstRoundTrip() throws Exception {
-        // given: a parsed-shape GoSum with a zip + go.mod line
-        GoSum before = goSumWithOnePair();
-        assertThat(before.getLines()).allSatisfy(rp ->
-                assertThat(rp.getElement()).as("element non-null before serialization").isNotNull());
+  @Test
+  void lineElementsSurviveLstRoundTrip() throws Exception {
+    // given: a parsed-shape GoSum with a zip + go.mod line
+    GoSum before = goSumWithOnePair();
+    assertThat(before.getLines()).allSatisfy(rp ->
+      assertThat(rp.getElement()).as("element non-null before serialization").isNotNull());
 
-        // when: round-tripped through the LST serializer (mirrors mod build -> mod run)
-        byte[] bytes = MAPPER.writeValueAsBytes(before);
-        GoSum after = MAPPER.readValue(bytes, GoSum.class);
+    // when: round-tripped through the LST serializer (mirrors mod build -> mod run)
+    byte[] bytes = MAPPER.writeValueAsBytes(before);
+    GoSum after = MAPPER.readValue(bytes, GoSum.class);
 
-        // then: every line still has its concrete element
-        assertThat(after.getLines()).hasSize(before.getLines().size());
-        assertThat(after.getLines()).allSatisfy(rp ->
-                assertThat(rp.getElement())
-                        .as("line element must survive the .lst round-trip")
-                        .isNotNull());
-        assertThat(after.getLines().get(1).getElement().isGoMod()).isTrue();
-    }
+    // then: every line still has its concrete element
+    assertThat(after.getLines()).hasSize(before.getLines().size());
+    assertThat(after.getLines()).allSatisfy(rp ->
+      assertThat(rp.getElement())
+        .as("line element must survive the .lst round-trip")
+        .isNotNull());
+    assertThat(after.getLines().get(1).getElement().isGoMod()).isTrue();
+  }
 
-    private static GoSum goSumWithOnePair() {
-        List<JRightPadded<GoSum.Line>> lines = new ArrayList<>();
-        lines.add(line("github.com/a/b", "v1.0.0", false, "h1:zip="));
-        lines.add(line("github.com/a/b", "v1.0.0", true, "h1:mod="));
-        return new GoSum(
-                Tree.randomId(),
-                Space.EMPTY,
-                Markers.EMPTY,
-                Paths.get("go.sum"),
-                "UTF-8",
-                false,
-                null,
-                null,
-                lines,
-                Space.EMPTY);
-    }
+  private static GoSum goSumWithOnePair() {
+    List<JRightPadded<GoSum.Line>> lines = new ArrayList<>();
+    lines.add(line("github.com/a/b", "v1.0.0", false, "h1:zip="));
+    lines.add(line("github.com/a/b", "v1.0.0", true, "h1:mod="));
+    return new GoSum(
+      Tree.randomId(),
+      Space.EMPTY,
+      Markers.EMPTY,
+      Paths.get("go.sum"),
+      "UTF-8",
+      false,
+      null,
+      null,
+      lines,
+      Space.EMPTY);
+  }
 
-    private static JRightPadded<GoSum.Line> line(String modulePath, String version, boolean goMod, String hash) {
-        GoSum.Line l = new GoSum.Line(Tree.randomId(), Space.EMPTY, Markers.EMPTY, modulePath, version, goMod, hash);
-        return new JRightPadded<>(l, Space.format("\n"), Markers.EMPTY);
-    }
+  private static JRightPadded<GoSum.Line> line(String modulePath, String version, boolean goMod, String hash) {
+    GoSum.Line l = new GoSum.Line(Tree.randomId(), Space.EMPTY, Markers.EMPTY, modulePath, version, goMod, hash);
+    return new JRightPadded<>(l, Space.format("\n"), Markers.EMPTY);
+  }
 }

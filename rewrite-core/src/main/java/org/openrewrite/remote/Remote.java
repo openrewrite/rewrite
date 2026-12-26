@@ -44,144 +44,144 @@ import static java.util.Objects.requireNonNull;
  * If a Checksum is provided it will be used to validate the integrity of the downloaded file.
  */
 public interface Remote extends SourceFile {
-    /**
-     * Any text describing what this remote URI represents. Used to present human-readable results to an end user.
-     */
-    String getDescription();
+  /**
+   * Any text describing what this remote URI represents. Used to present human-readable results to an end user.
+   */
+  String getDescription();
 
-    <R extends Remote> R withDescription(String description);
+  <R extends Remote> R withDescription(String description);
 
-    @Override
-    default @Nullable Checksum getChecksum() {
-        return null;
+  @Override
+  default @Nullable Checksum getChecksum() {
+    return null;
+  }
+
+  @Override
+  default <T extends SourceFile> T withChecksum(@Nullable Checksum checksum) {
+    //noinspection unchecked
+    return (T) this;
+  }
+
+  /**
+   * Download the remote file
+   *
+   * @param ctx used to download the file represented by this Remote
+   */
+  InputStream getInputStream(ExecutionContext ctx);
+
+  @Override
+  default <P> String printAll(P p) {
+    ExecutionContext ctx = p instanceof ExecutionContext ? (ExecutionContext) p :
+      new InMemoryExecutionContext();
+    return StringUtils.readFully(getInputStream(ctx), getCharset() != null ? getCharset() : StandardCharsets.ISO_8859_1);
+  }
+
+  @Override
+  default <P> String printAllTrimmed(P p) {
+    return StringUtils.trimIndentPreserveCRLF(printAll(p));
+  }
+
+  @SuppressWarnings("unchecked")
+  @Override
+  default <R extends Tree, P> R accept(TreeVisitor<R, P> v, P p) {
+    return (R) v.adapt(RemoteVisitor.class).visitRemote(this, p);
+  }
+
+  @Override
+  default <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
+    return v.isAdaptableTo(RemoteVisitor.class);
+  }
+
+  static Builder builder(SourceFile before) {
+    return new Builder(before.getId(), before.getSourcePath(), before.getMarkers());
+  }
+
+  static Builder builder(Path sourcePath) {
+    return new Builder(Tree.randomId(), sourcePath, Markers.EMPTY);
+  }
+
+  @Override
+  default <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+    return new TreeVisitor<Tree, PrintOutputCapture<P>>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, PrintOutputCapture<P> p) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        ExecutionContext ctx = p.getContext() instanceof ExecutionContext ? (ExecutionContext) p.getContext() :
+          new InMemoryExecutionContext();
+        p.append(StringUtils.readFully(getInputStream(ctx), getCharset() != null ? getCharset() : StandardCharsets.ISO_8859_1));
+        return sourceFile;
+      }
+    };
+  }
+
+  class Builder {
+    protected final UUID id;
+    protected final Path sourcePath;
+    protected final Markers markers;
+
+    @Nullable
+    @Language("markdown")
+    protected String description;
+
+    @Nullable
+    protected Checksum checksum;
+
+    @Nullable
+    Charset charset;
+
+    boolean charsetBomMarked;
+
+    @Nullable
+    FileAttributes fileAttributes;
+
+    Builder(UUID id, Path sourcePath, Markers markers) {
+      this.id = id;
+      this.sourcePath = sourcePath;
+      this.markers = markers;
     }
 
-    @Override
-    default <T extends SourceFile> T withChecksum(@Nullable Checksum checksum) {
-        //noinspection unchecked
-        return (T) this;
+    public Builder description(@Language("markdown") String description) {
+      this.description = description;
+      return this;
     }
 
-    /**
-     * Download the remote file
-     *
-     * @param ctx used to download the file represented by this Remote
-     */
-    InputStream getInputStream(ExecutionContext ctx);
-
-    @Override
-    default <P> String printAll(P p) {
-        ExecutionContext ctx = p instanceof ExecutionContext ? (ExecutionContext) p :
-                new InMemoryExecutionContext();
-        return StringUtils.readFully(getInputStream(ctx), getCharset() != null ? getCharset() : StandardCharsets.ISO_8859_1);
+    public Builder charset(Charset charset) {
+      this.charset = charset;
+      return this;
     }
 
-    @Override
-    default <P> String printAllTrimmed(P p) {
-        return StringUtils.trimIndentPreserveCRLF(printAll(p));
+    public Builder charsetBomMarked(boolean charsetBomMarked) {
+      this.charsetBomMarked = charsetBomMarked;
+      return this;
     }
 
-    @SuppressWarnings("unchecked")
-    @Override
-    default <R extends Tree, P> R accept(TreeVisitor<R, P> v, P p) {
-        return (R) v.adapt(RemoteVisitor.class).visitRemote(this, p);
+    public Builder fileAttributes(FileAttributes fileAttributes) {
+      this.fileAttributes = fileAttributes;
+      return this;
     }
 
-    @Override
-    default <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
-        return v.isAdaptableTo(RemoteVisitor.class);
+    public Builder checksum(Checksum checksum) {
+      this.checksum = checksum;
+      return this;
     }
 
-    static Builder builder(SourceFile before) {
-        return new Builder(before.getId(), before.getSourcePath(), before.getMarkers());
+    public RemoteResource build(InputStream inputStream) {
+      return new RemoteResource(id, sourcePath, markers, inputStream, charset, charsetBomMarked, fileAttributes, description, checksum);
     }
 
-    static Builder builder(Path sourcePath) {
-        return new Builder(Tree.randomId(), sourcePath, Markers.EMPTY);
+    public RemoteFile build(URI uri) {
+      return new RemoteFile(id, sourcePath, markers, uri, charset, charsetBomMarked, fileAttributes, description, checksum);
     }
 
-    @Override
-    default <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
-        return new TreeVisitor<Tree, PrintOutputCapture<P>>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, PrintOutputCapture<P> p) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                ExecutionContext ctx = p.getContext() instanceof ExecutionContext ? (ExecutionContext) p.getContext() :
-                        new InMemoryExecutionContext();
-                p.append(StringUtils.readFully(getInputStream(ctx), getCharset() != null ? getCharset() : StandardCharsets.ISO_8859_1));
-                return sourceFile;
-            }
-        };
+    public RemoteArchive build(URI uri, Path path) {
+      return new RemoteArchive(id, sourcePath, markers, uri, charset, charsetBomMarked, fileAttributes, description,
+        Arrays.asList(path.toString().replace("/", "\\/").replace(".", "\\.")
+          .split("!")), checksum);
     }
 
-    class Builder {
-        protected final UUID id;
-        protected final Path sourcePath;
-        protected final Markers markers;
-
-        @Nullable
-        @Language("markdown")
-        protected String description;
-
-        @Nullable
-        protected Checksum checksum;
-
-        @Nullable
-        Charset charset;
-
-        boolean charsetBomMarked;
-
-        @Nullable
-        FileAttributes fileAttributes;
-
-        Builder(UUID id, Path sourcePath, Markers markers) {
-            this.id = id;
-            this.sourcePath = sourcePath;
-            this.markers = markers;
-        }
-
-        public Builder description(@Language("markdown") String description) {
-            this.description = description;
-            return this;
-        }
-
-        public Builder charset(Charset charset) {
-            this.charset = charset;
-            return this;
-        }
-
-        public Builder charsetBomMarked(boolean charsetBomMarked) {
-            this.charsetBomMarked = charsetBomMarked;
-            return this;
-        }
-
-        public Builder fileAttributes(FileAttributes fileAttributes) {
-            this.fileAttributes = fileAttributes;
-            return this;
-        }
-
-        public Builder checksum(Checksum checksum) {
-            this.checksum = checksum;
-            return this;
-        }
-
-        public RemoteResource build(InputStream inputStream) {
-            return new RemoteResource(id, sourcePath, markers, inputStream, charset, charsetBomMarked, fileAttributes, description, checksum);
-        }
-
-        public RemoteFile build(URI uri) {
-            return new RemoteFile(id, sourcePath, markers, uri, charset, charsetBomMarked, fileAttributes, description, checksum);
-        }
-
-        public RemoteArchive build(URI uri, Path path) {
-            return new RemoteArchive(id, sourcePath, markers, uri, charset, charsetBomMarked, fileAttributes, description,
-                    Arrays.asList(path.toString().replace("/", "\\/").replace(".", "\\.")
-                            .split("!")), checksum);
-        }
-
-        public RemoteArchive build(URI uri, String... paths) {
-            return new RemoteArchive(id, sourcePath, markers, uri, charset, charsetBomMarked, fileAttributes, description,
-                    Arrays.asList(paths), checksum);
-        }
+    public RemoteArchive build(URI uri, String... paths) {
+      return new RemoteArchive(id, sourcePath, markers, uri, charset, charsetBomMarked, fileAttributes, description,
+        Arrays.asList(paths), checksum);
     }
+  }
 }

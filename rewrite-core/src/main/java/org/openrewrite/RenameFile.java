@@ -25,36 +25,36 @@ import java.nio.file.PathMatcher;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RenameFile extends Recipe {
-    @Option(displayName = "File matcher",
-            description = "Matching files will be renamed. This is a glob expression.",
-            example = "**/application-*.yml")
-    String fileMatcher;
+  @Option(displayName = "File matcher",
+    description = "Matching files will be renamed. This is a glob expression.",
+    example = "**/application-*.yml")
+  String fileMatcher;
 
-    @Option(displayName = "The renamed file name",
-            description = "Just the file name without the folder path that precedes it.",
-            example = "application.yml")
-    String fileName;
+  @Option(displayName = "The renamed file name",
+    description = "Just the file name without the folder path that precedes it.",
+    example = "application.yml")
+  String fileName;
 
-    String displayName = "Rename a file";
+  String displayName = "Rename a file";
 
-    String description = "Rename a file while keeping it in the same directory.";
+  String description = "Rename a file while keeping it in the same directory.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
 
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    SourceFile sourceFile = (SourceFile) tree;
-                    Path sourcePath = sourceFile.getSourcePath();
-                    PathMatcher pathMatcher = sourcePath.getFileSystem().getPathMatcher("glob:" + fileMatcher);
-                    if(pathMatcher.matches(sourcePath)) {
-                        return ((SourceFile) tree).withSourcePath(sourcePath.resolveSibling(fileName).normalize());
-                    }
-                }
-                return tree;
-            }
-        };
-    }
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          SourceFile sourceFile = (SourceFile) tree;
+          Path sourcePath = sourceFile.getSourcePath();
+          PathMatcher pathMatcher = sourcePath.getFileSystem().getPathMatcher("glob:" + fileMatcher);
+          if (pathMatcher.matches(sourcePath)) {
+            return ((SourceFile) tree).withSourcePath(sourcePath.resolveSibling(fileName).normalize());
+          }
+        }
+        return tree;
+      }
+    };
+  }
 }

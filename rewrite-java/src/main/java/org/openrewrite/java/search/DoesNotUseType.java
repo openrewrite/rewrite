@@ -24,24 +24,24 @@ import org.openrewrite.*;
 @EqualsAndHashCode(callSuper = false)
 public class DoesNotUseType extends Recipe {
 
-    @Option(displayName = "Fully-qualified type name",
-            description = "A fully-qualified type name, that is used to find matching type references. " +
-                          "Supports glob expressions. `java..*` finds every type from every subpackage of the `java` package.",
-            example = "java.util.List")
-    String fullyQualifiedTypeName;
+  @Option(displayName = "Fully-qualified type name",
+    description = "A fully-qualified type name, that is used to find matching type references. " +
+      "Supports glob expressions. `java..*` finds every type from every subpackage of the `java` package.",
+    example = "java.util.List")
+  String fullyQualifiedTypeName;
 
-    @Option(displayName = "Include implicit type references",
-            description = "Whether to include implicit type references, such as those in method signatures.",
-            required = false)
-    @Nullable
-    Boolean includeImplicit;
+  @Option(displayName = "Include implicit type references",
+    description = "Whether to include implicit type references, such as those in method signatures.",
+    required = false)
+  @Nullable
+  Boolean includeImplicit;
 
-    String displayName = "Check whether a type is **not** in use";
+  String displayName = "Check whether a type is **not** in use";
 
-    String description = "Useful as a precondition to skip over compilation units using the argument type.";
+  String description = "Useful as a precondition to skip over compilation units using the argument type.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.not(new UsesType<>(fullyQualifiedTypeName, includeImplicit));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.not(new UsesType<>(fullyQualifiedTypeName, includeImplicit));
+  }
 }

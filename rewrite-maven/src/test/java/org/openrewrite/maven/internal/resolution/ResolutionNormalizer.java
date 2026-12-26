@@ -29,61 +29,61 @@ import java.util.regex.Pattern;
  * root so two distinct repositories never collapse into the same token.
  */
 public class ResolutionNormalizer {
-    private static final Pattern LOCALHOST_PORT = Pattern.compile("localhost:\\d+");
-    private static final Pattern DATED_SNAPSHOT = Pattern.compile("\\d{8}\\.\\d{6}-\\d+");
-    private static final Pattern URL_AUTHORITY = Pattern.compile("(https?://)[^/\\s]+");
+  private static final Pattern LOCALHOST_PORT = Pattern.compile("localhost:\\d+");
+  private static final Pattern DATED_SNAPSHOT = Pattern.compile("\\d{8}\\.\\d{6}-\\d+");
+  private static final Pattern URL_AUTHORITY = Pattern.compile("(https?://)[^/\\s]+");
 
-    // The local repository is spelled as MAVEN_LOCAL_USER_NEUTRAL's `~/.m2/repository` or as its resolved file URI;
-    // collapse every form to a single token (longest-first so trailing-slash wins).
-    private static final String LOCAL_REPOSITORY_TOKEN = "<localrepo>";
-    private static final List<String> LOCAL_REPOSITORY_FORMS = localRepositoryForms();
+  // The local repository is spelled as MAVEN_LOCAL_USER_NEUTRAL's `~/.m2/repository` or as its resolved file URI;
+  // collapse every form to a single token (longest-first so trailing-slash wins).
+  private static final String LOCAL_REPOSITORY_TOKEN = "<localrepo>";
+  private static final List<String> LOCAL_REPOSITORY_FORMS = localRepositoryForms();
 
-    private final List<String> rootReplacements = new ArrayList<>();
+  private final List<String> rootReplacements = new ArrayList<>();
 
-    public ResolutionNormalizer(Path... roots) {
-        for (Path root : roots) {
-            String uri = root.toUri().toString();
-            rootReplacements.add(uri.endsWith("/") ? uri : uri + "/");
-            rootReplacements.add(root.toAbsolutePath() + "/");
-        }
+  public ResolutionNormalizer(Path... roots) {
+    for (Path root : roots) {
+      String uri = root.toUri().toString();
+      rootReplacements.add(uri.endsWith("/") ? uri : uri + "/");
+      rootReplacements.add(root.toAbsolutePath() + "/");
     }
+  }
 
-    public @Nullable String normalize(@Nullable String s) {
-        if (s == null) {
-            return null;
-        }
-        for (String root : rootReplacements) {
-            s = s.replace(root, "<path>/");
-        }
-        for (String form : LOCAL_REPOSITORY_FORMS) {
-            s = s.replace(form, LOCAL_REPOSITORY_TOKEN);
-        }
-        s = LOCALHOST_PORT.matcher(s).replaceAll("<local>");
-        s = DATED_SNAPSHOT.matcher(s).replaceAll("<ts>");
-        return s;
+  public @Nullable String normalize(@Nullable String s) {
+    if (s == null) {
+      return null;
     }
+    for (String root : rootReplacements) {
+      s = s.replace(root, "<path>/");
+    }
+    for (String form : LOCAL_REPOSITORY_FORMS) {
+      s = s.replace(form, LOCAL_REPOSITORY_TOKEN);
+    }
+    s = LOCALHOST_PORT.matcher(s).replaceAll("<local>");
+    s = DATED_SNAPSHOT.matcher(s).replaceAll("<ts>");
+    return s;
+  }
 
-    private static List<String> localRepositoryForms() {
-        Path local = Paths.get(System.getProperty("user.home"), ".m2", "repository");
-        String uri = local.toUri().toString();
-        List<String> forms = new ArrayList<>();
-        forms.add(uri);
-        forms.add(uri.endsWith("/") ? uri.substring(0, uri.length() - 1) : uri + "/");
-        forms.add(local + "/");
-        forms.add(local.toString());
-        forms.add("~/.m2/repository/");
-        forms.add("~/.m2/repository");
-        forms.sort(Comparator.comparingInt(String::length).reversed());
-        return forms;
-    }
+  private static List<String> localRepositoryForms() {
+    Path local = Paths.get(System.getProperty("user.home"), ".m2", "repository");
+    String uri = local.toUri().toString();
+    List<String> forms = new ArrayList<>();
+    forms.add(uri);
+    forms.add(uri.endsWith("/") ? uri.substring(0, uri.length() - 1) : uri + "/");
+    forms.add(local + "/");
+    forms.add(local.toString());
+    forms.add("~/.m2/repository/");
+    forms.add("~/.m2/repository");
+    forms.sort(Comparator.comparingInt(String::length).reversed());
+    return forms;
+  }
 
-    public @Nullable String normalizeMessage(@Nullable String message) {
-        if (message == null) {
-            return null;
-        }
-        int newline = message.indexOf('\n');
-        String firstLine = newline < 0 ? message : message.substring(0, newline);
-        firstLine = URL_AUTHORITY.matcher(firstLine).replaceAll("$1<authority>");
-        return normalize(firstLine);
+  public @Nullable String normalizeMessage(@Nullable String message) {
+    if (message == null) {
+      return null;
     }
+    int newline = message.indexOf('\n');
+    String firstLine = newline < 0 ? message : message.substring(0, newline);
+    firstLine = URL_AUTHORITY.matcher(firstLine).replaceAll("$1<authority>");
+    return normalize(firstLine);
+  }
 }

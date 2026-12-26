@@ -28,124 +28,124 @@ import static org.openrewrite.properties.Assertions.properties;
 
 class MigrateToMaven3_10Test implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipeFromResource("/META-INF/rewrite/maven.yml", "org.openrewrite.maven.MigrateToMaven3_10");
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipeFromResource("/META-INF/rewrite/maven.yml", "org.openrewrite.maven.MigrateToMaven3_10");
+  }
 
-    @DocumentExample
-    @Test
-    void removesDuplicateAndUpdatesWrapper() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0.0</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.apache.maven.plugins</groupId>
-                              <artifactId>maven-jar-plugin</artifactId>
-                              <version>3.4.2</version>
-                          </plugin>
-                          <plugin>
-                              <groupId>org.apache.maven.plugins</groupId>
-                              <artifactId>maven-jar-plugin</artifactId>
-                              <version>3.4.2</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0.0</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.apache.maven.plugins</groupId>
-                              <artifactId>maven-jar-plugin</artifactId>
-                              <version>3.4.2</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          ),
-          properties(
-            """
-              distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip
-              """,
-            spec -> spec.path(".mvn/wrapper/maven-wrapper.properties")
-              .after(after -> assertThat(after)
-                .containsPattern("/apache-maven/3\\.10\\.\\d+/apache-maven-3\\.10\\.\\d+-bin\\.zip")
-                .actual())
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void removesDuplicateAndUpdatesWrapper() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-jar-plugin</artifactId>
+                          <version>3.4.2</version>
+                      </plugin>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-jar-plugin</artifactId>
+                          <version>3.4.2</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-jar-plugin</artifactId>
+                          <version>3.4.2</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      ),
+      properties(
+        """
+          distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip
+          """,
+        spec -> spec.path(".mvn/wrapper/maven-wrapper.properties")
+          .after(after -> assertThat(after)
+            .containsPattern("/apache-maven/3\\.10\\.\\d+/apache-maven-3\\.10\\.\\d+-bin\\.zip")
+            .actual())
+      )
+    );
+  }
 
-    @Test
-    void removesPropertiesEqualToSuperPomDefaultsOnceWrapperIsUpdated() {
-        rewriteRun(
-          spec -> spec.allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.9.11"))),
-          pomXml(
-            """
-              <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0.0</version>
-                  <properties>
-                      <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                      <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-                      <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
-                      <maven.compiler.release>17</maven.compiler.release>
-                  </properties>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0.0</version>
-                  <properties>
-                      <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
-                      <maven.compiler.release>17</maven.compiler.release>
-                  </properties>
-              </project>
-              """
-          ),
-          properties(
-            """
-              distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip
-              """,
-            spec -> spec.path(".mvn/wrapper/maven-wrapper.properties")
-              .after(after -> assertThat(after)
-                .containsPattern("/apache-maven/3\\.10\\.\\d+/apache-maven-3\\.10\\.\\d+-bin\\.zip")
-                .actual())
-          )
-        );
-    }
+  @Test
+  void removesPropertiesEqualToSuperPomDefaultsOnceWrapperIsUpdated() {
+    rewriteRun(
+      spec -> spec.allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.9.11"))),
+      pomXml(
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+              <properties>
+                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+                  <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+                  <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
+                  <maven.compiler.release>17</maven.compiler.release>
+              </properties>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+              <properties>
+                  <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
+                  <maven.compiler.release>17</maven.compiler.release>
+              </properties>
+          </project>
+          """
+      ),
+      properties(
+        """
+          distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip
+          """,
+        spec -> spec.path(".mvn/wrapper/maven-wrapper.properties")
+          .after(after -> assertThat(after)
+            .containsPattern("/apache-maven/3\\.10\\.\\d+/apache-maven-3\\.10\\.\\d+-bin\\.zip")
+            .actual())
+      )
+    );
+  }
 
-    @Test
-    void keepsPropertiesEqualToSuperPomDefaultsWithoutWrapper() {
-        rewriteRun(
-          spec -> spec.allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.9.11"))),
-          pomXml(
-            """
-              <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0.0</version>
-                  <properties>
-                      <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                  </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void keepsPropertiesEqualToSuperPomDefaultsWithoutWrapper() {
+    rewriteRun(
+      spec -> spec.allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.9.11"))),
+      pomXml(
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+              <properties>
+                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+              </properties>
+          </project>
+          """
+      )
+    );
+  }
 }

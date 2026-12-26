@@ -29,28 +29,28 @@ import org.openrewrite.scala.RemoveUnusedImports;
  */
 public class ScalaImportService extends ImportService {
 
-    @Override
-    public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName, String typeName, @Nullable String member,
-                                               @Nullable String alias, boolean onlyIfReferenced) {
-        return new AddImport<>(packageName, typeName, member, alias, onlyIfReferenced);
-    }
+  @Override
+  public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName, String typeName, @Nullable String member,
+    @Nullable String alias, boolean onlyIfReferenced) {
+    return new AddImport<>(packageName, typeName, member, alias, onlyIfReferenced);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> removeImportVisitor(String fullyQualifiedName) {
-        return RemoveUnusedImports.removing(fullyQualifiedName);
-    }
+  @Override
+  public <P> JavaVisitor<P> removeImportVisitor(String fullyQualifiedName) {
+    return RemoveUnusedImports.removing(fullyQualifiedName);
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> removeUnusedImportsVisitor() {
-        return new RemoveUnusedImports().getVisitor();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> removeUnusedImportsVisitor() {
+    return new RemoveUnusedImports().getVisitor();
+  }
 
-    /**
-     * {@link org.openrewrite.java.tree.JavaSourceFile#getImports()} lists only the single-name and wildcard imports
-     * at the top level of a Scala file, so the others are only reached through this service.
-     */
-    @Override
-    public boolean usesStatementBasedImports() {
-        return true;
-    }
+  /**
+   * {@link org.openrewrite.java.tree.JavaSourceFile#getImports()} lists only the single-name and wildcard imports
+   * at the top level of a Scala file, so the others are only reached through this service.
+   */
+  @Override
+  public boolean usesStatementBasedImports() {
+    return true;
+  }
 }

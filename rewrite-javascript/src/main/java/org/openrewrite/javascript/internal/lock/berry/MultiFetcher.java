@@ -26,33 +26,33 @@ import java.util.List;
  */
 final class MultiFetcher implements Fetcher {
 
-    private final List<Fetcher> fetchers;
+  private final List<Fetcher> fetchers;
 
-    MultiFetcher(Fetcher... fetchers) {
-        this.fetchers = new ArrayList<>(Arrays.asList(fetchers));
-    }
+  MultiFetcher(Fetcher... fetchers) {
+    this.fetchers = new ArrayList<>(Arrays.asList(fetchers));
+  }
 
-    @Override
-    public boolean supports(Locator locator, FetchOptions opts) {
-        return tryFetcher(locator, opts) != null;
-    }
+  @Override
+  public boolean supports(Locator locator, FetchOptions opts) {
+    return tryFetcher(locator, opts) != null;
+  }
 
-    @Override
-    public @Nullable String fetch(Locator locator, FetchOptions opts) {
-        Fetcher fetcher = tryFetcher(locator, opts);
-        if (fetcher == null) {
-            throw new ReportError(ReportError.FETCHER_NOT_FOUND, StructUtils.stringifyLocator(locator) + " isn't " +
-                                                                 "supported by any available fetcher");
-        }
-        return fetcher.fetch(locator, opts);
+  @Override
+  public @Nullable String fetch(Locator locator, FetchOptions opts) {
+    Fetcher fetcher = tryFetcher(locator, opts);
+    if (fetcher == null) {
+      throw new ReportError(ReportError.FETCHER_NOT_FOUND, StructUtils.stringifyLocator(locator) + " isn't " +
+        "supported by any available fetcher");
     }
+    return fetcher.fetch(locator, opts);
+  }
 
-    private @Nullable Fetcher tryFetcher(Locator locator, FetchOptions opts) {
-        for (Fetcher fetcher : fetchers) {
-            if (fetcher.supports(locator, opts)) {
-                return fetcher;
-            }
-        }
-        return null;
+  private @Nullable Fetcher tryFetcher(Locator locator, FetchOptions opts) {
+    for (Fetcher fetcher : fetchers) {
+      if (fetcher.supports(locator, opts)) {
+        return fetcher;
+      }
     }
+    return null;
+  }
 }

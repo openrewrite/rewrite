@@ -27,476 +27,476 @@ import static org.openrewrite.java.Assertions.java;
 
 class AddMethodParameterTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void primitive() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
-          java(
-            """
-              package foo;
+  @DocumentExample
+  @Test
+  void primitive() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar() {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
+          }
+          """,
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar(int i) {
-                  }
+          public class Foo {
+              public void bar(int i) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void typePattern() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("*..*#bar(..)", "int", "i", null)),
-          java(
-            """
-              package foo;
+  @Test
+  void typePattern() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("*..*#bar(..)", "int", "i", null)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar() {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
+          }
+          """,
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar(int i) {
-                  }
+          public class Foo {
+              public void bar(int i) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void primitiveArray() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int[]", "i", null)),
-          java(
-            """
-              package foo;
+  @Test
+  void primitiveArray() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int[]", "i", null)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar() {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
+          }
+          """,
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar(int[] i) {
-                  }
+          public class Foo {
+              public void bar(int[] i) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void parameterized() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.List<java.util.regex.Pattern>", "i", null)),
-          java(
-            """
-              package foo;
+  @Test
+  void parameterized() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.List<java.util.regex.Pattern>", "i", null)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar() {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
+          }
+          """,
+        """
+          package foo;
 
-              import java.util.List;
-              import java.util.regex.Pattern;
+          import java.util.List;
+          import java.util.regex.Pattern;
 
-              public class Foo {
-                  public void bar(List<Pattern> i) {
-                  }
+          public class Foo {
+              public void bar(List<Pattern> i) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcard() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.List<?>", "i", null)),
-          java(
-            """
-              package foo;
+  @Test
+  void wildcard() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.List<?>", "i", null)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar() {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
+          }
+          """,
+        """
+          package foo;
 
-              import java.util.List;
+          import java.util.List;
 
-              public class Foo {
-                  public void bar(List<?> i) {
-                  }
+          public class Foo {
+              public void bar(List<?> i) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcardExtends() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.List<? extends Object>", "i", null)),
-          java(
-            """
-              package foo;
+  @Test
+  void wildcardExtends() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.List<? extends Object>", "i", null)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar() {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
+          }
+          """,
+        """
+          package foo;
 
-              import java.util.List;
+          import java.util.List;
 
-              public class Foo {
-                  public void bar(List<? extends Object> i) {
-                  }
+          public class Foo {
+              public void bar(List<? extends Object> i) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void string() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "String", "i", null)),
-          java(
-            """
-              package foo;
+  @Test
+  void string() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "String", "i", null)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar() {
-                  }
-
-                  public void bar(int i) {
-                  }
-
-                  public void bar(int j) {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
 
-              public class Foo {
-                  public void bar(String i) {
-                  }
-
-                  public void bar(int i) {
-                  }
-
-                  public void bar(int j, String i) {
-                  }
+              public void bar(int i) {
               }
-              """
-          )
-        );
-    }
 
-    @Test
-    void first() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", 0)),
-          java(
-            """
-              package foo;
-
-              public class Foo {
-                  public void bar() {
-                  }
-
-                  public void bar(int j) {
-                  }
+              public void bar(int j) {
               }
-              """,
-            """
-              package foo;
+          }
+          """,
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar(int i) {
-                  }
-
-                  public void bar(int i, int j) {
-                  }
+          public class Foo {
+              public void bar(String i) {
               }
-              """
-          )
-        );
-    }
 
-    @Test
-    void qualified() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.regex.Pattern", "p", null)),
-          java(
-            """
-              package foo;
-
-              public class Foo {
-                  public void bar() {
-                  }
-                  public void bar(int j) {
-                  }
+              public void bar(int i) {
               }
-              """,
-            """
-              package foo;
 
-              import java.util.regex.Pattern;
-
-              public class Foo {
-                  public void bar(Pattern p) {
-                  }
-
-                  public void bar(int j, Pattern p) {
-                  }
+              public void bar(int j, String i) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void object() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "Object", "o", null)),
-          java(
-            """
-              package foo;
+  @Test
+  void first() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", 0)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar() {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
 
-              public class Foo {
-                  public void bar(Object o) {
-                  }
+              public void bar(int j) {
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          package foo;
 
-    @Test
-    void matchesMethodsInClassesThatImplementInterface() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.A count(foo.Sheep)", "foo.Wolf", "wolf", null)),
-          java(
-            """
-            package foo;
-
-            public interface A {
-                int count(Sheep flock);
-            }
-            """,
-            """
-            package foo;
-
-            public interface A {
-                int count(Sheep flock, Wolf wolf);
-            }
-            """
-          ),
-          java(
-            """
-            package foo;
-
-            public class Sheep {
-                public int size() {
-                    return 0;
-                }
-            }
-            """
-          ),
-          java(
-            """
-            package foo;
-
-            public class Wolf {
-            }
-            """
-          ),
-          java(
-            """
-            package foo;
-
-            public class Sleep implements A {
-                @Override
-                public int count(Sheep flock) {
-                    return flock.size();
-                }
-            }
-            """,
-            """
-            package foo;
-
-            public class Sleep implements A {
-                @Override
-                public int count(Sheep flock, Wolf wolf) {
-                    return flock.size();
-                }
-            }
-            """
-          ),
-          java(
-            """
-            package foo;
-
-            public class Awake implements A {
-                @Override
-                public int count(Sheep flock) {
-                    return 0;
-                }
-            }
-            """,
-            """
-            package foo;
-
-            public class Awake implements A {
-                @Override
-                public int count(Sheep flock, Wolf wolf) {
-                    return 0;
-                }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void updatesMethodType() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.regex.Pattern", "p", null)),
-          java(
-            """
-              package foo;
-
-              public class Foo {
-                  public void bar(int i) {
-                  }
+          public class Foo {
+              public void bar(int i) {
               }
-              """,
-            """
-              package foo;
 
-              import java.util.regex.Pattern;
-
-              public class Foo {
-                  public void bar(int i, Pattern p) {
-                  }
+              public void bar(int i, int j) {
               }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                J.MethodDeclaration bar = (J.MethodDeclaration) cu.getClasses().getFirst().getBody()
-                  .getStatements().getFirst();
-                JavaType.Method methodType = bar.getMethodType();
-                assertThat(methodType.getParameterNames()).containsExactly("i", "p");
-                assertThat(methodType.getParameterTypes()).extracting(TypeUtils::toString)
-                  .containsExactly("int", "java.util.regex.Pattern");
-                assertThat(bar.getName().getType()).isSameAs(methodType);
-            })
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void beforeVarargsParameter() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
-          java(
-            """
-              package foo;
+  @Test
+  void qualified() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.regex.Pattern", "p", null)),
+      java(
+        """
+          package foo;
 
-              public class Foo {
-                  public void bar(String s, String... rest) {
-                  }
-
-                  public void bar(String... rest) {
-                  }
-
-                  public void bar(long l, String[]... rest) {
-                  }
-
-                  public void bar(char c, final @Deprecated String... rest) {
-                  }
+          public class Foo {
+              public void bar() {
               }
-              """,
-            """
-              package foo;
-
-              public class Foo {
-                  public void bar(String s, int i, String... rest) {
-                  }
-
-                  public void bar(int i, String... rest) {
-                  }
-
-                  public void bar(long l, int i, String[]... rest) {
-                  }
-
-                  public void bar(char c, int i, final @Deprecated String... rest) {
-                  }
+              public void bar(int j) {
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          package foo;
 
-    @Test
-    void afterArrayParameter() {
-        rewriteRun(
-          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
-          java(
-            """
-              package foo;
+          import java.util.regex.Pattern;
 
-              public class Foo {
-                  public void bar(String[] rest) {
-                  }
+          public class Foo {
+              public void bar(Pattern p) {
               }
-              """,
-            """
-              package foo;
 
-              public class Foo {
-                  public void bar(String[] rest, int i) {
-                  }
+              public void bar(int j, Pattern p) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void object() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "Object", "o", null)),
+      java(
+        """
+          package foo;
+
+          public class Foo {
+              public void bar() {
+              }
+          }
+          """,
+        """
+          package foo;
+
+          public class Foo {
+              public void bar(Object o) {
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void matchesMethodsInClassesThatImplementInterface() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.A count(foo.Sheep)", "foo.Wolf", "wolf", null)),
+      java(
+        """
+          package foo;
+
+          public interface A {
+              int count(Sheep flock);
+          }
+          """,
+        """
+          package foo;
+
+          public interface A {
+              int count(Sheep flock, Wolf wolf);
+          }
+          """
+      ),
+      java(
+        """
+          package foo;
+
+          public class Sheep {
+              public int size() {
+                  return 0;
+              }
+          }
+          """
+      ),
+      java(
+        """
+          package foo;
+
+          public class Wolf {
+          }
+          """
+      ),
+      java(
+        """
+          package foo;
+
+          public class Sleep implements A {
+              @Override
+              public int count(Sheep flock) {
+                  return flock.size();
+              }
+          }
+          """,
+        """
+          package foo;
+
+          public class Sleep implements A {
+              @Override
+              public int count(Sheep flock, Wolf wolf) {
+                  return flock.size();
+              }
+          }
+          """
+      ),
+      java(
+        """
+          package foo;
+
+          public class Awake implements A {
+              @Override
+              public int count(Sheep flock) {
+                  return 0;
+              }
+          }
+          """,
+        """
+          package foo;
+
+          public class Awake implements A {
+              @Override
+              public int count(Sheep flock, Wolf wolf) {
+                  return 0;
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void updatesMethodType() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "java.util.regex.Pattern", "p", null)),
+      java(
+        """
+          package foo;
+
+          public class Foo {
+              public void bar(int i) {
+              }
+          }
+          """,
+        """
+          package foo;
+
+          import java.util.regex.Pattern;
+
+          public class Foo {
+              public void bar(int i, Pattern p) {
+              }
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          J.MethodDeclaration bar = (J.MethodDeclaration) cu.getClasses().getFirst().getBody()
+            .getStatements().getFirst();
+          JavaType.Method methodType = bar.getMethodType();
+          assertThat(methodType.getParameterNames()).containsExactly("i", "p");
+          assertThat(methodType.getParameterTypes()).extracting(TypeUtils::toString)
+            .containsExactly("int", "java.util.regex.Pattern");
+          assertThat(bar.getName().getType()).isSameAs(methodType);
+        })
+      )
+    );
+  }
+
+  @Test
+  void beforeVarargsParameter() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+      java(
+        """
+          package foo;
+
+          public class Foo {
+              public void bar(String s, String... rest) {
+              }
+
+              public void bar(String... rest) {
+              }
+
+              public void bar(long l, String[]... rest) {
+              }
+
+              public void bar(char c, final @Deprecated String... rest) {
+              }
+          }
+          """,
+        """
+          package foo;
+
+          public class Foo {
+              public void bar(String s, int i, String... rest) {
+              }
+
+              public void bar(int i, String... rest) {
+              }
+
+              public void bar(long l, int i, String[]... rest) {
+              }
+
+              public void bar(char c, int i, final @Deprecated String... rest) {
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void afterArrayParameter() {
+    rewriteRun(
+      spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+      java(
+        """
+          package foo;
+
+          public class Foo {
+              public void bar(String[] rest) {
+              }
+          }
+          """,
+        """
+          package foo;
+
+          public class Foo {
+              public void bar(String[] rest, int i) {
+              }
+          }
+          """
+      )
+    );
+  }
 }

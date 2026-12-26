@@ -25,23 +25,23 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class NodeDependencyEditsDeclined extends DataTable<NodeDependencyEditsDeclined.@NonNull Row> {
 
-    public NodeDependencyEditsDeclined(Recipe recipe) {
-        super(recipe, "Node.js dependency edits declined",
-                "Edits a recipe did not make, or that the package manager applies only in part, and why.");
-    }
+  public NodeDependencyEditsDeclined(Recipe recipe) {
+    super(recipe, "Node.js dependency edits declined",
+      "Edits a recipe did not make, or that the package manager applies only in part, and why.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The file the edit belongs in.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The file the edit belongs in.")
+    String sourcePath;
 
-        @Column(displayName = "Package name",
-                description = "The dependency the edit was for.")
-        String packageName;
+    @Column(displayName = "Package name",
+      description = "The dependency the edit was for.")
+    String packageName;
 
-        @Column(displayName = "Reason",
-                description = "Why the edit was not made, or why the package manager would not read it as asked.")
-        String reason;
-    }
+    @Column(displayName = "Reason",
+      description = "Why the edit was not made, or why the package manager would not read it as asked.")
+    String reason;
+  }
 }

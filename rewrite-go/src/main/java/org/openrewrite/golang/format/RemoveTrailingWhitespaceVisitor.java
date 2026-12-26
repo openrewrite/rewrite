@@ -21,23 +21,23 @@ import org.openrewrite.golang.GolangVisitor;
 import org.openrewrite.java.tree.Space;
 
 public class RemoveTrailingWhitespaceVisitor<P> extends GolangVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public RemoveTrailingWhitespaceVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+  public RemoveTrailingWhitespaceVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public Space visitSpace(Space space, Space.Location loc, P p) {
-        String ws = space.getWhitespace();
-        if (ws.contains("\n")) {
-            // Remove spaces/tabs before each newline
-            String normalized = ws.replaceAll("[ \t]+\n", "\n");
-            if (!normalized.equals(ws)) {
-                return space.withWhitespace(normalized);
-            }
-        }
-        return space;
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, P p) {
+    String ws = space.getWhitespace();
+    if (ws.contains("\n")) {
+      // Remove spaces/tabs before each newline
+      String normalized = ws.replaceAll("[ \t]+\n", "\n");
+      if (!normalized.equals(ws)) {
+        return space.withWhitespace(normalized);
+      }
     }
+    return space;
+  }
 }

@@ -34,116 +34,116 @@ import java.util.Set;
  */
 final class KeySorting {
 
-    static final Comparator<String> LEX_COMPARE = KeySorting::lexCompare;
+  static final Comparator<String> LEX_COMPARE = KeySorting::lexCompare;
 
-    static final Set<String> OBJECT_PROTOTYPE = new HashSet<>(Arrays.asList("constructor", "__defineGetter__",
-            "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__", "isPrototypeOf",
-            "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString"));
+  static final Set<String> OBJECT_PROTOTYPE = new HashSet<>(Arrays.asList("constructor", "__defineGetter__",
+    "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__", "isPrototypeOf",
+    "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString"));
 
-    private KeySorting() {
+  private KeySorting() {
+  }
+
+  /**
+   * {@code lexCompare}: {@code a > b ? 1 : a < b ? -1 : 0} over UTF-16 code units.
+   */
+  static int lexCompare(String a, String b) {
+    int c = a.compareTo(b);
+    return c > 0 ? 1 : c < 0 ? -1 : 0;
+  }
+
+  static Map<String, @Nullable Object> sortDirectKeys(Map<String, @Nullable Object> obj) {
+    return sortKeys(obj, LEX_COMPARE, false);
+  }
+
+  static Map<String, @Nullable Object> sortDeepKeys(Map<String, @Nullable Object> obj) {
+    return sortKeys(obj, LEX_COMPARE, true);
+  }
+
+  static Map<String, @Nullable Object> sortKeysByPriority(Map<String, Integer> priority, boolean deep,
+    Map<String, @Nullable Object> obj) {
+    return sortKeys(obj, (left, right) -> compareWithPriority(priority, left, right), deep);
+  }
+
+  private static int compareWithPriority(Map<String, Integer> priority, String left, String right) {
+    if (OBJECT_PROTOTYPE.contains(left) || OBJECT_PROTOTYPE.contains(right)) {
+      // the priority table is a plain object: such a key finds a function, and the comparison is NaN
+      throw new CannotKnow("the order pnpm sorts the key \"" + (OBJECT_PROTOTYPE.contains(left) ? left : right) +
+        "\" in (V8's sort over a NaN comparison)");
+    }
+    Integer leftPriority = priority.get(left);
+    Integer rightPriority = priority.get(right);
+    if (leftPriority != null && rightPriority != null) {
+      return leftPriority - rightPriority;
+    }
+    if (leftPriority != null) {
+      return -1;
+    }
+    if (rightPriority != null) {
+      return 1;
+    }
+    return lexCompare(left, right);
+  }
+
+  /**
+   * sort-keys {@code sortKeys} of a plain object; a value already sorted once is shared, as its cache does.
+   */
+  static Map<String, @Nullable Object> sortKeys(Map<String, @Nullable Object> object, Comparator<String> compare,
+    boolean deep) {
+    return new Sorter(compare, deep).sortObject(object);
+  }
+
+  private static final class Sorter {
+    final Comparator<String> compare;
+    final boolean deep;
+    final Map<Object, Object> cache = new IdentityHashMap<>();
+
+    Sorter(Comparator<String> compare, boolean deep) {
+      this.compare = compare;
+      this.deep = deep;
     }
 
-    /**
-     * {@code lexCompare}: {@code a > b ? 1 : a < b ? -1 : 0} over UTF-16 code units.
-     */
-    static int lexCompare(String a, String b) {
-        int c = a.compareTo(b);
-        return c > 0 ? 1 : c < 0 ? -1 : 0;
-    }
-
-    static Map<String, @Nullable Object> sortDirectKeys(Map<String, @Nullable Object> obj) {
-        return sortKeys(obj, LEX_COMPARE, false);
-    }
-
-    static Map<String, @Nullable Object> sortDeepKeys(Map<String, @Nullable Object> obj) {
-        return sortKeys(obj, LEX_COMPARE, true);
-    }
-
-    static Map<String, @Nullable Object> sortKeysByPriority(Map<String, Integer> priority, boolean deep,
-                                                            Map<String, @Nullable Object> obj) {
-        return sortKeys(obj, (left, right) -> compareWithPriority(priority, left, right), deep);
-    }
-
-    private static int compareWithPriority(Map<String, Integer> priority, String left, String right) {
-        if (OBJECT_PROTOTYPE.contains(left) || OBJECT_PROTOTYPE.contains(right)) {
-            // the priority table is a plain object: such a key finds a function, and the comparison is NaN
-            throw new CannotKnow("the order pnpm sorts the key \"" + (OBJECT_PROTOTYPE.contains(left) ? left : right) +
-                                 "\" in (V8's sort over a NaN comparison)");
+    @SuppressWarnings("unchecked")
+    List<@Nullable Object> sortArray(List<@Nullable Object> array) {
+      Object cached = cache.get(array);
+      if (cached != null) {
+        return (List<@Nullable Object>) cached;
+      }
+      List<@Nullable Object> result = new ArrayList<>();
+      cache.put(array, result);
+      for (Object item : array) {
+        if (item instanceof List) {
+          result.add(deep ? sortArray((List<@Nullable Object>) item) : item);
+        } else if (item instanceof Map) {
+          result.add(deep ? sortObject((Map<String, @Nullable Object>) item) : item);
+        } else {
+          result.add(item);
         }
-        Integer leftPriority = priority.get(left);
-        Integer rightPriority = priority.get(right);
-        if (leftPriority != null && rightPriority != null) {
-            return leftPriority - rightPriority;
-        }
-        if (leftPriority != null) {
-            return -1;
-        }
-        if (rightPriority != null) {
-            return 1;
-        }
-        return lexCompare(left, right);
+      }
+      return result;
     }
 
-    /**
-     * sort-keys {@code sortKeys} of a plain object; a value already sorted once is shared, as its cache does.
-     */
-    static Map<String, @Nullable Object> sortKeys(Map<String, @Nullable Object> object, Comparator<String> compare,
-                                                  boolean deep) {
-        return new Sorter(compare, deep).sortObject(object);
+    @SuppressWarnings("unchecked")
+    Map<String, @Nullable Object> sortObject(Map<String, @Nullable Object> object) {
+      Object cached = cache.get(object);
+      if (cached != null) {
+        return (Map<String, @Nullable Object>) cached;
+      }
+      Map<String, @Nullable Object> result = new LinkedHashMap<>();
+      List<String> keys = new ArrayList<>(Js.keys(object));
+      keys.sort(compare);
+      cache.put(object, result);
+      for (String key : keys) {
+        Object value = object.get(key);
+        if (deep) {
+          if (value instanceof List) {
+            value = sortArray((List<@Nullable Object>) value);
+          } else if (value instanceof Map) {
+            value = sortObject((Map<String, @Nullable Object>) value);
+          }
+        }
+        result.put(key, value);
+      }
+      return result;
     }
-
-    private static final class Sorter {
-        final Comparator<String> compare;
-        final boolean deep;
-        final Map<Object, Object> cache = new IdentityHashMap<>();
-
-        Sorter(Comparator<String> compare, boolean deep) {
-            this.compare = compare;
-            this.deep = deep;
-        }
-
-        @SuppressWarnings("unchecked")
-        List<@Nullable Object> sortArray(List<@Nullable Object> array) {
-            Object cached = cache.get(array);
-            if (cached != null) {
-                return (List<@Nullable Object>) cached;
-            }
-            List<@Nullable Object> result = new ArrayList<>();
-            cache.put(array, result);
-            for (Object item : array) {
-                if (item instanceof List) {
-                    result.add(deep ? sortArray((List<@Nullable Object>) item) : item);
-                } else if (item instanceof Map) {
-                    result.add(deep ? sortObject((Map<String, @Nullable Object>) item) : item);
-                } else {
-                    result.add(item);
-                }
-            }
-            return result;
-        }
-
-        @SuppressWarnings("unchecked")
-        Map<String, @Nullable Object> sortObject(Map<String, @Nullable Object> object) {
-            Object cached = cache.get(object);
-            if (cached != null) {
-                return (Map<String, @Nullable Object>) cached;
-            }
-            Map<String, @Nullable Object> result = new LinkedHashMap<>();
-            List<String> keys = new ArrayList<>(Js.keys(object));
-            keys.sort(compare);
-            cache.put(object, result);
-            for (String key : keys) {
-                Object value = object.get(key);
-                if (deep) {
-                    if (value instanceof List) {
-                        value = sortArray((List<@Nullable Object>) value);
-                    } else if (value instanceof Map) {
-                        value = sortObject((Map<String, @Nullable Object>) value);
-                    }
-                }
-                result.put(key, value);
-            }
-            return result;
-        }
-    }
+  }
 }

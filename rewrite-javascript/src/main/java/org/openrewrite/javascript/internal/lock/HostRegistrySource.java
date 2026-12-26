@@ -33,62 +33,62 @@ import java.util.function.Function;
  */
 final class HostRegistrySource implements RegistrySource {
 
-    private static final String BEARER = "Bearer ";
-    private static final String BASIC = "Basic ";
+  private static final String BEARER = "Bearer ";
+  private static final String BASIC = "Basic ";
 
-    private final NodeRegistries registries;
-    private final NpmRegistryClient client;
-    private final Function<Map<String, ?>, RegistryTransport> routes;
+  private final NodeRegistries registries;
+  private final NpmRegistryClient client;
+  private final Function<Map<String, ?>, RegistryTransport> routes;
 
-    HostRegistrySource(NodeRegistries registries, NpmRegistryClient client,
-                       Function<Map<String, ?>, RegistryTransport> routes) {
-        this.registries = registries;
-        this.client = client;
-        this.routes = routes;
+  HostRegistrySource(NodeRegistries registries, NpmRegistryClient client,
+    Function<Map<String, ?>, RegistryTransport> routes) {
+    this.registries = registries;
+    this.client = client;
+    this.routes = routes;
+  }
+
+  @Override
+  public RegistrySource withNetworkSettings(String manager, Map<String, ?> settings) {
+    Map<String, Object> unrouted = new LinkedHashMap<>(settings);
+    // Routed by the transport, which leaves a custom CA or lax TLS to an injected sender's own trust.
+    unrouted.keySet().removeAll(Arrays.asList("proxy", "https-proxy", "httpProxy", "httpsProxy",
+      "cafile", "httpsCaFilePath", "custom TLS"));
+    NetworkPolicy.requireDirect(manager, unrouted);
+    return new HostRegistrySource(registries, client.withTransport(routes.apply(settings)), routes);
+  }
+
+  @Override
+  public @Nullable String packument(String registry, String name, boolean full, @Nullable String authorization) {
+    try {
+      return client.getPackumentText(request(name, registry, authorization), name, full);
+    } catch (NodeRegistryException e) {
+      if (e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND) {
+        return null;
+      }
+      throw e;
     }
+  }
 
-    @Override
-    public RegistrySource withNetworkSettings(String manager, Map<String, ?> settings) {
-        Map<String, Object> unrouted = new LinkedHashMap<>(settings);
-        // Routed by the transport, which leaves a custom CA or lax TLS to an injected sender's own trust.
-        unrouted.keySet().removeAll(Arrays.asList("proxy", "https-proxy", "httpProxy", "httpsProxy",
-                "cafile", "httpsCaFilePath", "custom TLS"));
-        NetworkPolicy.requireDirect(manager, unrouted);
-        return new HostRegistrySource(registries, client.withTransport(routes.apply(settings)), routes);
+  @Override
+  public byte @Nullable [] tarball(String url, String name, String version, @Nullable String authorization) {
+    try {
+      return client.getTarball(request(name, url, authorization), name, version, url);
+    } catch (NodeRegistryException e) {
+      if (e.getReason() == NodeRegistryException.Reason.VERSION_NOT_FOUND ||
+        e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND) {
+        return null;
+      }
+      throw e;
     }
+  }
 
-    @Override
-    public @Nullable String packument(String registry, String name, boolean full, @Nullable String authorization) {
-        try {
-            return client.getPackumentText(request(name, registry, authorization), name, full);
-        } catch (NodeRegistryException e) {
-            if (e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND) {
-                return null;
-            }
-            throw e;
-        }
-    }
-
-    @Override
-    public byte @Nullable [] tarball(String url, String name, String version, @Nullable String authorization) {
-        try {
-            return client.getTarball(request(name, url, authorization), name, version, url);
-        } catch (NodeRegistryException e) {
-            if (e.getReason() == NodeRegistryException.Reason.VERSION_NOT_FOUND ||
-                e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND) {
-                return null;
-            }
-            throw e;
-        }
-    }
-
-    private NodeRegistry request(String name, String url, @Nullable String authorization) {
-        NodeRegistry host = registries.registryAt(name, url);
-        String token = authorization != null && authorization.startsWith(BEARER) ?
-                authorization.substring(BEARER.length()) : null;
-        String basic = authorization != null && authorization.startsWith(BASIC) ?
-                authorization.substring(BASIC.length()) : null;
-        return new NodeRegistry(null, url, token, null, null, basic, false, host.getCafile(), host.isStrictSsl(),
-                false);
-    }
+  private NodeRegistry request(String name, String url, @Nullable String authorization) {
+    NodeRegistry host = registries.registryAt(name, url);
+    String token = authorization != null && authorization.startsWith(BEARER) ?
+      authorization.substring(BEARER.length()) : null;
+    String basic = authorization != null && authorization.startsWith(BASIC) ?
+      authorization.substring(BASIC.length()) : null;
+    return new NodeRegistry(null, url, token, null, null, basic, false, host.getCafile(), host.isStrictSsl(),
+      false);
+  }
 }

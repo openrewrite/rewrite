@@ -25,21 +25,21 @@ import org.openrewrite.hcl.tree.Space;
 import org.openrewrite.marker.Markers;
 
 public class ReplaceLegacyAttributeIndexSyntax extends Recipe {
-    @Getter
-    final String displayName = "Replace legacy attribute index syntax";
+  @Getter
+  final String displayName = "Replace legacy attribute index syntax";
 
-    @Getter
-    final String description = "Replace legacy attribute index syntax (`.0`) with the new syntax (`[0]`).";
+  @Getter
+  final String description = "Replace legacy attribute index syntax (`.0`) with the new syntax (`[0]`).";
 
-    @Override
-    public HclVisitor<ExecutionContext> getVisitor() {
-        return new HclVisitor<ExecutionContext>() {
-            @Override
-            public Hcl.Index visitLegacyIndexAttribute(Hcl.LegacyIndexAttributeAccess legacy, ExecutionContext ctx) {
-                Hcl.LegacyIndexAttributeAccess ret = (Hcl.LegacyIndexAttributeAccess) super.visitLegacyIndexAttribute(legacy, ctx);
-                Hcl.Index.Position position = new Hcl.Index.Position(Tree.randomId(), Space.EMPTY, ret.getIndex().getMarkers(), new HclRightPadded<>(ret.getIndex(), Space.EMPTY, Markers.EMPTY));
-                return new Hcl.Index(Tree.randomId(), ret.getPrefix(), ret.getMarkers(), ret.getBase().getElement(), position);
-            }
-        };
-    }
+  @Override
+  public HclVisitor<ExecutionContext> getVisitor() {
+    return new HclVisitor<ExecutionContext>() {
+      @Override
+      public Hcl.Index visitLegacyIndexAttribute(Hcl.LegacyIndexAttributeAccess legacy, ExecutionContext ctx) {
+        Hcl.LegacyIndexAttributeAccess ret = (Hcl.LegacyIndexAttributeAccess) super.visitLegacyIndexAttribute(legacy, ctx);
+        Hcl.Index.Position position = new Hcl.Index.Position(Tree.randomId(), Space.EMPTY, ret.getIndex().getMarkers(), new HclRightPadded<>(ret.getIndex(), Space.EMPTY, Markers.EMPTY));
+        return new Hcl.Index(Tree.randomId(), ret.getPrefix(), ret.getMarkers(), ret.getBase().getElement(), position);
+      }
+    };
+  }
 }

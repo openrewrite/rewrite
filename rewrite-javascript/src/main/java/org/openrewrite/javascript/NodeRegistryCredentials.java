@@ -24,14 +24,14 @@ import org.jspecify.annotations.Nullable;
  */
 @Value
 public class NodeRegistryCredentials {
-    String host;
+  String host;
 
-    @Nullable
-    String authToken;
+  @Nullable
+  String authToken;
 
-    @Nullable
-    String username;
+  @Nullable
+  String username;
 
-    @Nullable
-    String password;
+  @Nullable
+  String password;
 }

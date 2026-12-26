@@ -48,106 +48,106 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 public class SemverVersionSelectorBenchmark {
 
-    /**
-     * A mix of node-semver selector shapes that exercise the full selector-detection chain in
-     * {@link Semver#validate}: an exact version, an x-range, a hyphen range, a caret range, and a
-     * {@code latest.release} literal.
-     */
-    private static final String[] SELECTORS = {"1.5.1", "1.x", "1.5 - 2", "^1.5", "latest.release"};
+  /**
+   * A mix of node-semver selector shapes that exercise the full selector-detection chain in
+   * {@link Semver#validate}: an exact version, an x-range, a hyphen range, a caret range, and a
+   * {@code latest.release} literal.
+   */
+  private static final String[] SELECTORS = {"1.5.1", "1.x", "1.5 - 2", "^1.5", "latest.release"};
 
-    private List<String> versions;
-    private VersionComparator latestRelease;
-    private VersionComparator xRange;
-    private VersionComparator hyphenRange;
+  private List<String> versions;
+  private VersionComparator latestRelease;
+  private VersionComparator xRange;
+  private VersionComparator hyphenRange;
 
-    @Setup(Level.Trial)
-    public void setup() {
-        this.versions = springBootStyleVersions();
-        this.latestRelease = new LatestRelease(null);
-        this.xRange = Objects.requireNonNull(Semver.validate("3.x", null).getValue());
-        this.hyphenRange = Objects.requireNonNull(Semver.validate("2.0-3.0", null).getValue());
+  @Setup(Level.Trial)
+  public void setup() {
+    this.versions = springBootStyleVersions();
+    this.latestRelease = new LatestRelease(null);
+    this.xRange = Objects.requireNonNull(Semver.validate("3.x", null).getValue());
+    this.hyphenRange = Objects.requireNonNull(Semver.validate("2.0-3.0", null).getValue());
+  }
+
+  @Benchmark
+  public void upgradeLatestRelease(Blackhole bh) {
+    bh.consume(latestRelease.upgrade("3.0.0", versions));
+  }
+
+  @Benchmark
+  public void upgradeXRange(Blackhole bh) {
+    bh.consume(xRange.upgrade("3.0.0", versions));
+  }
+
+  @Benchmark
+  public void upgradeHyphenRange(Blackhole bh) {
+    bh.consume(hyphenRange.upgrade("3.0.0", versions));
+  }
+
+  /**
+   * Mimics the hot path of a recipe run: a (recipe-constant) version selector is repeatedly
+   * validated for every dependency and every visit. Exercises {@link Semver#validate} over the
+   * representative {@link #SELECTORS} mix; quantifies the selector-detection regex cost and the
+   * effect of memoizing it.
+   */
+  @Benchmark
+  public void validateSelectors(Blackhole bh) {
+    for (String selector : SELECTORS) {
+      bh.consume(Semver.validate(selector, null));
     }
+  }
 
-    @Benchmark
-    public void upgradeLatestRelease(Blackhole bh) {
-        bh.consume(latestRelease.upgrade("3.0.0", versions));
+  /**
+   * Builds a deterministic version list resembling the published versions of
+   * {@code org.springframework.boot:spring-boot} (~280 entries spanning the {@code .RELEASE}-suffixed
+   * and plain-semver eras, with milestone/RC/snapshot pre-releases mixed in).
+   */
+  static List<String> springBootStyleVersions() {
+    List<String> versions = new ArrayList<>();
+    // 1.x and 2.0-2.2: ".RELEASE" suffix era
+    for (int minor = 0; minor <= 5; minor++) {
+      for (int patch = 0; patch <= 18; patch++) {
+        versions.add("1." + minor + "." + patch + ".RELEASE");
+      }
+      versions.add("1." + minor + ".0.M1");
+      versions.add("1." + minor + ".0.RC1");
+      versions.add("1." + minor + ".0.BUILD-SNAPSHOT");
     }
-
-    @Benchmark
-    public void upgradeXRange(Blackhole bh) {
-        bh.consume(xRange.upgrade("3.0.0", versions));
+    for (int minor = 0; minor <= 2; minor++) {
+      for (int patch = 0; patch <= 11; patch++) {
+        versions.add("2." + minor + "." + patch + ".RELEASE");
+      }
+      versions.add("2." + minor + ".0.M1");
+      versions.add("2." + minor + ".0.RC1");
     }
-
-    @Benchmark
-    public void upgradeHyphenRange(Blackhole bh) {
-        bh.consume(hyphenRange.upgrade("3.0.0", versions));
+    // 2.3-2.7 and 3.x: plain-semver era
+    for (int minor = 3; minor <= 7; minor++) {
+      for (int patch = 0; patch <= 18; patch++) {
+        versions.add("2." + minor + "." + patch);
+      }
+      versions.add("2." + minor + ".0-M1");
+      versions.add("2." + minor + ".0-RC1");
+      versions.add("2." + minor + ".0-SNAPSHOT");
     }
-
-    /**
-     * Mimics the hot path of a recipe run: a (recipe-constant) version selector is repeatedly
-     * validated for every dependency and every visit. Exercises {@link Semver#validate} over the
-     * representative {@link #SELECTORS} mix; quantifies the selector-detection regex cost and the
-     * effect of memoizing it.
-     */
-    @Benchmark
-    public void validateSelectors(Blackhole bh) {
-        for (String selector : SELECTORS) {
-            bh.consume(Semver.validate(selector, null));
-        }
+    for (int minor = 0; minor <= 3; minor++) {
+      for (int patch = 0; patch <= 13; patch++) {
+        versions.add("3." + minor + "." + patch);
+      }
+      versions.add("3." + minor + ".0-M1");
+      versions.add("3." + minor + ".0-RC1");
+      versions.add("3." + minor + ".0-SNAPSHOT");
     }
+    return versions;
+  }
 
-    /**
-     * Builds a deterministic version list resembling the published versions of
-     * {@code org.springframework.boot:spring-boot} (~280 entries spanning the {@code .RELEASE}-suffixed
-     * and plain-semver eras, with milestone/RC/snapshot pre-releases mixed in).
-     */
-    static List<String> springBootStyleVersions() {
-        List<String> versions = new ArrayList<>();
-        // 1.x and 2.0-2.2: ".RELEASE" suffix era
-        for (int minor = 0; minor <= 5; minor++) {
-            for (int patch = 0; patch <= 18; patch++) {
-                versions.add("1." + minor + "." + patch + ".RELEASE");
-            }
-            versions.add("1." + minor + ".0.M1");
-            versions.add("1." + minor + ".0.RC1");
-            versions.add("1." + minor + ".0.BUILD-SNAPSHOT");
-        }
-        for (int minor = 0; minor <= 2; minor++) {
-            for (int patch = 0; patch <= 11; patch++) {
-                versions.add("2." + minor + "." + patch + ".RELEASE");
-            }
-            versions.add("2." + minor + ".0.M1");
-            versions.add("2." + minor + ".0.RC1");
-        }
-        // 2.3-2.7 and 3.x: plain-semver era
-        for (int minor = 3; minor <= 7; minor++) {
-            for (int patch = 0; patch <= 18; patch++) {
-                versions.add("2." + minor + "." + patch);
-            }
-            versions.add("2." + minor + ".0-M1");
-            versions.add("2." + minor + ".0-RC1");
-            versions.add("2." + minor + ".0-SNAPSHOT");
-        }
-        for (int minor = 0; minor <= 3; minor++) {
-            for (int patch = 0; patch <= 13; patch++) {
-                versions.add("3." + minor + "." + patch);
-            }
-            versions.add("3." + minor + ".0-M1");
-            versions.add("3." + minor + ".0-RC1");
-            versions.add("3." + minor + ".0-SNAPSHOT");
-        }
-        return versions;
-    }
+  /**
+   * Run from the command line:
+   * <pre>./gradlew :rewrite-benchmarks:jmh -Pjmh.includes=SemverVersionSelectorBenchmark</pre>
+   */
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(SemverVersionSelectorBenchmark.class.getSimpleName())
+      .build();
 
-    /**
-     * Run from the command line:
-     * <pre>./gradlew :rewrite-benchmarks:jmh -Pjmh.includes=SemverVersionSelectorBenchmark</pre>
-     */
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(SemverVersionSelectorBenchmark.class.getSimpleName())
-                .build();
-
-        new Runner(opt).run();
-    }
+    new Runner(opt).run();
+  }
 }

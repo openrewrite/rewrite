@@ -37,60 +37,60 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public abstract class ScenarioTest {
 
-    private final String resultsEnv;
-    private final List<String> results = Collections.synchronizedList(new ArrayList<>());
+  private final String resultsEnv;
+  private final List<String> results = Collections.synchronizedList(new ArrayList<>());
 
-    protected ScenarioTest(String resultsEnv) {
-        this.resultsEnv = resultsEnv;
-    }
+  protected ScenarioTest(String resultsEnv) {
+    this.resultsEnv = resultsEnv;
+  }
 
-    @AfterAll
-    void writeResults() {
-        String file = System.getenv(resultsEnv);
-        if (file == null || file.isEmpty()) {
-            return;
-        }
-        try {
-            List<String> sorted = new ArrayList<>(results);
-            Collections.sort(sorted);
-            Files.write(Paths.get(file), (String.join("\n", sorted) + "\n").getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  @AfterAll
+  void writeResults() {
+    String file = System.getenv(resultsEnv);
+    if (file == null || file.isEmpty()) {
+      return;
     }
+    try {
+      List<String> sorted = new ArrayList<>(results);
+      Collections.sort(sorted);
+      Files.write(Paths.get(file), (String.join("\n", sorted) + "\n").getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
 
-    protected void record(String label, String outcome, String detail) {
-        results.add(label + "\t" + outcome + "\t" + detail.replace('\n', ' ').replace('\t', ' '));
-    }
+  protected void record(String label, String outcome, String detail) {
+    results.add(label + "\t" + outcome + "\t" + detail.replace('\n', ' ').replace('\t', ' '));
+  }
 
-    /**
-     * Skips an edit before its replay: one a re-recording supersedes, or one its expect line says the engine does not
-     * reproduce, with the reason.
-     */
-    protected void skipUnlessReplayed(String label, LockScenario scenario, Expect expect) {
-        LockScenario supersededBy = scenario.getSupersededBy();
-        if (supersededBy != null) {
-            record(label, "skipped", "superseded by " + supersededBy.getName());
-            assumeTrue(false, label + " is superseded by " + supersededBy.getName());
-        }
-        if (Expect.NOT_REPRODUCED.equals(expect.getKind())) {
-            record(label, "skipped", "not reproduced: " + expect.getRest());
-            assumeTrue(false, label + " is not reproduced: " + expect.getRest());
-        }
+  /**
+   * Skips an edit before its replay: one a re-recording supersedes, or one its expect line says the engine does not
+   * reproduce, with the reason.
+   */
+  protected void skipUnlessReplayed(String label, LockScenario scenario, Expect expect) {
+    LockScenario supersededBy = scenario.getSupersededBy();
+    if (supersededBy != null) {
+      record(label, "skipped", "superseded by " + supersededBy.getName());
+      assumeTrue(false, label + " is superseded by " + supersededBy.getName());
     }
+    if (Expect.NOT_REPRODUCED.equals(expect.getKind())) {
+      record(label, "skipped", "not reproduced: " + expect.getRest());
+      assumeTrue(false, label + " is not reproduced: " + expect.getRest());
+    }
+  }
 
-    /**
-     * Records a departure from the recording and fails with {@code message} when it has one; a replay the stub could
-     * not serve is skipped instead.
-     */
-    protected void failed(String label, RecordedRegistry<?> http, String outcome, String detail, String message) {
-        if (http.unservedElsewhereRecording()) {
-            record(label, "skipped", "not served offline:" + http.describe());
-            assumeTrue(false, label + " cannot be replayed offline" + http.describe());
-        }
-        record(label, outcome, detail + http.describe());
-        if (!message.isEmpty()) {
-            fail(label + message + http.describe());
-        }
+  /**
+   * Records a departure from the recording and fails with {@code message} when it has one; a replay the stub could
+   * not serve is skipped instead.
+   */
+  protected void failed(String label, RecordedRegistry<?> http, String outcome, String detail, String message) {
+    if (http.unservedElsewhereRecording()) {
+      record(label, "skipped", "not served offline:" + http.describe());
+      assumeTrue(false, label + " cannot be replayed offline" + http.describe());
     }
+    record(label, outcome, detail + http.describe());
+    if (!message.isEmpty()) {
+      fail(label + message + http.describe());
+    }
+  }
 }

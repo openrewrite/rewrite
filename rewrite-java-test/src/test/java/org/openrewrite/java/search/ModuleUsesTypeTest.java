@@ -23,259 +23,259 @@ import static org.openrewrite.java.Assertions.*;
 
 class ModuleUsesTypeTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void marksAllFilesInModuleUsingType() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleUsesType("java.util.List", null)),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  import java.util.List;
-                  class A {
-                      List<String> items;
-                  }
-                  """,
-                """
-                  /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
-                  class A {
-                      List<String> items;
-                  }
-                  """
-              ),
-              java(
-                """
-                  class B {}
-                  """,
-                """
-                  /*~~(Module uses type: java.util.List)~~>*/class B {}
-                  """
-              )
-            )
+  @DocumentExample
+  @Test
+  void marksAllFilesInModuleUsingType() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleUsesType("java.util.List", null)),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              import java.util.List;
+              class A {
+                  List<String> items;
+              }
+              """,
+            """
+              /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
+              class A {
+                  List<String> items;
+              }
+              """
           ),
-          mavenProject("module-b",
-            srcMainJava(
-              java(
-                """
-                  class C {}
-                  """
-              )
-            )
+          java(
+            """
+              class B {}
+              """,
+            """
+              /*~~(Module uses type: java.util.List)~~>*/class B {}
+              """
           )
-        );
-    }
-
-    @Test
-    void noMatchingType() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleUsesType("com.nonexistent.Type", null)),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  class A {}
-                  """
-              )
-            )
+        )
+      ),
+      mavenProject("module-b",
+        srcMainJava(
+          java(
+            """
+              class C {}
+              """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void wildcardPattern() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleUsesType("java.util.*", null)),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  import java.util.ArrayList;
-                  class A {
-                      ArrayList<String> items = new ArrayList<>();
-                  }
-                  """,
-                """
-                  /*~~(Module uses type: java.util.*)~~>*/import java.util.ArrayList;
-                  class A {
-                      ArrayList<String> items = new ArrayList<>();
-                  }
-                  """
-              ),
-              java(
-                """
-                  class B {}
-                  """,
-                """
-                  /*~~(Module uses type: java.util.*)~~>*/class B {}
-                  """
-              )
-            )
+  @Test
+  void noMatchingType() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleUsesType("com.nonexistent.Type", null)),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              class A {}
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void wildcardPattern() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleUsesType("java.util.*", null)),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              import java.util.ArrayList;
+              class A {
+                  ArrayList<String> items = new ArrayList<>();
+              }
+              """,
+            """
+              /*~~(Module uses type: java.util.*)~~>*/import java.util.ArrayList;
+              class A {
+                  ArrayList<String> items = new ArrayList<>();
+              }
+              """
           ),
-          mavenProject("module-b",
-            srcMainJava(
-              java(
-                """
-                  class C {}
-                  """
-              )
-            )
+          java(
+            """
+              class B {}
+              """,
+            """
+              /*~~(Module uses type: java.util.*)~~>*/class B {}
+              """
           )
-        );
-    }
+        )
+      ),
+      mavenProject("module-b",
+        srcMainJava(
+          java(
+            """
+              class C {}
+              """
+          )
+        )
+      )
+    );
+  }
 
-    @Test
-    void recursiveWildcardPattern() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleUsesType("java.util..*", null)),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  import java.util.concurrent.ConcurrentHashMap;
-                  class A {
-                      ConcurrentHashMap<String, String> map;
-                  }
-                  """,
-                """
-                  /*~~(Module uses type: java.util..*)~~>*/import java.util.concurrent.ConcurrentHashMap;
-                  class A {
-                      ConcurrentHashMap<String, String> map;
-                  }
-                  """
-              ),
-              java(
-                """
-                  class B {}
-                  """,
-                """
-                  /*~~(Module uses type: java.util..*)~~>*/class B {}
-                  """
-              )
-            )
+  @Test
+  void recursiveWildcardPattern() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleUsesType("java.util..*", null)),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              import java.util.concurrent.ConcurrentHashMap;
+              class A {
+                  ConcurrentHashMap<String, String> map;
+              }
+              """,
+            """
+              /*~~(Module uses type: java.util..*)~~>*/import java.util.concurrent.ConcurrentHashMap;
+              class A {
+                  ConcurrentHashMap<String, String> map;
+              }
+              """
           ),
-          mavenProject("module-b",
-            srcMainJava(
-              java(
-                """
-                  class C {}
-                  """
-              )
-            )
+          java(
+            """
+              class B {}
+              """,
+            """
+              /*~~(Module uses type: java.util..*)~~>*/class B {}
+              """
           )
-        );
-    }
+        )
+      ),
+      mavenProject("module-b",
+        srcMainJava(
+          java(
+            """
+              class C {}
+              """
+          )
+        )
+      )
+    );
+  }
 
-    @Test
-    void includeImplicitUsages() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleUsesType("java.util.List", true)),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  import java.util.Collections;
-                  class A {
-                      int zero = Collections.emptyList().size();
-                  }
-                  """,
-                """
-                  /*~~(Module uses type: java.util.List)~~>*/import java.util.Collections;
-                  class A {
-                      int zero = Collections.emptyList().size();
-                  }
-                  """
-              ),
-              java(
-                """
-                  class B {}
-                  """,
-                """
-                  /*~~(Module uses type: java.util.List)~~>*/class B {}
-                  """
-              )
-            )
+  @Test
+  void includeImplicitUsages() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleUsesType("java.util.List", true)),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              import java.util.Collections;
+              class A {
+                  int zero = Collections.emptyList().size();
+              }
+              """,
+            """
+              /*~~(Module uses type: java.util.List)~~>*/import java.util.Collections;
+              class A {
+                  int zero = Collections.emptyList().size();
+              }
+              """
           ),
-          mavenProject("module-b",
-            srcMainJava(
-              java(
-                """
-                  class C {}
-                  """
-              )
-            )
+          java(
+            """
+              class B {}
+              """,
+            """
+              /*~~(Module uses type: java.util.List)~~>*/class B {}
+              """
           )
-        );
-    }
+        )
+      ),
+      mavenProject("module-b",
+        srcMainJava(
+          java(
+            """
+              class C {}
+              """
+          )
+        )
+      )
+    );
+  }
 
-    @Test
-    void implicitUsagesFalseDoesNotMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleUsesType("java.util.List", false)),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  import java.util.Collections;
-                  class A {
-                      int zero = Collections.emptyList().size();
-                  }
-                  """
-              )
-            )
+  @Test
+  void implicitUsagesFalseDoesNotMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleUsesType("java.util.List", false)),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              import java.util.Collections;
+              class A {
+                  int zero = Collections.emptyList().size();
+              }
+              """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void multipleModulesUsingType() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleUsesType("java.util.List", null)),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  import java.util.List;
-                  class A {
-                      List<String> items;
-                  }
-                  """,
-                """
-                  /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
-                  class A {
-                      List<String> items;
-                  }
-                  """
-              )
-            )
-          ),
-          mavenProject("module-b",
-            srcMainJava(
-              java(
-                """
-                  import java.util.List;
-                  class B {
-                      List<Integer> numbers;
-                  }
-                  """,
-                """
-                  /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
-                  class B {
-                      List<Integer> numbers;
-                  }
-                  """
-              )
-            )
-          ),
-          mavenProject("module-c",
-            srcMainJava(
-              java(
-                """
-                  class C {}
-                  """
-              )
-            )
+  @Test
+  void multipleModulesUsingType() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleUsesType("java.util.List", null)),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              import java.util.List;
+              class A {
+                  List<String> items;
+              }
+              """,
+            """
+              /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
+              class A {
+                  List<String> items;
+              }
+              """
           )
-        );
-    }
+        )
+      ),
+      mavenProject("module-b",
+        srcMainJava(
+          java(
+            """
+              import java.util.List;
+              class B {
+                  List<Integer> numbers;
+              }
+              """,
+            """
+              /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
+              class B {
+                  List<Integer> numbers;
+              }
+              """
+          )
+        )
+      ),
+      mavenProject("module-c",
+        srcMainJava(
+          java(
+            """
+              class C {}
+              """
+          )
+        )
+      )
+    );
+  }
 }

@@ -28,5 +28,5 @@ import java.util.List;
  * of this concept, and it fits the concept well for all languages in the {@link J} grammar island.
  */
 public interface VariableDeclarator extends TypedTree {
-    List<J.Identifier> getNames();
+  List<J.Identifier> getNames();
 }

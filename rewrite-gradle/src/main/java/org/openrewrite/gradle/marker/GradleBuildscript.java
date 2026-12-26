@@ -38,67 +38,67 @@ import static org.openrewrite.Tree.randomId;
 @AllArgsConstructor
 public class GradleBuildscript implements Heavyweight, Serializable {
 
-    @Builder.Default
-    UUID id = randomId();
+  @Builder.Default
+  UUID id = randomId();
 
-    @Builder.Default
-    List<MavenRepository> mavenRepositories = emptyList();
+  @Builder.Default
+  List<MavenRepository> mavenRepositories = emptyList();
 
-    @Builder.Default
-    Map<String, GradleDependencyConfiguration> nameToConfiguration = emptyMap();
+  @Builder.Default
+  Map<String, GradleDependencyConfiguration> nameToConfiguration = emptyMap();
 
-    public @Nullable GradleDependencyConfiguration getConfiguration(String name) {
-        return nameToConfiguration.get(name);
+  public @Nullable GradleDependencyConfiguration getConfiguration(String name) {
+    return nameToConfiguration.get(name);
+  }
+
+  public List<GradleDependencyConfiguration> getConfigurations() {
+    return new ArrayList<>(nameToConfiguration.values());
+  }
+
+  /**
+   * Applies a change to the configurations of this buildscript. Those that changed, and those that extend them,
+   * resolve again when something reads what they resolve to.
+   * Typically buildscripts have only the "classpath" configuration, but it is technically possible to declare more.
+   */
+  public GradleBuildscript mapConfigurations(
+    Function<GradleDependencyConfiguration, @Nullable GradleDependencyConfiguration> mapping,
+    ExecutionContext ctx) {
+    Map<String, GradleDependencyConfiguration> updatedConfigurations = new HashMap<>(nameToConfiguration.size());
+    Map<String, GradleDependencyConfiguration> untouchedConfigurations = new HashMap<>(nameToConfiguration.size());
+    for (GradleDependencyConfiguration configuration : getConfigurations()) {
+      GradleDependencyConfiguration mapped = mapping.apply(configuration);
+      if (mapped == configuration) {
+        untouchedConfigurations.put(configuration.getName(), configuration);
+      } else if (mapped != null) {
+        updatedConfigurations.put(mapped.getName(), mapped);
+      }
     }
-
-    public List<GradleDependencyConfiguration> getConfigurations() {
-        return new ArrayList<>(nameToConfiguration.values());
+    if (updatedConfigurations.isEmpty()) {
+      return this;
     }
+    // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
+    untouchedConfigurations.replaceAll((name, configuration) -> configuration.clone());
 
-    /**
-     * Applies a change to the configurations of this buildscript. Those that changed, and those that extend them,
-     * resolve again when something reads what they resolve to.
-     * Typically buildscripts have only the "classpath" configuration, but it is technically possible to declare more.
-     */
-    public GradleBuildscript mapConfigurations(
-            Function<GradleDependencyConfiguration, @Nullable GradleDependencyConfiguration> mapping,
-            ExecutionContext ctx) {
-        Map<String, GradleDependencyConfiguration> updatedConfigurations = new HashMap<>(nameToConfiguration.size());
-        Map<String, GradleDependencyConfiguration> untouchedConfigurations = new HashMap<>(nameToConfiguration.size());
-        for (GradleDependencyConfiguration configuration : getConfigurations()) {
-            GradleDependencyConfiguration mapped = mapping.apply(configuration);
-            if (mapped == configuration) {
-                untouchedConfigurations.put(configuration.getName(), configuration);
-            } else if (mapped != null) {
-                updatedConfigurations.put(mapped.getName(), mapped);
-            }
-        }
-        if (updatedConfigurations.isEmpty()) {
-            return this;
-        }
-        // Defensively copy the original configurations so that there's no mutation of the original objects' extendsFrom
-        untouchedConfigurations.replaceAll((name, configuration) -> configuration.clone());
+    Map<String, GradleDependencyConfiguration> updatedNameToConfiguration = GradleDependencyConfiguration.updateExtendsFrom(updatedConfigurations, untouchedConfigurations);
+    GradleBuildscript result = new GradleBuildscript(
+      id,
+      mavenRepositories,
+      updatedNameToConfiguration
+    );
 
-        Map<String, GradleDependencyConfiguration> updatedNameToConfiguration = GradleDependencyConfiguration.updateExtendsFrom(updatedConfigurations, untouchedConfigurations);
-        GradleBuildscript result = new GradleBuildscript(
-                id,
-                mavenRepositories,
-                updatedNameToConfiguration
-        );
+    updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
+    updatedConfigurations.values().stream()
+      .flatMap(it -> GradleProject.configurationsExtendingFrom(it, updatedNameToConfiguration, true).stream()
+        .map(GradleDependencyConfiguration::getName))
+      .map(untouchedConfigurations::get)
+      .filter(Objects::nonNull)
+      .distinct()
+      .forEach(needsUpdate -> needsUpdate.markForReResolution(getMavenRepositories(), ctx));
 
-        updatedConfigurations.values().forEach(updated -> updated.markForReResolution(getMavenRepositories(), ctx));
-        updatedConfigurations.values().stream()
-                .flatMap(it -> GradleProject.configurationsExtendingFrom(it, updatedNameToConfiguration, true).stream()
-                        .map(GradleDependencyConfiguration::getName))
-                .map(untouchedConfigurations::get)
-                .filter(Objects::nonNull)
-                .distinct()
-                .forEach(needsUpdate -> needsUpdate.markForReResolution(getMavenRepositories(), ctx));
-
-        ProjectResolution resolution = ProjectResolution.ofBuildscript(result, ctx);
-        for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
-            configuration.resolveWith(resolution);
-        }
-        return result;
+    ProjectResolution resolution = ProjectResolution.ofBuildscript(result, ctx);
+    for (GradleDependencyConfiguration configuration : result.getNameToConfiguration().values()) {
+      configuration.resolveWith(resolution);
     }
+    return result;
+  }
 }

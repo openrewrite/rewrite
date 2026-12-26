@@ -41,104 +41,104 @@ import static org.openrewrite.python.internal.PythonImportNames.nameString;
 @Getter
 public class PythonRemoveImportVisitor<P> extends RpcImportVisitor<P> {
 
-    private final String module;
-    private final @Nullable String name;
+  private final String module;
+  private final @Nullable String name;
 
-    /**
-     * Mirrors the Python option of the same name. {@code removeImportVisitor} has no parameter for
-     * it, so a service-constructed visitor always leaves an import that is still referenced alone.
-     */
-    private final boolean onlyIfUnused;
+  /**
+   * Mirrors the Python option of the same name. {@code removeImportVisitor} has no parameter for
+   * it, so a service-constructed visitor always leaves an import that is still referenced alone.
+   */
+  private final boolean onlyIfUnused;
 
-    @JsonIgnore
-    public PythonRemoveImportVisitor(String module, @Nullable String name) {
-        this(module, name, true);
-    }
+  @JsonIgnore
+  public PythonRemoveImportVisitor(String module, @Nullable String name) {
+    this(module, name, true);
+  }
 
-    @Override
-    String visitorName() {
-        return "org.openrewrite.python.RemoveImport";
-    }
+  @Override
+  String visitorName() {
+    return "org.openrewrite.python.RemoveImport";
+  }
 
-    @Override
-    Map<String, Object> options() {
-        Map<String, Object> options = new HashMap<>();
-        options.put("module", module);
-        options.put("name", name);
-        options.put("only_if_unused", onlyIfUnused);
-        return options;
-    }
+  @Override
+  Map<String, Object> options() {
+    Map<String, Object> options = new HashMap<>();
+    options.put("module", module);
+    options.put("name", name);
+    options.put("only_if_unused", onlyIfUnused);
+    return options;
+  }
 
-    @Override
-    boolean mightChange(Py.CompilationUnit cu) {
-        for (Statement statement : moduleScopeStatements(cu.getStatements())) {
-            if (statement instanceof J.Import) {
-                if (name == null && module.equals(nameString(((J.Import) statement).getQualid()))) {
-                    return true;
-                }
-            } else if (statement instanceof Py.MultiImport && hasCandidate((Py.MultiImport) statement)) {
-                return true;
-            }
+  @Override
+  boolean mightChange(Py.CompilationUnit cu) {
+    for (Statement statement : moduleScopeStatements(cu.getStatements())) {
+      if (statement instanceof J.Import) {
+        if (name == null && module.equals(nameString(((J.Import) statement).getQualid()))) {
+          return true;
         }
-        return false;
+      } else if (statement instanceof Py.MultiImport && hasCandidate((Py.MultiImport) statement)) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    /**
-     * Every statement binding names in the module scope, {@code if} bodies included. Mirrors
-     * {@code module_scope_blocks} on the Python side, including its exclusion of an {@code if}
-     * that carries an {@code else}.
-     */
-    private static List<Statement> moduleScopeStatements(List<Statement> statements) {
-        List<Statement> flattened = new ArrayList<>(statements);
-        for (Statement statement : statements) {
-            if (statement instanceof J.If && ((J.If) statement).getElsePart() == null &&
-                    ((J.If) statement).getThenPart() instanceof J.Block) {
-                flattened.addAll(moduleScopeStatements(
-                        ((J.Block) ((J.If) statement).getThenPart()).getStatements()));
-            }
-        }
-        return flattened;
+  /**
+   * Every statement binding names in the module scope, {@code if} bodies included. Mirrors
+   * {@code module_scope_blocks} on the Python side, including its exclusion of an {@code if}
+   * that carries an {@code else}.
+   */
+  private static List<Statement> moduleScopeStatements(List<Statement> statements) {
+    List<Statement> flattened = new ArrayList<>(statements);
+    for (Statement statement : statements) {
+      if (statement instanceof J.If && ((J.If) statement).getElsePart() == null &&
+        ((J.If) statement).getThenPart() instanceof J.Block) {
+        flattened.addAll(moduleScopeStatements(
+          ((J.Block) ((J.If) statement).getThenPart()).getStatements()));
+      }
     }
+    return flattened;
+  }
 
-    /**
-     * Whether any member of the statement is one the Python implementation would consider removing.
-     * {@code only_if_unused} is not evaluated here: it can only retain a candidate, so leaving it
-     * out risks a dispatch that changes nothing rather than a skip that loses a change.
-     */
-    private boolean hasCandidate(Py.MultiImport multi) {
-        // A statement with no names left is deleted by the Python side whatever the request, so it
-        // is never something this predicate may rule out.
-        if (multi.getNames().isEmpty()) {
-            return true;
-        }
-        NameTree from = multi.getFrom();
-        if (name == null) {
-            if (from == null) {
-                for (J.Import member : multi.getNames()) {
-                    if (module.equals(nameString(member.getQualid()))) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            for (J.Import member : multi.getNames()) {
-                if (module.equals(canonicalFqn(member))) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (from == null) {
-            return false;
-        }
-        boolean syntactic = module.equals(nameString(from));
-        String targetFqn = module + "." + name;
+  /**
+   * Whether any member of the statement is one the Python implementation would consider removing.
+   * {@code only_if_unused} is not evaluated here: it can only retain a candidate, so leaving it
+   * out risks a dispatch that changes nothing rather than a skip that loses a change.
+   */
+  private boolean hasCandidate(Py.MultiImport multi) {
+    // A statement with no names left is deleted by the Python side whatever the request, so it
+    // is never something this predicate may rule out.
+    if (multi.getNames().isEmpty()) {
+      return true;
+    }
+    NameTree from = multi.getFrom();
+    if (name == null) {
+      if (from == null) {
         for (J.Import member : multi.getNames()) {
-            if (syntactic && name.equals(nameString(member.getQualid())) ||
-                    targetFqn.equals(canonicalFqn(member))) {
-                return true;
-            }
+          if (module.equals(nameString(member.getQualid()))) {
+            return true;
+          }
         }
         return false;
+      }
+      for (J.Import member : multi.getNames()) {
+        if (module.equals(canonicalFqn(member))) {
+          return true;
+        }
+      }
+      return false;
     }
+    if (from == null) {
+      return false;
+    }
+    boolean syntactic = module.equals(nameString(from));
+    String targetFqn = module + "." + name;
+    for (J.Import member : multi.getNames()) {
+      if (syntactic && name.equals(nameString(member.getQualid())) ||
+        targetFqn.equals(canonicalFqn(member))) {
+        return true;
+      }
+    }
+    return false;
+  }
 }

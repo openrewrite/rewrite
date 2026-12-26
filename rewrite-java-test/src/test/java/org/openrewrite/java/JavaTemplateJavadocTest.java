@@ -25,33 +25,33 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class JavaTemplateJavadocTest implements RewriteTest {
 
-    @Test
-    void methodInvocationReplacement() {
-        // Extracted from org.openrewrite.java.migrate.net.MigrateURLDecoderDecode
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation m, ExecutionContext ctx) {
-                    m = JavaTemplate.builder("#{any(String)}, StandardCharsets.UTF_8")
-                      .contextSensitive()
-                      .imports("java.nio.charset.StandardCharsets")
-                      .build().apply(
-                        getCursor(),
-                        m.getCoordinates().replaceArguments(),
-                        m.getArguments().toArray());
-                    return super.visitMethodInvocation(m, ctx);
-                }
-          })),
-          java(
-            """
-            /**
-             * @see java.net.URLDecoder#decode(String)
-             */
-            class A {}
-            """
-            // TODO ideally we should change the reference to: `@see java.net.URLDecoder#decode(String, Charset)`,
-            // This requires changes to handling of Javadocs in JavaTemplate.
-          )
-        );
-    }
+  @Test
+  void methodInvocationReplacement() {
+    // Extracted from org.openrewrite.java.migrate.net.MigrateURLDecoderDecode
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation m, ExecutionContext ctx) {
+          m = JavaTemplate.builder("#{any(String)}, StandardCharsets.UTF_8")
+            .contextSensitive()
+            .imports("java.nio.charset.StandardCharsets")
+            .build().apply(
+            getCursor(),
+            m.getCoordinates().replaceArguments(),
+            m.getArguments().toArray());
+          return super.visitMethodInvocation(m, ctx);
+        }
+      })),
+      java(
+        """
+          /**
+           * @see java.net.URLDecoder#decode(String)
+           */
+          class A {}
+          """
+      // TODO ideally we should change the reference to: `@see java.net.URLDecoder#decode(String, Charset)`,
+      // This requires changes to handling of Javadocs in JavaTemplate.
+      )
+    );
+  }
 }

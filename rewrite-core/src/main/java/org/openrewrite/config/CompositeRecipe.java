@@ -29,23 +29,23 @@ import java.util.List;
  */
 @RequiredArgsConstructor
 public class CompositeRecipe extends Recipe {
-    private final List<Recipe> recipeList;
+  private final List<Recipe> recipeList;
 
-    @Override
-    public String getDisplayName() {
-        return getName();
-    }
+  @Override
+  public String getDisplayName() {
+    return getName();
+  }
 
-    @Getter
-    final String description = "A recipe that consists of a list of other recipes.";
+  @Getter
+  final String description = "A recipe that consists of a list of other recipes.";
 
-    @Override
-    public @Nullable Duration getEstimatedEffortPerOccurrence() {
-        return null;
-    }
+  @Override
+  public @Nullable Duration getEstimatedEffortPerOccurrence() {
+    return null;
+  }
 
-    @Override
-    public List<Recipe> getRecipeList() {
-        return recipeList;
-    }
+  @Override
+  public List<Recipe> getRecipeList() {
+    return recipeList;
+  }
 }

@@ -24,122 +24,122 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class BracketSpacesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AutoFormat());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AutoFormat());
+  }
 
-    @DocumentExample
-    @Test
-    void blockBraces() {
-        rewriteRun(
-          hcl(
-            """
-              resource "aws_ebs_volume"    {    size      = 1
-              encrypted = true   }
-              """,
-            """
-              resource "aws_ebs_volume" {
-                size      = 1
-                encrypted = true
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void blockBraces() {
+    rewriteRun(
+      hcl(
+        """
+          resource "aws_ebs_volume"    {    size      = 1
+          encrypted = true   }
+          """,
+        """
+          resource "aws_ebs_volume" {
+            size      = 1
+            encrypted = true
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void objectValues() {
-        rewriteRun(
-          hcl(
-            """
-              resource "aws_ebs_volume" {
-              foo = { bar = "bar"
+  @Test
+  void objectValues() {
+    rewriteRun(
+      hcl(
+        """
+          resource "aws_ebs_volume" {
+          foo = { bar = "bar"
+          baz = "baz"
+          }
+          }
+          """,
+        """
+          resource "aws_ebs_volume" {
+            foo = {
+              bar = "bar"
               baz = "baz"
-              }
-              }
-              """,
-            """
-              resource "aws_ebs_volume" {
-                foo = {
-                  bar = "bar"
-                  baz = "baz"
-                }
-              }
-              """
-          )
-        );
-    }
+            }
+          }
+          """
+      )
+    );
+  }
 
 
-    @Test
-    void objectValueBracesMulti() {
-        rewriteRun(
-          hcl(
-            """
-              resource "aws_ebs_volume" {
-                foo = { bar = "bar"
-                      bazzz = "bazzz"}
-              }
-              """,
-            """
-              resource "aws_ebs_volume" {
-                foo = {
-                  bar   = "bar"
-                  bazzz = "bazzz"
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void objectValueBracesMulti() {
+    rewriteRun(
+      hcl(
+        """
+          resource "aws_ebs_volume" {
+            foo = { bar = "bar"
+                  bazzz = "bazzz"}
+          }
+          """,
+        """
+          resource "aws_ebs_volume" {
+            foo = {
+              bar   = "bar"
+              bazzz = "bazzz"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void objectValueBracesSingle() {
-        rewriteRun(
-          hcl(
-            """
-              resource "aws_ebs_volume" {
-                foo = {    bar = "bar"   ,     baz = "baz"     }
-              }
-              """,
-            """
-              resource "aws_ebs_volume" {
-                foo = { bar = "bar", baz = "baz" }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void objectValueBracesSingle() {
+    rewriteRun(
+      hcl(
+        """
+          resource "aws_ebs_volume" {
+            foo = {    bar = "bar"   ,     baz = "baz"     }
+          }
+          """,
+        """
+          resource "aws_ebs_volume" {
+            foo = { bar = "bar", baz = "baz" }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void objectValueBracesComplex() {
-        rewriteRun(
-          hcl(
-            """
-              resource "aws_ebs_volume" {
-                multiline_var = { xxx = "xxx"
-                      yyy = "yyy"
-                      zzz = {    x = "x"   ,   y = "y"   }
-                      nested = {                    xx = "xx"
-                      yy = "yy"                    }
-               }
-              }
-              """,
-            """
-              resource "aws_ebs_volume" {
-                multiline_var = {
-                  xxx = "xxx"
+  @Test
+  void objectValueBracesComplex() {
+    rewriteRun(
+      hcl(
+        """
+          resource "aws_ebs_volume" {
+            multiline_var = { xxx = "xxx"
                   yyy = "yyy"
-                  zzz = { x = "x", y = "y" }
-                  nested = {
-                    xx = "xx"
-                    yy = "yy"
-                  }
-                }
+                  zzz = {    x = "x"   ,   y = "y"   }
+                  nested = {                    xx = "xx"
+                  yy = "yy"                    }
+           }
+          }
+          """,
+        """
+          resource "aws_ebs_volume" {
+            multiline_var = {
+              xxx = "xxx"
+              yyy = "yyy"
+              zzz = { x = "x", y = "y" }
+              nested = {
+                xx = "xx"
+                yy = "yy"
               }
-              """
-          )
-        );
-    }
+            }
+          }
+          """
+      )
+    );
+  }
 }

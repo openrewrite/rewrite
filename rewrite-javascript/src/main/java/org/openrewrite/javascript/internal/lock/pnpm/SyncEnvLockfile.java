@@ -26,47 +26,47 @@ import java.util.function.Supplier;
  */
 final class SyncEnvLockfile {
 
-    private SyncEnvLockfile() {
-    }
+  private SyncEnvLockfile() {
+  }
 
-    /**
-     * The release pnpm records into packageManagerDependencies with {@code resolvePackageManagerIntegrities}, the one
-     * that runs; null where it records nothing. Before 11.1.3 it records only over an env document whose pnpm entry
-     * the wanted range does not satisfy ({@link PnpmRelease#recordsTheReleaseAnEnvDocumentLacks}).
-     */
-    static @Nullable String syncEnvLockfile(PnpmOptions.WantedPackageManager pm,
-                                            Supplier<@Nullable EnvLockfile> envLockfile, PnpmRelease running) {
-        if (!"pnpm".equals(pm.getName()) || pm.getVersion() == null || !SwitchCliVersion.shouldPersistLockfile(pm)) {
-            return null;
-        }
-        String version = Js.string(pm.getVersion());
-        String current = running.version();
-        if (!running.underSemver(semver -> NodeSemver.satisfies(current, version,
-                NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)))) {
-            return null;
-        }
-        EnvLockfile locked = envLockfile.get();
-        Object lockedVersion = EnvInstaller.lockedVersion(locked == null ? null : locked.packageManagerDependencies(),
-                "pnpm");
-        boolean hasLockedVersion = lockedVersion != null && lockedVersion != Js.UNDEFINED;
-        if ((locked == null || !hasLockedVersion) && !running.recordsTheReleaseAnEnvDocumentLacks()) {
-            return null;
-        }
-        // from 11.23.0 the locked release must also be resolved in full (PnpmRelease#syncsAnIncompleteEnvDocument)
-        if (hasLockedVersion && running.underSemver(semver -> NodeSemver.satisfies(lockedVersion, version,
-                NodeSemver.Options.INCLUDE_PRERELEASE.release(semver))) &&
-            (EnvInstaller.isPackageManagerResolved(locked, Js.string(lockedVersion), running) ||
-             !running.syncsAnIncompleteEnvDocument())) {
-            return null;
-        }
-        return running.syncsTheEnvDocument() ? current : null;
+  /**
+   * The release pnpm records into packageManagerDependencies with {@code resolvePackageManagerIntegrities}, the one
+   * that runs; null where it records nothing. Before 11.1.3 it records only over an env document whose pnpm entry
+   * the wanted range does not satisfy ({@link PnpmRelease#recordsTheReleaseAnEnvDocumentLacks}).
+   */
+  static @Nullable String syncEnvLockfile(PnpmOptions.WantedPackageManager pm,
+    Supplier<@Nullable EnvLockfile> envLockfile, PnpmRelease running) {
+    if (!"pnpm".equals(pm.getName()) || pm.getVersion() == null || !SwitchCliVersion.shouldPersistLockfile(pm)) {
+      return null;
     }
+    String version = Js.string(pm.getVersion());
+    String current = running.version();
+    if (!running.underSemver(semver -> NodeSemver.satisfies(current, version,
+      NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)))) {
+      return null;
+    }
+    EnvLockfile locked = envLockfile.get();
+    Object lockedVersion = EnvInstaller.lockedVersion(locked == null ? null : locked.packageManagerDependencies(),
+      "pnpm");
+    boolean hasLockedVersion = lockedVersion != null && lockedVersion != Js.UNDEFINED;
+    if ((locked == null || !hasLockedVersion) && !running.recordsTheReleaseAnEnvDocumentLacks()) {
+      return null;
+    }
+    // from 11.23.0 the locked release must also be resolved in full (PnpmRelease#syncsAnIncompleteEnvDocument)
+    if (hasLockedVersion && running.underSemver(semver -> NodeSemver.satisfies(lockedVersion, version,
+      NodeSemver.Options.INCLUDE_PRERELEASE.release(semver))) &&
+      (EnvInstaller.isPackageManagerResolved(locked, Js.string(lockedVersion), running) ||
+        !running.syncsAnIncompleteEnvDocument())) {
+      return null;
+    }
+    return running.syncsTheEnvDocument() ? current : null;
+  }
 
-    /**
-     * {@link #syncEnvLockfile(PnpmOptions.WantedPackageManager, Supplier, PnpmRelease)} with pnpm 11.2.2 running.
-     */
-    static @Nullable String syncEnvLockfile(PnpmOptions.WantedPackageManager pm,
-                                            Supplier<@Nullable EnvLockfile> envLockfile) {
-        return syncEnvLockfile(pm, envLockfile, PnpmRelease.PORTED);
-    }
+  /**
+   * {@link #syncEnvLockfile(PnpmOptions.WantedPackageManager, Supplier, PnpmRelease)} with pnpm 11.2.2 running.
+   */
+  static @Nullable String syncEnvLockfile(PnpmOptions.WantedPackageManager pm,
+    Supplier<@Nullable EnvLockfile> envLockfile) {
+    return syncEnvLockfile(pm, envLockfile, PnpmRelease.PORTED);
+  }
 }

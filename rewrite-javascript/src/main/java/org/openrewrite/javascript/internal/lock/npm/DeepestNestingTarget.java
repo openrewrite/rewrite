@@ -22,21 +22,21 @@ import org.jspecify.annotations.Nullable;
  */
 final class DeepestNestingTarget {
 
-    private DeepestNestingTarget() {
-    }
+  private DeepestNestingTarget() {
+  }
 
-    /**
-     * @param name {@code null} where arborist passes none, which no edge is found by.
-     */
-    static Node deepestNestingTarget(Node start, @Nullable String name) {
-        for (Node target = start; ; target = target.getResolveParent()) {
-            if (target.isProjectRoot() || target.getResolveParent() == null) {
-                return target;
-            }
-            Edge targetEdge = target.getEdgesOut().get(name);
-            if (targetEdge == null || !targetEdge.isPeer()) {
-                return target;
-            }
-        }
+  /**
+   * @param name {@code null} where arborist passes none, which no edge is found by.
+   */
+  static Node deepestNestingTarget(Node start, @Nullable String name) {
+    for (Node target = start; ; target = target.getResolveParent()) {
+      if (target.isProjectRoot() || target.getResolveParent() == null) {
+        return target;
+      }
+      Edge targetEdge = target.getEdgesOut().get(name);
+      if (targetEdge == null || !targetEdge.isPeer()) {
+        return target;
+      }
     }
+  }
 }

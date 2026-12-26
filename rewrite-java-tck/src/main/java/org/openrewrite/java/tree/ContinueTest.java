@@ -23,34 +23,34 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"InfiniteLoopStatement", "UnnecessaryContinue", "UnnecessaryLabelOnContinueStatement"})
 class ContinueTest implements RewriteTest {
 
-    @Test
-    void continueFromWhileLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      while(true) continue;
-                  }
+  @Test
+  void continueFromWhileLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  while(true) continue;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void continueFromLabeledWhileLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      labeled: while(true)
-                          continue labeled;
-                  }
+  @Test
+  void continueFromLabeledWhileLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  labeled: while(true)
+                      continue labeled;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

@@ -23,98 +23,98 @@ import org.openrewrite.marker.SearchResult;
 import java.util.function.UnaryOperator;
 
 public class PrintOutputCapture<P> implements Cloneable {
-    private final P p;
-    private final MarkerPrinter markerPrinter;
-    public final StringBuilder out = new StringBuilder();
+  private final P p;
+  private final MarkerPrinter markerPrinter;
+  public final StringBuilder out = new StringBuilder();
 
-    public PrintOutputCapture(P p) {
-        this.p = p;
-        this.markerPrinter = MarkerPrinter.DEFAULT;
+  public PrintOutputCapture(P p) {
+    this.p = p;
+    this.markerPrinter = MarkerPrinter.DEFAULT;
+  }
+
+  public PrintOutputCapture(P p, MarkerPrinter markerPrinter) {
+    this.p = p;
+    this.markerPrinter = markerPrinter;
+  }
+
+  public P getContext() {
+    return p;
+  }
+
+  public MarkerPrinter getMarkerPrinter() {
+    return markerPrinter;
+  }
+
+  public String getOut() {
+    return out.toString();
+  }
+
+  public PrintOutputCapture<P> append(@Nullable String text) {
+    if (text == null || text.isEmpty()) {
+      return this;
+    }
+    out.append(text);
+    return this;
+  }
+
+  public PrintOutputCapture<P> append(char c) {
+    out.append(c);
+    return this;
+  }
+
+  @SuppressWarnings("MethodDoesntCallSuperMethod")
+  @Override
+  public PrintOutputCapture<P> clone() {
+    return new PrintOutputCapture<>(p, markerPrinter);
+  }
+
+  public interface MarkerPrinter {
+    MarkerPrinter DEFAULT = new MarkerPrinter() {
+      @Override
+      public String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+        return marker.print(cursor, commentWrapper, false);
+      }
+    };
+
+    MarkerPrinter SEARCH_MARKERS_ONLY = new MarkerPrinter() {
+      @Override
+      public String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+        return marker instanceof SearchResult ? marker.print(cursor, commentWrapper, false) : "";
+      }
+    };
+
+    MarkerPrinter VERBOSE = new MarkerPrinter() {
+      @Override
+      public String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+        return marker.print(cursor, commentWrapper, true);
+      }
+    };
+
+    MarkerPrinter FENCED = new MarkerPrinter() {
+      @Override
+      public String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+        return marker instanceof SearchResult || marker instanceof Markup ? "{{" + marker.getId() + "}}" : "";
+      }
+
+      @Override
+      public String afterSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+        return marker instanceof SearchResult || marker instanceof Markup ? "{{" + marker.getId() + "}}" : "";
+      }
+    };
+
+    MarkerPrinter SANITIZED = new MarkerPrinter() {
+    };
+
+    default String beforePrefix(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+      return "";
     }
 
-    public PrintOutputCapture(P p, MarkerPrinter markerPrinter) {
-        this.p = p;
-        this.markerPrinter = markerPrinter;
+    default String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+      return "";
     }
 
-    public P getContext() {
-        return p;
+    default String afterSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+      return "";
     }
-
-    public MarkerPrinter getMarkerPrinter() {
-        return markerPrinter;
-    }
-
-    public String getOut() {
-        return out.toString();
-    }
-
-    public PrintOutputCapture<P> append(@Nullable String text) {
-        if (text == null || text.isEmpty()) {
-            return this;
-        }
-        out.append(text);
-        return this;
-    }
-
-    public PrintOutputCapture<P> append(char c) {
-        out.append(c);
-        return this;
-    }
-
-    @SuppressWarnings("MethodDoesntCallSuperMethod")
-    @Override
-    public PrintOutputCapture<P> clone() {
-        return new PrintOutputCapture<>(p, markerPrinter);
-    }
-
-    public interface MarkerPrinter {
-        MarkerPrinter DEFAULT = new MarkerPrinter() {
-            @Override
-            public String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-                return marker.print(cursor, commentWrapper, false);
-            }
-        };
-
-        MarkerPrinter SEARCH_MARKERS_ONLY = new MarkerPrinter() {
-            @Override
-            public String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-                return marker instanceof SearchResult ? marker.print(cursor, commentWrapper, false) : "";
-            }
-        };
-
-        MarkerPrinter VERBOSE = new MarkerPrinter() {
-            @Override
-            public String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-                return marker.print(cursor, commentWrapper, true);
-            }
-        };
-
-        MarkerPrinter FENCED = new MarkerPrinter() {
-            @Override
-            public String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-                return marker instanceof SearchResult || marker instanceof Markup ? "{{" + marker.getId() + "}}" : "";
-            }
-
-            @Override
-            public String afterSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-                return marker instanceof SearchResult || marker instanceof Markup ? "{{" + marker.getId() + "}}" : "";
-            }
-        };
-
-        MarkerPrinter SANITIZED = new MarkerPrinter() {
-        };
-
-        default String beforePrefix(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-            return "";
-        }
-
-        default String beforeSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-            return "";
-        }
-
-        default String afterSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-            return "";
-        }
-    }
+  }
 }

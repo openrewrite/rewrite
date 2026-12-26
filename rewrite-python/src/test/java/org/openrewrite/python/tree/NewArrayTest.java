@@ -24,74 +24,74 @@ import static org.openrewrite.python.Assertions.python;
 
 class NewArrayTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "[]",
-      "[ ]",
-      "[1,2,3]",
-      "[1, 2, 3]",
-      "[ 1, 2, 3 ]",
-      "[ 1 , 2 , 3 ]",
-      "[1, *xs]",
-      "[1, *xs ]",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "[]",
+    "[ ]",
+    "[1,2,3]",
+    "[1, 2, 3]",
+    "[ 1, 2, 3 ]",
+    "[ 1 , 2 , 3 ]",
+    "[1, *xs]",
+    "[1, *xs ]",
     })
-    void list(String arg) {
-        rewriteRun(
-          python(
-            """
-              n = %s
-              """.formatted(arg)
-          )
-        );
-    }
+  void list(String arg) {
+    rewriteRun(
+      python(
+        """
+          n = %s
+          """.formatted(arg)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "{}",
-      "{ }",
-      "{1,2,3}",
-      "{1, 2, 3}",
-      "{ 1, 2, 3 }",
-      "{ 1 , 2 , 3 }",
-      "{1, *xs}",
-      "{1, * xs}",
-      "{1, *xs }",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "{}",
+    "{ }",
+    "{1,2,3}",
+    "{1, 2, 3}",
+    "{ 1, 2, 3 }",
+    "{ 1 , 2 , 3 }",
+    "{1, *xs}",
+    "{1, * xs}",
+    "{1, *xs }",
     })
-    void set(String arg) {
-        rewriteRun(
-          python(
-            """
-              n = %s
-              """.formatted(arg)
-          )
-        );
-    }
+  void set(String arg) {
+    rewriteRun(
+      python(
+        """
+          n = %s
+          """.formatted(arg)
+      )
+    );
+  }
 
-    @Test
-    void trailingComma() {
-        rewriteRun(
-          python(
-            """
-              value = [
-                "v1" ,
-                "v2" ,
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void trailingComma() {
+    rewriteRun(
+      python(
+        """
+          value = [
+            "v1" ,
+            "v2" ,
+          ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingComments() {
-        rewriteRun(
-          python(
-            """
-              value = [
-                "v1" , # comment 1
-                "v2" , # comment 2
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void trailingComments() {
+    rewriteRun(
+      python(
+        """
+          value = [
+            "v1" , # comment 1
+            "v2" , # comment 2
+          ]
+          """
+      )
+    );
+  }
 }

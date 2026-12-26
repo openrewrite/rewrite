@@ -28,31 +28,31 @@ import java.util.List;
 
 public class ImportReorderingVisitor<P> extends KotlinIsoVisitor<P> {
 
-    @Override
-    public K.CompilationUnit visitCompilationUnit(K.CompilationUnit cu, P p) {
-        List<JRightPadded<J.Import>> importList = cu.getPadding().getImports();
+  @Override
+  public K.CompilationUnit visitCompilationUnit(K.CompilationUnit cu, P p) {
+    List<JRightPadded<J.Import>> importList = cu.getPadding().getImports();
 
-        ImportLayoutStyle layoutStyle = Style.from(ImportLayoutStyle.class, cu, IntelliJ::importLayout);
-        List<JRightPadded<J.Import>> ordered = layoutStyle.orderImports(importList, new HashSet<>());
+    ImportLayoutStyle layoutStyle = Style.from(ImportLayoutStyle.class, cu, IntelliJ::importLayout);
+    List<JRightPadded<J.Import>> ordered = layoutStyle.orderImports(importList, new HashSet<>());
 
-        if (referentialIdentical(importList, ordered)) {
-            return cu;
-        } else {
-            return cu.getPadding().withImports(ordered);
-        }
+    if (referentialIdentical(importList, ordered)) {
+      return cu;
+    } else {
+      return cu.getPadding().withImports(ordered);
+    }
+  }
+
+  private <T> boolean referentialIdentical(List<T> l1, List<T> l2) {
+    if (l1.size() != l2.size()) {
+      return false;
     }
 
-    private <T> boolean referentialIdentical(List<T> l1, List<T> l2) {
-        if (l1.size() != l2.size()) {
-            return false;
-        }
-
-        for (int i = 0; i < l1.size(); i++) {
-            if (l1.get(i) != l2.get(i)) {
-                return false;
-            }
-        }
-
-        return true;
+    for (int i = 0; i < l1.size(); i++) {
+      if (l1.get(i) != l2.get(i)) {
+        return false;
+      }
     }
+
+    return true;
+  }
 }

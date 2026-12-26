@@ -26,42 +26,42 @@ import org.openrewrite.style.StyleHelper;
 @With
 @NullFields
 public class EmptyBlockStyle implements Style {
-    @NonNull
-    BlockPolicy blockPolicy;
+  @NonNull
+  BlockPolicy blockPolicy;
 
-    Boolean instanceInit;
-    Boolean literalCatch;
-    Boolean literalDo;
-    Boolean literalElse;
-    Boolean literalFinally;
-    Boolean literalFor;
-    Boolean literalIf;
-    Boolean literalSwitch;
-    Boolean literalSynchronized;
-    Boolean literalTry;
-    Boolean literalWhile;
-    Boolean staticInit;
+  Boolean instanceInit;
+  Boolean literalCatch;
+  Boolean literalDo;
+  Boolean literalElse;
+  Boolean literalFinally;
+  Boolean literalFor;
+  Boolean literalIf;
+  Boolean literalSwitch;
+  Boolean literalSynchronized;
+  Boolean literalTry;
+  Boolean literalWhile;
+  Boolean staticInit;
 
-    public enum BlockPolicy {
-        /**
-         * Require that there is some text in the block. For example:
-         *     catch (Exception ex) {
-         *         // This is a bad coding practice
-         *     }
-         */
-        TEXT,
+  public enum BlockPolicy {
+    /**
+     * Require that there is some text in the block. For example:
+     *     catch (Exception ex) {
+     *         // This is a bad coding practice
+     *     }
+     */
+    TEXT,
 
-        /**
-         * Require that there is a statement in the block. For example:
-         *     finally {
-         *         lock.release();
-         *     }
-         */
-        STATEMENT
-    }
+    /**
+     * Require that there is a statement in the block. For example:
+     *     finally {
+     *         lock.release();
+     *     }
+     */
+    STATEMENT
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.emptyBlock(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.emptyBlock(), this);
+  }
 }

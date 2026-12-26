@@ -25,209 +25,209 @@ import static org.openrewrite.python.Assertions.python;
 
 class BlockTest implements RewriteTest {
 
-    @Test
-    void singleStatement() {
-        rewriteRun(python(
-          """
-            def f():
-                pass
-            """
-        ));
-    }
+  @Test
+  void singleStatement() {
+    rewriteRun(python(
+      """
+        def f():
+            pass
+        """
+    ));
+  }
 
-    @Test
-    void blockPrefix() {
-        rewriteRun(python(
-          """
-            def f() :
-                pass
-            """
-        ));
-    }
+  @Test
+  void blockPrefix() {
+    rewriteRun(python(
+      """
+        def f() :
+            pass
+        """
+    ));
+  }
 
-    @Test
-    void singleStatementWithDocstring() {
-        rewriteRun(python(
-          """
-            def f():
-                \"""a docstring\"""
-                pass
-            """
-        ));
-    }
+  @Test
+  void singleStatementWithDocstring() {
+    rewriteRun(python(
+      """
+        def f():
+            \"""a docstring\"""
+            pass
+        """
+    ));
+  }
 
-    @Test
-    void singleStatementWithTrailingComment() {
-        rewriteRun(python(
-          """
-            def f():
-                pass  # a comment about the line
-            """
-        ));
-    }
+  @Test
+  void singleStatementWithTrailingComment() {
+    rewriteRun(python(
+      """
+        def f():
+            pass  # a comment about the line
+        """
+    ));
+  }
 
-    @Test
-    void multiStatementWithBlankLines() {
-        rewriteRun(python(
-          """
-            def f():
+  @Test
+  void multiStatementWithBlankLines() {
+    rewriteRun(python(
+      """
+        def f():
+            pass
+
+            pass
+
+            pass
+        """
+    ));
+  }
+
+  @Test
+  void multiStatementWithTrailingComments() {
+    rewriteRun(python(
+      """
+        def f():
+            pass  # a comment about the line
+            pass  # a comment about the line
+            pass  # a comment about the line
+        """
+    ));
+  }
+
+  @Test
+  void multiStatementWithBetweenComments() {
+    rewriteRun(python(
+      """
+        def f():
+            pass
+            # a comment on its own line
+            # another comment on its own line
+            pass
+            # a comment on its own line
+            # another comment on its own line
+            pass
+        """
+    ));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "\n", "\n\n", "\n\n\n"})
+  void deeplyNested(String eof) {
+    rewriteRun(python(
+      """
+        def f1():
+            def f2():
                 pass
 
-                pass
+            def f3():
 
-                pass
-            """
-        ));
-    }
-
-    @Test
-    void multiStatementWithTrailingComments() {
-        rewriteRun(python(
-          """
-            def f():
-                pass  # a comment about the line
-                pass  # a comment about the line
-                pass  # a comment about the line
-            """
-        ));
-    }
-
-    @Test
-    void multiStatementWithBetweenComments() {
-        rewriteRun(python(
-          """
-            def f():
-                pass
-                # a comment on its own line
-                # another comment on its own line
-                pass
-                # a comment on its own line
-                # another comment on its own line
-                pass
-            """
-        ));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"", "\n", "\n\n", "\n\n\n"})
-    void deeplyNested(String eof) {
-        rewriteRun(python(
-          """
-            def f1():
-                def f2():
+                def f4():
                     pass
 
-                def f3():
-
-                    def f4():
-                        pass
-
-                    pass%s""".formatted(eof)
-        ));
-    }
+                pass%s""".formatted(eof)
+    ));
+  }
 
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", "\n", "\n\n", "\n\n\n"})
-    void lineEndingLocations(String eof) {
-        rewriteRun(
-          python(
-            """
-              print(1) # a comment
-              print(2)
-              print(3)
+  @ParameterizedTest
+  @ValueSource(strings = {"", "\n", "\n\n", "\n\n\n"})
+  void lineEndingLocations(String eof) {
+    rewriteRun(
+      python(
+        """
+          print(1) # a comment
+          print(2)
+          print(3)
 
-              print(4)  # a comment
-              print(5)%s""".formatted(eof)
-          )
-        );
-    }
+          print(4)  # a comment
+          print(5)%s""".formatted(eof)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "for x in mylist: print(x)",
-      "def f(x): x = x + 1; return x",
-      "def f(x): x = x + 1 ; return x",
-      "def f(x): x = x + 1; return x;",
-      "def f(x): x = x + 1; return x ;",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "for x in mylist: print(x)",
+    "def f(x): x = x + 1; return x",
+    "def f(x): x = x + 1 ; return x",
+    "def f(x): x = x + 1; return x;",
+    "def f(x): x = x + 1; return x ;",
     })
-    void oneLineBlocks(@Language("py") String code) {
-        rewriteRun(
-          python(code)
-        );
-    }
+  void oneLineBlocks(@Language("py") String code) {
+    rewriteRun(
+      python(code)
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      """
-        for x in xs:
-            pass
-        """,
-      """
-        for x in xs:
-            pass
-        else:
-            pass
-        """,
-      """
-        while True:
-            pass
-        """,
-      """
-        with stuff() as x:
-            pass
-        """,
-      """
-        if True:
-            pass
-        """,
-      """
-        if True:
-            pass
-        else:
-            pass
-        """,
-      """
-        if True:
-            pass
-        elif False:
-            pass
-        else:
-            pass
-        """,
-      """
-        try:
-            pass
-        except:
-            pass
-        """,
-      """
-        try:
-            pass
-        except:
-            pass
-        else:
-            pass
-        """,
-      """
-        try:
-            pass
-        except:
-            pass
-        else:
-            pass
-        finally:
-            pass
-        """,
+  @ParameterizedTest
+  @ValueSource(strings = {
+    """
+      for x in xs:
+          pass
+      """,
+    """
+      for x in xs:
+          pass
+      else:
+          pass
+      """,
+    """
+      while True:
+          pass
+      """,
+    """
+      with stuff() as x:
+          pass
+      """,
+    """
+      if True:
+          pass
+      """,
+    """
+      if True:
+          pass
+      else:
+          pass
+      """,
+    """
+      if True:
+          pass
+      elif False:
+          pass
+      else:
+          pass
+      """,
+    """
+      try:
+          pass
+      except:
+          pass
+      """,
+    """
+      try:
+          pass
+      except:
+          pass
+      else:
+          pass
+      """,
+    """
+      try:
+          pass
+      except:
+          pass
+      else:
+          pass
+      finally:
+          pass
+      """,
     })
-    void nested(String block) {
-        rewriteRun(
-          python(
-            """
-              def f():
-                  %s
-              """.formatted(block.replace("\n", "\n    "))
-          )
-        );
-    }
+  void nested(String block) {
+    rewriteRun(
+      python(
+        """
+          def f():
+              %s
+          """.formatted(block.replace("\n", "\n    "))
+      )
+    );
+  }
 }

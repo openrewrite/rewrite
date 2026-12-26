@@ -46,199 +46,199 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 @Getter
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
 public class MavenResolutionResult implements Marker, Heavyweight {
-    @EqualsAndHashCode.Include
-    @With
-    UUID id;
+  @EqualsAndHashCode.Include
+  @With
+  UUID id;
 
-    @Nullable
-    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-    Integer managedReference;
+  @Nullable
+  @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+  Integer managedReference;
 
-    @With
-    ResolvedPom pom;
+  @With
+  ResolvedPom pom;
 
-    /**
-     * Resolution results of POMs in this repository that hold this POM as a parent.
-     */
-    @With
-    List<MavenResolutionResult> modules;
+  /**
+   * Resolution results of POMs in this repository that hold this POM as a parent.
+   */
+  @With
+  List<MavenResolutionResult> modules;
 
-    @Nullable
-    @With
-    MavenResolutionResult parent;
+  @Nullable
+  @With
+  MavenResolutionResult parent;
 
-    @With
-    Map<Scope, List<ResolvedDependency>> dependencies;
+  @With
+  Map<Scope, List<ResolvedDependency>> dependencies;
 
-    @With
-    @Nullable
-    MavenSettings mavenSettings;
+  @With
+  @Nullable
+  MavenSettings mavenSettings;
 
-    @With
-    List<String> activeProfiles;
+  @With
+  List<String> activeProfiles;
 
-    @With
-    Map<String, String> userProperties;
+  @With
+  Map<String, String> userProperties;
 
-    public List<String> getActiveProfiles() {
-        // for backwards compatibility with ASTs that were serialized before activeProfiles was added
-        //noinspection ConstantValue
-        return activeProfiles == null ? emptyList() : activeProfiles;
-    }
+  public List<String> getActiveProfiles() {
+    // for backwards compatibility with ASTs that were serialized before activeProfiles was added
+    //noinspection ConstantValue
+    return activeProfiles == null ? emptyList() : activeProfiles;
+  }
 
-    public Map<String, String> getUserProperties() {
-        // for backwards compatibility with ASTs that were serialized before userProperties was added
-        //noinspection ConstantValue
-        return userProperties == null ? emptyMap() : userProperties;
-    }
+  public Map<String, String> getUserProperties() {
+    // for backwards compatibility with ASTs that were serialized before userProperties was added
+    //noinspection ConstantValue
+    return userProperties == null ? emptyMap() : userProperties;
+  }
 
-    public MavenResolutionResult unsafeSetManagedReference(Integer id) {
-        this.managedReference = id;
-        return this;
-    }
+  public MavenResolutionResult unsafeSetManagedReference(Integer id) {
+    this.managedReference = id;
+    return this;
+  }
 
-    public @Nullable ResolvedDependency getResolvedDependency(Dependency dependency) {
-        for (int i = Scope.values().length - 1; i >= 0; i--) {
-            Scope scope = Scope.values()[i];
-            if (dependencies.containsKey(scope)) {
-                for (ResolvedDependency resolvedDependency : dependencies.get(scope)) {
-                    if (resolvedDependency.getRequested() == dependency) {
-                        return resolvedDependency;
-                    }
-                }
-            }
+  public @Nullable ResolvedDependency getResolvedDependency(Dependency dependency) {
+    for (int i = Scope.values().length - 1; i >= 0; i--) {
+      Scope scope = Scope.values()[i];
+      if (dependencies.containsKey(scope)) {
+        for (ResolvedDependency resolvedDependency : dependencies.get(scope)) {
+          if (resolvedDependency.getRequested() == dependency) {
+            return resolvedDependency;
+          }
         }
-        return null;
+      }
     }
+    return null;
+  }
 
-    /**
-     * Finds dependencies (including any transitive dependencies) in the model that match the provided group and
-     * artifact ids. The search can optionally be limited to a given scope.
-     * <p>
-     * Note: It is possible for the same dependency to be returned multiple times if it is present in multiple scopes.
-     *
-     * @param groupId    The groupId as a glob expression
-     * @param artifactId The artifactId as a glob expression
-     * @param scope      The scope to limit the search to, or null to search all scopes
-     * @return A list of matching dependencies
-     */
-    public List<ResolvedDependency> findDependencies(String groupId, String artifactId, @Nullable Scope scope) {
-        return findDependencies(d -> matchesGlob(d.getGroupId(), groupId) && matchesGlob(d.getArtifactId(), artifactId), scope);
-    }
+  /**
+   * Finds dependencies (including any transitive dependencies) in the model that match the provided group and
+   * artifact ids. The search can optionally be limited to a given scope.
+   * <p>
+   * Note: It is possible for the same dependency to be returned multiple times if it is present in multiple scopes.
+   *
+   * @param groupId    The groupId as a glob expression
+   * @param artifactId The artifactId as a glob expression
+   * @param scope      The scope to limit the search to, or null to search all scopes
+   * @return A list of matching dependencies
+   */
+  public List<ResolvedDependency> findDependencies(String groupId, String artifactId, @Nullable Scope scope) {
+    return findDependencies(d -> matchesGlob(d.getGroupId(), groupId) && matchesGlob(d.getArtifactId(), artifactId), scope);
+  }
 
-    /**
-     * Finds dependencies (including any transitive dependencies) in the model that match the predicate. The search can
-     * optionally be limited to a given scope.
-     * <p>
-     * Note: It is possible for the same dependency to be returned multiple times if it is present in multiple scopes.
-     *
-     * @param matcher The predicate to match the dependency
-     * @param scope   A scope to limit the search to, or null to search all scopes
-     * @return A list of matching dependencies
-     */
-    public List<ResolvedDependency> findDependencies(Predicate<ResolvedDependency> matcher, @Nullable Scope scope) {
-        List<ResolvedDependency> found = null;
-        for (Map.Entry<Scope, List<ResolvedDependency>> entry : dependencies.entrySet()) {
-            if (scope != null && entry.getKey() != scope) {
-                continue;
-            }
+  /**
+   * Finds dependencies (including any transitive dependencies) in the model that match the predicate. The search can
+   * optionally be limited to a given scope.
+   * <p>
+   * Note: It is possible for the same dependency to be returned multiple times if it is present in multiple scopes.
+   *
+   * @param matcher The predicate to match the dependency
+   * @param scope   A scope to limit the search to, or null to search all scopes
+   * @return A list of matching dependencies
+   */
+  public List<ResolvedDependency> findDependencies(Predicate<ResolvedDependency> matcher, @Nullable Scope scope) {
+    List<ResolvedDependency> found = null;
+    for (Map.Entry<Scope, List<ResolvedDependency>> entry : dependencies.entrySet()) {
+      if (scope != null && entry.getKey() != scope) {
+        continue;
+      }
 
-            for (ResolvedDependency d : entry.getValue()) {
-                if (matcher.test(d)) {
-                    if (found == null) {
-                        found = new ArrayList<>();
-                    }
-                    found.add(d);
-                }
-            }
+      for (ResolvedDependency d : entry.getValue()) {
+        if (matcher.test(d)) {
+          if (found == null) {
+            found = new ArrayList<>();
+          }
+          found.add(d);
         }
-        return found == null ? emptyList() : found;
+      }
     }
+    return found == null ? emptyList() : found;
+  }
 
-    public void unsafeSet(UUID id, ResolvedPom pom, List<MavenResolutionResult> modules,
-                          @Nullable MavenResolutionResult parent,
-                          Map<Scope, List<ResolvedDependency>> dependencies) {
-        this.id = id;
-        this.pom = pom;
-        this.modules = modules;
-        this.parent = parent;
-        this.dependencies = dependencies;
-    }
+  public void unsafeSet(UUID id, ResolvedPom pom, List<MavenResolutionResult> modules,
+    @Nullable MavenResolutionResult parent,
+    Map<Scope, List<ResolvedDependency>> dependencies) {
+    this.id = id;
+    this.pom = pom;
+    this.modules = modules;
+    this.parent = parent;
+    this.dependencies = dependencies;
+  }
 
-    public void unsafeSetParent(MavenResolutionResult parent) {
-        this.parent = parent;
-    }
+  public void unsafeSetParent(MavenResolutionResult parent) {
+    this.parent = parent;
+  }
 
-    public void unsafeSetModules(@Nullable List<MavenResolutionResult> modules) {
-        this.modules = modules == null ? emptyList() : new ArrayList<>(modules);
-    }
+  public void unsafeSetModules(@Nullable List<MavenResolutionResult> modules) {
+    this.modules = modules == null ? emptyList() : new ArrayList<>(modules);
+  }
 
-    public @Nullable ResolvedManagedDependency getResolvedManagedDependency(ManagedDependency dependency) {
-        for (ResolvedManagedDependency dm : pom.getDependencyManagement()) {
-            if (dm.getRequested() == dependency || dm.getRequestedBom() == dependency) {
-                return dm;
-            }
-        }
-        return null;
+  public @Nullable ResolvedManagedDependency getResolvedManagedDependency(ManagedDependency dependency) {
+    for (ResolvedManagedDependency dm : pom.getDependencyManagement()) {
+      if (dm.getRequested() == dependency || dm.getRequestedBom() == dependency) {
+        return dm;
+      }
     }
+    return null;
+  }
 
-    public MavenResolutionResult resolveDependencies(MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
-        try {
-            return withDependencies(
-                    MavenResolution.get().dependencyGraph(pom, getActiveProfiles(), downloader, ctx));
-        } catch (MavenDownloadingExceptions e) {
-            // Attach the scopes that resolved to this result, so the partial model keeps its id, parent, modules
-            // and settings
-            Map<Scope, List<ResolvedDependency>> partial = e.getPartialResult() == null ?
-                    new LinkedHashMap<>() : e.getPartialResult().getDependencies();
-            throw e.setPartialResult(withDependencies(partial));
-        }
+  public MavenResolutionResult resolveDependencies(MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
+    try {
+      return withDependencies(
+        MavenResolution.get().dependencyGraph(pom, getActiveProfiles(), downloader, ctx));
+    } catch (MavenDownloadingExceptions e) {
+      // Attach the scopes that resolved to this result, so the partial model keeps its id, parent, modules
+      // and settings
+      Map<Scope, List<ResolvedDependency>> partial = e.getPartialResult() == null ?
+        new LinkedHashMap<>() : e.getPartialResult().getDependencies();
+      throw e.setPartialResult(withDependencies(partial));
     }
+  }
 
-    public Map<Path, Pom> getProjectPoms() {
-        Map<Path, Pom> projectPoms = new HashMap<>();
-        getProjectPomsRecursive(projectPoms);
-        return projectPoms;
-    }
+  public Map<Path, Pom> getProjectPoms() {
+    Map<Path, Pom> projectPoms = new HashMap<>();
+    getProjectPomsRecursive(projectPoms);
+    return projectPoms;
+  }
 
-    /**
-     * Often recipes operating on multi-module projects will prefer to make changes to the parent pom rather than in multiple child poms.
-     * But if the parent isn't in the same repository as the child, the recipe would need to be applied to the child poms.
-     *
-     * @return true when the parent pom of the current pom is present in the same repository as the current pom
-     */
-    public boolean parentPomIsProjectPom() {
-        if (getParent() == null) {
-            return false;
-        }
-        ResolvedGroupArtifactVersion parentGav = getParent().getPom().getGav();
-        return getProjectPoms().values().stream()
-                .map(Pom::getGav)
-                .anyMatch(gav -> gav.equals(parentGav));
+  /**
+   * Often recipes operating on multi-module projects will prefer to make changes to the parent pom rather than in multiple child poms.
+   * But if the parent isn't in the same repository as the child, the recipe would need to be applied to the child poms.
+   *
+   * @return true when the parent pom of the current pom is present in the same repository as the current pom
+   */
+  public boolean parentPomIsProjectPom() {
+    if (getParent() == null) {
+      return false;
     }
+    ResolvedGroupArtifactVersion parentGav = getParent().getPom().getGav();
+    return getProjectPoms().values().stream()
+      .map(Pom::getGav)
+      .anyMatch(gav -> gav.equals(parentGav));
+  }
 
-    public boolean isMultiModulePom() {
-        return getPom().getSubprojects() == null || !getPom().getSubprojects().isEmpty();
-    }
+  public boolean isMultiModulePom() {
+    return getPom().getSubprojects() == null || !getPom().getSubprojects().isEmpty();
+  }
 
-    private void getProjectPomsRecursive(Map<Path, Pom> projectPoms) {
-        // Strange edge case: Some projects specify a <relativePath> to their parent in the maven local directory
-        // e.g.: ../../../.m2/repository/
-        // This is bizarre and generally pointless, but not technically disallowed by Maven
-        if (parent != null && !projectPoms.containsKey(parent.getPom().getRequested().getSourcePath())) {
-            Path parentPath = parent.getPom().getRequested().getSourcePath();
-            if (parentPath != null && !parentPath.toString().contains(".m2")) {
-                parent.getProjectPomsRecursive(projectPoms);
-            }
-        }
-        Path currentPath = requireNonNull(pom.getRequested().getSourcePath());
-        if (!currentPath.toString().contains(".m2")) {
-            projectPoms.put(currentPath, pom.getRequested());
-        }
-        for (MavenResolutionResult module : modules) {
-            if (!projectPoms.containsKey(module.getPom().getRequested().getSourcePath())) {
-                module.getProjectPomsRecursive(projectPoms);
-            }
-        }
+  private void getProjectPomsRecursive(Map<Path, Pom> projectPoms) {
+    // Strange edge case: Some projects specify a <relativePath> to their parent in the maven local directory
+    // e.g.: ../../../.m2/repository/
+    // This is bizarre and generally pointless, but not technically disallowed by Maven
+    if (parent != null && !projectPoms.containsKey(parent.getPom().getRequested().getSourcePath())) {
+      Path parentPath = parent.getPom().getRequested().getSourcePath();
+      if (parentPath != null && !parentPath.toString().contains(".m2")) {
+        parent.getProjectPomsRecursive(projectPoms);
+      }
     }
+    Path currentPath = requireNonNull(pom.getRequested().getSourcePath());
+    if (!currentPath.toString().contains(".m2")) {
+      projectPoms.put(currentPath, pom.getRequested());
+    }
+    for (MavenResolutionResult module : modules) {
+      if (!projectPoms.containsKey(module.getPom().getRequested().getSourcePath())) {
+        module.getProjectPomsRecursive(projectPoms);
+      }
+    }
+  }
 }

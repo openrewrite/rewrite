@@ -22,16 +22,16 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class ThrowTest implements RewriteTest {
 
-    @Test
-    void throwException() {
-        rewriteRun(
-          groovy(
-            """
-              static def test(int a) {
-                  throw new UnsupportedOperationException()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void throwException() {
+    rewriteRun(
+      groovy(
+        """
+          static def test(int a) {
+              throw new UnsupportedOperationException()
+          }
+          """
+      )
+    );
+  }
 }

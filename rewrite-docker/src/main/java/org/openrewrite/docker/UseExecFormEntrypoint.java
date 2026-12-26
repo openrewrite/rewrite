@@ -54,94 +54,94 @@ import static org.openrewrite.Tree.randomId;
 @EqualsAndHashCode(callSuper = false)
 public class UseExecFormEntrypoint extends Recipe {
 
-    // Pattern to split command into tokens, respecting quoted strings
-    private static final Pattern TOKEN_PATTERN = Pattern.compile("\"([^\"]*)\"|'([^']*)'|(\\S+)");
+  // Pattern to split command into tokens, respecting quoted strings
+  private static final Pattern TOKEN_PATTERN = Pattern.compile("\"([^\"]*)\"|'([^']*)'|(\\S+)");
 
-    @Option(displayName = "Convert ENTRYPOINT",
-            description = "Whether to convert ENTRYPOINT instructions. Defaults to true.",
-            required = false)
-    @Nullable
-    Boolean convertEntrypoint;
+  @Option(displayName = "Convert ENTRYPOINT",
+    description = "Whether to convert ENTRYPOINT instructions. Defaults to true.",
+    required = false)
+  @Nullable
+  Boolean convertEntrypoint;
 
-    @Option(displayName = "Convert CMD",
-            description = "Whether to convert CMD instructions. Defaults to true.",
-            required = false)
-    @Nullable
-    Boolean convertCmd;
+  @Option(displayName = "Convert CMD",
+    description = "Whether to convert CMD instructions. Defaults to true.",
+    required = false)
+  @Nullable
+  Boolean convertCmd;
 
-    @Override
-    public String getDisplayName() {
-        return "Use exec form for `ENTRYPOINT` and `CMD`";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Use exec form for `ENTRYPOINT` and `CMD`";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Converts shell form `ENTRYPOINT` and `CMD` instructions to exec form (JSON array). " +
-                "Exec form is preferred because it runs the command as PID 1, allowing it to receive " +
-                "Unix signals properly. Shell form wraps commands in `/bin/sh -c` which can cause signal handling issues.";
-    }
+  @Override
+  public String getDescription() {
+    return "Converts shell form `ENTRYPOINT` and `CMD` instructions to exec form (JSON array). " +
+      "Exec form is preferred because it runs the command as PID 1, allowing it to receive " +
+      "Unix signals properly. Shell form wraps commands in `/bin/sh -c` which can cause signal handling issues.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        boolean doEntrypoint = convertEntrypoint == null || convertEntrypoint;
-        boolean doCmd = convertCmd == null || convertCmd;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    boolean doEntrypoint = convertEntrypoint == null || convertEntrypoint;
+    boolean doCmd = convertCmd == null || convertCmd;
 
-        return new DockerIsoVisitor<ExecutionContext>() {
-            @Override
-            public Docker.Entrypoint visitEntrypoint(Docker.Entrypoint entrypoint, ExecutionContext ctx) {
-                if (doEntrypoint && entrypoint.getCommand() instanceof Docker.ShellForm) {
-                    return entrypoint.withCommand(convertToExecForm((Docker.ShellForm) entrypoint.getCommand()));
-                }
-                return entrypoint;
-            }
+    return new DockerIsoVisitor<ExecutionContext>() {
+      @Override
+      public Docker.Entrypoint visitEntrypoint(Docker.Entrypoint entrypoint, ExecutionContext ctx) {
+        if (doEntrypoint && entrypoint.getCommand() instanceof Docker.ShellForm) {
+          return entrypoint.withCommand(convertToExecForm((Docker.ShellForm) entrypoint.getCommand()));
+        }
+        return entrypoint;
+      }
 
-            @Override
-            public Docker.Cmd visitCmd(Docker.Cmd cmd, ExecutionContext ctx) {
-                if (doCmd && cmd.getCommand() instanceof Docker.ShellForm) {
-                    return cmd.withCommand(convertToExecForm((Docker.ShellForm) cmd.getCommand()));
-                }
-                return cmd;
-            }
+      @Override
+      public Docker.Cmd visitCmd(Docker.Cmd cmd, ExecutionContext ctx) {
+        if (doCmd && cmd.getCommand() instanceof Docker.ShellForm) {
+          return cmd.withCommand(convertToExecForm((Docker.ShellForm) cmd.getCommand()));
+        }
+        return cmd;
+      }
 
-            private Docker.ExecForm convertToExecForm(Docker.ShellForm shellForm) {
-                String commandText = shellForm.getArgument().getText();
-                List<String> tokens = tokenize(commandText);
+      private Docker.ExecForm convertToExecForm(Docker.ShellForm shellForm) {
+        String commandText = shellForm.getArgument().getText();
+        List<String> tokens = tokenize(commandText);
 
-                List<Docker.Literal> arguments = new ArrayList<>();
-                for (int i = 0; i < tokens.size(); i++) {
-                    Space prefix = i == 0 ? Space.EMPTY : Space.SINGLE_SPACE;
-                    arguments.add(new Docker.Literal(
-                            randomId(),
-                            prefix,
-                            Markers.EMPTY,
-                            tokens.get(i),
-                            Docker.Literal.QuoteStyle.DOUBLE
-                    ));
-                }
+        List<Docker.Literal> arguments = new ArrayList<>();
+        for (int i = 0; i < tokens.size(); i++) {
+          Space prefix = i == 0 ? Space.EMPTY : Space.SINGLE_SPACE;
+          arguments.add(new Docker.Literal(
+            randomId(),
+            prefix,
+            Markers.EMPTY,
+            tokens.get(i),
+            Docker.Literal.QuoteStyle.DOUBLE
+          ));
+        }
 
-                return new Docker.ExecForm(
-                        randomId(),
-                        shellForm.getPrefix(),
-                        Markers.EMPTY,
-                        arguments,
-                        Space.EMPTY
-                );
-            }
+        return new Docker.ExecForm(
+          randomId(),
+          shellForm.getPrefix(),
+          Markers.EMPTY,
+          arguments,
+          Space.EMPTY
+        );
+      }
 
-            private List<String> tokenize(String command) {
-                List<String> tokens = new ArrayList<>();
-                Matcher matcher = TOKEN_PATTERN.matcher(command.trim());
-                while (matcher.find()) {
-                    if (matcher.group(1) != null) {
-                        tokens.add(matcher.group(1)); // Group 1: double-quoted string content
-                    } else if (matcher.group(2) != null) {
-                        tokens.add(matcher.group(2)); // Group 2: single-quoted string content
-                    } else if (matcher.group(3) != null) {
-                        tokens.add(matcher.group(3)); // Group 3: unquoted token
-                    }
-                }
-                return tokens;
-            }
-        };
-    }
+      private List<String> tokenize(String command) {
+        List<String> tokens = new ArrayList<>();
+        Matcher matcher = TOKEN_PATTERN.matcher(command.trim());
+        while (matcher.find()) {
+          if (matcher.group(1) != null) {
+            tokens.add(matcher.group(1)); // Group 1: double-quoted string content
+          } else if (matcher.group(2) != null) {
+            tokens.add(matcher.group(2)); // Group 2: single-quoted string content
+          } else if (matcher.group(3) != null) {
+            tokens.add(matcher.group(3)); // Group 3: unquoted token
+          }
+        }
+        return tokens;
+      }
+    };
+  }
 }

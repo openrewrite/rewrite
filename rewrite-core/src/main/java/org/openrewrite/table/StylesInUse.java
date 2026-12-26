@@ -22,23 +22,23 @@ import org.openrewrite.Recipe;
 
 public class StylesInUse extends DataTable<StylesInUse.Row> {
 
-    public StylesInUse(Recipe recipe) {
-        super(recipe, "Styles in use",
-                "Styles detected on each source file.");
-    }
+  public StylesInUse(Recipe recipe) {
+    super(recipe, "Styles in use",
+      "Styles detected on each source file.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The source path of the file.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The source path of the file.")
+    String sourcePath;
 
-        @Column(displayName = "Style names",
-                description = "The names of the styles attached to the file.")
-        String styleNames;
+    @Column(displayName = "Style names",
+      description = "The names of the styles attached to the file.")
+    String styleNames;
 
-        @Column(displayName = "Styles YAML",
-                description = "The complete style configuration as OpenRewrite style YAML.")
-        String stylesYaml;
-    }
+    @Column(displayName = "Styles YAML",
+      description = "The complete style configuration as OpenRewrite style YAML.")
+    String stylesYaml;
+  }
 }

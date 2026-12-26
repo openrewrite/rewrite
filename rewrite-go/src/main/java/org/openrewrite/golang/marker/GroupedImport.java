@@ -33,19 +33,19 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class GroupedImport implements Marker, RpcCodec<GroupedImport> {
-    UUID id;
-    Space before;
+  UUID id;
+  Space before;
 
-    @Override
-    public void rpcSend(GroupedImport after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getBefore()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(GroupedImport after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getBefore()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public GroupedImport rpcReceive(GroupedImport before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withBefore(q.receive(before.getBefore(), space -> new JavaReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public GroupedImport rpcReceive(GroupedImport before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withBefore(q.receive(before.getBefore(), space -> new JavaReceiver().visitSpace(space, q)));
+  }
 }

@@ -34,36 +34,36 @@ import org.openrewrite.javascript.rpc.JavaScriptRewriteRpc;
  */
 public class JavaScriptAutoFormatService extends AutoFormatService {
 
-    private static final String AUTO_FORMAT_VISITOR = "org.openrewrite.javascript.format.AutoformatVisitor";
+  private static final String AUTO_FORMAT_VISITOR = "org.openrewrite.javascript.format.AutoformatVisitor";
 
-    @Override
-    public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
-        return new JavaIsoVisitor<P>() {
-            @Override
-            public @Nullable J visit(@Nullable Tree tree, P p, Cursor parent) {
-                if (tree == null) {
-                    return null;
-                }
-                JavaScriptRewriteRpc rpc = JavaScriptRewriteRpc.get();
-                if (rpc == null) {
-                    return (J) tree;
-                }
-                return (J) rpc.visit(tree, AUTO_FORMAT_VISITOR, p, parent);
-            }
+  @Override
+  public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
+    return new JavaIsoVisitor<P>() {
+      @Override
+      public @Nullable J visit(@Nullable Tree tree, P p, Cursor parent) {
+        if (tree == null) {
+          return null;
+        }
+        JavaScriptRewriteRpc rpc = JavaScriptRewriteRpc.get();
+        if (rpc == null) {
+          return (J) tree;
+        }
+        return (J) rpc.visit(tree, AUTO_FORMAT_VISITOR, p, parent);
+      }
 
-            @Override
-            public @Nullable J visit(@Nullable Tree tree, P p) {
-                if (tree == null) {
-                    return null;
-                }
-                if (tree instanceof SourceFile) {
-                    JavaScriptRewriteRpc rpc = JavaScriptRewriteRpc.get();
-                    if (rpc != null) {
-                        return (J) rpc.visit((SourceFile) tree, AUTO_FORMAT_VISITOR, p);
-                    }
-                }
-                return (J) tree;
-            }
-        };
-    }
+      @Override
+      public @Nullable J visit(@Nullable Tree tree, P p) {
+        if (tree == null) {
+          return null;
+        }
+        if (tree instanceof SourceFile) {
+          JavaScriptRewriteRpc rpc = JavaScriptRewriteRpc.get();
+          if (rpc != null) {
+            return (J) rpc.visit((SourceFile) tree, AUTO_FORMAT_VISITOR, p);
+          }
+        }
+        return (J) tree;
+      }
+    };
+  }
 }

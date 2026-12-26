@@ -30,56 +30,56 @@ import org.openrewrite.style.NamedStyles;
 import java.util.List;
 
 public class WrappingAndBracesVisitor<P> extends org.openrewrite.java.format.WrappingAndBracesVisitor<P> {
-    public WrappingAndBracesVisitor(List<NamedStyles> styles, @Nullable Tree stopAfter) {
-        super(styles, stopAfter);
-    }
+  public WrappingAndBracesVisitor(List<NamedStyles> styles, @Nullable Tree stopAfter) {
+    super(styles, stopAfter);
+  }
 
-    public WrappingAndBracesVisitor(SpacesStyle spacesStyle, WrappingAndBracesStyle wrappingAndBracesStyle, @Nullable Tree stopAfter) {
-        super(spacesStyle, wrappingAndBracesStyle, stopAfter);
-    }
+  public WrappingAndBracesVisitor(SpacesStyle spacesStyle, WrappingAndBracesStyle wrappingAndBracesStyle, @Nullable Tree stopAfter) {
+    super(spacesStyle, wrappingAndBracesStyle, stopAfter);
+  }
 
-    @Override
-    public <T> @Nullable JRightPadded<T> visitRightPadded(@Nullable JRightPadded<T> right, JRightPadded.Location loc, P p) {
-        if (loc == JRightPadded.Location.BLOCK_STATEMENT && isSingleLineClosureBody(getCursor())) {
-            loc = JRightPadded.Location.LANGUAGE_EXTENSION;
-        }
-        return super.visitRightPadded(right, loc, p);
+  @Override
+  public <T> @Nullable JRightPadded<T> visitRightPadded(@Nullable JRightPadded<T> right, JRightPadded.Location loc, P p) {
+    if (loc == JRightPadded.Location.BLOCK_STATEMENT && isSingleLineClosureBody(getCursor())) {
+      loc = JRightPadded.Location.LANGUAGE_EXTENSION;
     }
+    return super.visitRightPadded(right, loc, p);
+  }
 
-    @Override
-    public Space visitSpace(@Nullable Space space, Space.Location loc, P p) {
-        // The base visitor gives every statement in a block, and every block's closing brace, a line of its own
-        if (loc == Space.Location.BLOCK_END ?
-                isSingleLineClosureBody(getCursor()) :
-                loc.name().endsWith("_PREFIX") && isSingleLineClosureBody(getCursor().getParentTreeCursor())) {
-            loc = Space.Location.LANGUAGE_EXTENSION;
-        }
-        return super.visitSpace(space, loc, p);
+  @Override
+  public Space visitSpace(@Nullable Space space, Space.Location loc, P p) {
+    // The base visitor gives every statement in a block, and every block's closing brace, a line of its own
+    if (loc == Space.Location.BLOCK_END ?
+      isSingleLineClosureBody(getCursor()) :
+      loc.name().endsWith("_PREFIX") && isSingleLineClosureBody(getCursor().getParentTreeCursor())) {
+      loc = Space.Location.LANGUAGE_EXTENSION;
     }
+    return super.visitSpace(space, loc, p);
+  }
 
-    /**
-     * A closure written on one line, as `useJUnitPlatform { it.excludeTags 'slow' }` is throughout the Gradle DSL.
-     * Java has no such convention, so the base visitor puts every block statement on its own line.
-     */
-    private static boolean isSingleLineClosureBody(Cursor cursor) {
-        if (!(cursor.getValue() instanceof J.Block)) {
-            return false;
-        }
-        J.Block block = cursor.getValue();
-        // An empty block is already governed by the style's keep-in-one-line settings
-        if (block.getStatements().isEmpty() || block.getEnd().getWhitespace().contains("\n")) {
-            return false;
-        }
-        Object parent = cursor.getParentTreeCursor().getValue();
-        if (!(parent instanceof J.Lambda) ||
-            ((J.Lambda) parent).getMarkers().findFirst(LambdaStyle.class).map(LambdaStyle::isJavaStyle).orElse(false)) {
-            return false;
-        }
-        for (Statement statement : block.getStatements()) {
-            if (statement.getPrefix().getWhitespace().contains("\n")) {
-                return false;
-            }
-        }
-        return true;
+  /**
+   * A closure written on one line, as `useJUnitPlatform { it.excludeTags 'slow' }` is throughout the Gradle DSL.
+   * Java has no such convention, so the base visitor puts every block statement on its own line.
+   */
+  private static boolean isSingleLineClosureBody(Cursor cursor) {
+    if (!(cursor.getValue() instanceof J.Block)) {
+      return false;
     }
+    J.Block block = cursor.getValue();
+    // An empty block is already governed by the style's keep-in-one-line settings
+    if (block.getStatements().isEmpty() || block.getEnd().getWhitespace().contains("\n")) {
+      return false;
+    }
+    Object parent = cursor.getParentTreeCursor().getValue();
+    if (!(parent instanceof J.Lambda) ||
+      ((J.Lambda) parent).getMarkers().findFirst(LambdaStyle.class).map(LambdaStyle::isJavaStyle).orElse(false)) {
+      return false;
+    }
+    for (Statement statement : block.getStatements()) {
+      if (statement.getPrefix().getWhitespace().contains("\n")) {
+        return false;
+      }
+    }
+    return true;
+  }
 }

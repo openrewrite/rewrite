@@ -35,81 +35,81 @@ import static org.openrewrite.scala.Assertions.scala;
  */
 class CommentOnlyFileTest implements RewriteTest {
 
-    /**
-     * A null path exercises {@link ScalaParser#sourcePathFromSourceText}, which derives a {@code .sbt}
-     * path for sources that declare neither a package nor a class-like declaration.
-     */
-    static Stream<Arguments> commentOnlySources() {
-        return Stream.of(
-          arguments(null, "// only a comment\n", 1),
-          arguments("Foo.scala", "// only a comment\n", 1),
-          arguments("build.sbt", "// only a comment\n", 1),
-          arguments("Foo.scala", "// only a comment", 1),
-          arguments("build.sbt", "// only a comment", 1),
-          arguments("Foo.scala", "/* only a comment */\n", 1),
-          arguments("Foo.scala", "/* only a comment */\n\n", 1),
-          arguments("Foo.scala", "// first\n\n/* second\n * continued\n */\n// third\n", 3),
-          arguments("Foo.scala", "\n\n", 0),
-          arguments("build.sbt", "   \n", 0),
-          arguments("Foo.scala", "", 0)
-        );
-    }
+  /**
+   * A null path exercises {@link ScalaParser#sourcePathFromSourceText}, which derives a {@code .sbt}
+   * path for sources that declare neither a package nor a class-like declaration.
+   */
+  static Stream<Arguments> commentOnlySources() {
+    return Stream.of(
+      arguments(null, "// only a comment\n", 1),
+      arguments("Foo.scala", "// only a comment\n", 1),
+      arguments("build.sbt", "// only a comment\n", 1),
+      arguments("Foo.scala", "// only a comment", 1),
+      arguments("build.sbt", "// only a comment", 1),
+      arguments("Foo.scala", "/* only a comment */\n", 1),
+      arguments("Foo.scala", "/* only a comment */\n\n", 1),
+      arguments("Foo.scala", "// first\n\n/* second\n * continued\n */\n// third\n", 3),
+      arguments("Foo.scala", "\n\n", 0),
+      arguments("build.sbt", "   \n", 0),
+      arguments("Foo.scala", "", 0)
+    );
+  }
 
-    @MethodSource("commentOnlySources")
-    @ParameterizedTest
-    void commentOnlyFile(@Nullable String path, @Language("scala") String source, int comments) {
-        rewriteRun(
-          scala(source, spec -> {
-              if (path != null) {
-                  spec.path(path);
-              }
-              spec.noTrim().afterRecipe(cu -> {
-                  assertThat(cu.getStatements()).isEmpty();
-                  assertThat(cu.getPackageDeclaration()).isNull();
-                  assertThat(cu.getEof().getComments()).hasSize(comments);
-              });
-          })
-        );
-    }
+  @MethodSource("commentOnlySources")
+  @ParameterizedTest
+  void commentOnlyFile(@Nullable String path, @Language("scala") String source, int comments) {
+    rewriteRun(
+      scala(source, spec -> {
+        if (path != null) {
+          spec.path(path);
+        }
+        spec.noTrim().afterRecipe(cu -> {
+          assertThat(cu.getStatements()).isEmpty();
+          assertThat(cu.getPackageDeclaration()).isNull();
+          assertThat(cu.getEof().getComments()).hasSize(comments);
+        });
+      })
+    );
+  }
 
-    static Stream<Arguments> commentsAroundDeclarations() {
-        return Stream.of(
-          arguments("Foo.scala", "// leading comment\nclass A\n", 0),
-          arguments("build.sbt", "// leading comment\nname := \"demo\"\n", 0),
-          arguments("Foo.scala", "class A\n// trailing comment\n", 1)
-        );
-    }
+  static Stream<Arguments> commentsAroundDeclarations() {
+    return Stream.of(
+      arguments("Foo.scala", "// leading comment\nclass A\n", 0),
+      arguments("build.sbt", "// leading comment\nname := \"demo\"\n", 0),
+      arguments("Foo.scala", "class A\n// trailing comment\n", 1)
+    );
+  }
 
-    @MethodSource("commentsAroundDeclarations")
-    @ParameterizedTest
-    void commentAlongsideDeclaration(String path, @Language("scala") String source, int eofComments) {
-        rewriteRun(
-          scala(source, spec -> spec.path(path).noTrim().afterRecipe(cu -> {
-              assertThat(cu.getStatements()).hasSize(1);
-              assertThat(cu.getEof().getComments()).hasSize(eofComments);
-          }))
-        );
-    }
+  @MethodSource("commentsAroundDeclarations")
+  @ParameterizedTest
+  void commentAlongsideDeclaration(String path, @Language("scala") String source, int eofComments) {
+    rewriteRun(
+      scala(source, spec -> spec.path(path).noTrim().afterRecipe(cu -> {
+        assertThat(cu.getStatements()).hasSize(1);
+        assertThat(cu.getEof().getComments()).hasSize(eofComments);
+      }))
+    );
+  }
 
-    static Stream<Arguments> packageDeclarationsFollowedByComments() {
-        return Stream.of(
-          arguments("foo/Foo.scala", "package foo\n// trailing comment\n", 1),
-          arguments("foo/Foo.scala", "package foo\n\n/* trailing comment */\n", 1),
-          arguments("foo/bar/Foo.scala", "package foo.bar\n// first\n// second\n", 2),
-          arguments("foo/Foo.scala", "package foo\n// no trailing newline", 1),
-          arguments("foo/Foo.scala", "package foo\n\n", 0)
-        );
-    }
+  static Stream<Arguments> packageDeclarationsFollowedByComments() {
+    return Stream.of(
+      arguments("foo/Foo.scala", "package foo\n// trailing comment\n", 1),
+      arguments("foo/Foo.scala", "package foo\n\n/* trailing comment */\n", 1),
+      arguments("foo/bar/Foo.scala", "package foo.bar\n// first\n// second\n", 2),
+      arguments("foo/Foo.scala", "package foo\n// no trailing newline", 1),
+      arguments("foo/Foo.scala", "package foo\n\n", 0)
+    );
+  }
 
-    @MethodSource("packageDeclarationsFollowedByComments")
-    @ParameterizedTest
-    void packageDeclarationFollowedByComments(String path, @Language("scala") String source, int eofComments) {
-        rewriteRun(
-          scala(source, spec -> spec.path(path).noTrim().afterRecipe(cu -> {
-              assertThat(cu.getPackageDeclaration()).isNotNull();
-              assertThat(cu.getStatements()).isEmpty();
-              assertThat(cu.getEof().getComments()).hasSize(eofComments);
-          }))
-        );
-    }
+  @MethodSource("packageDeclarationsFollowedByComments")
+  @ParameterizedTest
+  void packageDeclarationFollowedByComments(String path, @Language("scala") String source, int eofComments) {
+    rewriteRun(
+      scala(source, spec -> spec.path(path).noTrim().afterRecipe(cu -> {
+        assertThat(cu.getPackageDeclaration()).isNotNull();
+        assertThat(cu.getStatements()).isEmpty();
+        assertThat(cu.getEof().getComments()).hasSize(eofComments);
+      }))
+    );
+  }
 }

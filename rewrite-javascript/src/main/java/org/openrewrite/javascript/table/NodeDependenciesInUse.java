@@ -26,49 +26,49 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class NodeDependenciesInUse extends DataTable<NodeDependenciesInUse.@NonNull Row> {
 
-    public NodeDependenciesInUse(Recipe recipe) {
-        super(recipe, "Node.js dependencies in use", "Direct and transitive dependencies in use in Node.js projects.");
-    }
+  public NodeDependenciesInUse(Recipe recipe) {
+    super(recipe, "Node.js dependencies in use", "Direct and transitive dependencies in use in Node.js projects.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Project name",
-                description = "The name of the project that contains the dependency (from package.json).")
-        @Nullable
-        String projectName;
+  @Value
+  public static class Row {
+    @Column(displayName = "Project name",
+      description = "The name of the project that contains the dependency (from package.json).")
+    @Nullable
+    String projectName;
 
-        @Column(displayName = "Project path",
-                description = "The path to the project.")
-        String projectPath;
+    @Column(displayName = "Project path",
+      description = "The path to the project.")
+    String projectPath;
 
-        @Column(displayName = "Package name",
-                description = "The name of the npm package.")
-        String packageName;
+    @Column(displayName = "Package name",
+      description = "The name of the npm package.")
+    String packageName;
 
-        @Column(displayName = "Version",
-                description = "The resolved version of the package.")
-        String version;
+    @Column(displayName = "Version",
+      description = "The resolved version of the package.")
+    String version;
 
-        @Column(displayName = "Version constraint",
-                description = "The version constraint as declared in package.json.")
-        @Nullable
-        String versionConstraint;
+    @Column(displayName = "Version constraint",
+      description = "The version constraint as declared in package.json.")
+    @Nullable
+    String versionConstraint;
 
-        @Column(displayName = "Scope",
-                description = "Dependency scope: dependencies, devDependencies, peerDependencies, optionalDependencies, or bundledDependencies.")
-        String scope;
+    @Column(displayName = "Scope",
+      description = "Dependency scope: dependencies, devDependencies, peerDependencies, optionalDependencies, or bundledDependencies.")
+    String scope;
 
-        @Column(displayName = "Direct",
-                description = "Whether this is a direct dependency (true) or transitive dependency (false).")
-        Boolean direct;
+    @Column(displayName = "Direct",
+      description = "Whether this is a direct dependency (true) or transitive dependency (false).")
+    Boolean direct;
 
-        @Column(displayName = "Count",
-                description = "How many times this dependency appears in the dependency tree.")
-        Integer count;
+    @Column(displayName = "Count",
+      description = "How many times this dependency appears in the dependency tree.")
+    Integer count;
 
-        @Column(displayName = "License",
-                description = "The SPDX license identifier of the package, if available.")
-        @Nullable
-        String license;
-    }
+    @Column(displayName = "License",
+      description = "The SPDX license identifier of the package, if available.")
+    @Nullable
+    String license;
+  }
 }

@@ -48,368 +48,368 @@ import static java.util.Objects.requireNonNull;
  * @param <P> An input object that is passed to every visit method.
  */
 public abstract class TreeVisitor<T extends @Nullable Tree, P> implements Heavyweight {
-    private static final String STOP_AFTER_PRE_VISIT = "__org.openrewrite.stopVisitor__";
-    private static final int DEADLINE_CHECK_MASK = 255;
+  private static final String STOP_AFTER_PRE_VISIT = "__org.openrewrite.stopVisitor__";
+  private static final int DEADLINE_CHECK_MASK = 255;
 
-    Cursor cursor = new Cursor(null, Cursor.ROOT_VALUE);
+  Cursor cursor = new Cursor(null, Cursor.ROOT_VALUE);
 
-    public static <T extends Tree, P> TreeVisitor<T, P> noop() {
-        return new TreeVisitor<T, P>() {
-            @Override
-            public @Nullable T visit(@Nullable Tree tree, P p) {
-                //noinspection unchecked
-                return (T) tree;
-            }
-
-            @Override
-            public @Nullable T visit(@Nullable Tree tree, P p, Cursor parent) {
-                //noinspection unchecked
-                return (T) tree;
-            }
-        };
-    }
-
-    private @Nullable List<TreeVisitor<?, P>> afterVisit;
-
-    private int visitCount;
-
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return true;
-    }
-
-    public void setCursor(@Nullable Cursor cursor) {
-        assert cursor != null;
-        this.cursor = cursor;
-    }
-
-    /**
-     * @return Describes the language type that this visitor applies to, e.g. java, xml, properties.
-     */
-    public @Nullable String getLanguage() {
-        return null;
-    }
-
-    /**
-     * Execute the visitor once after the whole source file has been visited.
-     * The visitor is executed against the whole source file. This operation only happens once
-     * immediately after the containing visitor visits the whole source file. A subsequent {@link Recipe}
-     * cycle will not run it.
-     * <p>
-     * This method is ideal for one-off operations like auto-formatting, adding/removing imports, etc.
-     *
-     * @param visitor The visitor to run.
-     */
-    protected void doAfterVisit(TreeVisitor<?, P> visitor) {
-        if (afterVisit == null) {
-            afterVisit = new ArrayList<>(2);
-        }
-        afterVisit.add(visitor);
-    }
-
-    protected List<TreeVisitor<?, P>> getAfterVisit() {
-        return afterVisit == null ? emptyList() : afterVisit;
-    }
-
-    public final Cursor getCursor() {
-        return cursor;
-    }
-
-    /**
-     * Updates the cursor on this visitor and returns the updated cursor.
-     *
-     * @param currentValue The new (current) value of the cursor based on a mutation of what was formerly the
-     *                     {@link Cursor#getValue()}.
-     * @return The updated cursor.
-     */
-    public final Cursor updateCursor(T currentValue) {
-        Object old = cursor.getValue();
-        if (!(old instanceof Tree)) {
-            throw new IllegalArgumentException("To update the cursor, it must currently be positioned at a Tree instance");
-        }
-        if (!((Tree) old).getId().equals(requireNonNull(currentValue).getId())) {
-            throw new IllegalArgumentException("Updating the cursor in place is only supported for mutations on a Tree instance " +
-                                               "that maintain the same ID after the mutation.");
-        }
-        cursor = new Cursor(cursor.getParentOrThrow(), currentValue);
-        return cursor;
-    }
-
-    public @Nullable T preVisit(@NonNull T tree, P p) {
-        return defaultValue(tree, p);
-    }
-
-    public @Nullable T postVisit(@NonNull T tree, P p) {
-        return defaultValue(tree, p);
-    }
-
-    public @Nullable T visit(@Nullable Tree tree, P p, Cursor parent) {
-        this.cursor = parent;
-        return visit(tree, p);
-    }
-
-    /**
-     * By calling this method, you are asserting that you know that the outcome will be non-null
-     * when the compiler couldn't otherwise prove this to be the case. This method is a shortcut
-     * for having to assert the non-nullability of the returned tree.
-     *
-     * @param tree A non-null tree.
-     * @param p    A state object that passes through the visitor.
-     * @return A non-null tree.
-     */
-    public @NonNull T visitNonNull(Tree tree, P p) {
-        T t = visit(tree, p);
-        assert t != null;
-        return t;
-    }
-
-    public @NonNull T visitNonNull(Tree tree, P p, Cursor parent) {
-        T t = visit(tree, p, parent);
-        assert t != null;
-        return t;
-    }
-
-    @Incubating(since = "7.31.0")
-    public static <R extends Tree, C extends Collection<R>> C collect(TreeVisitor<?, ExecutionContext> visitor,
-                                                                      Tree tree, C initial) {
-        //noinspection unchecked
-        return collect(visitor, tree, initial, Tree.class, t -> (R) t);
-    }
-
-    @Incubating(since = "7.31.0")
-    public static <U extends Tree, R, C extends Collection<R>> C collect(TreeVisitor<?, ExecutionContext> visitor,
-                                                                         Tree tree, C initial, Class<U> matchOn,
-                                                                         Function<U, R> map) {
-        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.addObserver(new TreeObserver.Subscription(new TreeObserver() {
-            @Override
-            public Tree treeChanged(Cursor cursor, Tree newTree) {
-                initial.add(map.apply(matchOn.cast(newTree)));
-                return newTree;
-            }
-        }).subscribeToType(matchOn));
-
-        visitor.visit(tree, ctx);
-        return initial;
-    }
-
-    @Incubating(since = "7.31.0")
-    public P reduce(Iterable<? extends Tree> trees, P p) {
-        for (Tree tree : trees) {
-            visit(tree, p);
-        }
-        return p;
-    }
-
-    @Incubating(since = "7.31.0")
-    public P reduce(Tree tree, P p) {
-        visit(tree, p);
-        return p;
-    }
-
-    @Incubating(since = "7.31.0")
-    public P reduce(Tree tree, P p, Cursor parent) {
-        visit(tree, p, parent);
-        return p;
-    }
-
-    public @Nullable T visit(@Nullable Tree tree, P p) {
-        if (tree == null) {
-            return defaultValue(null, p);
-        }
-
-        boolean topLevel = visitCount == 0;
-
-        visitCount++;
-        setCursor(new Cursor(cursor, tree));
-
-        T t = null;
-        // Do you visitor take tree and do you tree take visitor?
-        boolean isAcceptable = tree.isAcceptable(this, p) && (!(tree instanceof SourceFile) || isAcceptable((SourceFile) tree, p));
-
-        try {
-            // On every top-level visit, so short-lived visitors created in a loop still check, and every 256 visits
-            if ((visitCount & DEADLINE_CHECK_MASK) == 1) {
-                SourceFileDeadline.check();
-            }
-            if (isAcceptable) {
-                //noinspection unchecked
-                t = preVisit((T) tree, p);
-                if (!cursor.getMessage(STOP_AFTER_PRE_VISIT, false)) {
-                    if (t != null) {
-                        t = t.accept(this, p);
-                    }
-                    if (t != null) {
-                        t = postVisit(t, p);
-                    }
-                }
-                if (t != tree && t != null && p instanceof ExecutionContext) {
-                    t = notifyObservers(tree, t, (ExecutionContext) p);
-                }
-            }
-
-            setCursor(cursor.getParent());
-
-            if (topLevel) {
-                if (t != null && afterVisit != null) {
-                    t = applyAfterVisitors(t, p);
-                }
-
-                afterVisit = null;
-                visitCount = 0;
-            }
-        } catch (Throwable e) {
-            if (e instanceof RecipeRunException) {
-                // bubbling up from lower in the tree
-                throw e;
-            }
-
-            throw new RecipeRunException(e, getCursor());
-        }
-
-        //noinspection unchecked
-        return isAcceptable ? t : (T) tree;
-    }
-
-    /**
-     * Dispatches a changed tree to any subscribed {@link TreeObserver}s. Extracted from
-     * {@link #visit(Tree, Object)} so that this rarely-taken path does not count against that
-     * method's inlining budget.
-     */
-    private T notifyObservers(Tree tree, T t, ExecutionContext ctx) {
-        for (TreeObserver.Subscription observer : ctx.getObservers()) {
-            if (observer.isSubscribed(tree)) {
-                t = observer.treeChanged(getCursor(), t, tree);
-            }
-        }
-        return t;
-    }
-
-    /**
-     * Runs the visitors registered via {@link #doAfterVisit(TreeVisitor)} once the top-level tree has
-     * been visited. Extracted from {@link #visit(Tree, Object)} so that this rarely-taken path does not
-     * count against that method's inlining budget.
-     */
-    private @Nullable T applyAfterVisitors(@Nullable T t, P p) {
-        for (TreeVisitor<?, P> v : afterVisit) {
-            v.setCursor(getCursor());
-            //noinspection unchecked
-            t = (T) v.visit(t, p);
-        }
-        return t;
-    }
-
-    public void visit(@Nullable List<? extends T> nodes, P p) {
-        if (nodes != null) {
-            //noinspection ForLoopReplaceableByForEach
-            for (int i = 0; i < nodes.size(); i++) {
-                visit(nodes.get(i), p);
-            }
-        }
-    }
-
-    @SuppressWarnings("unused")
-    public @Nullable T defaultValue(@Nullable Tree tree, P p) {
+  public static <T extends Tree, P> TreeVisitor<T, P> noop() {
+    return new TreeVisitor<T, P>() {
+      @Override
+      public @Nullable T visit(@Nullable Tree tree, P p) {
         //noinspection unchecked
         return (T) tree;
-    }
+      }
 
-    @Incubating(since = "7.0.0")
-    protected final <T2 extends Tree> T2 visitAndCast(T2 t, P p, BiFunction<T2, P, Tree> callSuper) {
+      @Override
+      public @Nullable T visit(@Nullable Tree tree, P p, Cursor parent) {
         //noinspection unchecked
-        return (T2) callSuper.apply(t, p);
-    }
-
-    @Incubating(since = "7.0.0")
-    protected final <T2 extends T> @Nullable T2 visitAndCast(@Nullable Tree tree, P p) {
-        //noinspection unchecked
-        return (T2) visit(tree, p);
-    }
-
-    public Markers visitMarkers(@Nullable Markers markers, P p) {
-        if (markers == null || markers == Markers.EMPTY) {
-            return Markers.EMPTY;
-        } else if (markers.getMarkers().isEmpty()) {
-            // avoid unnecessary method handle allocation
-            return markers;
-        }
-        return markers.map(marker -> this.visitMarker(marker, p));
-    }
-
-    public <M extends Marker> M visitMarker(Marker marker, P p) {
-        //noinspection unchecked
-        return (M) marker;
-    }
-
-    public boolean isAdaptableTo(@SuppressWarnings("rawtypes") Class<? extends TreeVisitor> adaptTo) {
-        if (adaptTo.isAssignableFrom(getClass())) {
-            return true;
-        }
-        Class<? extends Tree> mine = visitorTreeType(getClass());
-        Class<? extends Tree> theirs = visitorTreeType(adaptTo);
-        return mine.isAssignableFrom(theirs);
-    }
-
-    /**
-     * Memoizes the (purely reflective) tree-type resolution per visitor class. Resolving the tree type
-     * walks type variables and the generic superclass hierarchy, which is too expensive to repeat for
-     * every node a non-adaptable visitor encounters. A {@link ClassValue} is used rather than a bounded
-     * cache because the key space (visitor classes) is naturally bounded and tied to class lifecycle, so
-     * it never needs eviction and does not pin classloaders.
-     */
-    @SuppressWarnings("rawtypes")
-    private static final ClassValue<Class<? extends Tree>> TREE_TYPES = new ClassValue<Class<? extends Tree>>() {
-        @Override
-        protected Class<? extends Tree> computeValue(Class<?> v) {
-            for (TypeVariable<?> tp : v.getTypeParameters()) {
-                for (Type bound : tp.getBounds()) {
-                    if (bound instanceof Class && Tree.class.isAssignableFrom((Class<?>) bound)) {
-                        //noinspection unchecked
-                        return (Class<? extends Tree>) bound;
-                    }
-                }
-            }
-
-            Type sup = v.getGenericSuperclass();
-            for (int i = 0; i < 20; i++) {
-                if (sup instanceof ParameterizedType) {
-                    for (Type bound : ((ParameterizedType) sup).getActualTypeArguments()) {
-                        if (bound instanceof Class && Tree.class.isAssignableFrom((Class<?>) bound)) {
-                            //noinspection unchecked
-                            return (Class<? extends Tree>) bound;
-                        }
-                    }
-                    sup = ((ParameterizedType) sup).getRawType();
-                } else if (sup instanceof Class) {
-                    sup = ((Class<?>) sup).getGenericSuperclass();
-                }
-            }
-            throw new IllegalArgumentException("Expected to find a tree type somewhere in the type parameters of the " +
-                                               "type hierarchy of visitor " + v.getName());
-        }
+        return (T) tree;
+      }
     };
+  }
 
-    @SuppressWarnings("rawtypes")
-    protected Class<? extends Tree> visitorTreeType(Class<? extends TreeVisitor> v) {
-        return TREE_TYPES.get(v);
+  private @Nullable List<TreeVisitor<?, P>> afterVisit;
+
+  private int visitCount;
+
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return true;
+  }
+
+  public void setCursor(@Nullable Cursor cursor) {
+    assert cursor != null;
+    this.cursor = cursor;
+  }
+
+  /**
+   * @return Describes the language type that this visitor applies to, e.g. java, xml, properties.
+   */
+  public @Nullable String getLanguage() {
+    return null;
+  }
+
+  /**
+   * Execute the visitor once after the whole source file has been visited.
+   * The visitor is executed against the whole source file. This operation only happens once
+   * immediately after the containing visitor visits the whole source file. A subsequent {@link Recipe}
+   * cycle will not run it.
+   * <p>
+   * This method is ideal for one-off operations like auto-formatting, adding/removing imports, etc.
+   *
+   * @param visitor The visitor to run.
+   */
+  protected void doAfterVisit(TreeVisitor<?, P> visitor) {
+    if (afterVisit == null) {
+      afterVisit = new ArrayList<>(2);
+    }
+    afterVisit.add(visitor);
+  }
+
+  protected List<TreeVisitor<?, P>> getAfterVisit() {
+    return afterVisit == null ? emptyList() : afterVisit;
+  }
+
+  public final Cursor getCursor() {
+    return cursor;
+  }
+
+  /**
+   * Updates the cursor on this visitor and returns the updated cursor.
+   *
+   * @param currentValue The new (current) value of the cursor based on a mutation of what was formerly the
+     *                     {@link Cursor#getValue()}.
+   * @return The updated cursor.
+   */
+  public final Cursor updateCursor(T currentValue) {
+    Object old = cursor.getValue();
+    if (!(old instanceof Tree)) {
+      throw new IllegalArgumentException("To update the cursor, it must currently be positioned at a Tree instance");
+    }
+    if (!((Tree) old).getId().equals(requireNonNull(currentValue).getId())) {
+      throw new IllegalArgumentException("Updating the cursor in place is only supported for mutations on a Tree instance " +
+        "that maintain the same ID after the mutation.");
+    }
+    cursor = new Cursor(cursor.getParentOrThrow(), currentValue);
+    return cursor;
+  }
+
+  public @Nullable T preVisit(@NonNull T tree, P p) {
+    return defaultValue(tree, p);
+  }
+
+  public @Nullable T postVisit(@NonNull T tree, P p) {
+    return defaultValue(tree, p);
+  }
+
+  public @Nullable T visit(@Nullable Tree tree, P p, Cursor parent) {
+    this.cursor = parent;
+    return visit(tree, p);
+  }
+
+  /**
+   * By calling this method, you are asserting that you know that the outcome will be non-null
+   * when the compiler couldn't otherwise prove this to be the case. This method is a shortcut
+   * for having to assert the non-nullability of the returned tree.
+   *
+   * @param tree A non-null tree.
+   * @param p    A state object that passes through the visitor.
+   * @return A non-null tree.
+   */
+  public @NonNull T visitNonNull(Tree tree, P p) {
+    T t = visit(tree, p);
+    assert t != null;
+    return t;
+  }
+
+  public @NonNull T visitNonNull(Tree tree, P p, Cursor parent) {
+    T t = visit(tree, p, parent);
+    assert t != null;
+    return t;
+  }
+
+  @Incubating(since = "7.31.0")
+  public static <R extends Tree, C extends Collection<R>> C collect(TreeVisitor<?, ExecutionContext> visitor,
+    Tree tree, C initial) {
+    //noinspection unchecked
+    return collect(visitor, tree, initial, Tree.class, t -> (R) t);
+  }
+
+  @Incubating(since = "7.31.0")
+  public static <U extends Tree, R, C extends Collection<R>> C collect(TreeVisitor<?, ExecutionContext> visitor,
+    Tree tree, C initial, Class<U> matchOn,
+    Function<U, R> map) {
+    InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+    ctx.addObserver(new TreeObserver.Subscription(new TreeObserver() {
+      @Override
+      public Tree treeChanged(Cursor cursor, Tree newTree) {
+        initial.add(map.apply(matchOn.cast(newTree)));
+        return newTree;
+      }
+    }).subscribeToType(matchOn));
+
+    visitor.visit(tree, ctx);
+    return initial;
+  }
+
+  @Incubating(since = "7.31.0")
+  public P reduce(Iterable<? extends Tree> trees, P p) {
+    for (Tree tree : trees) {
+      visit(tree, p);
+    }
+    return p;
+  }
+
+  @Incubating(since = "7.31.0")
+  public P reduce(Tree tree, P p) {
+    visit(tree, p);
+    return p;
+  }
+
+  @Incubating(since = "7.31.0")
+  public P reduce(Tree tree, P p, Cursor parent) {
+    visit(tree, p, parent);
+    return p;
+  }
+
+  public @Nullable T visit(@Nullable Tree tree, P p) {
+    if (tree == null) {
+      return defaultValue(null, p);
     }
 
-    public <R extends Tree, V extends TreeVisitor<R, P>> V adapt(Class<? extends V> adaptTo) {
-        if (adaptTo.isAssignableFrom(getClass())) {
-            //noinspection unchecked
-            return (V) this;
-        } else if (!isAdaptableTo(adaptTo)) {
-            throw new IllegalArgumentException(getClass().getSimpleName() + " must be adaptable to " + adaptTo.getName() + ".");
+    boolean topLevel = visitCount == 0;
+
+    visitCount++;
+    setCursor(new Cursor(cursor, tree));
+
+    T t = null;
+    // Do you visitor take tree and do you tree take visitor?
+    boolean isAcceptable = tree.isAcceptable(this, p) && (!(tree instanceof SourceFile) || isAcceptable((SourceFile) tree, p));
+
+    try {
+      // On every top-level visit, so short-lived visitors created in a loop still check, and every 256 visits
+      if ((visitCount & DEADLINE_CHECK_MASK) == 1) {
+        SourceFileDeadline.check();
+      }
+      if (isAcceptable) {
+        //noinspection unchecked
+        t = preVisit((T) tree, p);
+        if (!cursor.getMessage(STOP_AFTER_PRE_VISIT, false)) {
+          if (t != null) {
+            t = t.accept(this, p);
+          }
+          if (t != null) {
+            t = postVisit(t, p);
+          }
         }
-        return TreeVisitorAdapter.adapt(this, adaptTo);
+        if (t != tree && t != null && p instanceof ExecutionContext) {
+          t = notifyObservers(tree, t, (ExecutionContext) p);
+        }
+      }
+
+      setCursor(cursor.getParent());
+
+      if (topLevel) {
+        if (t != null && afterVisit != null) {
+          t = applyAfterVisitors(t, p);
+        }
+
+        afterVisit = null;
+        visitCount = 0;
+      }
+    } catch (Throwable e) {
+      if (e instanceof RecipeRunException) {
+        // bubbling up from lower in the tree
+        throw e;
+      }
+
+      throw new RecipeRunException(e, getCursor());
     }
 
-    /**
-     * Can be used in {@link TreeVisitor#preVisit(Tree, Object)} to prevent a call
-     * to {@link TreeVisitor#visit(Tree, Object)} and {@link TreeVisitor#postVisit(Tree, Object)}, therefore
-     * stopping further navigation deeper down the tree.
-     */
-    @Incubating(since = "8.0.0")
-    public void stopAfterPreVisit() {
-        getCursor().putMessage(STOP_AFTER_PRE_VISIT, true);
+    //noinspection unchecked
+    return isAcceptable ? t : (T) tree;
+  }
+
+  /**
+   * Dispatches a changed tree to any subscribed {@link TreeObserver}s. Extracted from
+   * {@link #visit(Tree, Object)} so that this rarely-taken path does not count against that
+   * method's inlining budget.
+   */
+  private T notifyObservers(Tree tree, T t, ExecutionContext ctx) {
+    for (TreeObserver.Subscription observer : ctx.getObservers()) {
+      if (observer.isSubscribed(tree)) {
+        t = observer.treeChanged(getCursor(), t, tree);
+      }
     }
+    return t;
+  }
+
+  /**
+   * Runs the visitors registered via {@link #doAfterVisit(TreeVisitor)} once the top-level tree has
+   * been visited. Extracted from {@link #visit(Tree, Object)} so that this rarely-taken path does not
+   * count against that method's inlining budget.
+   */
+  private @Nullable T applyAfterVisitors(@Nullable T t, P p) {
+    for (TreeVisitor<?, P> v : afterVisit) {
+      v.setCursor(getCursor());
+      //noinspection unchecked
+      t = (T) v.visit(t, p);
+    }
+    return t;
+  }
+
+  public void visit(@Nullable List<? extends T> nodes, P p) {
+    if (nodes != null) {
+      //noinspection ForLoopReplaceableByForEach
+      for (int i = 0; i < nodes.size(); i++) {
+        visit(nodes.get(i), p);
+      }
+    }
+  }
+
+  @SuppressWarnings("unused")
+  public @Nullable T defaultValue(@Nullable Tree tree, P p) {
+    //noinspection unchecked
+    return (T) tree;
+  }
+
+  @Incubating(since = "7.0.0")
+  protected final <T2 extends Tree> T2 visitAndCast(T2 t, P p, BiFunction<T2, P, Tree> callSuper) {
+    //noinspection unchecked
+    return (T2) callSuper.apply(t, p);
+  }
+
+  @Incubating(since = "7.0.0")
+  protected final <T2 extends T> @Nullable T2 visitAndCast(@Nullable Tree tree, P p) {
+    //noinspection unchecked
+    return (T2) visit(tree, p);
+  }
+
+  public Markers visitMarkers(@Nullable Markers markers, P p) {
+    if (markers == null || markers == Markers.EMPTY) {
+      return Markers.EMPTY;
+    } else if (markers.getMarkers().isEmpty()) {
+      // avoid unnecessary method handle allocation
+      return markers;
+    }
+    return markers.map(marker -> this.visitMarker(marker, p));
+  }
+
+  public <M extends Marker> M visitMarker(Marker marker, P p) {
+    //noinspection unchecked
+    return (M) marker;
+  }
+
+  public boolean isAdaptableTo(@SuppressWarnings("rawtypes") Class<? extends TreeVisitor> adaptTo) {
+    if (adaptTo.isAssignableFrom(getClass())) {
+      return true;
+    }
+    Class<? extends Tree> mine = visitorTreeType(getClass());
+    Class<? extends Tree> theirs = visitorTreeType(adaptTo);
+    return mine.isAssignableFrom(theirs);
+  }
+
+  /**
+   * Memoizes the (purely reflective) tree-type resolution per visitor class. Resolving the tree type
+   * walks type variables and the generic superclass hierarchy, which is too expensive to repeat for
+   * every node a non-adaptable visitor encounters. A {@link ClassValue} is used rather than a bounded
+   * cache because the key space (visitor classes) is naturally bounded and tied to class lifecycle, so
+   * it never needs eviction and does not pin classloaders.
+   */
+  @SuppressWarnings("rawtypes")
+  private static final ClassValue<Class<? extends Tree>> TREE_TYPES = new ClassValue<Class<? extends Tree>>() {
+    @Override
+    protected Class<? extends Tree> computeValue(Class<?> v) {
+      for (TypeVariable<?> tp : v.getTypeParameters()) {
+        for (Type bound : tp.getBounds()) {
+          if (bound instanceof Class && Tree.class.isAssignableFrom((Class<?>) bound)) {
+            //noinspection unchecked
+            return (Class<? extends Tree>) bound;
+          }
+        }
+      }
+
+      Type sup = v.getGenericSuperclass();
+      for (int i = 0; i < 20; i++) {
+        if (sup instanceof ParameterizedType) {
+          for (Type bound : ((ParameterizedType) sup).getActualTypeArguments()) {
+            if (bound instanceof Class && Tree.class.isAssignableFrom((Class<?>) bound)) {
+              //noinspection unchecked
+              return (Class<? extends Tree>) bound;
+            }
+          }
+          sup = ((ParameterizedType) sup).getRawType();
+        } else if (sup instanceof Class) {
+          sup = ((Class<?>) sup).getGenericSuperclass();
+        }
+      }
+      throw new IllegalArgumentException("Expected to find a tree type somewhere in the type parameters of the " +
+        "type hierarchy of visitor " + v.getName());
+    }
+  };
+
+  @SuppressWarnings("rawtypes")
+  protected Class<? extends Tree> visitorTreeType(Class<? extends TreeVisitor> v) {
+    return TREE_TYPES.get(v);
+  }
+
+  public <R extends Tree, V extends TreeVisitor<R, P>> V adapt(Class<? extends V> adaptTo) {
+    if (adaptTo.isAssignableFrom(getClass())) {
+      //noinspection unchecked
+      return (V) this;
+    } else if (!isAdaptableTo(adaptTo)) {
+      throw new IllegalArgumentException(getClass().getSimpleName() + " must be adaptable to " + adaptTo.getName() + ".");
+    }
+    return TreeVisitorAdapter.adapt(this, adaptTo);
+  }
+
+  /**
+   * Can be used in {@link TreeVisitor#preVisit(Tree, Object)} to prevent a call
+   * to {@link TreeVisitor#visit(Tree, Object)} and {@link TreeVisitor#postVisit(Tree, Object)}, therefore
+   * stopping further navigation deeper down the tree.
+   */
+  @Incubating(since = "8.0.0")
+  public void stopAfterPreVisit() {
+    getCursor().putMessage(STOP_AFTER_PRE_VISIT, true);
+  }
 }

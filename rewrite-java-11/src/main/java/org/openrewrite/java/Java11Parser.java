@@ -29,74 +29,74 @@ import java.util.Collection;
 import java.util.stream.Stream;
 
 public class Java11Parser implements JavaParser {
-    private final JavaParser delegate;
+  private final JavaParser delegate;
 
-    Java11Parser(JavaParser delegate) {
-        this.delegate = delegate;
+  Java11Parser(JavaParser delegate) {
+    this.delegate = delegate;
+  }
+
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
+    return delegate.parseInputs(sourceFiles, relativeTo, ctx);
+  }
+
+  @Override
+  public JavaParser reset() {
+    delegate.reset();
+    return this;
+  }
+
+  @Override
+  public JavaParser reset(Collection<URI> cus) {
+    delegate.reset(cus);
+    return this;
+  }
+
+  @Override
+  public void setClasspath(Collection<Path> classpath) {
+    delegate.setClasspath(classpath);
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static class Builder extends JavaParser.Builder<Java11Parser, Builder> {
+
+    @Nullable
+    private static ClassLoader moduleClassLoader;
+
+    static synchronized void lazyInitClassLoaders() {
+      if (moduleClassLoader != null) {
+        return;
+      }
+
+      ClassLoader appClassLoader = Java11Parser.class.getClassLoader();
+      moduleClassLoader = new JavaUnrestrictedClassLoader(appClassLoader);
     }
 
     @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
-        return delegate.parseInputs(sourceFiles, relativeTo, ctx);
+    public Java11Parser build() {
+      lazyInitClassLoaders();
+
+      try {
+        //Load the parser implementation use the unrestricted module classloader.
+        Class<?> parserImplementation = Class.forName("org.openrewrite.java.isolated.ReloadableJava11Parser", true, moduleClassLoader);
+
+        Constructor<?> parserConstructor = parserImplementation
+          .getDeclaredConstructor(Boolean.TYPE, Boolean.TYPE, Collection.class, Collection.class, Collection.class, Charset.class,
+            Collection.class, JavaTypeCache.class, JavaTypeFactory.class);
+
+        parserConstructor.setAccessible(true);
+
+        JavaParser delegate = (JavaParser) parserConstructor
+          .newInstance(logCompilationWarningsAndErrors, typeAttribution, resolvedClasspath(), classBytesClasspath, dependsOn, charset, styles, resolvedTypeCache(), resolvedTypeFactory());
+
+        return new Java11Parser(delegate);
+      } catch (Exception e) {
+        throw new IllegalStateException("Unable to construct Java11Parser. java.version: " + System.getProperty("java.version") + ", classpath: " + resolvedClasspath() +
+          "\nhttps://docs.openrewrite.org/reference/faq#im-getting-unable-to-construct-java21parser-or-similar-when-running-my-recipe-what-does-this-mean", e);
+      }
     }
-
-    @Override
-    public JavaParser reset() {
-        delegate.reset();
-        return this;
-    }
-
-    @Override
-    public JavaParser reset(Collection<URI> cus) {
-        delegate.reset(cus);
-        return this;
-    }
-
-    @Override
-    public void setClasspath(Collection<Path> classpath) {
-        delegate.setClasspath(classpath);
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends JavaParser.Builder<Java11Parser, Builder> {
-
-        @Nullable
-        private static ClassLoader moduleClassLoader;
-
-        static synchronized void lazyInitClassLoaders() {
-            if (moduleClassLoader != null) {
-                return;
-            }
-
-            ClassLoader appClassLoader = Java11Parser.class.getClassLoader();
-            moduleClassLoader = new JavaUnrestrictedClassLoader(appClassLoader);
-        }
-
-        @Override
-        public Java11Parser build() {
-            lazyInitClassLoaders();
-
-            try {
-                //Load the parser implementation use the unrestricted module classloader.
-                Class<?> parserImplementation = Class.forName("org.openrewrite.java.isolated.ReloadableJava11Parser", true, moduleClassLoader);
-
-                Constructor<?> parserConstructor = parserImplementation
-                        .getDeclaredConstructor(Boolean.TYPE, Boolean.TYPE, Collection.class, Collection.class, Collection.class, Charset.class,
-                                Collection.class, JavaTypeCache.class, JavaTypeFactory.class);
-
-                parserConstructor.setAccessible(true);
-
-                JavaParser delegate = (JavaParser) parserConstructor
-                        .newInstance(logCompilationWarningsAndErrors, typeAttribution, resolvedClasspath(), classBytesClasspath, dependsOn, charset, styles, resolvedTypeCache(), resolvedTypeFactory());
-
-                return new Java11Parser(delegate);
-            } catch (Exception e) {
-                throw new IllegalStateException("Unable to construct Java11Parser. java.version: " + System.getProperty("java.version") + ", classpath: " + resolvedClasspath() +
-                                                "\nhttps://docs.openrewrite.org/reference/faq#im-getting-unable-to-construct-java21parser-or-similar-when-running-my-recipe-what-does-this-mean", e);
-            }
-        }
-    }
+  }
 }

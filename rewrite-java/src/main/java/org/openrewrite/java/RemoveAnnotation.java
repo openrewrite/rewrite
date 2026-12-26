@@ -27,22 +27,22 @@ import org.openrewrite.java.search.UsesType;
 @EqualsAndHashCode(callSuper = false)
 @Value
 public class RemoveAnnotation extends Recipe {
-    @Option(displayName = "Annotation pattern",
-            description = "An annotation pattern, expressed as a method pattern.",
-            example = "@java.lang.SuppressWarnings(\"deprecation\")")
-    String annotationPattern;
+  @Option(displayName = "Annotation pattern",
+    description = "An annotation pattern, expressed as a method pattern.",
+    example = "@java.lang.SuppressWarnings(\"deprecation\")")
+  String annotationPattern;
 
-    String displayName = "Remove annotation";
+  String displayName = "Remove annotation";
 
-    String description = "Remove matching annotations wherever they occur.";
+  String description = "Remove matching annotations wherever they occur.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        AnnotationMatcher annotationMatcher = new AnnotationMatcher(annotationPattern);
-        // Only run on source files that reference the annotation type. The visitor is reachable
-        // directly (e.g. via `getVisitor().visitNonNull(...)` on a non-source-file node), where the
-        // precondition is bypassed, so this only filters whole-file traversals.
-        return Preconditions.check(new UsesType<>(annotationMatcher.getAnnotationName(), true),
-                new RemoveAnnotationVisitor(annotationMatcher));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    AnnotationMatcher annotationMatcher = new AnnotationMatcher(annotationPattern);
+    // Only run on source files that reference the annotation type. The visitor is reachable
+    // directly (e.g. via `getVisitor().visitNonNull(...)` on a non-source-file node), where the
+    // precondition is bypassed, so this only filters whole-file traversals.
+    return Preconditions.check(new UsesType<>(annotationMatcher.getAnnotationName(), true),
+      new RemoveAnnotationVisitor(annotationMatcher));
+  }
 }

@@ -22,41 +22,41 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclVariableExpressionTest implements RewriteTest {
 
-    @Test
-    void variableExpression() {
-        rewriteRun(
-          hcl(
-            """
-              a = true
-              b = a
-              """
-          )
-        );
-    }
+  @Test
+  void variableExpression() {
+    rewriteRun(
+      hcl(
+        """
+          a = true
+          b = a
+          """
+      )
+    );
+  }
 
-    @Test
-    void legacyIndexOperator() {
-        rewriteRun(
-          hcl(
-            """
-              locals {
-                dns_record = aws_acm_certificate.google_dot_com.0.resource_record_name
-                with_space_before = a.b .0.d
-                with_space_after = a.b. 0.d
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void legacyIndexOperator() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+            dns_record = aws_acm_certificate.google_dot_com.0.resource_record_name
+            with_space_before = a.b .0.d
+            with_space_after = a.b. 0.d
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nullAsKey() {
-        rewriteRun(
-          hcl(
-            """
-              null = true
-              """
-          )
-        );
-    }
+  @Test
+  void nullAsKey() {
+    rewriteRun(
+      hcl(
+        """
+          null = true
+          """
+      )
+    );
+  }
 }

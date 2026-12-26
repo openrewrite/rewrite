@@ -25,36 +25,36 @@ import static org.openrewrite.Tree.randomId;
 
 class BlockScalarTest {
 
-    private static BlockScalar of(String value) {
-        Yaml.Scalar scalar = new Yaml.Scalar(randomId(), "", Markers.EMPTY, Yaml.Scalar.Style.LITERAL, null, null, value);
-        return new BlockScalar.Matcher().get(new Cursor(null, scalar)).orElseThrow();
-    }
+  private static BlockScalar of(String value) {
+    Yaml.Scalar scalar = new Yaml.Scalar(randomId(), "", Markers.EMPTY, Yaml.Scalar.Style.LITERAL, null, null, value);
+    return new BlockScalar.Matcher().get(new Cursor(null, scalar)).orElseThrow();
+  }
 
-    @Test
-    void matcherRejectsPlainScalar() {
-        Yaml.Scalar plain = new Yaml.Scalar(randomId(), "", Markers.EMPTY, Yaml.Scalar.Style.PLAIN, null, null, "hello");
-        assertThat(new BlockScalar.Matcher().get(new Cursor(null, plain))).isEmpty();
-    }
+  @Test
+  void matcherRejectsPlainScalar() {
+    Yaml.Scalar plain = new Yaml.Scalar(randomId(), "", Markers.EMPTY, Yaml.Scalar.Style.PLAIN, null, null, "hello");
+    assertThat(new BlockScalar.Matcher().get(new Cursor(null, plain))).isEmpty();
+  }
 
-    @Test
-    void getBodyStripsCrFromLfBody() {
-        assertThat(of("\n  line one\n  line two\n").getBody()).isEqualTo("line one\nline two");
-    }
+  @Test
+  void getBodyStripsCrFromLfBody() {
+    assertThat(of("\n  line one\n  line two\n").getBody()).isEqualTo("line one\nline two");
+  }
 
-    @Test
-    void getBodyStripsCrFromCrlfBody() {
-        assertThat(of("\r\n  line one\r\n  line two\r\n").getBody()).isEqualTo("line one\nline two");
-    }
+  @Test
+  void getBodyStripsCrFromCrlfBody() {
+    assertThat(of("\r\n  line one\r\n  line two\r\n").getBody()).isEqualTo("line one\nline two");
+  }
 
-    @Test
-    void withBodyKeepsLfForLfScalar() {
-        assertThat(of("\n  line one\n  line two\n").withBody("new one\nnew two").getValue())
-                .isEqualTo("\n  new one\n  new two\n");
-    }
+  @Test
+  void withBodyKeepsLfForLfScalar() {
+    assertThat(of("\n  line one\n  line two\n").withBody("new one\nnew two").getValue())
+      .isEqualTo("\n  new one\n  new two\n");
+  }
 
-    @Test
-    void withBodyEmitsCrlfForCrlfScalar() {
-        assertThat(of("\r\n  line one\r\n  line two\r\n").withBody("new one\nnew two").getValue())
-                .isEqualTo("\r\n  new one\r\n  new two\r\n");
-    }
+  @Test
+  void withBodyEmitsCrlfForCrlfScalar() {
+    assertThat(of("\r\n  line one\r\n  line two\r\n").withBody("new one\nnew two").getValue())
+      .isEqualTo("\r\n  new one\r\n  new two\r\n");
+  }
 }

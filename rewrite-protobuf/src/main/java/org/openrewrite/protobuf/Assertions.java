@@ -27,29 +27,29 @@ import java.util.function.Consumer;
 @CheckReturnValue
 public class Assertions {
 
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    public static SourceSpecs proto(@Language("protobuf") @Nullable String before) {
-        return proto(before, s -> {
-        });
-    }
+  public static SourceSpecs proto(@Language("protobuf") @Nullable String before) {
+    return proto(before, s -> {
+    });
+  }
 
-    public static SourceSpecs proto(@Language("protobuf") @Nullable String before, Consumer<SourceSpec<Proto.Document>> spec) {
-        SourceSpec<Proto.Document> proto = new SourceSpec<>(Proto.Document.class, null, ProtoParser.builder(), before, null);
-        spec.accept(proto);
-        return proto;
-    }
+  public static SourceSpecs proto(@Language("protobuf") @Nullable String before, Consumer<SourceSpec<Proto.Document>> spec) {
+    SourceSpec<Proto.Document> proto = new SourceSpec<>(Proto.Document.class, null, ProtoParser.builder(), before, null);
+    spec.accept(proto);
+    return proto;
+  }
 
-    public static SourceSpecs proto(@Language("protobuf") @Nullable String before, @Language("protobuf") @Nullable String after) {
-        return proto(before, after, s -> {
-        });
-    }
+  public static SourceSpecs proto(@Language("protobuf") @Nullable String before, @Language("protobuf") @Nullable String after) {
+    return proto(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs proto(@Language("protobuf") @Nullable String before, @Language("protobuf") @Nullable String after,
-                              Consumer<SourceSpec<Proto.Document>> spec) {
-        SourceSpec<Proto.Document> proto = new SourceSpec<>(Proto.Document.class, null, ProtoParser.builder(), before, s -> after);
-        spec.accept(proto);
-        return proto;
-    }
+  public static SourceSpecs proto(@Language("protobuf") @Nullable String before, @Language("protobuf") @Nullable String after,
+    Consumer<SourceSpec<Proto.Document>> spec) {
+    SourceSpec<Proto.Document> proto = new SourceSpec<>(Proto.Document.class, null, ProtoParser.builder(), before, s -> after);
+    spec.accept(proto);
+    return proto;
+  }
 }

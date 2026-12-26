@@ -31,19 +31,19 @@ import java.util.UUID;
 @Value
 @With
 public class WhereClauseOrder implements Marker, RpcCodec<WhereClauseOrder> {
-    UUID id;
-    int order;
+  UUID id;
+  int order;
 
-    @Override
-    public void rpcSend(WhereClauseOrder after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, WhereClauseOrder::getOrder);
-    }
+  @Override
+  public void rpcSend(WhereClauseOrder after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, WhereClauseOrder::getOrder);
+  }
 
-    @Override
-    public WhereClauseOrder rpcReceive(WhereClauseOrder before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withOrder(q.receive(before.getOrder()));
-    }
+  @Override
+  public WhereClauseOrder rpcReceive(WhereClauseOrder before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withOrder(q.receive(before.getOrder()));
+  }
 }

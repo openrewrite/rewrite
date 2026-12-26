@@ -33,84 +33,84 @@ import java.util.function.UnaryOperator;
  */
 public interface LargeSourceSet {
 
-    /**
-     * Called by {@link RecipeScheduler} at the beginning of a scan/generate/edit cycle.
-     *
-     * @param definitelyLastCycle {@code true} if this is definitely the last cycle of a recipe; when called with a
+  /**
+   * Called by {@link RecipeScheduler} at the beginning of a scan/generate/edit cycle.
+   *
+   * @param definitelyLastCycle {@code true} if this is definitely the last cycle of a recipe; when called with a
      *                            value of {@code false} the next call to {@link #afterCycle(boolean)} could still be
      *                            called with {@code true}. This depends on whether any of the recipes requested an
      *                            additional cycle.
-     */
-    default void beforeCycle(boolean definitelyLastCycle) {
-    }
+   */
+  default void beforeCycle(boolean definitelyLastCycle) {
+  }
 
-    /**
-     * Maintain context about what recipe is performing an edit or generating code.
-     *
-     * @param recipeStack A stack rooted at the currently operating recipe and extending up its containing recipes
+  /**
+   * Maintain context about what recipe is performing an edit or generating code.
+   *
+   * @param recipeStack A stack rooted at the currently operating recipe and extending up its containing recipes
      *                    to top-level recipe that a developer is running directly.
-     */
-    void setRecipe(List<Recipe> recipeStack);
+   */
+  void setRecipe(List<Recipe> recipeStack);
 
-    /**
-     * Execute a transformation on all items.
-     *
-     * @param map A transformation on T
-     * @return A new source set if the map function results in any changes, otherwise this source set is returned.
-     */
-    LargeSourceSet edit(UnaryOperator<@Nullable SourceFile> map);
+  /**
+   * Execute a transformation on all items.
+   *
+   * @param map A transformation on T
+   * @return A new source set if the map function results in any changes, otherwise this source set is returned.
+   */
+  LargeSourceSet edit(UnaryOperator<@Nullable SourceFile> map);
 
-    /**
-     * Concatenate new items. Where possible, implementations should not iterate the entire source set in order
-     * to accomplish this, since the ordering of {@link SourceFile} is not significant.
-     *
-     * @param ls The new item to insert
-     * @return A new source set with the new item inserted.
-     */
-    LargeSourceSet generate(@Nullable Collection<? extends SourceFile> ls);
+  /**
+   * Concatenate new items. Where possible, implementations should not iterate the entire source set in order
+   * to accomplish this, since the ordering of {@link SourceFile} is not significant.
+   *
+   * @param ls The new item to insert
+   * @return A new source set with the new item inserted.
+   */
+  LargeSourceSet generate(@Nullable Collection<? extends SourceFile> ls);
 
-    /**
-     * Called by {@link RecipeScheduler} at the conclusion of a scan/generate/edit cycle.
-     */
-    default void afterCycle(boolean lastCycle) {
-    }
+  /**
+   * Called by {@link RecipeScheduler} at the conclusion of a scan/generate/edit cycle.
+   */
+  default void afterCycle(boolean lastCycle) {
+  }
 
-    /**
-     * @return The set of changes (encompassing adds, edits, and deletions)
+  /**
+   * @return The set of changes (encompassing adds, edits, and deletions)
      * to the initial state.
-     */
-    Changeset getChangeset();
+   */
+  Changeset getChangeset();
 
-    /**
-     * Get the original source file, before any edits. Returns null if it is not present.
-     *
-     * @param sourcePath The path of the source file to retrieve.
-     * @return The original source file. Null if not present.
-     */
-    @Nullable
-    SourceFile getBefore(Path sourcePath);
+  /**
+   * Get the original source file, before any edits. Returns null if it is not present.
+   *
+   * @param sourcePath The path of the source file to retrieve.
+   * @return The original source file. Null if not present.
+   */
+  @Nullable
+  SourceFile getBefore(Path sourcePath);
 
-    /**
-     * Called when a recipe's {@code generate()} produces a file whose path collides with
-     * an existing source file or with another generated file. The generated file is silently
-     * dropped. Implementations may override this to detect the collision (e.g. the test
-     * framework raises an assertion failure).
-     *
-     * @param sourcePath    The colliding source path.
-     * @param existingFile  {@code true} if the collision is with an existing source file,
+  /**
+   * Called when a recipe's {@code generate()} produces a file whose path collides with
+   * an existing source file or with another generated file. The generated file is silently
+   * dropped. Implementations may override this to detect the collision (e.g. the test
+   * framework raises an assertion failure).
+   *
+   * @param sourcePath    The colliding source path.
+   * @param existingFile  {@code true} if the collision is with an existing source file,
      *                      {@code false} if it's with another generated file.
-     */
-    default void onGenerateCollision(Path sourcePath, boolean existingFile) {
-    }
+   */
+  default void onGenerateCollision(Path sourcePath, boolean existingFile) {
+  }
 
-    /**
-     * Called when a recipe's {@code generate()} produces a file whose path is structurally invalid
-     * (for example absolute, empty, not normalized, or outside the source root). The generated file
-     * is dropped. Implementations may override this to detect the problem (e.g. the test framework
-     * raises an assertion failure).
-     *
-     * @param sourcePath The invalid source path.
-     */
-    default void onGenerateInvalidPath(Path sourcePath) {
-    }
+  /**
+   * Called when a recipe's {@code generate()} produces a file whose path is structurally invalid
+   * (for example absolute, empty, not normalized, or outside the source root). The generated file
+   * is dropped. Implementations may override this to detect the problem (e.g. the test framework
+   * raises an assertion failure).
+   *
+   * @param sourcePath The invalid source path.
+   */
+  default void onGenerateInvalidPath(Path sourcePath) {
+  }
 }

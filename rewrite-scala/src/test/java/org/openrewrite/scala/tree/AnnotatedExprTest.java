@@ -22,36 +22,36 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class AnnotatedExprTest implements RewriteTest {
 
-    @Test
-    void switchAnnotation() {
-        rewriteRun(
-          scala(
-            """
-              import scala.annotation.switch
-              object Test {
-                def f(n: Int): String = (n: @switch) match {
-                  case 1 => "one"
-                  case 2 => "two"
-                  case _ => "other"
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void switchAnnotation() {
+    rewriteRun(
+      scala(
+        """
+          import scala.annotation.switch
+          object Test {
+            def f(n: Int): String = (n: @switch) match {
+              case 1 => "one"
+              case 2 => "two"
+              case _ => "other"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void uncheckedAnnotation() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                def f(x: Any): String = (x: @unchecked) match {
-                  case s: String => s
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void uncheckedAnnotation() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def f(x: Any): String = (x: @unchecked) match {
+              case s: String => s
+            }
+          }
+          """
+      )
+    );
+  }
 }

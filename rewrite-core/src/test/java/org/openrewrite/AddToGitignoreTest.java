@@ -22,491 +22,490 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class AddToGitignoreTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void createGitignoreWhenNoneExists() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            *.tmp
-            .DS_Store
-            target/""", null)),
-          text(
-            doesNotExist(),
-            """
-              *.tmp
-              .DS_Store
-              target/
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void createGitignoreWhenNoneExists() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        *.tmp
+        .DS_Store
+        target/""", null)),
+      text(
+        doesNotExist(),
+        """
+          *.tmp
+          .DS_Store
+          target/
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void addEntriesToExistingGitignore() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            *.log
-            build/""", null)),
-          text(
-            """
-              *.tmp
-              .DS_Store
-              """,
-            """
-              *.tmp
-              .DS_Store
+  @Test
+  void addEntriesToExistingGitignore() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        *.log
+        build/""", null)),
+      text(
+        """
+          *.tmp
+          .DS_Store
+          """,
+        """
+          *.tmp
+          .DS_Store
 
-              *.log
-              build/
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+          *.log
+          build/
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void doNotDuplicateExistingEntries() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            *.tmp
-            *.log""", null)),
-          text(
-            """
-              *.tmp
-              .DS_Store
-              *.log
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void doNotDuplicateExistingEntries() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        *.tmp
+        *.log""", null)),
+      text(
+        """
+          *.tmp
+          .DS_Store
+          *.log
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void handleEntriesWithDifferentFormats() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            /build
-            target/""", null)),
-          text(
-            """
-              build/
-              /target
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void handleEntriesWithDifferentFormats() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        /build
+        target/""", null)),
+      text(
+        """
+          build/
+          /target
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void preserveCommentsAndAddNewEntries() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            # IDE files
-            .idea/
-            *.iml""", null)),
-          text(
-            """
-              # Build artifacts
-              target/
-              build/
-              """,
-            """
-              # Build artifacts
-              target/
-              build/
+  @Test
+  void preserveCommentsAndAddNewEntries() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        # IDE files
+        .idea/
+        *.iml""", null)),
+      text(
+        """
+          # Build artifacts
+          target/
+          build/
+          """,
+        """
+          # Build artifacts
+          target/
+          build/
 
-              # IDE files
-              .idea/
-              *.iml
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+          # IDE files
+          .idea/
+          *.iml
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void handleMultilineInput() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            *.log
-            *.tmp
+  @Test
+  void handleMultilineInput() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        *.log
+        *.tmp
 
-            # OS files
-            .DS_Store
-            Thumbs.db""", null)),
-          text(
-            """
-              target/
-              """,
-            """
-              target/
+        # OS files
+        .DS_Store
+        Thumbs.db""", null)),
+      text(
+        """
+          target/
+          """,
+        """
+          target/
 
-              *.log
-              *.tmp
-              # OS files
-              .DS_Store
-              Thumbs.db
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+          *.log
+          *.tmp
+          # OS files
+          .DS_Store
+          Thumbs.db
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void handleWindowsLineEndings() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("*.log", null)),
-          text(
-            "*.tmp\r\n.DS_Store\r\n",
-            "*.tmp\r\n.DS_Store\r\n\r\n*.log",
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void handleWindowsLineEndings() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("*.log", null)),
+      text(
+        "*.tmp\r\n.DS_Store\r\n",
+        "*.tmp\r\n.DS_Store\r\n\r\n*.log",
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void handleNestedGitignore() {
-        // With default behavior (null pattern), targets root .gitignore
-        // Should create root .gitignore and not modify nested one
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("local.properties", null)),
-          text(
-            doesNotExist(),
-            """
-              local.properties
-              """,
-            spec -> spec.path(".gitignore")
-          ),
-          text(
-            """
-              *.class
-              """,
-            spec -> spec.path("src/.gitignore")
-          )
-        );
-    }
+  @Test
+  void handleNestedGitignore() {
+    // With default behavior (null pattern), targets root .gitignore
+    // Should create root .gitignore and not modify nested one
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("local.properties", null)),
+      text(
+        doesNotExist(),
+        """
+          local.properties
+          """,
+        spec -> spec.path(".gitignore")
+      ),
+      text(
+        """
+          *.class
+          """,
+        spec -> spec.path("src/.gitignore")
+      )
+    );
+  }
 
-    @Test
-    void handleNestedGitignoreWithExplicitPath() {
-        // When explicitly targeting nested .gitignore, should update it
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("local.properties", "src/.gitignore")),
-          text(
-            """
-              *.class
-              """,
-            """
-              *.class
+  @Test
+  void handleNestedGitignoreWithExplicitPath() {
+    // When explicitly targeting nested .gitignore, should update it
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("local.properties", "src/.gitignore")),
+      text(
+        """
+          *.class
+          """,
+        """
+          *.class
 
-              local.properties
-              """,
-            spec -> spec.path("src/.gitignore")
-          )
-        );
-    }
+          local.properties
+          """,
+        spec -> spec.path("src/.gitignore")
+      )
+    );
+  }
 
-    @Test
-    void normalizeAndDeduplicateEntries() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            /build/
-            build
-            /build""", null)),
-          text(
-            """
-              target/
-              """,
-            """
-              target/
+  @Test
+  void normalizeAndDeduplicateEntries() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        /build/
+        build
+        /build""", null)),
+      text(
+        """
+          target/
+          """,
+        """
+          target/
 
-              /build/
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+          /build/
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void handleNegationPatterns() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            *.log
-            !important.log""", null)),
-          text(
-            """
-              *.tmp
-              """,
-            """
-              *.tmp
+  @Test
+  void handleNegationPatterns() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        *.log
+        !important.log""", null)),
+      text(
+        """
+          *.tmp
+          """,
+        """
+          *.tmp
 
-              *.log
-              !important.log
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+          *.log
+          !important.log
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void doNotAddDuplicateNegations() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("!important.log", null)),
-          text(
-            """
-              *.log
-              !important.log
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void doNotAddDuplicateNegations() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("!important.log", null)),
+      text(
+        """
+          *.log
+          !important.log
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void emptyLinesInInput() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
+  @Test
+  void emptyLinesInInput() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
 
+        *.log
 
-            *.log
+        *.tmp
 
-            *.tmp
+        """, null)),
+      text(
+        """
+          target/
+          """,
+        """
+          target/
 
-            """, null)),
-          text(
-            """
-              target/
-              """,
-            """
-              target/
+          *.log
+          *.tmp
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-              *.log
-              *.tmp
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void doNotChangeWhenEntriesExistInDifferentOrder() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        *.log
+        target/
+        .DS_Store
+        build/""", null)),
+      text(
+        """
+          # Build directories
+          build/
+          target/
 
-    @Test
-    void doNotChangeWhenEntriesExistInDifferentOrder() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            *.log
-            target/
-            .DS_Store
-            build/""", null)),
-          text(
-            """
-              # Build directories
-              build/
-              target/
+          # Logs
+          *.log
 
-              # Logs
-              *.log
+          # OS files
+          .DS_Store
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-              # OS files
-              .DS_Store
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void rootOnlyTargetingByDefault() {
+    var recipe = new AddToGitignore("*.log", null);
+    rewriteRun(
+      spec -> spec.recipe(recipe),
+      text(
+        """
+          *.tmp
+          """,
+        """
+          *.tmp
 
-    @Test
-    void rootOnlyTargetingByDefault() {
-        var recipe = new AddToGitignore("*.log", null);
-        rewriteRun(
-          spec -> spec.recipe(recipe),
-          text(
-            """
-              *.tmp
-              """,
-            """
-              *.tmp
+          *.log
+          """,
+        spec -> spec.path(".gitignore")
+      ),
+      text(
+        """
+          *.class
+          """,
+        spec -> spec.path("src/.gitignore")
+      )
+    );
+  }
 
-              *.log
-              """,
-            spec -> spec.path(".gitignore")
-          ),
-          text(
-            """
-              *.class
-              """,
-            spec -> spec.path("src/.gitignore")
-          )
-        );
-    }
+  @Test
+  void targetSpecificSubdirectory() {
+    var recipe = new AddToGitignore("*.log", "src/.gitignore");
+    rewriteRun(
+      spec -> spec.recipe(recipe),
+      text(
+        """
+          *.tmp
+          """,
+        spec -> spec.path(".gitignore")
+      ),
+      text(
+        """
+          *.class
+          """,
+        """
+          *.class
 
-    @Test
-    void targetSpecificSubdirectory() {
-        var recipe = new AddToGitignore("*.log", "src/.gitignore");
-        rewriteRun(
-          spec -> spec.recipe(recipe),
-          text(
-            """
-              *.tmp
-              """,
-            spec -> spec.path(".gitignore")
-          ),
-          text(
-            """
-              *.class
-              """,
-            """
-              *.class
+          *.log
+          """,
+        spec -> spec.path("src/.gitignore")
+      )
+    );
+  }
 
-              *.log
-              """,
-            spec -> spec.path("src/.gitignore")
-          )
-        );
-    }
+  @Test
+  void targetAllGitignoreFiles() {
+    var recipe = new AddToGitignore("*.log", "**/.gitignore");
+    rewriteRun(
+      spec -> spec.recipe(recipe),
+      text(
+        """
+          *.tmp
+          """,
+        """
+          *.tmp
 
-    @Test
-    void targetAllGitignoreFiles() {
-        var recipe = new AddToGitignore("*.log", "**/.gitignore");
-        rewriteRun(
-          spec -> spec.recipe(recipe),
-          text(
-            """
-              *.tmp
-              """,
-            """
-              *.tmp
+          *.log
+          """,
+        spec -> spec.path(".gitignore")
+      ),
+      text(
+        """
+          *.class
+          """,
+        """
+          *.class
 
-              *.log
-              """,
-            spec -> spec.path(".gitignore")
-          ),
-          text(
-            """
-              *.class
-              """,
-            """
-              *.class
+          *.log
+          """,
+        spec -> spec.path("src/.gitignore")
+      ),
+      text(
+        """
+          node_modules/
+          """,
+        """
+          node_modules/
 
-              *.log
-              """,
-            spec -> spec.path("src/.gitignore")
-          ),
-          text(
-            """
-              node_modules/
-              """,
-            """
-              node_modules/
+          *.log
+          """,
+        spec -> spec.path("docs/.gitignore")
+      )
+    );
+  }
 
-              *.log
-              """,
-            spec -> spec.path("docs/.gitignore")
-          )
-        );
-    }
+  @Test
+  void createGitignoreInSpecificLocation() {
+    var recipe = new AddToGitignore("*.log", "src/.gitignore");
+    rewriteRun(
+      spec -> spec.recipe(recipe),
+      text(
+        doesNotExist(),
+        """
+          *.log
+          """,
+        spec -> spec.path("src/.gitignore")
+      )
+    );
+  }
 
-    @Test
-    void createGitignoreInSpecificLocation() {
-        var recipe = new AddToGitignore("*.log", "src/.gitignore");
-        rewriteRun(
-          spec -> spec.recipe(recipe),
-          text(
-            doesNotExist(),
-            """
-              *.log
-              """,
-            spec -> spec.path("src/.gitignore")
-          )
-        );
-    }
+  @Test
+  void createRootGitignoreWhenPatternIsWildcard() {
+    var recipe = new AddToGitignore("*.log", "**/.gitignore");
+    rewriteRun(
+      spec -> spec.recipe(recipe),
+      text(
+        doesNotExist(),
+        """
+          *.log
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void createRootGitignoreWhenPatternIsWildcard() {
-        var recipe = new AddToGitignore("*.log", "**/.gitignore");
-        rewriteRun(
-          spec -> spec.recipe(recipe),
-          text(
-            doesNotExist(),
-            """
-              *.log
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void doNotAddSuperfluousEntries() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("foo.tmp", null)),
+      text(
+        """
+          *.tmp
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void doNotAddSuperfluousEntries() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("foo.tmp", null)),
-          text(
-            """
-              *.tmp
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void addEntryToFileEndingWithNewline() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("*.log", null)),
+      text(
+        "*.tmp\n.DS_Store\n",
+        "*.tmp\n.DS_Store\n\n*.log\n",
+        spec -> spec.path(".gitignore").noTrim()
+      )
+    );
+  }
 
-    @Test
-    void addEntryToFileEndingWithNewline() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("*.log", null)),
-          text(
-            "*.tmp\n.DS_Store\n",
-            "*.tmp\n.DS_Store\n\n*.log\n",
-            spec -> spec.path(".gitignore").noTrim()
-          )
-        );
-    }
+  @Test
+  void addEntryToFileEndingWithWindowsNewline() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("*.log", null)),
+      text(
+        "*.tmp\r\n.DS_Store\r\n",
+        "*.tmp\r\n.DS_Store\r\n\r\n*.log\r\n",
+        spec -> spec.path(".gitignore").noTrim()
+      )
+    );
+  }
 
-    @Test
-    void addEntryToFileEndingWithWindowsNewline() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("*.log", null)),
-          text(
-            "*.tmp\r\n.DS_Store\r\n",
-            "*.tmp\r\n.DS_Store\r\n\r\n*.log\r\n",
-            spec -> spec.path(".gitignore").noTrim()
-          )
-        );
-    }
+  @Test
+  void doNotAddSuperfluousEntriesWithMultiplePatterns() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        foo.tmp
+        build/bin
+        test.log""", null)),
+      text(
+        """
+          *.tmp
+          build/
+          *.log
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 
-    @Test
-    void doNotAddSuperfluousEntriesWithMultiplePatterns() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            foo.tmp
-            build/bin
-            test.log""", null)),
-          text(
-            """
-              *.tmp
-              build/
-              *.log
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+  @Test
+  void addNonSuperfluousEntries() {
+    rewriteRun(
+      spec -> spec.recipe(new AddToGitignore("""
+        foo.txt
+        *.tmp""", null)),
+      text(
+        """
+          *.log
+          """,
+        """
+          *.log
 
-    @Test
-    void addNonSuperfluousEntries() {
-        rewriteRun(
-          spec -> spec.recipe(new AddToGitignore("""
-            foo.txt
-            *.tmp""", null)),
-          text(
-            """
-              *.log
-              """,
-            """
-              *.log
-
-              foo.txt
-              *.tmp
-              """,
-            spec -> spec.path(".gitignore")
-          )
-        );
-    }
+          foo.txt
+          *.tmp
+          """,
+        spec -> spec.path(".gitignore")
+      )
+    );
+  }
 }

@@ -31,69 +31,69 @@ import java.util.Map;
 
 @JsonIgnoreType
 public class MavenMetadataFailures extends DataTable<MavenMetadataFailures.Row> {
-    public MavenMetadataFailures(Recipe recipe) {
-        super(recipe, "Maven metadata failures",
-                "Attempts to resolve maven metadata that failed.");
+  public MavenMetadataFailures(Recipe recipe) {
+    super(recipe, "Maven metadata failures",
+      "Attempts to resolve maven metadata that failed.");
+  }
+
+  @Value
+  public static class Row {
+
+    @Column(displayName = "Group id",
+      description = "The groupId of the artifact for which the metadata download failed.")
+    String group;
+
+    @Column(displayName = "Artifact id",
+      description = "The artifactId of the artifact for which the metadata download failed.")
+    String artifactId;
+
+    @Column(displayName = "Version",
+      description = "The version of the artifact for which the metadata download failed.")
+    String version;
+
+    @Column(displayName = "Maven repository",
+      description = "The URL of the Maven repository that the metadata download failed on.")
+    String mavenRepositoryUri;
+
+    @Column(displayName = "Snapshots",
+      description = "Does the repository support snapshots.")
+    String snapshots;
+
+    @Column(displayName = "Releases",
+      description = "Does the repository support releases.")
+    String releases;
+
+    @Column(displayName = "Failure",
+      description = "The reason the metadata download failed.")
+    String failure;
+
+  }
+
+  public interface MavenMetadataDownloader {
+    MavenMetadata download() throws MavenDownloadingException;
+  }
+
+  public MavenMetadata insertRows(ExecutionContext ctx, MavenMetadataDownloader download) throws MavenDownloadingException {
+    try {
+      return download.download();
+    } catch (MavenDownloadingException e) {
+      insertRows(ctx, e);
+      throw e;
     }
+  }
 
-    @Value
-    public static class Row {
-
-        @Column(displayName = "Group id",
-                description = "The groupId of the artifact for which the metadata download failed.")
-        String group;
-
-        @Column(displayName = "Artifact id",
-                description = "The artifactId of the artifact for which the metadata download failed.")
-        String artifactId;
-
-        @Column(displayName = "Version",
-                description = "The version of the artifact for which the metadata download failed.")
-        String version;
-
-        @Column(displayName = "Maven repository",
-                description = "The URL of the Maven repository that the metadata download failed on.")
-        String mavenRepositoryUri;
-
-        @Column(displayName = "Snapshots",
-                description = "Does the repository support snapshots.")
-        String snapshots;
-
-        @Column(displayName = "Releases",
-                description = "Does the repository support releases.")
-        String releases;
-
-        @Column(displayName = "Failure",
-                description = "The reason the metadata download failed.")
-        String failure;
-
+  public void insertRows(ExecutionContext ctx, MavenDownloadingException e) {
+    GroupArtifactVersion failedOn = e.getFailedOn();
+    for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
+      insertRow(ctx, new Row(
+        failedOn.getGroupId(),
+        failedOn.getArtifactId(),
+        failedOn.getVersion(),
+        UriPasswords.redact(repositoryResponse.getKey().getUri()),
+        repositoryResponse.getKey().getSnapshots(),
+        repositoryResponse.getKey().getReleases(),
+        repositoryResponse.getValue()
+      ));
     }
-
-    public interface MavenMetadataDownloader {
-        MavenMetadata download() throws MavenDownloadingException;
-    }
-
-    public MavenMetadata insertRows(ExecutionContext ctx, MavenMetadataDownloader download) throws MavenDownloadingException {
-        try {
-            return download.download();
-        } catch (MavenDownloadingException e) {
-            insertRows(ctx, e);
-            throw e;
-        }
-    }
-
-    public void insertRows(ExecutionContext ctx, MavenDownloadingException e) {
-        GroupArtifactVersion failedOn = e.getFailedOn();
-        for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
-            insertRow(ctx, new Row(
-                    failedOn.getGroupId(),
-                    failedOn.getArtifactId(),
-                    failedOn.getVersion(),
-                    UriPasswords.redact(repositoryResponse.getKey().getUri()),
-                    repositoryResponse.getKey().getSnapshots(),
-                    repositoryResponse.getKey().getReleases(),
-                    repositoryResponse.getValue()
-            ));
-        }
-    }
+  }
 }

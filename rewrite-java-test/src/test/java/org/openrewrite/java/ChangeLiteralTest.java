@@ -27,76 +27,76 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class ChangeLiteralTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new JavaVisitor<>() {
-            @Override
-            public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
-                doAfterVisit(new ChangeLiteral<>(literal, s -> s instanceof String ? ((String) s).replace("%s", "{}") : s));
-                return super.visitLiteral(literal, ctx);
-            }
-        }));
-    }
-
-    @Language("java")
-    String b = """
-      package b;
-      public class B {
-         public void singleArg(String s) {}
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+      @Override
+      public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
+        doAfterVisit(new ChangeLiteral<>(literal, s -> s instanceof String ? ((String) s).replace("%s", "{}") : s));
+        return super.visitLiteral(literal, ctx);
       }
-      """;
+    }));
+  }
 
-    @Test
-    void changeStringLiteralArgument() {
-        rewriteRun(
-          java(b),
-          java(
-            """
-              import b.*;
-              class A {
-                 public void test() {
-                     String s = "bar";
-                     new B().singleArg("foo (%s)" + s + 0L);
-                 }
-              }
-              """,
-            """
-              import b.*;
-              class A {
-                 public void test() {
-                     String s = "bar";
-                     new B().singleArg("foo ({})" + s + 0L);
-                 }
-              }
-              """
-          )
-        );
+  @Language("java")
+  String b = """
+    package b;
+    public class B {
+       public void singleArg(String s) {}
     }
+    """;
 
-    @Test
-    void changeStringLiteralArgumentWithEscapableCharacters() {
-        rewriteRun(
-          java(b),
-          java(
-            """
-              import b.*;
-              public class A {
-                  B b;
-                  public void test() {
-                      b.singleArg("mystring '%s'");
-                  }
+  @Test
+  void changeStringLiteralArgument() {
+    rewriteRun(
+      java(b),
+      java(
+        """
+          import b.*;
+          class A {
+             public void test() {
+                 String s = "bar";
+                 new B().singleArg("foo (%s)" + s + 0L);
+             }
+          }
+          """,
+        """
+          import b.*;
+          class A {
+             public void test() {
+                 String s = "bar";
+                 new B().singleArg("foo ({})" + s + 0L);
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeStringLiteralArgumentWithEscapableCharacters() {
+    rewriteRun(
+      java(b),
+      java(
+        """
+          import b.*;
+          public class A {
+              B b;
+              public void test() {
+                  b.singleArg("mystring '%s'");
               }
-              """,
-            """
-              import b.*;
-              public class A {
-                  B b;
-                  public void test() {
-                      b.singleArg("mystring '{}'");
-                  }
+          }
+          """,
+        """
+          import b.*;
+          public class A {
+              B b;
+              public void test() {
+                  b.singleArg("mystring '{}'");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

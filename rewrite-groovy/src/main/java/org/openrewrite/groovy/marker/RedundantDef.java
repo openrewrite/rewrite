@@ -32,6 +32,6 @@ import java.util.UUID;
 @With
 @Deprecated
 public class RedundantDef implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 }

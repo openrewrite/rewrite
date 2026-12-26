@@ -23,15 +23,15 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 public class GroovyTemplateParser extends JavaTemplateParser {
-    public GroovyTemplateParser(boolean contextSensitive, GroovyParser.Builder parser, Consumer<String> onAfterVariableSubstitution, Consumer<String> onBeforeParseTemplate, Set<String> imports) {
-        super(
-                parser,
-                onAfterVariableSubstitution,
-                onBeforeParseTemplate,
-                imports,
-                contextSensitive,
-                new GroovyBlockStatementTemplateGenerator(imports, contextSensitive),
-                new AnnotationTemplateGenerator(imports)
-        );
-    }
+  public GroovyTemplateParser(boolean contextSensitive, GroovyParser.Builder parser, Consumer<String> onAfterVariableSubstitution, Consumer<String> onBeforeParseTemplate, Set<String> imports) {
+    super(
+      parser,
+      onAfterVariableSubstitution,
+      onBeforeParseTemplate,
+      imports,
+      contextSensitive,
+      new GroovyBlockStatementTemplateGenerator(imports, contextSensitive),
+      new AnnotationTemplateGenerator(imports)
+    );
+  }
 }

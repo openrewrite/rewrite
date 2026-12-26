@@ -30,31 +30,31 @@ import static org.openrewrite.Tree.randomId;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class CustomBuildEnvironment implements BuildEnvironment {
-    @With
-    UUID id;
+  @With
+  UUID id;
 
-    String cloneURL;
-    String ref;
-    String sha;
+  String cloneURL;
+  String ref;
+  String sha;
 
-    public static CustomBuildEnvironment build(UnaryOperator<String> environment) {
-        return new CustomBuildEnvironment(
-                randomId(),
-                environment.apply("CUSTOM_GIT_CLONE_URL"),
-                environment.apply("CUSTOM_GIT_REF"),
-                environment.apply("CUSTOM_GIT_SHA"));
+  public static CustomBuildEnvironment build(UnaryOperator<String> environment) {
+    return new CustomBuildEnvironment(
+      randomId(),
+      environment.apply("CUSTOM_GIT_CLONE_URL"),
+      environment.apply("CUSTOM_GIT_REF"),
+      environment.apply("CUSTOM_GIT_SHA"));
+  }
+
+  @Override
+  public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
+    if (StringUtils.isBlank(cloneURL) ||
+      StringUtils.isBlank(ref) ||
+      StringUtils.isBlank(sha)) {
+      throw new IncompleteGitConfigException();
+    } else {
+      return new GitProvenance(UUID.randomUUID(), cloneURL, ref, sha,
+        null, null, emptyList());
     }
-
-    @Override
-    public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
-        if (StringUtils.isBlank(cloneURL) ||
-            StringUtils.isBlank(ref) ||
-            StringUtils.isBlank(sha)) {
-            throw new IncompleteGitConfigException();
-        } else {
-            return new GitProvenance(UUID.randomUUID(), cloneURL, ref, sha,
-                    null, null, emptyList());
-        }
-    }
+  }
 
 }

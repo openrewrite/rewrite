@@ -17,6 +17,6 @@ package org.openrewrite.internal;
 
 public interface NamingService {
 
-    String standardizeMethodName(String oldMethodName);
+  String standardizeMethodName(String oldMethodName);
 
 }

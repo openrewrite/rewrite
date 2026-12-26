@@ -28,57 +28,57 @@ import java.util.Set;
  */
 final class PeerEntrySets {
 
-    private PeerEntrySets() {
+  private PeerEntrySets() {
+  }
+
+  static Map<Edge, Set<Node>> peerEntrySets(Node node) {
+    // each Set below is iterated as JavaScript does, visiting the members added while it runs
+    Set<Node> unionSet = new LinkedHashSet<>();
+    List<Node> union = new ArrayList<>();
+    add(unionSet, union, node);
+    for (int i = 0; i < union.size(); i++) {
+      Node n = union.get(i);
+      for (Edge edge : n.getEdgesOut().values()) {
+        if (edge.isValid() && edge.isPeer() && edge.getTo() != null) {
+          add(unionSet, union, edge.getTo());
+        }
+      }
+      for (Edge edge : n.getEdgesIn()) {
+        if (edge.isValid() && edge.isPeer()) {
+          add(unionSet, union, edge.getFrom());
+        }
+      }
     }
 
-    static Map<Edge, Set<Node>> peerEntrySets(Node node) {
-        // each Set below is iterated as JavaScript does, visiting the members added while it runs
-        Set<Node> unionSet = new LinkedHashSet<>();
-        List<Node> union = new ArrayList<>();
-        add(unionSet, union, node);
-        for (int i = 0; i < union.size(); i++) {
-            Node n = union.get(i);
-            for (Edge edge : n.getEdgesOut().values()) {
-                if (edge.isValid() && edge.isPeer() && edge.getTo() != null) {
-                    add(unionSet, union, edge.getTo());
-                }
-            }
-            for (Edge edge : n.getEdgesIn()) {
-                if (edge.isValid() && edge.isPeer()) {
-                    add(unionSet, union, edge.getFrom());
-                }
-            }
+    Map<Edge, Set<Node>> entrySets = new LinkedHashMap<>();
+    for (Node peer : union) {
+      for (Edge edge : peer.getEdgesIn()) {
+        if (!edge.isValid()) {
+          continue;
         }
-
-        Map<Edge, Set<Node>> entrySets = new LinkedHashMap<>();
-        for (Node peer : union) {
-            for (Edge edge : peer.getEdgesIn()) {
-                if (!edge.isValid()) {
-                    continue;
-                }
-                if (!edge.isPeer() || edge.getFrom().isTop()) {
-                    Set<Node> sub = new LinkedHashSet<>();
-                    List<Node> subOrder = new ArrayList<>();
-                    add(sub, subOrder, peer);
-                    for (int i = 0; i < subOrder.size(); i++) {
-                        for (Edge e : subOrder.get(i).getEdgesOut().values()) {
-                            if (e.isValid() && e.isPeer() && e.getTo() != null) {
-                                add(sub, subOrder, e.getTo());
-                            }
-                        }
-                    }
-                    if (sub.contains(node)) {
-                        entrySets.put(edge, sub);
-                    }
-                }
+        if (!edge.isPeer() || edge.getFrom().isTop()) {
+          Set<Node> sub = new LinkedHashSet<>();
+          List<Node> subOrder = new ArrayList<>();
+          add(sub, subOrder, peer);
+          for (int i = 0; i < subOrder.size(); i++) {
+            for (Edge e : subOrder.get(i).getEdgesOut().values()) {
+              if (e.isValid() && e.isPeer() && e.getTo() != null) {
+                add(sub, subOrder, e.getTo());
+              }
             }
+          }
+          if (sub.contains(node)) {
+            entrySets.put(edge, sub);
+          }
         }
-        return entrySets;
+      }
     }
+    return entrySets;
+  }
 
-    private static void add(Set<Node> set, List<Node> order, Node node) {
-        if (set.add(node)) {
-            order.add(node);
-        }
+  private static void add(Set<Node> set, List<Node> order, Node node) {
+    if (set.add(node)) {
+      order.add(node);
     }
+  }
 }

@@ -22,16 +22,17 @@ import java.util.ArrayList;
 
 class ParseProjectResponse extends ArrayList<ParseProjectResponse.Item> {
 
-    @Value
-    static class Item {
-        String id;
-        String sourceFileType;
+  @Value
+  static class Item {
+    String id;
+    String sourceFileType;
 
-        /**
-         * The relative source path of the file. May be null when talking to an
-         * older Go peer that doesn't populate it yet — callers fall back to
-         * {@link #id} for error reporting in that case.
-         */
-        @Nullable String sourcePath;
-    }
+    /**
+     * The relative source path of the file. May be null when talking to an
+     * older Go peer that doesn't populate it yet — callers fall back to
+     * {@link #id} for error reporting in that case.
+     */
+    @Nullable
+    String sourcePath;
+  }
 }

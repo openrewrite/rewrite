@@ -31,119 +31,119 @@ import static org.openrewrite.groovy.Assertions.groovy;
  */
 class ChangePackageAdaptabilityTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangePackage("a.b", "x.y", false));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangePackage("a.b", "x.y", false));
+  }
 
-    @DocumentExample
-    @SuppressWarnings("GrPackage")
-    @Test
-    void changePackage() {
-        rewriteRun(
-          groovy(
-            """
-              package a.b
-              class Original {}
-              """,
-            """
-              package x.y
-              class Original {}
-              """
-          ),
-          groovy(
-            """
-              import a.b.Original
+  @DocumentExample
+  @SuppressWarnings("GrPackage")
+  @Test
+  void changePackage() {
+    rewriteRun(
+      groovy(
+        """
+          package a.b
+          class Original {}
+          """,
+        """
+          package x.y
+          class Original {}
+          """
+      ),
+      groovy(
+        """
+          import a.b.Original
 
-              class A {
-                  Original type
-              }
-              """,
-            """
-              import x.y.Original
+          class A {
+              Original type
+          }
+          """,
+        """
+          import x.y.Original
 
-              class A {
-                  Original type
-              }
-              """
-          )
-        );
-    }
+          class A {
+              Original type
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("GrPackage")
-    @Test
-    void fullyQualified() {
-        rewriteRun(
-          groovy(
-            """
-              package a.b
-              class Original {}
-              """,
-            """
-              package x.y
-              class Original {}
-              """
-          ),
-          groovy(
-            """
-              class A {
-                  a.b.Original type
-              }
-              """,
-            """
-              class A {
-                  x.y.Original type
-              }
-              """
-          )
-        );
-    }
+  @SuppressWarnings("GrPackage")
+  @Test
+  void fullyQualified() {
+    rewriteRun(
+      groovy(
+        """
+          package a.b
+          class Original {}
+          """,
+        """
+          package x.y
+          class Original {}
+          """
+      ),
+      groovy(
+        """
+          class A {
+              a.b.Original type
+          }
+          """,
+        """
+          class A {
+              x.y.Original type
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("GrPackage")
-    @Test
-    void renamePackageRecursive() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePackage("org.foo", "org.foo.test", true)),
-          groovy(
-            """
-              package org.foo.internal
-              class Test {
-              }
-              """,
-            """
-              package org.foo.test.internal
-              class Test {
-              }
-              """,
-            spec -> spec.path("org/foo/internal/Test.groovy").afterRecipe(cu -> {
-                assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("org/foo/test/internal/Test.groovy");
-                assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "org.foo.test.internal.Test")).isTrue();
-            })
-          )
-        );
-    }
+  @SuppressWarnings("GrPackage")
+  @Test
+  void renamePackageRecursive() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePackage("org.foo", "org.foo.test", true)),
+      groovy(
+        """
+          package org.foo.internal
+          class Test {
+          }
+          """,
+        """
+          package org.foo.test.internal
+          class Test {
+          }
+          """,
+        spec -> spec.path("org/foo/internal/Test.groovy").afterRecipe(cu -> {
+          assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("org/foo/test/internal/Test.groovy");
+          assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "org.foo.test.internal.Test")).isTrue();
+        })
+      )
+    );
+  }
 
-    @SuppressWarnings("GrPackage")
-    @Test
-    void changeDefinition() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePackage("org.foo", "x.y.z", false)),
-          groovy(
-            """
-              package org.foo
-              class Test {
-              }
-              """,
-            """
-              package x.y.z
-              class Test {
-              }
-              """,
-            spec -> spec.path("org/foo/Test.groovy").afterRecipe(cu -> {
-                assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("x/y/z/Test.groovy");
-                assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "x.y.z.Test")).isTrue();
-            })
-          )
-        );
-    }
+  @SuppressWarnings("GrPackage")
+  @Test
+  void changeDefinition() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePackage("org.foo", "x.y.z", false)),
+      groovy(
+        """
+          package org.foo
+          class Test {
+          }
+          """,
+        """
+          package x.y.z
+          class Test {
+          }
+          """,
+        spec -> spec.path("org/foo/Test.groovy").afterRecipe(cu -> {
+          assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("x/y/z/Test.groovy");
+          assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "x.y.z.Test")).isTrue();
+        })
+      )
+    );
+  }
 }

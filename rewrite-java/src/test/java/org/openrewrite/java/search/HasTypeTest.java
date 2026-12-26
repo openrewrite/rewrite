@@ -23,57 +23,57 @@ import static org.openrewrite.java.Assertions.java;
 
 class HasTypeTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void markFileUsingType() {
-        rewriteRun(
-          spec -> spec.recipe(new HasType("java.util.List", null)),
-          java(
-            """
-              import java.util.List;
+  @DocumentExample
+  @Test
+  void markFileUsingType() {
+    rewriteRun(
+      spec -> spec.recipe(new HasType("java.util.List", null)),
+      java(
+        """
+          import java.util.List;
 
-              class Test {
-                  List<String> list;
-              }
-              """,
-            """
-              /*~~>*/import java.util.List;
+          class Test {
+              List<String> list;
+          }
+          """,
+        """
+          /*~~>*/import java.util.List;
 
-              class Test {
-                  List<String> list;
-              }
-              """
-          ),
-          java(
-            """
-              class Other {
-                  String s;
-              }
-              """
-          )
-        );
-    }
+          class Test {
+              List<String> list;
+          }
+          """
+      ),
+      java(
+        """
+          class Other {
+              String s;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void markFileUsingAssignableType() {
-        rewriteRun(
-          spec -> spec.recipe(new HasType("java.util.Collection", true)),
-          java(
-            """
-              import java.util.ArrayList;
+  @Test
+  void markFileUsingAssignableType() {
+    rewriteRun(
+      spec -> spec.recipe(new HasType("java.util.Collection", true)),
+      java(
+        """
+          import java.util.ArrayList;
 
-              class Test {
-                  ArrayList<String> list;
-              }
-              """,
-            """
-              /*~~>*/import java.util.ArrayList;
+          class Test {
+              ArrayList<String> list;
+          }
+          """,
+        """
+          /*~~>*/import java.util.ArrayList;
 
-              class Test {
-                  ArrayList<String> list;
-              }
-              """
-          )
-        );
-    }
+          class Test {
+              ArrayList<String> list;
+          }
+          """
+      )
+    );
+  }
 }

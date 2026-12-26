@@ -16,14 +16,14 @@
 package org.openrewrite;
 
 public class RecipeTimeoutException extends RuntimeException {
-    private final Recipe recipe;
+  private final Recipe recipe;
 
-    public RecipeTimeoutException(Recipe recipe) {
-        super("Recipe " + recipe.getName() + " timed out.");
-        this.recipe = recipe;
-    }
+  public RecipeTimeoutException(Recipe recipe) {
+    super("Recipe " + recipe.getName() + " timed out.");
+    this.recipe = recipe;
+  }
 
-    public Recipe getRecipe() {
-        return recipe;
-    }
+  public Recipe getRecipe() {
+    return recipe;
+  }
 }

@@ -27,35 +27,35 @@ import java.util.List;
  */
 @Value
 class NormalizedPattern {
-    boolean hasVersion;
-    String name;
-    String range;
+  boolean hasVersion;
+  String name;
+  String range;
 
-    static NormalizedPattern normalizePattern(String pattern) {
-        boolean hasVersion = false;
-        String range = "latest";
-        String name = pattern;
+  static NormalizedPattern normalizePattern(String pattern) {
+    boolean hasVersion = false;
+    String range = "latest";
+    String name = pattern;
 
-        boolean isScoped = false;
-        if (name.startsWith("@")) {
-            isScoped = true;
-            name = name.substring(1);
-        }
-
-        List<String> parts = new ArrayList<>(Arrays.asList(name.split("@", -1)));
-        if (parts.size() > 1) {
-            name = parts.remove(0);
-            range = String.join("@", parts);
-            if (!range.isEmpty()) {
-                hasVersion = true;
-            } else {
-                range = "*";
-            }
-        }
-
-        if (isScoped) {
-            name = "@" + name;
-        }
-        return new NormalizedPattern(hasVersion, name, range);
+    boolean isScoped = false;
+    if (name.startsWith("@")) {
+      isScoped = true;
+      name = name.substring(1);
     }
+
+    List<String> parts = new ArrayList<>(Arrays.asList(name.split("@", -1)));
+    if (parts.size() > 1) {
+      name = parts.remove(0);
+      range = String.join("@", parts);
+      if (!range.isEmpty()) {
+        hasVersion = true;
+      } else {
+        range = "*";
+      }
+    }
+
+    if (isScoped) {
+      name = "@" + name;
+    }
+    return new NormalizedPattern(hasVersion, name, range);
+  }
 }

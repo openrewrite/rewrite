@@ -27,100 +27,100 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.yaml.Assertions.yaml;
 
 class YamlReferenceTest implements RewriteTest {
-    @Language("yml")
-    private static final String YAML = """
-      root:
-          a: java.lang.String
-          b: java.lang
-          c: String
-          recipelist:
-            - org.openrewrite.java.DoSomething:
-                option: 'org.foo.Bar'
-      """;
+  @Language("yml")
+  private static final String YAML = """
+    root:
+        a: java.lang.String
+        b: java.lang
+        c: String
+        recipelist:
+          - org.openrewrite.java.DoSomething:
+              option: 'org.foo.Bar'
+    """;
 
 
-    @ValueSource(strings = {
-      "application.yaml",
-      "application.yml",
-      "application-test.yaml",
-      "application-test.yml",
-      "application-disable-security.yaml",
-      "application-disable-security.yml",
-      "application-eu.west.yml",
-      "application-blue+green.yml",
-      "application-ops@eu.yml",
-      "application-prüfung.yml",
-      "/foo/bar/application-test.yaml",
-      "/foo/bar/application-test.yml",
+  @ValueSource(strings = {
+    "application.yaml",
+    "application.yml",
+    "application-test.yaml",
+    "application-test.yml",
+    "application-disable-security.yaml",
+    "application-disable-security.yml",
+    "application-eu.west.yml",
+    "application-blue+green.yml",
+    "application-ops@eu.yml",
+    "application-prüfung.yml",
+    "/foo/bar/application-test.yaml",
+    "/foo/bar/application-test.yml",
     })
-    @ParameterizedTest
-    void findJavaReferencesInYamlProperties(String filename) {
-        rewriteRun(
-          yaml(
-            YAML,
-            spec -> spec.path(filename).afterRecipe(doc ->
-              assertThat(doc.getReferences().getReferences()).satisfiesExactlyInAnyOrder(
-                ref -> {
-                    assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
-                    assertThat(ref.getValue()).isEqualTo("java.lang.String");
-                },
-                ref -> {
-                    assertThat(ref.getKind()).isEqualTo(Reference.Kind.PACKAGE);
-                    assertThat(ref.getValue()).isEqualTo("java.lang");
-                },
-                ref -> {
-                    assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
-                    assertThat(ref.getValue()).isEqualTo("org.openrewrite.java.DoSomething");
-                },
-                ref -> {
-                    assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
-                    assertThat(ref.getValue()).isEqualTo("org.foo.Bar");
-                })))
-        );
-    }
+  @ParameterizedTest
+  void findJavaReferencesInYamlProperties(String filename) {
+    rewriteRun(
+      yaml(
+        YAML,
+        spec -> spec.path(filename).afterRecipe(doc ->
+          assertThat(doc.getReferences().getReferences()).satisfiesExactlyInAnyOrder(
+            ref -> {
+              assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
+              assertThat(ref.getValue()).isEqualTo("java.lang.String");
+            },
+            ref -> {
+              assertThat(ref.getKind()).isEqualTo(Reference.Kind.PACKAGE);
+              assertThat(ref.getValue()).isEqualTo("java.lang");
+            },
+            ref -> {
+              assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
+              assertThat(ref.getValue()).isEqualTo("org.openrewrite.java.DoSomething");
+            },
+            ref -> {
+              assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
+              assertThat(ref.getValue()).isEqualTo("org.foo.Bar");
+            })))
+    );
+  }
 
-    @ValueSource(strings = {
-      "application-.yaml",
-      "application-.yml",
-      "application.test.yaml",
-      "application.test.yml",
-      "other-application.yaml",
-      "other-application.yml",
-      "other.yaml",
-      "other.yml",
-      "/foo/bar/other.yaml",
-      "/foo/bar/other.yml"
-    })
-    @ParameterizedTest
-    void noReferencesInMismatchedFilenames(String filename) {
-        rewriteRun(
-          yaml(
-            YAML,
-            spec -> spec.path(filename).afterRecipe(doc -> assertThat(doc.getReferences().getReferences()).isEmpty())
-          )
-        );
-    }
+  @ValueSource(strings = {
+    "application-.yaml",
+    "application-.yml",
+    "application.test.yaml",
+    "application.test.yml",
+    "other-application.yaml",
+    "other-application.yml",
+    "other.yaml",
+    "other.yml",
+    "/foo/bar/other.yaml",
+    "/foo/bar/other.yml"
+  })
+  @ParameterizedTest
+  void noReferencesInMismatchedFilenames(String filename) {
+    rewriteRun(
+      yaml(
+        YAML,
+        spec -> spec.path(filename).afterRecipe(doc -> assertThat(doc.getReferences().getReferences()).isEmpty())
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4817")
-    @Test
-    void endsWithDot() {
-        rewriteRun(
-          yaml(
-            """
-              root:
-                  recipelist:
-                    - org.openrewrite.java.DoSomething:
-                        option: 'org.foo.'
-              """,
-            spec -> spec
-              .path("application.yml")
-              .afterRecipe(doc -> assertThat(doc.getReferences().getReferences()).singleElement().satisfies(
-                ref -> {
-                    assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
-                    assertThat(ref.getValue()).isEqualTo("org.openrewrite.java.DoSomething");
-                })
-              )
+  @Issue("https://github.com/openrewrite/rewrite/issues/4817")
+  @Test
+  void endsWithDot() {
+    rewriteRun(
+      yaml(
+        """
+          root:
+              recipelist:
+                - org.openrewrite.java.DoSomething:
+                    option: 'org.foo.'
+          """,
+        spec -> spec
+          .path("application.yml")
+          .afterRecipe(doc -> assertThat(doc.getReferences().getReferences()).singleElement().satisfies(
+              ref -> {
+                assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
+                assertThat(ref.getValue()).isEqualTo("org.openrewrite.java.DoSomething");
+              })
           )
-        );
-    }
+      )
+    );
+  }
 }

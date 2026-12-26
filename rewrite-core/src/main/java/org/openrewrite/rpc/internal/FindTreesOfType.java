@@ -30,27 +30,27 @@ import org.openrewrite.marker.SearchResult;
  */
 @RequiredArgsConstructor
 public class FindTreesOfType extends TreeVisitor<Tree, ExecutionContext> {
-    private final String type;
-    private transient @Nullable Class<?> treeClass;
+  private final String type;
+  private transient @Nullable Class<?> treeClass;
 
-    @Override
-    public Tree preVisit(@NonNull Tree tree, ExecutionContext ctx) {
-        stopAfterPreVisit();
-        return getType().isAssignableFrom(tree.getClass()) ?
-                SearchResult.found(tree) : tree;
-    }
+  @Override
+  public Tree preVisit(@NonNull Tree tree, ExecutionContext ctx) {
+    stopAfterPreVisit();
+    return getType().isAssignableFrom(tree.getClass()) ?
+      SearchResult.found(tree) : tree;
+  }
 
-    private Class<?> getType() {
-        if (treeClass == null) {
-            try {
-                treeClass = Class.forName(type);
-                if (!Tree.class.isAssignableFrom(treeClass)) {
-                    throw new IllegalArgumentException(type + " is not a SourceFile type");
-                }
-            } catch (ClassNotFoundException e) {
-                throw new RuntimeException(e);
-            }
+  private Class<?> getType() {
+    if (treeClass == null) {
+      try {
+        treeClass = Class.forName(type);
+        if (!Tree.class.isAssignableFrom(treeClass)) {
+          throw new IllegalArgumentException(type + " is not a SourceFile type");
         }
-        return treeClass;
+      } catch (ClassNotFoundException e) {
+        throw new RuntimeException(e);
+      }
     }
+    return treeClass;
+  }
 }

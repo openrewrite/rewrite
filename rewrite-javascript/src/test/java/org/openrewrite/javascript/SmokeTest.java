@@ -21,9 +21,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SmokeTest {
 
-    @Test
-    void buildIsConfigured() {
-        assertThat(Assertions.class.getPackage().getName())
-                .isEqualTo("org.openrewrite.javascript");
-    }
+  @Test
+  void buildIsConfigured() {
+    assertThat(Assertions.class.getPackage().getName())
+      .isEqualTo("org.openrewrite.javascript");
+  }
 }

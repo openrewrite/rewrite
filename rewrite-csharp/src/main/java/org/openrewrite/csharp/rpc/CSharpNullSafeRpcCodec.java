@@ -33,26 +33,26 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
  */
 public class CSharpNullSafeRpcCodec extends DynamicDispatchRpcCodec<NullSafe> {
 
-    @Override
-    public String getSourceFileType() {
-        return Cs.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Cs.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends NullSafe> getType() {
-        return NullSafe.class;
-    }
+  @Override
+  public Class<? extends NullSafe> getType() {
+    return NullSafe.class;
+  }
 
-    @Override
-    public void rpcSend(NullSafe after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getDotPrefix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(NullSafe after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getDotPrefix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public NullSafe rpcReceive(NullSafe before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withDotPrefix(q.receive(before.getDotPrefix(), space -> new CSharpReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public NullSafe rpcReceive(NullSafe before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withDotPrefix(q.receive(before.getDotPrefix(), space -> new CSharpReceiver().visitSpace(space, q)));
+  }
 }

@@ -38,106 +38,106 @@ import java.util.Optional;
 @EqualsAndHashCode(callSuper = false)
 public class ChangeDependencyClassifier extends Recipe {
 
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
-            example = "com.google.guava")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
+    example = "com.google.guava")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
-            example = "guava")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
+    example = "guava")
+  String artifactId;
 
-    /**
-     * If null, strips the scope from an existing dependency.
-     */
-    @Option(displayName = "New classifier",
-            description = "Classifier to apply to specified Maven dependency. " +
-                          "May be omitted, which indicates that no classifier should be added and any existing scope be removed from the dependency.",
-            example = "jar",
-            required = false)
-    @Nullable
-    String newClassifier;
+  /**
+   * If null, strips the scope from an existing dependency.
+   */
+  @Option(displayName = "New classifier",
+    description = "Classifier to apply to specified Maven dependency. " +
+      "May be omitted, which indicates that no classifier should be added and any existing scope be removed from the dependency.",
+    example = "jar",
+    required = false)
+  @Nullable
+  String newClassifier;
 
-    @Option(displayName = "Change Maven managed dependency",
-            description = "This flag can be set to explicitly change the classifier in Maven management dependency section. Default `false`.",
-            example = "true",
-            required = false)
-    @Nullable
-    Boolean changeManagedDependency;
+  @Option(displayName = "Change Maven managed dependency",
+    description = "This flag can be set to explicitly change the classifier in Maven management dependency section. Default `false`.",
+    example = "true",
+    required = false)
+  @Nullable
+  Boolean changeManagedDependency;
 
-    String displayName = "Change Maven dependency classifier";
+  String displayName = "Change Maven dependency classifier";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("for `%s:%s` to `%s`", groupId, artifactId, newClassifier);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("for `%s:%s` to `%s`", groupId, artifactId, newClassifier);
+  }
 
-    String description = "Add or alter the classifier of the specified dependency.";
+  String description = "Add or alter the classifier of the specified dependency.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
-                Xml d = super.visitDocument(document, ctx);
-                if (!getAfterVisit().isEmpty()) {
-                    maybeUpdateModel();
-                }
-                return d;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
+        Xml d = super.visitDocument(document, ctx);
+        if (!getAfterVisit().isEmpty()) {
+          maybeUpdateModel();
+        }
+        return d;
+      }
+
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if (isDependencyTag(groupId, artifactId) ||
+          (Boolean.TRUE.equals(changeManagedDependency) && isManagedDependencyTag(groupId, artifactId))) {
+          Optional<Xml.Tag> classifier = tag.getChild("classifier");
+          if (isDependencyTag(groupId, artifactId) && !tag.getChild("version").isPresent() &&
+            !Objects.equals(tag.getChildValue("classifier").orElse(null), newClassifier) &&
+            !isTargetManaged(tag)) {
+            ResolvedDependency dependency = findDependency(tag);
+            if (dependency != null) {
+              doAfterVisit(new AddToTagVisitor<>(tag,
+                Xml.Tag.build("<version>" + dependency.getVersion() + "</version>"),
+                new MavenTagInsertionComparator(tag.getChildren())));
             }
-
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (isDependencyTag(groupId, artifactId) ||
-                        (Boolean.TRUE.equals(changeManagedDependency) && isManagedDependencyTag(groupId, artifactId))) {
-                    Optional<Xml.Tag> classifier = tag.getChild("classifier");
-                    if (isDependencyTag(groupId, artifactId) && !tag.getChild("version").isPresent() &&
-                            !Objects.equals(tag.getChildValue("classifier").orElse(null), newClassifier) &&
-                            !isTargetManaged(tag)) {
-                        ResolvedDependency dependency = findDependency(tag);
-                        if (dependency != null) {
-                            doAfterVisit(new AddToTagVisitor<>(tag,
-                                    Xml.Tag.build("<version>" + dependency.getVersion() + "</version>"),
-                                    new MavenTagInsertionComparator(tag.getChildren())));
-                        }
-                    }
-                    if (classifier.isPresent()) {
-                        if (newClassifier == null) {
-                            doAfterVisit(new RemoveContentVisitor<>(classifier.get(), false, true));
-                        } else if (!newClassifier.equals(classifier.get().getValue().orElse(null))) {
-                            doAfterVisit(new ChangeTagValueVisitor<>(classifier.get(), newClassifier));
-                        }
-                    } else if (newClassifier != null) {
-                        doAfterVisit(new AddToTagVisitor<>(tag, Xml.Tag.build("<classifier>" + newClassifier + "</classifier>")));
-                    }
-                }
-                return super.visitTag(tag, ctx);
+          }
+          if (classifier.isPresent()) {
+            if (newClassifier == null) {
+              doAfterVisit(new RemoveContentVisitor<>(classifier.get(), false, true));
+            } else if (!newClassifier.equals(classifier.get().getValue().orElse(null))) {
+              doAfterVisit(new ChangeTagValueVisitor<>(classifier.get(), newClassifier));
             }
+          } else if (newClassifier != null) {
+            doAfterVisit(new AddToTagVisitor<>(tag, Xml.Tag.build("<classifier>" + newClassifier + "</classifier>")));
+          }
+        }
+        return super.visitTag(tag, ctx);
+      }
 
-            private boolean isTargetManaged(Xml.Tag tag) {
-                ResolvedPom pom = getResolutionResult().getPom();
-                String dependencyGroup = pom.getValue(tag.getChildValue("groupId").orElse(pom.getGroupId()));
-                String dependencyArtifact = pom.getValue(tag.getChildValue("artifactId").orElse(""));
-                String dependencyType = pom.getValue(tag.getChildValue("type").orElse("jar"));
-                if (pom.getManagedDependency(dependencyGroup, dependencyArtifact, dependencyType, pom.getValue(newClassifier)) != null) {
-                    return true;
-                }
-                // A definition in a source POM will receive the same classifier change. Imported
-                // BOMs and external parents cannot be edited and do not manage the new coordinate.
-                if (Boolean.TRUE.equals(changeManagedDependency)) {
-                    ResolvedManagedDependency managed = pom.getManagedDependency(dependencyGroup, dependencyArtifact,
-                            dependencyType, pom.getValue(tag.getChildValue("classifier").orElse(null)));
-                    MavenResolutionResult current = getResolutionResult();
-                    while (managed != null && current != null && current.getPom().getRequested().getSourcePath() != null) {
-                        if (current.getPom().getRequested().getDependencyManagement().contains(managed.getRequested())) {
-                            return true;
-                        }
-                        current = current.getParent();
-                    }
-                }
-                return false;
+      private boolean isTargetManaged(Xml.Tag tag) {
+        ResolvedPom pom = getResolutionResult().getPom();
+        String dependencyGroup = pom.getValue(tag.getChildValue("groupId").orElse(pom.getGroupId()));
+        String dependencyArtifact = pom.getValue(tag.getChildValue("artifactId").orElse(""));
+        String dependencyType = pom.getValue(tag.getChildValue("type").orElse("jar"));
+        if (pom.getManagedDependency(dependencyGroup, dependencyArtifact, dependencyType, pom.getValue(newClassifier)) != null) {
+          return true;
+        }
+        // A definition in a source POM will receive the same classifier change. Imported
+        // BOMs and external parents cannot be edited and do not manage the new coordinate.
+        if (Boolean.TRUE.equals(changeManagedDependency)) {
+          ResolvedManagedDependency managed = pom.getManagedDependency(dependencyGroup, dependencyArtifact,
+            dependencyType, pom.getValue(tag.getChildValue("classifier").orElse(null)));
+          MavenResolutionResult current = getResolutionResult();
+          while (managed != null && current != null && current.getPom().getRequested().getSourcePath() != null) {
+            if (current.getPom().getRequested().getDependencyManagement().contains(managed.getRequested())) {
+              return true;
             }
-        };
-    }
+            current = current.getParent();
+          }
+        }
+        return false;
+      }
+    };
+  }
 }

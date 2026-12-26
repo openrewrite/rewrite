@@ -25,23 +25,23 @@ import org.openrewrite.rpc.RpcSendQueue;
 @Getter
 public class PythonSpaceRpcCodec extends DynamicDispatchRpcCodec<Space> {
 
-    @Override
-    public String getSourceFileType() {
-        return Py.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Py.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends Space> getType() {
-        return Space.class;
-    }
+  @Override
+  public Class<? extends Space> getType() {
+    return Space.class;
+  }
 
-    @Override
-    public void rpcSend(Space after, RpcSendQueue q) {
-        new PythonSender().visitSpace(after, q);
-    }
+  @Override
+  public void rpcSend(Space after, RpcSendQueue q) {
+    new PythonSender().visitSpace(after, q);
+  }
 
-    @Override
-    public Space rpcReceive(Space before, RpcReceiveQueue q) {
-        return new PythonReceiver().visitSpace(before, q);
-    }
+  @Override
+  public Space rpcReceive(Space before, RpcReceiveQueue q) {
+    return new PythonReceiver().visitSpace(before, q);
+  }
 }

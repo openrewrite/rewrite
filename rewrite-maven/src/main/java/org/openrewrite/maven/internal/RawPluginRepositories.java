@@ -29,41 +29,41 @@ import static java.util.Collections.emptyList;
 @Getter
 @Setter
 public class RawPluginRepositories {
-    @JacksonXmlProperty(localName = "pluginRepository")
-    @JacksonXmlElementWrapper(useWrapping = false)
-    List<PluginRepository> pluginRepositories = emptyList();
+  @JacksonXmlProperty(localName = "pluginRepository")
+  @JacksonXmlElementWrapper(useWrapping = false)
+  List<PluginRepository> pluginRepositories = emptyList();
 
-    @Value
-    public static class PluginRepository {
-        @Nullable
-        String id;
+  @Value
+  public static class PluginRepository {
+    @Nullable
+    String id;
 
-        @With
-        String url;
+    @With
+    String url;
 
-        @Nullable
-        ArtifactPolicy releases;
+    @Nullable
+    ArtifactPolicy releases;
 
-        @Nullable
-        ArtifactPolicy snapshots;
+    @Nullable
+    ArtifactPolicy snapshots;
+  }
+
+  @Value
+  public static class ArtifactPolicy {
+
+    @Nullable
+    String enabled;
+
+    public ArtifactPolicy(@Nullable String enabled) {
+      this.enabled = enabled;
     }
 
-    @Value
-    public static class ArtifactPolicy {
-
-        @Nullable
-        String enabled;
-
-        public ArtifactPolicy(@Nullable String enabled) {
-            this.enabled = enabled;
-        }
-
-        /**
-         * Used by Jackson in the event there is an empty tag in the POM.
-         */
-        @SuppressWarnings("unused")
-        public ArtifactPolicy() {
-            this("true");
-        }
+    /**
+     * Used by Jackson in the event there is an empty tag in the POM.
+     */
+    @SuppressWarnings("unused")
+    public ArtifactPolicy() {
+      this("true");
     }
+  }
 }

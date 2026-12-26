@@ -21,7 +21,7 @@ import org.openrewrite.Tree;
 // java line counter has been sufficient.
 public class CountLinesVisitor extends org.openrewrite.java.CountLinesVisitor {
 
-    public static int countLines(Tree tree) {
-        return org.openrewrite.java.CountLinesVisitor.countLines(tree);
-    }
+  public static int countLines(Tree tree) {
+    return org.openrewrite.java.CountLinesVisitor.countLines(tree);
+  }
 }

@@ -27,79 +27,79 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class FindDependencyHandlerTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.recipe(new FindDependencyHandler())
-          .beforeRecipe(withToolingApi());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.recipe(new FindDependencyHandler())
+      .beforeRecipe(withToolingApi());
+  }
 
-    @DocumentExample
-    @Test
-    void findDependenciesBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @DocumentExample
+  @Test
+  void findDependenciesBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api 'com.google.guava:guava:23.0'
-              }
-              """,
-            """
-              plugins {
-                  id 'java-library'
-              }
+          dependencies {
+              api 'com.google.guava:guava:23.0'
+          }
+          """,
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              /*~~>*/dependencies {
-                  api 'com.google.guava:guava:23.0'
-              }
-              """
-          )
-        );
-    }
+          /*~~>*/dependencies {
+              api 'com.google.guava:guava:23.0'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findDependenciesBlockKotlin() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
+  @Test
+  void findDependenciesBlockKotlin() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              `java-library`
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  api("com.google.guava:guava:23.0")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
+          dependencies {
+              api("com.google.guava:guava:23.0")
+          }
+          """,
+        """
+          plugins {
+              `java-library`
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              /*~~>*/dependencies {
-                  api("com.google.guava:guava:23.0")
-              }
-              """
-          )
-        );
-    }
+          /*~~>*/dependencies {
+              api("com.google.guava:guava:23.0")
+          }
+          """
+      )
+    );
+  }
 }

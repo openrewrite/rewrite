@@ -24,13 +24,13 @@ import java.io.Serializable;
 @Value
 @With
 public class FeaturePreview implements Serializable {
-    /**
-     * The name of the feature preview
-     */
-    String name;
+  /**
+   * The name of the feature preview
+   */
+  String name;
 
-    boolean active;
+  boolean active;
 
-    @Nullable
-    Boolean enabled;
+  @Nullable
+  Boolean enabled;
 }

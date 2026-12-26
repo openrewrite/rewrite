@@ -25,106 +25,106 @@ import static org.openrewrite.gradle.Assertions.settingsGradleKts;
 
 class RemoveSettingsPluginTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveSettingsPlugin("com.gradle.enterprise"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveSettingsPlugin("com.gradle.enterprise"));
+  }
 
-    @DocumentExample
-    @Test
-    void removePlugin() {
-        rewriteRun(
-          settingsGradle(
-            """
-              plugins {
-                  id "com.gradle.enterprise" version "3.12.0"
-              }
-              """,
-            ""
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void removePlugin() {
+    rewriteRun(
+      settingsGradle(
+        """
+          plugins {
+              id "com.gradle.enterprise" version "3.12.0"
+          }
+          """,
+        ""
+      )
+    );
+  }
 
-    @Test
-    void removePluginKts() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              plugins {
-                  id("com.gradle.enterprise") version "3.12.0"
-              }
-              """,
-            ""
-          )
-        );
-    }
+  @Test
+  void removePluginKts() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          plugins {
+              id("com.gradle.enterprise") version "3.12.0"
+          }
+          """,
+        ""
+      )
+    );
+  }
 
-    @Test
-    void removeEmptiedPluginsBlock() {
-        rewriteRun(
-          settingsGradle(
-            """
-              plugins {
-                  id "com.gradle.enterprise" version "3.12.0"
-              }
+  @Test
+  void removeEmptiedPluginsBlock() {
+    rewriteRun(
+      settingsGradle(
+        """
+          plugins {
+              id "com.gradle.enterprise" version "3.12.0"
+          }
 
-              rootProject.name = "example"
-              """,
-            """
-              rootProject.name = "example"
-              """
-          )
-        );
-    }
+          rootProject.name = "example"
+          """,
+        """
+          rootProject.name = "example"
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeEmptiedPluginsBlockKts() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              plugins {
-                  id("com.gradle.enterprise") version "3.12.0"
-              }
+  @Test
+  void removeEmptiedPluginsBlockKts() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          plugins {
+              id("com.gradle.enterprise") version "3.12.0"
+          }
 
-              rootProject.name = "example"
-              """,
-            """
-              rootProject.name = "example"
-              """
-          )
-        );
-    }
+          rootProject.name = "example"
+          """,
+        """
+          rootProject.name = "example"
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepRemainingPlugins() {
-        rewriteRun(
-          settingsGradle(
-            """
-              plugins {
-                  id "com.gradle.enterprise" version "3.12.0"
-                  id "org.gradle.toolchains.foojay-resolver-convention" version "0.8.0"
-              }
-              """,
-            """
-              plugins {
-                  id "org.gradle.toolchains.foojay-resolver-convention" version "0.8.0"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void keepRemainingPlugins() {
+    rewriteRun(
+      settingsGradle(
+        """
+          plugins {
+              id "com.gradle.enterprise" version "3.12.0"
+              id "org.gradle.toolchains.foojay-resolver-convention" version "0.8.0"
+          }
+          """,
+        """
+          plugins {
+              id "org.gradle.toolchains.foojay-resolver-convention" version "0.8.0"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepAlreadyEmptyPluginsBlock() {
-        rewriteRun(
-          settingsGradle(
-            """
-              plugins {
-              }
+  @Test
+  void keepAlreadyEmptyPluginsBlock() {
+    rewriteRun(
+      settingsGradle(
+        """
+          plugins {
+          }
 
-              rootProject.name = "example"
-              """
-          )
-        );
-    }
+          rootProject.name = "example"
+          """
+      )
+    );
+  }
 }

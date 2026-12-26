@@ -28,33 +28,33 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ChangeTypeArityTest {
 
-    @Test
-    void targetWithoutArityTakesTheArityOfTheTypeItReplaces() {
-        ChangeType changeType = new ChangeType("N.Box`1", "N.Crate", null);
-        assertThat(changeType.rename("N.Box`1")).isEqualTo("N.Crate`1");
-        assertThat(changeType.rename("N.Box`1$Inner")).isEqualTo("N.Crate`1.Inner");
-        // the old name matches exactly
-        assertThat(changeType.rename("N.Box")).isEqualTo("N.Box");
-    }
+  @Test
+  void targetWithoutArityTakesTheArityOfTheTypeItReplaces() {
+    ChangeType changeType = new ChangeType("N.Box`1", "N.Crate", null);
+    assertThat(changeType.rename("N.Box`1")).isEqualTo("N.Crate`1");
+    assertThat(changeType.rename("N.Box`1$Inner")).isEqualTo("N.Crate`1.Inner");
+    // the old name matches exactly
+    assertThat(changeType.rename("N.Box")).isEqualTo("N.Box");
+  }
 
-    @Test
-    void targetWithArityKeepsIt() {
-        assertThat(new ChangeType("N.Box`1", "N.Crate`2", null).rename("N.Box`1")).isEqualTo("N.Crate`2");
-    }
+  @Test
+  void targetWithArityKeepsIt() {
+    assertThat(new ChangeType("N.Box`1", "N.Crate`2", null).rename("N.Box`1")).isEqualTo("N.Crate`2");
+  }
 
-    @Test
-    void namesWithoutArityAreUnchanged() {
-        assertThat(new ChangeType("N.Box", "N.Crate", null).rename("N.Box")).isEqualTo("N.Crate");
-        assertThat(new ChangeType("N.Box", "N.Crate", null).rename("N.Box`1")).isEqualTo("N.Box`1");
-        assertThat(new ChangeType("a.A", "b.B", null).rename("a.A")).isEqualTo("b.B");
-        assertThat(new ChangeType("N.Box`1", "int", null).rename("N.Box`1")).isEqualTo("int");
-    }
+  @Test
+  void namesWithoutArityAreUnchanged() {
+    assertThat(new ChangeType("N.Box", "N.Crate", null).rename("N.Box")).isEqualTo("N.Crate");
+    assertThat(new ChangeType("N.Box", "N.Crate", null).rename("N.Box`1")).isEqualTo("N.Box`1");
+    assertThat(new ChangeType("a.A", "b.B", null).rename("a.A")).isEqualTo("b.B");
+    assertThat(new ChangeType("N.Box`1", "int", null).rename("N.Box`1")).isEqualTo("int");
+  }
 
-    @Test
-    void qualifiedNameIsWrittenAsSourceWritesIt() {
-        JavaType.FullyQualified inner = JavaType.ShallowClass.build("N.Outer`1$Inner`2");
-        Expression name = FullyQualifyTypeReference.qualifiedName(inner, Space.EMPTY, emptyList());
-        assertThat(name.printTrimmed(new JavaPrinter<>())).isEqualTo("N.Outer.Inner");
-        assertThat(name.getType()).isSameAs(inner);
-    }
+  @Test
+  void qualifiedNameIsWrittenAsSourceWritesIt() {
+    JavaType.FullyQualified inner = JavaType.ShallowClass.build("N.Outer`1$Inner`2");
+    Expression name = FullyQualifyTypeReference.qualifiedName(inner, Space.EMPTY, emptyList());
+    assertThat(name.printTrimmed(new JavaPrinter<>())).isEqualTo("N.Outer.Inner");
+    assertThat(name.getType()).isSameAs(inner);
+  }
 }

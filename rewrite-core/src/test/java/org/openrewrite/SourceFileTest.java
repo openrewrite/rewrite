@@ -24,42 +24,42 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SourceFileTest {
 
-    @Test
-    void isPrintEqualForDefaultCharsets() {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        Parser.Input input = Parser.Input.fromString("äö");
-        SourceFile sourceFile = PlainText.builder()
-          .text("äö")
-          .build();
+  @Test
+  void isPrintEqualForDefaultCharsets() {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    Parser.Input input = Parser.Input.fromString("äö");
+    SourceFile sourceFile = PlainText.builder()
+      .text("äö")
+      .build();
 
-        assertThat(sourceFile.printEqualsInput(input, ctx))
-          .isTrue();
-    }
+    assertThat(sourceFile.printEqualsInput(input, ctx))
+      .isTrue();
+  }
 
-    @Test
-    void isPrintEqualForExplicitCharsets() {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        Parser.Input input = Parser.Input.fromString("äö", StandardCharsets.ISO_8859_1);
-        SourceFile sourceFile = PlainText.builder()
-          .text("äö")
-          .charsetName("ISO-8859-1")
-          .build();
+  @Test
+  void isPrintEqualForExplicitCharsets() {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    Parser.Input input = Parser.Input.fromString("äö", StandardCharsets.ISO_8859_1);
+    SourceFile sourceFile = PlainText.builder()
+      .text("äö")
+      .charsetName("ISO-8859-1")
+      .build();
 
-        assertThat(sourceFile.printEqualsInput(input, ctx))
-          .isTrue();
-    }
+    assertThat(sourceFile.printEqualsInput(input, ctx))
+      .isTrue();
+  }
 
-    @Test
-    void isNotPrintEqualForDifferentCharsets() {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        Parser.Input input = Parser.Input.fromString("äö");
-        SourceFile sourceFile = PlainText.builder()
-          .text("äö")
-          .charsetName("ISO-8859-1")
-          .build();
+  @Test
+  void isNotPrintEqualForDifferentCharsets() {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    Parser.Input input = Parser.Input.fromString("äö");
+    SourceFile sourceFile = PlainText.builder()
+      .text("äö")
+      .charsetName("ISO-8859-1")
+      .build();
 
-        assertThat(sourceFile.printEqualsInput(input, ctx))
-          .isFalse();
-    }
+    assertThat(sourceFile.printEqualsInput(input, ctx))
+      .isFalse();
+  }
 
 }

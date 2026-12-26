@@ -32,45 +32,45 @@ import java.util.List;
 @Builder(toBuilder = true)
 public class UvLockRequirement {
 
-    String name;
+  String name;
 
-    @Nullable
-    List<String> extras;
+  @Nullable
+  List<String> extras;
 
-    @Nullable
-    String editable;
+  @Nullable
+  String editable;
 
-    @Nullable
-    String marker;
+  @Nullable
+  String marker;
 
-    @Nullable
-    String specifier;
+  @Nullable
+  String specifier;
 
-    @Nullable
-    String index;
+  @Nullable
+  String index;
 
-    /**
-     * Direct-URL source of the requirement (mutually exclusive with {@code specifier}); the
-     * download URL without the resolved commit that the package {@code source} carries.
-     */
-    @Nullable
-    String url;
+  /**
+   * Direct-URL source of the requirement (mutually exclusive with {@code specifier}); the
+   * download URL without the resolved commit that the package {@code source} carries.
+   */
+  @Nullable
+  String url;
 
-    /**
-     * Git source of the requirement, e.g. {@code "https://host/repo?tag=1.2.3"}; the resolved
-     * commit lives only on the package {@code source}, not here.
-     */
-    @Nullable
-    String git;
+  /**
+   * Git source of the requirement, e.g. {@code "https://host/repo?tag=1.2.3"}; the resolved
+   * commit lives only on the package {@code source}, not here.
+   */
+  @Nullable
+  String git;
 
-    /**
-     * Local directory source of the requirement (a {@code [tool.uv.sources]} path pointing at a
-     * directory); uv emits it after {@code marker}, in place of {@code specifier}.
-     */
-    @Nullable
-    String directory;
+  /**
+   * Local directory source of the requirement (a {@code [tool.uv.sources]} path pointing at a
+   * directory); uv emits it after {@code marker}, in place of {@code specifier}.
+   */
+  @Nullable
+  String directory;
 
-    /** {@code [manifest] build-constraints} entries may carry the artifact hashes they were pinned with. */
-    @Nullable
-    List<String> hashes;
+  /** {@code [manifest] build-constraints} entries may carry the artifact hashes they were pinned with. */
+  @Nullable
+  List<String> hashes;
 }

@@ -43,50 +43,50 @@ import java.util.List;
 @GroovyASTTransformation(phase = CompilePhase.SEMANTIC_ANALYSIS)
 public class InjectClosureStatementTransformation implements ASTTransformation {
 
-    /** Set whenever this transformation actually runs, so tests can assert whether it was suppressed. */
-    public static volatile boolean executed = false;
+  /** Set whenever this transformation actually runs, so tests can assert whether it was suppressed. */
+  public static volatile boolean executed = false;
 
-    @Override
-    public void visit(ASTNode[] nodes, SourceUnit source) {
-        executed = true;
-        if (source.getAST() == null) {
-            return;
-        }
-        for (ClassNode classNode : source.getAST().getClasses()) {
-            for (MethodNode method : classNode.getMethods()) {
-                if (method.getCode() instanceof BlockStatement) {
-                    injectIntoFirstClosure(((BlockStatement) method.getCode()).getStatements());
-                }
-            }
-            // Script bodies live in the synthetic run() method too, but also scan the module statements
-        }
-        if (source.getAST().getStatementBlock() != null) {
-            injectIntoFirstClosure(source.getAST().getStatementBlock().getStatements());
-        }
+  @Override
+  public void visit(ASTNode[] nodes, SourceUnit source) {
+    executed = true;
+    if (source.getAST() == null) {
+      return;
     }
+    for (ClassNode classNode : source.getAST().getClasses()) {
+      for (MethodNode method : classNode.getMethods()) {
+        if (method.getCode() instanceof BlockStatement) {
+          injectIntoFirstClosure(((BlockStatement) method.getCode()).getStatements());
+        }
+      }
+      // Script bodies live in the synthetic run() method too, but also scan the module statements
+    }
+    if (source.getAST().getStatementBlock() != null) {
+      injectIntoFirstClosure(source.getAST().getStatementBlock().getStatements());
+    }
+  }
 
-    private void injectIntoFirstClosure(List<Statement> statements) {
-        for (Statement statement : statements) {
-            if (statement instanceof ExpressionStatement &&
-                ((ExpressionStatement) statement).getExpression() instanceof MethodCallExpression) {
-                MethodCallExpression call = (MethodCallExpression) ((ExpressionStatement) statement).getExpression();
-                if (call.getArguments() instanceof ArgumentListExpression) {
-                    for (Expression arg : ((ArgumentListExpression) call.getArguments()).getExpressions()) {
-                        if (arg instanceof ClosureExpression && ((ClosureExpression) arg).getCode() instanceof BlockStatement) {
-                            BlockStatement body = (BlockStatement) ((ClosureExpression) arg).getCode();
-                            // A synthetic statement with no source position, as transforms routinely emit.
-                            ExpressionStatement injected = new ExpressionStatement(
-                                    new MethodCallExpression(new VariableExpression("this"), "__injectedBySpockLikeTransform", new ArgumentListExpression()));
-                            injected.setLineNumber(-1);
-                            injected.setColumnNumber(-1);
-                            injected.getExpression().setLineNumber(-1);
-                            injected.getExpression().setColumnNumber(-1);
-                            body.getStatements().add(0, injected);
-                            return;
-                        }
-                    }
-                }
+  private void injectIntoFirstClosure(List<Statement> statements) {
+    for (Statement statement : statements) {
+      if (statement instanceof ExpressionStatement &&
+        ((ExpressionStatement) statement).getExpression() instanceof MethodCallExpression) {
+        MethodCallExpression call = (MethodCallExpression) ((ExpressionStatement) statement).getExpression();
+        if (call.getArguments() instanceof ArgumentListExpression) {
+          for (Expression arg : ((ArgumentListExpression) call.getArguments()).getExpressions()) {
+            if (arg instanceof ClosureExpression && ((ClosureExpression) arg).getCode() instanceof BlockStatement) {
+              BlockStatement body = (BlockStatement) ((ClosureExpression) arg).getCode();
+              // A synthetic statement with no source position, as transforms routinely emit.
+              ExpressionStatement injected = new ExpressionStatement(
+                new MethodCallExpression(new VariableExpression("this"), "__injectedBySpockLikeTransform", new ArgumentListExpression()));
+              injected.setLineNumber(-1);
+              injected.setColumnNumber(-1);
+              injected.getExpression().setLineNumber(-1);
+              injected.getExpression().setColumnNumber(-1);
+              body.getStatements().add(0, injected);
+              return;
             }
+          }
         }
+      }
     }
+  }
 }

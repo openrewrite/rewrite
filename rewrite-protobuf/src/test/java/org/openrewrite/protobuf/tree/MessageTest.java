@@ -22,16 +22,16 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class MessageTest implements RewriteTest {
 
-    @Test
-    void empty() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void empty() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+          }
+          """
+      )
+    );
+  }
 }

@@ -22,29 +22,29 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class VersionRequirementTest {
-    private Iterable<String> available() {
-        return List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
-    }
+  private Iterable<String> available() {
+    return List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+  }
 
-    private Iterable<String> availableWithMalformed() {
-        return List.of("1", "-captain-daily-SNAPSHOT", "2", "3");
-    }
+  private Iterable<String> availableWithMalformed() {
+    return List.of("1", "-captain-daily-SNAPSHOT", "2", "3");
+  }
 
-    @Test
-    void rangeSet() throws Exception {
-        assertThat(VersionRequirement.fromVersion("[1,11)").resolve(this::available))
-          .isEqualTo("10");
-    }
+  @Test
+  void rangeSet() throws Exception {
+    assertThat(VersionRequirement.fromVersion("[1,11)").resolve(this::available))
+      .isEqualTo("10");
+  }
 
-    @Test
-    void emptyUnboundedRange() throws Exception {
-        assertThat(VersionRequirement.fromVersion("(,)").resolve(this::available))
-                .isEqualTo("10");
-    }
+  @Test
+  void emptyUnboundedRange() throws Exception {
+    assertThat(VersionRequirement.fromVersion("(,)").resolve(this::available))
+      .isEqualTo("10");
+  }
 
-    @Test
-    void malformedVersionsAreSkipped() throws Exception {
-        assertThat(VersionRequirement.fromVersion("[1,4)").resolve(this::availableWithMalformed))
-                .isEqualTo("3");
-    }
+  @Test
+  void malformedVersionsAreSkipped() throws Exception {
+    assertThat(VersionRequirement.fromVersion("[1,4)").resolve(this::availableWithMalformed))
+      .isEqualTo("3");
+  }
 }

@@ -33,80 +33,80 @@ import static org.openrewrite.test.SourceSpecs.dir;
 
 @CheckReturnValue
 public class Assertions {
-    static {
-        HashMapJavaTypeCache.useForParsers();
-        JdkClassSharingTypeFactory.useForParsers();
-    }
+  static {
+    HashMapJavaTypeCache.useForParsers();
+    JdkClassSharingTypeFactory.useForParsers();
+  }
 
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    private static ScalaParser.Builder scalaParser = ScalaParser.builder()
-            .classpath(JavaParser.runtimeClasspath())
-            .logCompilationWarningsAndErrors(true)
-            .reuseCompiler(true);
+  private static ScalaParser.Builder scalaParser = ScalaParser.builder()
+    .classpath(JavaParser.runtimeClasspath())
+    .logCompilationWarningsAndErrors(true)
+    .reuseCompiler(true);
 
-    public static SourceSpecs scala(@Language("scala") @Nullable String before) {
-        return scala(before, s -> {
-        });
-    }
+  public static SourceSpecs scala(@Language("scala") @Nullable String before) {
+    return scala(before, s -> {
+    });
+  }
 
-    public static SourceSpecs scala(@Language("scala") @Nullable String before, Consumer<SourceSpec<S.CompilationUnit>> spec) {
-        SourceSpec<S.CompilationUnit> scala = new SourceSpec<>(S.CompilationUnit.class, null, scalaParser, before, null);
-        spec.accept(scala);
-        return scala;
-    }
+  public static SourceSpecs scala(@Language("scala") @Nullable String before, Consumer<SourceSpec<S.CompilationUnit>> spec) {
+    SourceSpec<S.CompilationUnit> scala = new SourceSpec<>(S.CompilationUnit.class, null, scalaParser, before, null);
+    spec.accept(scala);
+    return scala;
+  }
 
-    public static SourceSpecs scala(@Language("scala") @Nullable String before, @Language("scala") @Nullable String after) {
-        return scala(before, after, s -> {
-        });
-    }
+  public static SourceSpecs scala(@Language("scala") @Nullable String before, @Language("scala") @Nullable String after) {
+    return scala(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs scala(@Language("scala") @Nullable String before, @Language("scala") @Nullable String after,
-                                    Consumer<SourceSpec<S.CompilationUnit>> spec) {
-        SourceSpec<S.CompilationUnit> scala = new SourceSpec<>(S.CompilationUnit.class, null, scalaParser, before, s -> after);
-        spec.accept(scala);
-        return scala;
-    }
+  public static SourceSpecs scala(@Language("scala") @Nullable String before, @Language("scala") @Nullable String after,
+    Consumer<SourceSpec<S.CompilationUnit>> spec) {
+    SourceSpec<S.CompilationUnit> scala = new SourceSpec<>(S.CompilationUnit.class, null, scalaParser, before, s -> after);
+    spec.accept(scala);
+    return scala;
+  }
 
-    public static SourceSpecs sbt(@Language("scala") @Nullable String before) {
-        return sbt(before, s -> {
-        });
-    }
+  public static SourceSpecs sbt(@Language("scala") @Nullable String before) {
+    return sbt(before, s -> {
+    });
+  }
 
-    public static SourceSpecs sbt(@Language("scala") @Nullable String before, Consumer<SourceSpec<S.CompilationUnit>> spec) {
-        SourceSpec<S.CompilationUnit> sbt = new SourceSpec<>(S.CompilationUnit.class, null, scalaParser, before, null)
-                .path("build.sbt");
-        spec.accept(sbt);
-        return sbt;
-    }
+  public static SourceSpecs sbt(@Language("scala") @Nullable String before, Consumer<SourceSpec<S.CompilationUnit>> spec) {
+    SourceSpec<S.CompilationUnit> sbt = new SourceSpec<>(S.CompilationUnit.class, null, scalaParser, before, null)
+      .path("build.sbt");
+    spec.accept(sbt);
+    return sbt;
+  }
 
-    public static SourceSpecs sbt(@Language("scala") @Nullable String before, @Language("scala") @Nullable String after) {
-        return sbt(before, after, s -> {
-        });
-    }
+  public static SourceSpecs sbt(@Language("scala") @Nullable String before, @Language("scala") @Nullable String after) {
+    return sbt(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs sbt(@Language("scala") @Nullable String before, @Language("scala") @Nullable String after,
-                                  Consumer<SourceSpec<S.CompilationUnit>> spec) {
-        SourceSpec<S.CompilationUnit> sbt = new SourceSpec<>(S.CompilationUnit.class, null, scalaParser, before, s -> after)
-                .path("build.sbt");
-        spec.accept(sbt);
-        return sbt;
-    }
+  public static SourceSpecs sbt(@Language("scala") @Nullable String before, @Language("scala") @Nullable String after,
+    Consumer<SourceSpec<S.CompilationUnit>> spec) {
+    SourceSpec<S.CompilationUnit> sbt = new SourceSpec<>(S.CompilationUnit.class, null, scalaParser, before, s -> after)
+      .path("build.sbt");
+    spec.accept(sbt);
+    return sbt;
+  }
 
-    public static SourceSpecs srcMainScala(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... scalaSources) {
-        return dir("src/main/scala", spec, scalaSources);
-    }
+  public static SourceSpecs srcMainScala(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... scalaSources) {
+    return dir("src/main/scala", spec, scalaSources);
+  }
 
-    public static SourceSpecs srcMainScala(SourceSpecs... scalaSources) {
-        return srcMainScala(spec -> sourceSet(spec, "main"), scalaSources);
-    }
+  public static SourceSpecs srcMainScala(SourceSpecs... scalaSources) {
+    return srcMainScala(spec -> sourceSet(spec, "main"), scalaSources);
+  }
 
-    public static SourceSpecs srcTestScala(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... scalaSources) {
-        return dir("src/test/scala", spec, scalaSources);
-    }
+  public static SourceSpecs srcTestScala(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... scalaSources) {
+    return dir("src/test/scala", spec, scalaSources);
+  }
 
-    public static SourceSpecs srcTestScala(SourceSpecs... scalaSources) {
-        return srcTestScala(spec -> sourceSet(spec, "test"), scalaSources);
-    }
+  public static SourceSpecs srcTestScala(SourceSpecs... scalaSources) {
+    return srcTestScala(spec -> sourceSet(spec, "test"), scalaSources);
+  }
 }

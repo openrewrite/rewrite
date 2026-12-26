@@ -37,77 +37,77 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 class MockMavenServer implements AutoCloseable {
 
-    private final MockWebServer server = new MockWebServer();
-    private final Map<String, byte[]> pomsByPath = new ConcurrentHashMap<>();
-    private final Set<String> unavailablePaths = ConcurrentHashMap.newKeySet();
-    final List<String> requests = new CopyOnWriteArrayList<>();
+  private final MockWebServer server = new MockWebServer();
+  private final Map<String, byte[]> pomsByPath = new ConcurrentHashMap<>();
+  private final Set<String> unavailablePaths = ConcurrentHashMap.newKeySet();
+  final List<String> requests = new CopyOnWriteArrayList<>();
 
-    MockMavenServer() {
-        server.setDispatcher(new Dispatcher() {
-            @Override
-            public @NonNull MockResponse dispatch(RecordedRequest request) {
-                requests.add(request.getMethod() + " " + request.getPath());
-                if (unavailablePaths.contains(request.getPath())) {
-                    return new MockResponse().setResponseCode(500);
-                }
-                byte[] body = pomsByPath.get(request.getPath());
-                if (body == null) {
-                    return new MockResponse().setResponseCode(404);
-                }
-                MockResponse response = new MockResponse().setResponseCode(200);
-                if ("HEAD".equals(request.getMethod())) {
-                    return response.setHeader("Content-Length", String.valueOf(body.length));
-                }
-                return response.setBody(new Buffer().write(body));
-            }
-        });
-        try {
-            server.start();
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
+  MockMavenServer() {
+    server.setDispatcher(new Dispatcher() {
+      @Override
+      public @NonNull MockResponse dispatch(RecordedRequest request) {
+        requests.add(request.getMethod() + " " + request.getPath());
+        if (unavailablePaths.contains(request.getPath())) {
+          return new MockResponse().setResponseCode(500);
         }
+        byte[] body = pomsByPath.get(request.getPath());
+        if (body == null) {
+          return new MockResponse().setResponseCode(404);
+        }
+        MockResponse response = new MockResponse().setResponseCode(200);
+        if ("HEAD".equals(request.getMethod())) {
+          return response.setHeader("Content-Length", String.valueOf(body.length));
+        }
+        return response.setBody(new Buffer().write(body));
+      }
+    });
+    try {
+      server.start();
+    } catch (IOException e) {
+      throw new IllegalStateException(e);
     }
+  }
 
-    MockMavenServer pom(String groupId, String artifactId, String version, String xml) {
-        pomsByPath.put(path(groupId, artifactId, version), xml.getBytes(StandardCharsets.UTF_8));
-        return this;
-    }
+  MockMavenServer pom(String groupId, String artifactId, String version, String xml) {
+    pomsByPath.put(path(groupId, artifactId, version), xml.getBytes(StandardCharsets.UTF_8));
+    return this;
+  }
 
-    /** Answer requests for this pom with a server error, so it is unavailable rather than missing. */
-    MockMavenServer unavailable(String groupId, String artifactId, String version) {
-        unavailablePaths.add(path(groupId, artifactId, version));
-        return this;
-    }
+  /** Answer requests for this pom with a server error, so it is unavailable rather than missing. */
+  MockMavenServer unavailable(String groupId, String artifactId, String version) {
+    unavailablePaths.add(path(groupId, artifactId, version));
+    return this;
+  }
 
-    /** Serve a snapshot pom whose file carries the dated build ({@code artifactId-datedVersion.pom}) under the base-version directory. */
-    MockMavenServer snapshotPom(String groupId, String artifactId, String baseVersion, String datedVersion, String xml) {
-        String path = "/" + groupId.replace('.', '/') + "/" + artifactId + "/" + baseVersion + "/" +
-                artifactId + "-" + datedVersion + ".pom";
-        pomsByPath.put(path, xml.getBytes(StandardCharsets.UTF_8));
-        return this;
-    }
+  /** Serve a snapshot pom whose file carries the dated build ({@code artifactId-datedVersion.pom}) under the base-version directory. */
+  MockMavenServer snapshotPom(String groupId, String artifactId, String baseVersion, String datedVersion, String xml) {
+    String path = "/" + groupId.replace('.', '/') + "/" + artifactId + "/" + baseVersion + "/" +
+      artifactId + "-" + datedVersion + ".pom";
+    pomsByPath.put(path, xml.getBytes(StandardCharsets.UTF_8));
+    return this;
+  }
 
-    /** Serve {@code maven-metadata.xml} at the group/artifact directory (the GA-level version listing). */
-    MockMavenServer metadata(String groupId, String artifactId, String xml) {
-        pomsByPath.put("/" + groupId.replace('.', '/') + "/" + artifactId + "/maven-metadata.xml",
-                xml.getBytes(StandardCharsets.UTF_8));
-        return this;
-    }
+  /** Serve {@code maven-metadata.xml} at the group/artifact directory (the GA-level version listing). */
+  MockMavenServer metadata(String groupId, String artifactId, String xml) {
+    pomsByPath.put("/" + groupId.replace('.', '/') + "/" + artifactId + "/maven-metadata.xml",
+      xml.getBytes(StandardCharsets.UTF_8));
+    return this;
+  }
 
-    private static String path(String groupId, String artifactId, String version) {
-        return "/" + groupId.replace('.', '/') + "/" + artifactId + "/" + version + "/" + artifactId + "-" + version + ".pom";
-    }
+  private static String path(String groupId, String artifactId, String version) {
+    return "/" + groupId.replace('.', '/') + "/" + artifactId + "/" + version + "/" + artifactId + "-" + version + ".pom";
+  }
 
-    String baseUrl() {
-        return server.url("/").toString();
-    }
+  String baseUrl() {
+    return server.url("/").toString();
+  }
 
-    int requestCount() {
-        return requests.size();
-    }
+  int requestCount() {
+    return requests.size();
+  }
 
-    @Override
-    public void close() throws IOException {
-        server.shutdown();
-    }
+  @Override
+  public void close() throws IOException {
+    server.shutdown();
+  }
 }

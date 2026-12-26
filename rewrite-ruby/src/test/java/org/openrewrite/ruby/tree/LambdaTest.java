@@ -28,135 +28,135 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class LambdaTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "-> value { value }",
-      "-> first, second { [first, second] }",
-      "-> value = fallback() { value }",
-      "-> key: 1 { key }",
-      "-> *args, **kwargs, &block { block.call(args, kwargs) }",
-      "-> value do value end",
-      "-> value  { value }"
-    })
-    void unparenthesizedParameters(String source) {
-        rewriteRun(
-          ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
-              @Override
-              public J visitLambda(J.Lambda lambda, Integer p) {
-                  assertThat(lambda.getParameters().isParenthesized()).isFalse();
-                  return super.visitLambda(lambda, p);
-              }
-          }.visit(cu, 0)))
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "-> value { value }",
+    "-> first, second { [first, second] }",
+    "-> value = fallback() { value }",
+    "-> key: 1 { key }",
+    "-> *args, **kwargs, &block { block.call(args, kwargs) }",
+    "-> value do value end",
+    "-> value  { value }"
+  })
+  void unparenthesizedParameters(String source) {
+    rewriteRun(
+      ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+        @Override
+        public J visitLambda(J.Lambda lambda, Integer p) {
+          assertThat(lambda.getParameters().isParenthesized()).isFalse();
+          return super.visitLambda(lambda, p);
+        }
+      }.visit(cu, 0)))
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"->(){ 1 }", "-> (  ) { 1 }", "-> (x, y) { x + y }"})
-    void explicitParameterParentheses(String source) {
-        rewriteRun(
-          ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
-              @Override
-              public J visitLambda(J.Lambda lambda, Integer p) {
-                  assertThat(lambda.getParameters().isParenthesized()).isTrue();
-                  return super.visitLambda(lambda, p);
-              }
-          }.visit(cu, 0)))
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"->(){ 1 }", "-> (  ) { 1 }", "-> (x, y) { x + y }"})
+  void explicitParameterParentheses(String source) {
+    rewriteRun(
+      ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+        @Override
+        public J visitLambda(J.Lambda lambda, Integer p) {
+          assertThat(lambda.getParameters().isParenthesized()).isTrue();
+          return super.visitLambda(lambda, p);
+        }
+      }.visit(cu, 0)))
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "->(arg; local) { local = arg; local }",
-      "->(; local) { local = 1; local }",
-      "->(arg ; first, second) do first = arg; second = first; second end"
-    })
-    void blockLocalParameters(String source) {
-        rewriteRun(
-          ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
-              @Override
-              public J visitLambda(J.Lambda lambda, Integer p) {
-                  assertThat(lambda.getParameters().getPadding().getParameters())
-                    .filteredOn(parameter -> parameter.getMarkers().findFirst(Semicolon.class).isPresent())
-                    .hasSize(1);
-                  return super.visitLambda(lambda, p);
-              }
-          }.visit(cu, 0)))
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "->(arg; local) { local = arg; local }",
+    "->(; local) { local = 1; local }",
+    "->(arg ; first, second) do first = arg; second = first; second end"
+  })
+  void blockLocalParameters(String source) {
+    rewriteRun(
+      ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+        @Override
+        public J visitLambda(J.Lambda lambda, Integer p) {
+          assertThat(lambda.getParameters().getPadding().getParameters())
+            .filteredOn(parameter -> parameter.getMarkers().findFirst(Semicolon.class).isPresent())
+            .hasSize(1);
+          return super.visitLambda(lambda, p);
+        }
+      }.visit(cu, 0)))
+    );
+  }
 
-    @Test
-    void passBlock() {
-        rewriteRun(
-          ruby(
-            """
-              printer = lambda {|&b| puts b.call }
-              printer.call { "hi" }
-              """
-          )
-        );
-    }
+  @Test
+  void passBlock() {
+    rewriteRun(
+      ruby(
+        """
+          printer = lambda {|&b| puts b.call }
+          printer.call { "hi" }
+          """
+      )
+    );
+  }
 
-    @Test
-    void lambdaNode() {
-        rewriteRun(
-          ruby(
-            """
-              add_one = ->(x){ x+1 }
-              """
-          )
-        );
-    }
+  @Test
+  void lambdaNode() {
+    rewriteRun(
+      ruby(
+        """
+          add_one = ->(x){ x+1 }
+          """
+      )
+    );
+  }
 
-    @Test
-    void spaceBeforeBody() {
-        rewriteRun(
-          ruby(
-            """
-              noop = -> { }
-              add_one = -> (x) { x + 1 }
-              """
-          )
-        );
-    }
+  @Test
+  void spaceBeforeBody() {
+    rewriteRun(
+      ruby(
+        """
+          noop = -> { }
+          add_one = -> (x) { x + 1 }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doEndBody() {
-        rewriteRun(
-          ruby(
-            """
-              find = ->(ids) do
-                ids.first
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void doEndBody() {
+    rewriteRun(
+      ruby(
+        """
+          find = ->(ids) do
+            ids.first
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void doEndBodyWithoutParameters() {
-        rewriteRun(
-          ruby(
-            """
-              run = -> do
-                1
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void doEndBodyWithoutParameters() {
+    rewriteRun(
+      ruby(
+        """
+          run = -> do
+            1
+          end
+          """
+      )
+    );
+  }
 
-    /**
-     * A lambda literal takes `it` and `_1` too, and writes no parameter list for either.
-     */
-    @Test
-    void implicitParameters() {
-        rewriteRun(
-          ruby(
-            """
-              double = -> { it * 2 }
-              triple = -> { _1 * 3 }
-              """
-          )
-        );
-    }
+  /**
+   * A lambda literal takes `it` and `_1` too, and writes no parameter list for either.
+   */
+  @Test
+  void implicitParameters() {
+    rewriteRun(
+      ruby(
+        """
+          double = -> { it * 2 }
+          triple = -> { _1 * 3 }
+          """
+      )
+    );
+  }
 }

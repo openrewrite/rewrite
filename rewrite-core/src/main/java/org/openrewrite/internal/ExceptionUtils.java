@@ -22,50 +22,50 @@ import java.util.StringJoiner;
 import static java.util.Collections.newSetFromMap;
 
 public class ExceptionUtils {
-    /**
-     * Shorten a stack trace to the first invocation of a particular class.
-     *
-     * @param t The original exception
-     * @param until Cut the stack trace when it reaches a method in this class.
-     * @return The sanitized stack trace
-     */
-    public static String sanitizeStackTrace(Throwable t, Class<?> until) {
-        StringJoiner sanitized = new StringJoiner("\n");
-        Throwable cause = t instanceof RecipeRunException ? t.getCause() : t;
-        sanitized.add(cause.getClass().getName() + ": " + cause.getLocalizedMessage());
+  /**
+   * Shorten a stack trace to the first invocation of a particular class.
+   *
+   * @param t The original exception
+   * @param until Cut the stack trace when it reaches a method in this class.
+   * @return The sanitized stack trace
+   */
+  public static String sanitizeStackTrace(Throwable t, Class<?> until) {
+    StringJoiner sanitized = new StringJoiner("\n");
+    Throwable cause = t instanceof RecipeRunException ? t.getCause() : t;
+    sanitized.add(cause.getClass().getName() + ": " + cause.getLocalizedMessage());
 
-        int i = 0;
-        for (StackTraceElement stackTraceElement : cause.getStackTrace()) {
-            if (stackTraceElement.getClassName().equals(until.getName())) {
-                break;
-            }
-            if (i++ >= 16) {
-                sanitized.add("  ...");
-                break;
-            }
-            sanitized.add("  " + stackTraceElement);
-        }
-        return sanitized.toString();
+    int i = 0;
+    for (StackTraceElement stackTraceElement : cause.getStackTrace()) {
+      if (stackTraceElement.getClassName().equals(until.getName())) {
+        break;
+      }
+      if (i++ >= 16) {
+        sanitized.add("  ...");
+        break;
+      }
+      sanitized.add("  " + stackTraceElement);
     }
+    return sanitized.toString();
+  }
 
-    public static boolean containsCircularReferences(Throwable exception) {
-        Set<Throwable> causes = newSetFromMap(new IdentityHashMap<>());
-        causes.add(exception);
-        boolean containsACircularReference = false;
-        while (exception != null && exception.getCause() != null) {
-            Throwable exceptionToFind = exception.getCause();
-            if (exceptionToFind != null) {
+  public static boolean containsCircularReferences(Throwable exception) {
+    Set<Throwable> causes = newSetFromMap(new IdentityHashMap<>());
+    causes.add(exception);
+    boolean containsACircularReference = false;
+    while (exception != null && exception.getCause() != null) {
+      Throwable exceptionToFind = exception.getCause();
+      if (exceptionToFind != null) {
 
-                if (!causes.add(exceptionToFind)) {
-                    containsACircularReference = true;
-                    break;
-                } else {
-                    exception = exceptionToFind;
-                }
-            } else {
-                exception = null;
-            }
+        if (!causes.add(exceptionToFind)) {
+          containsACircularReference = true;
+          break;
+        } else {
+          exception = exceptionToFind;
         }
-        return containsACircularReference;
+      } else {
+        exception = null;
+      }
     }
+    return containsACircularReference;
+  }
 }

@@ -39,95 +39,95 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JavaScriptRpcPagingTest {
 
-    private static final String SOURCE = source();
+  private static final String SOURCE = source();
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        JavaScriptRewriteRpc.setFactory(JavaScriptRewriteRpc.builder().recipeInstallDir(tempDir));
-        // pages small enough that the source spans hundreds of them
-        JavaScriptRewriteRpc.getOrStart().batchSize(50);
+  @BeforeEach
+  void before() {
+    JavaScriptRewriteRpc.setFactory(JavaScriptRewriteRpc.builder().recipeInstallDir(tempDir));
+    // pages small enough that the source spans hundreds of them
+    JavaScriptRewriteRpc.getOrStart().batchSize(50);
+  }
+
+  @AfterEach
+  void after() {
+    JavaScriptRewriteRpc.shutdownCurrent();
+    JavaScriptRewriteRpc.resetFactory();
+  }
+
+  @Test
+  void aTreeSpanningManyPagesTravelsBothWays() {
+    SourceFile parsed = parse();
+    JavaScriptRewriteRpc rpc = JavaScriptRewriteRpc.getOrStart();
+    rpc.reset();
+
+    assertThat(rpc.print(parsed)).isEqualTo(SOURCE);
+  }
+
+  @Test
+  void aTransferThePeerCannotReadLeavesTheConnectionUsable() {
+    SourceFile parsed = parse();
+    // midway through the tree, so the peer has already asked for the page after the one it fails on
+    SourceFile unreadable = (SourceFile) new JavaScriptIsoVisitor<Integer>() {
+      @Override
+      public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
+        return "m10".equals(identifier.getSimpleName()) ?
+          identifier.withMarkers(identifier.getMarkers().add(new UnknownToThePeer(Tree.randomId()))) :
+          identifier;
+      }
+    }.visitNonNull(parsed, 0);
+    JavaScriptRewriteRpc rpc = JavaScriptRewriteRpc.getOrStart();
+    rpc.reset();
+
+    assertThatThrownBy(() -> rpc.print(unreadable)).hasMessageContaining("No RPC codec registered");
+    assertThat(rpc.print(parsed)).isEqualTo(SOURCE);
+  }
+
+  private static SourceFile parse() {
+    ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+    return JavaScriptParser.builder().build().parse(ctx, SOURCE).findFirst().orElseThrow();
+  }
+
+  private static String source() {
+    StringBuilder src = new StringBuilder();
+    for (int i = 0; i < 20; i++) {
+      src.append("function m").append(i).append("(a: number, b: number): number {\n")
+        .append("    const x = a + b;\n")
+        .append("    if (x > b) { return x; } else { return b; }\n")
+        .append("}\n");
+    }
+    return src.toString();
+  }
+
+  // The peer has no codec for this, so it cannot read past it
+  static class UnknownToThePeer implements Marker, RpcCodec<UnknownToThePeer> {
+    private final UUID id;
+
+    UnknownToThePeer(UUID id) {
+      this.id = id;
     }
 
-    @AfterEach
-    void after() {
-        JavaScriptRewriteRpc.shutdownCurrent();
-        JavaScriptRewriteRpc.resetFactory();
+    @Override
+    public UUID getId() {
+      return id;
     }
 
-    @Test
-    void aTreeSpanningManyPagesTravelsBothWays() {
-        SourceFile parsed = parse();
-        JavaScriptRewriteRpc rpc = JavaScriptRewriteRpc.getOrStart();
-        rpc.reset();
-
-        assertThat(rpc.print(parsed)).isEqualTo(SOURCE);
+    @Override
+    @SuppressWarnings("unchecked")
+    public UnknownToThePeer withId(UUID id) {
+      return new UnknownToThePeer(id);
     }
 
-    @Test
-    void aTransferThePeerCannotReadLeavesTheConnectionUsable() {
-        SourceFile parsed = parse();
-        // midway through the tree, so the peer has already asked for the page after the one it fails on
-        SourceFile unreadable = (SourceFile) new JavaScriptIsoVisitor<Integer>() {
-            @Override
-            public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
-                return "m10".equals(identifier.getSimpleName()) ?
-                        identifier.withMarkers(identifier.getMarkers().add(new UnknownToThePeer(Tree.randomId()))) :
-                        identifier;
-            }
-        }.visitNonNull(parsed, 0);
-        JavaScriptRewriteRpc rpc = JavaScriptRewriteRpc.getOrStart();
-        rpc.reset();
-
-        assertThatThrownBy(() -> rpc.print(unreadable)).hasMessageContaining("No RPC codec registered");
-        assertThat(rpc.print(parsed)).isEqualTo(SOURCE);
+    @Override
+    public void rpcSend(UnknownToThePeer after, RpcSendQueue q) {
+      q.getAndSend(after, Marker::getId);
     }
 
-    private static SourceFile parse() {
-        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
-        return JavaScriptParser.builder().build().parse(ctx, SOURCE).findFirst().orElseThrow();
+    @Override
+    public UnknownToThePeer rpcReceive(UnknownToThePeer before, RpcReceiveQueue q) {
+      return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
     }
-
-    private static String source() {
-        StringBuilder src = new StringBuilder();
-        for (int i = 0; i < 20; i++) {
-            src.append("function m").append(i).append("(a: number, b: number): number {\n")
-                    .append("    const x = a + b;\n")
-                    .append("    if (x > b) { return x; } else { return b; }\n")
-                    .append("}\n");
-        }
-        return src.toString();
-    }
-
-    // The peer has no codec for this, so it cannot read past it
-    static class UnknownToThePeer implements Marker, RpcCodec<UnknownToThePeer> {
-        private final UUID id;
-
-        UnknownToThePeer(UUID id) {
-            this.id = id;
-        }
-
-        @Override
-        public UUID getId() {
-            return id;
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public UnknownToThePeer withId(UUID id) {
-            return new UnknownToThePeer(id);
-        }
-
-        @Override
-        public void rpcSend(UnknownToThePeer after, RpcSendQueue q) {
-            q.getAndSend(after, Marker::getId);
-        }
-
-        @Override
-        public UnknownToThePeer rpcReceive(UnknownToThePeer before, RpcReceiveQueue q) {
-            return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-        }
-    }
+  }
 }

@@ -22,49 +22,49 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class SuperTest implements RewriteTest {
 
-    @Test
-    void superMethodCall() {
-        rewriteRun(
-          scala(
-            """
-              trait Base { def greet(): Unit = println("base") }
-              class Derived extends Base {
-                override def greet(): Unit = {
-                  super.greet()
-                  println("derived")
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void superMethodCall() {
+    rewriteRun(
+      scala(
+        """
+          trait Base { def greet(): Unit = println("base") }
+          class Derived extends Base {
+            override def greet(): Unit = {
+              super.greet()
+              println("derived")
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void superFieldAccess() {
-        rewriteRun(
-          scala(
-            """
-              class Base { def name: String = "base" }
-              class Derived extends Base {
-                def combined: String = super.name + " derived"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void superFieldAccess() {
+    rewriteRun(
+      scala(
+        """
+          class Base { def name: String = "base" }
+          class Derived extends Base {
+            def combined: String = super.name + " derived"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void superWithTraitQualifier() {
-        rewriteRun(
-          scala(
-            """
-              trait A { def hello: String = "A" }
-              trait B { def hello: String = "B" }
-              class C extends A with B {
-                override def hello: String = super[A].hello
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void superWithTraitQualifier() {
+    rewriteRun(
+      scala(
+        """
+          trait A { def hello: String = "A" }
+          trait B { def hello: String = "B" }
+          class C extends A with B {
+            override def hello: String = super[A].hello
+          }
+          """
+      )
+    );
+  }
 }

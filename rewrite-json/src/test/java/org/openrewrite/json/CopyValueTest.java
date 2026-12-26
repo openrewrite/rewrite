@@ -23,199 +23,199 @@ import static org.openrewrite.json.Assertions.json;
 
 class CopyValueTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void changeCurrentFileWhenNull() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new CopyValue("$.source", null, "$", "copiedValue", null)
-          ),
-          json(
-            """
-              {
-                "source": "value"
-              }
-              """,
-            """
-              {
-                "source": "value",
-                "copiedValue": "value"
-              }
-              """,
-            spec -> spec.path("a.json")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void changeCurrentFileWhenNull() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new CopyValue("$.source", null, "$", "copiedValue", null)
+      ),
+      json(
+        """
+          {
+            "source": "value"
+          }
+          """,
+        """
+          {
+            "source": "value",
+            "copiedValue": "value"
+          }
+          """,
+        spec -> spec.path("a.json")
+      )
+    );
+  }
 
-    @Test
-    void changeOnlyMatchingFile() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new CopyValue("$.source", "a.json", "$", "copiedValue", null)
-          ),
-          json(
-            """
-              {
-                "source": "value"
-              }
-              """,
-            """
-              {
-                "source": "value",
-                "copiedValue": "value"
-              }
-              """,
-            spec -> spec.path("a.json")
-          ),
-          // Unrelated unchanged file
-          json(
-            """
-              {
-                "source": "value"
-              }
-              """,
-            spec -> spec.path("b.json")
-          )
-        );
-    }
+  @Test
+  void changeOnlyMatchingFile() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new CopyValue("$.source", "a.json", "$", "copiedValue", null)
+      ),
+      json(
+        """
+          {
+            "source": "value"
+          }
+          """,
+        """
+          {
+            "source": "value",
+            "copiedValue": "value"
+          }
+          """,
+        spec -> spec.path("a.json")
+      ),
+      // Unrelated unchanged file
+      json(
+        """
+          {
+            "source": "value"
+          }
+          """,
+        spec -> spec.path("b.json")
+      )
+    );
+  }
 
-    @Test
-    void copyComplexValue() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new CopyValue("$.source", null, "$", "copiedValue", null)
-          ),
-          json(
-            """
-              {
-                "source": {
-                  "foo": "bar"
-                }
-              }
-              """,
-            """
-              {
-                "source": {
-                  "foo": "bar"
-                },
-                "copiedValue": {
-                  "foo": "bar"
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void copyComplexValue() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new CopyValue("$.source", null, "$", "copiedValue", null)
+      ),
+      json(
+        """
+          {
+            "source": {
+              "foo": "bar"
+            }
+          }
+          """,
+        """
+          {
+            "source": {
+              "foo": "bar"
+            },
+            "copiedValue": {
+              "foo": "bar"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void copyToOtherFile() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new CopyValue("$.source", "a.json", "$", "copiedValue", "b.json")
-          ),
-          json(
-            """
-              {
-                "source": "value",
-                "unrelated": "other value"
-              }
-              """,
-            spec -> spec.path("a.json")
-          ),
-          json(
-            """
-              {
-                "source": "unchanged"
-              }
-              """,
-            """
-              {
-                "source": "unchanged",
-                "copiedValue": "value"
-              }
-              """,
-            spec -> spec.path("b.json")
-          )
-        );
-    }
+  @Test
+  void copyToOtherFile() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new CopyValue("$.source", "a.json", "$", "copiedValue", "b.json")
+      ),
+      json(
+        """
+          {
+            "source": "value",
+            "unrelated": "other value"
+          }
+          """,
+        spec -> spec.path("a.json")
+      ),
+      json(
+        """
+          {
+            "source": "unchanged"
+          }
+          """,
+        """
+          {
+            "source": "unchanged",
+            "copiedValue": "value"
+          }
+          """,
+        spec -> spec.path("b.json")
+      )
+    );
+  }
 
-    @Test
-    void copyToOtherFileWithEmptyObject() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new CopyValue("$.source", "a.json", "$", "copiedValue", "b.json")
-          ),
-          json(
-            """
-              {
-                "source": "value",
-                "unrelated": "other value"
-              }
-              """,
-            spec -> spec.path("a.json")
-          ),
-          json(
-            """
-              {
-              }
-              """,
-            """
-              {
-                "copiedValue": "value"
-              }
-              """,
-            spec -> spec.path("b.json")
-          )
-        );
-    }
+  @Test
+  void copyToOtherFileWithEmptyObject() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new CopyValue("$.source", "a.json", "$", "copiedValue", "b.json")
+      ),
+      json(
+        """
+          {
+            "source": "value",
+            "unrelated": "other value"
+          }
+          """,
+        spec -> spec.path("a.json")
+      ),
+      json(
+        """
+          {
+          }
+          """,
+        """
+          {
+            "copiedValue": "value"
+          }
+          """,
+        spec -> spec.path("b.json")
+      )
+    );
+  }
 
-    @Test
-    void copyEntireArray() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new CopyValue("$.sourceArray", null, "$", "copiedValue", null)
-          ),
-          json(
-            """
-              {
-                "sourceArray": [1, 2, 3]
-              }
-              """,
-            """
-              {
-                "sourceArray": [1, 2, 3],
-                "copiedValue": [1, 2, 3]
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void copyEntireArray() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new CopyValue("$.sourceArray", null, "$", "copiedValue", null)
+      ),
+      json(
+        """
+          {
+            "sourceArray": [1, 2, 3]
+          }
+          """,
+        """
+          {
+            "sourceArray": [1, 2, 3],
+            "copiedValue": [1, 2, 3]
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void copyToOtherJsonObject() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new CopyValue("$.source", null, "$.nested.*", "copiedValue", null)
-          ),
-          json(
-            """
-              {
-                "source": "value",
-                "nested": {
-                  "other-key": "other-value"
-                }
-              }
-              """,
-            """
-              {
-                "source": "value",
-                "nested": {
-                  "other-key": "other-value",
-                  "copiedValue": "value"
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void copyToOtherJsonObject() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new CopyValue("$.source", null, "$.nested.*", "copiedValue", null)
+      ),
+      json(
+        """
+          {
+            "source": "value",
+            "nested": {
+              "other-key": "other-value"
+            }
+          }
+          """,
+        """
+          {
+            "source": "value",
+            "nested": {
+              "other-key": "other-value",
+              "copiedValue": "value"
+            }
+          }
+          """
+      )
+    );
+  }
 }

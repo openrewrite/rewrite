@@ -36,99 +36,99 @@ import static org.openrewrite.python.Assertions.python;
 
 class GetObjectSerializationFailureIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
-                .log(tempDir.resolve("python-rpc.log"))
-                .traceRpcMessages());
+  @BeforeEach
+  void before() {
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
+      .log(tempDir.resolve("python-rpc.log"))
+      .traceRpcMessages());
+  }
+
+  @AfterEach
+  void after() throws IOException {
+    PythonRewriteRpc.shutdownCurrent();
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
+    Path log = tempDir.resolve("python-rpc.log");
+    if (Files.exists(log)) {
+      System.out.println("=== Python RPC Log ===");
+      System.out.println(Files.readString(log));
     }
+  }
 
-    @AfterEach
-    void after() throws IOException {
-        PythonRewriteRpc.shutdownCurrent();
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
-        Path log = tempDir.resolve("python-rpc.log");
-        if (Files.exists(log)) {
-            System.out.println("=== Python RPC Log ===");
-            System.out.println(Files.readString(log));
-        }
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.validateRecipeSerialization(false);
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.validateRecipeSerialization(false);
-    }
+  @Test
+  @Timeout(value = 120, unit = TimeUnit.SECONDS)
+  void serializationFailureOfARecipeResultReportsThePythonCause() throws IOException {
+    installFixture();
+    Recipe recipe = client().prepareRecipe("org.openrewrite.python.test.AddCodeclessMarker", Map.of());
 
-    @Test
-    @Timeout(value = 120, unit = TimeUnit.SECONDS)
-    void serializationFailureOfARecipeResultReportsThePythonCause() throws IOException {
-        installFixture();
-        Recipe recipe = client().prepareRecipe("org.openrewrite.python.test.AddCodeclessMarker", Map.of());
+    assertThatThrownBy(() -> rewriteRun(
+      spec -> spec.recipe(recipe),
+      python("x = 1")
+    ))
+      .hasStackTraceContaining("No RPC codec is registered for the marker CodeclessMarker");
+  }
 
-        assertThatThrownBy(() -> rewriteRun(
-                spec -> spec.recipe(recipe),
-                python("x = 1")
-        ))
-                .hasStackTraceContaining("No RPC codec is registered for the marker CodeclessMarker");
-    }
+  private void installFixture() throws IOException {
+    Path pkgRoot = tempDir.resolve("codecless_marker_pkg");
+    Path module = pkgRoot.resolve("rewrite_test_codecless_marker");
+    Files.createDirectories(module);
+    Files.writeString(pkgRoot.resolve("pyproject.toml"), """
+      [project]
+      name = "rewrite_test_codecless_marker"
+      version = "0.0.0"
+      """);
+    Files.writeString(module.resolve("__init__.py"), """
+      from typing import Any
+      from uuid import UUID
 
-    private void installFixture() throws IOException {
-        Path pkgRoot = tempDir.resolve("codecless_marker_pkg");
-        Path module = pkgRoot.resolve("rewrite_test_codecless_marker");
-        Files.createDirectories(module);
-        Files.writeString(pkgRoot.resolve("pyproject.toml"), """
-                [project]
-                name = "rewrite_test_codecless_marker"
-                version = "0.0.0"
-                """);
-        Files.writeString(module.resolve("__init__.py"), """
-                from typing import Any
-                from uuid import UUID
-
-                from rewrite import ExecutionContext, Recipe, TreeVisitor, random_id
-                from rewrite.marketplace import Python
-                from rewrite.markers import Marker
-                from rewrite.python.visitor import PythonVisitor
-                from rewrite.utils import lst_dataclass
+      from rewrite import ExecutionContext, Recipe, TreeVisitor, random_id
+      from rewrite.marketplace import Python
+      from rewrite.markers import Marker
+      from rewrite.python.visitor import PythonVisitor
+      from rewrite.utils import lst_dataclass
 
 
-                @lst_dataclass
-                class CodeclessMarker(Marker):
-                    _id: int | UUID
+      @lst_dataclass
+      class CodeclessMarker(Marker):
+          _id: int | UUID
 
 
-                class AddCodeclessMarker(Recipe):
-                    @property
-                    def name(self):
-                        return "org.openrewrite.python.test.AddCodeclessMarker"
+      class AddCodeclessMarker(Recipe):
+          @property
+          def name(self):
+              return "org.openrewrite.python.test.AddCodeclessMarker"
 
-                    @property
-                    def display_name(self):
-                        return "Add a marker that has no RPC codec"
+          @property
+          def display_name(self):
+              return "Add a marker that has no RPC codec"
 
-                    @property
-                    def description(self):
-                        return "Attaches a marker to the compilation unit that the RPC layer cannot serialize."
+          @property
+          def description(self):
+              return "Attaches a marker to the compilation unit that the RPC layer cannot serialize."
 
-                    def editor(self) -> TreeVisitor[Any, ExecutionContext]:
-                        class Visitor(PythonVisitor[ExecutionContext]):
-                            def visit_compilation_unit(self, cu, p):
-                                cu = super().visit_compilation_unit(cu, p)
-                                return cu.replace(markers=cu.markers.add(CodeclessMarker(random_id())))
+          def editor(self) -> TreeVisitor[Any, ExecutionContext]:
+              class Visitor(PythonVisitor[ExecutionContext]):
+                  def visit_compilation_unit(self, cu, p):
+                      cu = super().visit_compilation_unit(cu, p)
+                      return cu.replace(markers=cu.markers.add(CodeclessMarker(random_id())))
 
-                        return Visitor()
+              return Visitor()
 
 
-                def activate(marketplace):
-                    marketplace.install(AddCodeclessMarker, Python)
-                """);
-        client().installRecipes(pkgRoot.toFile());
-    }
+      def activate(marketplace):
+          marketplace.install(AddCodeclessMarker, Python)
+      """);
+    client().installRecipes(pkgRoot.toFile());
+  }
 
-    private PythonRewriteRpc client() {
-        return PythonRewriteRpc.getOrStart();
-    }
+  private PythonRewriteRpc client() {
+    return PythonRewriteRpc.getOrStart();
+  }
 }

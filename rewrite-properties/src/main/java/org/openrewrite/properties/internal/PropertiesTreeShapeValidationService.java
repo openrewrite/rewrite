@@ -22,14 +22,14 @@ import org.openrewrite.properties.tree.Properties;
 
 public class PropertiesTreeShapeValidationService implements TreeShapeValidationService {
 
-    @Override
-    public @Nullable Object value(Tree tree) {
-        if (tree instanceof Properties.Entry) {
-            Properties.Entry entry = (Properties.Entry) tree;
-            return "the key `" + entry.getKey() + "` and value `" + entry.getValue().getText() + "`";
-        } else if (tree instanceof Properties.Comment) {
-            return "the comment `" + ((Properties.Comment) tree).getMessage().trim() + "`";
-        }
-        return null;
+  @Override
+  public @Nullable Object value(Tree tree) {
+    if (tree instanceof Properties.Entry) {
+      Properties.Entry entry = (Properties.Entry) tree;
+      return "the key `" + entry.getKey() + "` and value `" + entry.getValue().getText() + "`";
+    } else if (tree instanceof Properties.Comment) {
+      return "the comment `" + ((Properties.Comment) tree).getMessage().trim() + "`";
     }
+    return null;
+  }
 }

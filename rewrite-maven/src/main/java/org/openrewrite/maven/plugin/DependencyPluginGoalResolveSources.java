@@ -31,40 +31,40 @@ import static java.util.Objects.requireNonNull;
 
 @SuppressWarnings("ALL")
 public class DependencyPluginGoalResolveSources extends Recipe {
-    @Getter
-    final String displayName = "Migrate to `maven-dependency-plugin` goal `resolve-sources`";
+  @Getter
+  final String displayName = "Migrate to `maven-dependency-plugin` goal `resolve-sources`";
 
-    @Getter
-    final String description = "Migrate from `sources` to `resolve-sources` for the `maven-dependency-plugin`.";
+  @Getter
+  final String description = "Migrate from `sources` to `resolve-sources` for the `maven-dependency-plugin`.";
 
-    private static final XPathMatcher xPathMatcher = new XPathMatcher("//plugin[artifactId='maven-dependency-plugin']/executions/execution/goals[goal='sources']/goal");
-    private static final String minimumVersion = "3.7.0";
+  private static final XPathMatcher xPathMatcher = new XPathMatcher("//plugin[artifactId='maven-dependency-plugin']/executions/execution/goals[goal='sources']/goal");
+  private static final String minimumVersion = "3.7.0";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        VersionComparator comparator = requireNonNull(Semver.validate(minimumVersion, null).getValue());
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-                if (xPathMatcher.matches(getCursor()) && isPlugInVersionInRange()) {
-                    return tag.withValue("resolve-sources");
-                }
-                return t;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    VersionComparator comparator = requireNonNull(Semver.validate(minimumVersion, null).getValue());
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+        if (xPathMatcher.matches(getCursor()) && isPlugInVersionInRange()) {
+          return tag.withValue("resolve-sources");
+        }
+        return t;
+      }
 
-            private boolean isPlugInVersionInRange() {
-                Cursor pluginCursor = getCursor().dropParentUntil(i -> i instanceof Xml.Tag && "plugin".equals(((Xml.Tag) i).getName()));
-                Xml.Tag pluginTag = pluginCursor.getValue();
-                Plugin plugin = findPlugin(pluginTag);
-                if (plugin == null || plugin.getVersion() == null) {
-                    plugin = findManagedPlugin(pluginTag);
-                    if (plugin == null || plugin.getVersion() == null) {
-                        return false;
-                    }
-                }
-                return comparator.compare(null, plugin.getVersion(), minimumVersion) >= 0;
-            }
-        };
-    }
+      private boolean isPlugInVersionInRange() {
+        Cursor pluginCursor = getCursor().dropParentUntil(i -> i instanceof Xml.Tag && "plugin".equals(((Xml.Tag) i).getName()));
+        Xml.Tag pluginTag = pluginCursor.getValue();
+        Plugin plugin = findPlugin(pluginTag);
+        if (plugin == null || plugin.getVersion() == null) {
+          plugin = findManagedPlugin(pluginTag);
+          if (plugin == null || plugin.getVersion() == null) {
+            return false;
+          }
+        }
+        return comparator.compare(null, plugin.getVersion(), minimumVersion) >= 0;
+      }
+    };
+  }
 }

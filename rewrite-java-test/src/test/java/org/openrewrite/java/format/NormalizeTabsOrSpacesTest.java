@@ -35,194 +35,194 @@ import static org.openrewrite.java.Assertions.java;
 
 class NormalizeTabsOrSpacesTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void mixedToTabs() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          java(
-            """
-              public class Test {
-                  public void test() {
-                      int n = 1;
-                  }
+  @DocumentExample
+  @Test
+  void mixedToTabs() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      java(
+        """
+          public class Test {
+              public void test() {
+                  int n = 1;
               }
-              """,
-            """
-              public class Test {
-              	public void test() {
-              		int n = 1;
-              	}
+          }
+          """,
+        """
+          public class Test {
+          	public void test() {
+          		int n = 1;
+          	}
+          }
+          """
+      )
+    );
+  }
+
+  private static Consumer<RecipeSpec> tabsAndIndents() {
+    return tabsAndIndents(style -> style);
+  }
+
+  private static Consumer<RecipeSpec> tabsAndIndents(UnaryOperator<TabsAndIndentsStyle> with) {
+    return spec -> spec.recipe(new NormalizeTabsOrSpaces())
+      .parser(JavaParser.fromJavaVersion().styles(singletonList(
+        new NamedStyles(
+          randomId(), "test", "test", "test", emptySet(),
+          singletonList(with.apply(IntelliJ.tabsAndIndents()))
+        )
+      )));
+  }
+
+  @Test
+  void mixedToSpaces() {
+    rewriteRun(
+      tabsAndIndents(),
+      java(
+        """
+          public class Test {
+              public void test() {
+          		int n = 1;
               }
-              """
-          )
-        );
-    }
-
-    private static Consumer<RecipeSpec> tabsAndIndents() {
-        return tabsAndIndents(style -> style);
-    }
-
-    private static Consumer<RecipeSpec> tabsAndIndents(UnaryOperator<TabsAndIndentsStyle> with) {
-        return spec -> spec.recipe(new NormalizeTabsOrSpaces())
-          .parser(JavaParser.fromJavaVersion().styles(singletonList(
-            new NamedStyles(
-              randomId(), "test", "test", "test", emptySet(),
-              singletonList(with.apply(IntelliJ.tabsAndIndents()))
-            )
-          )));
-    }
-
-    @Test
-    void mixedToSpaces() {
-        rewriteRun(
-          tabsAndIndents(),
-          java(
-            """
-              public class Test {
-                  public void test() {
-              		int n = 1;
-                  }
+          }
+          """,
+        """
+          public class Test {
+              public void test() {
+                  int n = 1;
               }
-              """,
-            """
-              public class Test {
-                  public void test() {
-                      int n = 1;
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tabsReplacedWithSpaces() {
-        rewriteRun(
-          tabsAndIndents(),
-          java(
-            """
-              public class Test {
-              	int a;
-              	int b;
-              	int c;
-              	int d;
+  @Test
+  void tabsReplacedWithSpaces() {
+    rewriteRun(
+      tabsAndIndents(),
+      java(
+        """
+          public class Test {
+          	int a;
+          	int b;
+          	int c;
+          	int d;
 
-              	/*
-              	 *
-              	 *
-              	 *
-              	 *
-              	 */
+          	/*
+          	 *
+          	 *
+          	 *
+          	 *
+          	 */
 
-              	/**
-              	 *
-              	 *
-              	 *
-              	 *
-              	 */
-              	void test() {
-              	}
-              }
-              """,
-            """
-              public class Test {
-                  int a;
-                  int b;
-                  int c;
-                  int d;
+          	/**
+          	 *
+          	 *
+          	 *
+          	 *
+          	 */
+          	void test() {
+          	}
+          }
+          """,
+        """
+          public class Test {
+              int a;
+              int b;
+              int c;
+              int d;
 
-                  /*
-                   *
-                   *
-                   *
-                   *
-                   */
-
-                  /**
-                   *
-                   *
-                   *
-                   *
-                   */
-                  void test() {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/929")
-    @Test
-    void doNotReplaceSpacesBeforeAsterisks() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          java(
-            """
-              /**
+              /*
+               *
+               *
+               *
                *
                */
-              public class Test {
-              	/*
-              	 * Preserve `*`'s on
-              	 * each new line.
-              	 */
-              	public class Inner {
-              	}
-              }
-              """
-          )
-        );
-    }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/928")
-    @Test
-    void normalizeJavaDocSuffix() {
-        rewriteRun(
-          tabsAndIndents(),
-          java(
-            """
-              public class Test {
-              	/** Test
-              	 */
-              	public class Inner {
-              	}
+              /**
+               *
+               *
+               *
+               *
+               */
+              void test() {
               }
-              """,
-            """
-              public class Test {
-                  /** Test
-                   */
-                  public class Inner {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1237")
-    @Test
-    void normalizeLastWhitespace() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          java(
-            """
-              public class Test {
-              	public void test() {
-              		int n = 1;
-               }
+  @Issue("https://github.com/openrewrite/rewrite/issues/929")
+  @Test
+  void doNotReplaceSpacesBeforeAsterisks() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      java(
+        """
+          /**
+           *
+           */
+          public class Test {
+          	/*
+          	 * Preserve `*`'s on
+          	 * each new line.
+          	 */
+          	public class Inner {
+          	}
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/928")
+  @Test
+  void normalizeJavaDocSuffix() {
+    rewriteRun(
+      tabsAndIndents(),
+      java(
+        """
+          public class Test {
+          	/** Test
+          	 */
+          	public class Inner {
+          	}
+          }
+          """,
+        """
+          public class Test {
+              /** Test
+               */
+              public class Inner {
               }
-              """,
-            """
-              public class Test {
-              	public void test() {
-              		int n = 1;
-              	}
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1237")
+  @Test
+  void normalizeLastWhitespace() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      java(
+        """
+          public class Test {
+          	public void test() {
+          		int n = 1;
+           }
+          }
+          """,
+        """
+          public class Test {
+          	public void test() {
+          		int n = 1;
+          	}
+          }
+          """
+      )
+    );
+  }
 }

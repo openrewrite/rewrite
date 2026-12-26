@@ -25,34 +25,34 @@ import org.openrewrite.xml.tree.Xml;
 @EqualsAndHashCode(callSuper = false)
 public class RemoveXmlTag extends Recipe {
 
-    @Option(displayName = "XPath",
-            description = "An XPath expression used to find matching tags.",
-            example = "/project/dependencies/dependency")
-    String xPath;
+  @Option(displayName = "XPath",
+    description = "An XPath expression used to find matching tags.",
+    example = "/project/dependencies/dependency")
+  String xPath;
 
-    @Option(displayName = "File matcher",
-            description = "If provided only matching files will be modified. This is a glob expression.",
-            required = false,
-            example = "'**/application-*.xml'")
-    @Nullable
-    String fileMatcher;
+  @Option(displayName = "File matcher",
+    description = "If provided only matching files will be modified. This is a glob expression.",
+    required = false,
+    example = "'**/application-*.xml'")
+  @Nullable
+  String fileMatcher;
 
-    String displayName = "Remove XML tag";
+  String displayName = "Remove XML tag";
 
-    String description = "Removes XML tags matching the provided expression.";
+  String description = "Removes XML tags matching the provided expression.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new FindSourceFiles(fileMatcher), new XmlIsoVisitor<ExecutionContext>() {
-            private final XPathMatcher xPathMatcher = new XPathMatcher(xPath);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new FindSourceFiles(fileMatcher), new XmlIsoVisitor<ExecutionContext>() {
+      private final XPathMatcher xPathMatcher = new XPathMatcher(xPath);
 
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (xPathMatcher.matches(getCursor())) {
-                    doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
-                }
-                return super.visitTag(tag, ctx);
-            }
-        });
-    }
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if (xPathMatcher.matches(getCursor())) {
+          doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
+        }
+        return super.visitTag(tag, ctx);
+      }
+    });
+  }
 }

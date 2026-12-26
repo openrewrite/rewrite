@@ -24,25 +24,25 @@ import org.openrewrite.rpc.RpcSendQueue;
 @SuppressWarnings("rawtypes")
 public class JavaLeftPaddedRpcCodec extends DynamicDispatchRpcCodec<JLeftPadded> {
 
-    @Override
-    public String getSourceFileType() {
-        return J.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return J.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends JLeftPadded> getType() {
-        return JLeftPadded.class;
-    }
+  @Override
+  public Class<? extends JLeftPadded> getType() {
+    return JLeftPadded.class;
+  }
 
-    @Override
-    public void rpcSend(JLeftPadded after, RpcSendQueue q) {
-        //noinspection unchecked
-        new JavaSender().visitLeftPadded(after, q);
-    }
+  @Override
+  public void rpcSend(JLeftPadded after, RpcSendQueue q) {
+    //noinspection unchecked
+    new JavaSender().visitLeftPadded(after, q);
+  }
 
-    @Override
-    public JLeftPadded rpcReceive(JLeftPadded before, RpcReceiveQueue q) {
-        //noinspection unchecked
-        return new JavaReceiver().visitLeftPadded(before, q);
-    }
+  @Override
+  public JLeftPadded rpcReceive(JLeftPadded before, RpcReceiveQueue q) {
+    //noinspection unchecked
+    return new JavaReceiver().visitLeftPadded(before, q);
+  }
 }

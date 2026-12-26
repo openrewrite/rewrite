@@ -38,136 +38,138 @@ import static java.util.Collections.singletonMap;
  */
 public final class LockFileRegeneration {
 
-    public static final LockFileRegeneration GO_SUM = new LockFileRegeneration(
-            GoExecutor.GO, "go.mod", "go.sum", "mod", "download", "all");
+  public static final LockFileRegeneration GO_SUM = new LockFileRegeneration(
+    GoExecutor.GO, "go.mod", "go.sum", "mod", "download", "all");
 
-    @Value
-    public static class Result {
-        boolean success;
-        @Nullable String lockFileContent;
-        @Nullable String errorMessage;
+  @Value
+  public static class Result {
+    boolean success;
+    @Nullable
+    String lockFileContent;
+    @Nullable
+    String errorMessage;
 
-        public static Result success(String lockFileContent) {
-            return new Result(true, lockFileContent, null);
-        }
-
-        public static Result failure(String errorMessage) {
-            return new Result(false, null, errorMessage);
-        }
+    public static Result success(String lockFileContent) {
+      return new Result(true, lockFileContent, null);
     }
 
-    private final GoExecutor executor;
-    private final String manifestFile;
-    private final String lockFile;
-    private final String[] args;
-
-    private LockFileRegeneration(GoExecutor executor, String manifestFile, String lockFile, String... args) {
-        this.executor = executor;
-        this.manifestFile = manifestFile;
-        this.lockFile = lockFile;
-        this.args = args;
+    public static Result failure(String errorMessage) {
+      return new Result(false, null, errorMessage);
     }
+  }
 
-    public Result regenerate(String manifestContent) {
-        return regenerate(manifestContent, null, emptyMap());
-    }
+  private final GoExecutor executor;
+  private final String manifestFile;
+  private final String lockFile;
+  private final String[] args;
 
-    public Result regenerate(String manifestContent, @Nullable String existingLockContent) {
-        return regenerate(manifestContent, existingLockContent, emptyMap());
-    }
+  private LockFileRegeneration(GoExecutor executor, String manifestFile, String lockFile, String... args) {
+    this.executor = executor;
+    this.manifestFile = manifestFile;
+    this.lockFile = lockFile;
+    this.args = args;
+  }
 
-    /**
-     * Regenerate {@code go.sum} from the given {@code go.mod} content.
-     *
-     * @param manifestContent     the {@code go.mod} content to lock
-     * @param existingLockContent the current {@code go.sum}, seeded to enable an
+  public Result regenerate(String manifestContent) {
+    return regenerate(manifestContent, null, emptyMap());
+  }
+
+  public Result regenerate(String manifestContent, @Nullable String existingLockContent) {
+    return regenerate(manifestContent, existingLockContent, emptyMap());
+  }
+
+  /**
+   * Regenerate {@code go.sum} from the given {@code go.mod} content.
+   *
+   * @param manifestContent     the {@code go.mod} content to lock
+   * @param existingLockContent the current {@code go.sum}, seeded to enable an
      *                            incremental (append-only) update; {@code null} for a
      *                            clean regeneration
-     * @param environment         additional environment variables merged into the run
-     * @return the regenerated {@code go.sum} content (empty when the module has no
+   * @param environment         additional environment variables merged into the run
+   * @return the regenerated {@code go.sum} content (empty when the module has no
      * dependencies), or an error message
-     */
-    public Result regenerate(String manifestContent, @Nullable String existingLockContent, Map<String, String> environment) {
-        return regenerate(singletonMap(manifestFile, manifestContent), "", existingLockContent, environment);
+   */
+  public Result regenerate(String manifestContent, @Nullable String existingLockContent, Map<String, String> environment) {
+    return regenerate(singletonMap(manifestFile, manifestContent), "", existingLockContent, environment);
+  }
+
+  public Result regenerate(Map<String, String> filesByPath, String workSubdir, @Nullable String existingLockContent, Map<String, String> environment) {
+    String executablePath = executor.find();
+    if (executablePath == null) {
+      return Result.failure(executor.getName() + " is not installed or not on PATH");
     }
 
-    public Result regenerate(Map<String, String> filesByPath, String workSubdir, @Nullable String existingLockContent, Map<String, String> environment) {
-        String executablePath = executor.find();
-        if (executablePath == null) {
-            return Result.failure(executor.getName() + " is not installed or not on PATH");
+    Path tempDir = null;
+    try {
+      tempDir = Files.createTempDirectory("openrewrite-go-lock-");
+
+      for (Map.Entry<String, String> entry : filesByPath.entrySet()) {
+        Path target = resolveWithin(tempDir, entry.getKey());
+        if (target == null) {
+          return Result.failure("refusing to seed file outside the workspace: " + entry.getKey());
         }
+        Files.createDirectories(target.getParent());
+        Files.write(target, entry.getValue().getBytes(StandardCharsets.UTF_8));
+      }
 
-        Path tempDir = null;
-        try {
-            tempDir = Files.createTempDirectory("openrewrite-go-lock-");
+      Path workDir = resolveWithin(tempDir, workSubdir);
+      if (workDir == null) {
+        return Result.failure("refusing to run outside the workspace: " + workSubdir);
+      }
 
-            for (Map.Entry<String, String> entry : filesByPath.entrySet()) {
-                Path target = resolveWithin(tempDir, entry.getKey());
-                if (target == null) {
-                    return Result.failure("refusing to seed file outside the workspace: " + entry.getKey());
-                }
-                Files.createDirectories(target.getParent());
-                Files.write(target, entry.getValue().getBytes(StandardCharsets.UTF_8));
-            }
+      if (existingLockContent != null) {
+        Files.write(workDir.resolve(lockFile),
+          existingLockContent.getBytes(StandardCharsets.UTF_8));
+      }
 
-            Path workDir = resolveWithin(tempDir, workSubdir);
-            if (workDir == null) {
-                return Result.failure("refusing to run outside the workspace: " + workSubdir);
-            }
-
-            if (existingLockContent != null) {
-                Files.write(workDir.resolve(lockFile),
-                        existingLockContent.getBytes(StandardCharsets.UTF_8));
-            }
-
-            GoExecutor.RunResult runResult = executor.run(workDir, executablePath, environment, args);
-            if (!runResult.isSuccess()) {
-                String stderr = runResult.getStderr();
-                if (stderr != null && stderr.length() > 2000) {
-                    stderr = stderr.substring(0, 2000) + "...";
-                }
-                return Result.failure(executor.getName() + " " + String.join(" ", args) +
-                        " failed (exit " + runResult.getExitCode() + "): " + stderr);
-            }
-
-            Path lockPath = workDir.resolve(lockFile);
-            if (!Files.exists(lockPath)) {
-                return Result.success("");
-            }
-            return Result.success(new String(Files.readAllBytes(lockPath), StandardCharsets.UTF_8));
-
-        } catch (IOException e) {
-            return Result.failure("IO error during " + executor.getName() + " " + String.join(" ", args) + ": " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return Result.failure(executor.getName() + " " + String.join(" ", args) + " was interrupted");
-        } finally {
-            if (tempDir != null) {
-                cleanupDirectory(tempDir);
-            }
+      GoExecutor.RunResult runResult = executor.run(workDir, executablePath, environment, args);
+      if (!runResult.isSuccess()) {
+        String stderr = runResult.getStderr();
+        if (stderr != null && stderr.length() > 2000) {
+          stderr = stderr.substring(0, 2000) + "...";
         }
+        return Result.failure(executor.getName() + " " + String.join(" ", args) +
+          " failed (exit " + runResult.getExitCode() + "): " + stderr);
+      }
+
+      Path lockPath = workDir.resolve(lockFile);
+      if (!Files.exists(lockPath)) {
+        return Result.success("");
+      }
+      return Result.success(new String(Files.readAllBytes(lockPath), StandardCharsets.UTF_8));
+
+    } catch (IOException e) {
+      return Result.failure("IO error during " + executor.getName() + " " + String.join(" ", args) + ": " + e.getMessage());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return Result.failure(executor.getName() + " " + String.join(" ", args) + " was interrupted");
+    } finally {
+      if (tempDir != null) {
+        cleanupDirectory(tempDir);
+      }
     }
+  }
 
-    private static @Nullable Path resolveWithin(Path root, String relative) {
-        Path resolved = root.resolve(relative).normalize();
-        return resolved.startsWith(root) ? resolved : null;
-    }
+  private static @Nullable Path resolveWithin(Path root, String relative) {
+    Path resolved = root.resolve(relative).normalize();
+    return resolved.startsWith(root) ? resolved : null;
+  }
 
-    private static void cleanupDirectory(Path dir) {
-        if (!Files.exists(dir)) {
-            return;
-        }
-        try (Stream<Path> walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder())
-                    .forEach(path -> {
-                        try {
-                            Files.delete(path);
-                        } catch (IOException e) {
-                            // Ignore
-                        }
-                    });
-        } catch (IOException e) {
-            // Ignore cleanup errors
-        }
+  private static void cleanupDirectory(Path dir) {
+    if (!Files.exists(dir)) {
+      return;
     }
+    try (Stream<Path> walk = Files.walk(dir)) {
+      walk.sorted(Comparator.reverseOrder())
+        .forEach(path -> {
+          try {
+            Files.delete(path);
+          } catch (IOException e) {
+            // Ignore
+          }
+        });
+    } catch (IOException e) {
+      // Ignore cleanup errors
+    }
+  }
 }

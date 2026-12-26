@@ -23,37 +23,37 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class UriPasswordsTest {
 
-    @CsvSource(delimiter = '|', textBlock = """
-      https://ci:s3cret@nexus.example.org/repo         | https://ci@nexus.example.org/repo
-      https://ci:s3cret@nexus.example.org:8443/repo    | https://ci@nexus.example.org:8443/repo
-      https://ci:p@ss@nexus.example.org/repo           | https://ci@nexus.example.org/repo
-      https://ci:s3/cr?e#t@nexus.example.org/repo      | https://ci@nexus.example.org/repo
-      https://ci:s3cret@nexus.example.org              | https://ci@nexus.example.org
-      https://ci:@nexus.example.org/repo               | https://ci@nexus.example.org/repo
-      https://ci@nexus.example.org/repo                | https://ci@nexus.example.org/repo
-      https://nexus.example.org/repo                   | https://nexus.example.org/repo
-      https://nexus.example.org:8443/repo              | https://nexus.example.org:8443/repo
-      https://nexus.example.org:8443/repo/@scope/x     | https://nexus.example.org:8443/repo/@scope/x
-      https://nexus.example.org/repo/a:b@c             | https://nexus.example.org/repo/a:b@c
-      ${repo.url}                                      | ${repo.url}
-      file:///home/user/.m2/repository                 | file:///home/user/.m2/repository
-      """)
-    @ParameterizedTest
-    void redact(String uri, String expected) {
-        assertThat(UriPasswords.redact(uri)).isEqualTo(expected);
-    }
+  @CsvSource(delimiter = '|', textBlock = """
+    https://ci:s3cret@nexus.example.org/repo         | https://ci@nexus.example.org/repo
+    https://ci:s3cret@nexus.example.org:8443/repo    | https://ci@nexus.example.org:8443/repo
+    https://ci:p@ss@nexus.example.org/repo           | https://ci@nexus.example.org/repo
+    https://ci:s3/cr?e#t@nexus.example.org/repo      | https://ci@nexus.example.org/repo
+    https://ci:s3cret@nexus.example.org              | https://ci@nexus.example.org
+    https://ci:@nexus.example.org/repo               | https://ci@nexus.example.org/repo
+    https://ci@nexus.example.org/repo                | https://ci@nexus.example.org/repo
+    https://nexus.example.org/repo                   | https://nexus.example.org/repo
+    https://nexus.example.org:8443/repo              | https://nexus.example.org:8443/repo
+    https://nexus.example.org:8443/repo/@scope/x     | https://nexus.example.org:8443/repo/@scope/x
+    https://nexus.example.org/repo/a:b@c             | https://nexus.example.org/repo/a:b@c
+    ${repo.url}                                      | ${repo.url}
+    file:///home/user/.m2/repository                 | file:///home/user/.m2/repository
+    """)
+  @ParameterizedTest
+  void redact(String uri, String expected) {
+    assertThat(UriPasswords.redact(uri)).isEqualTo(expected);
+  }
 
-    @Test
-    void redactAllUrlsInText() {
-        assertThat(UriPasswords.redactAll("""
-          <url>https://a:one@first.example.org/</url>
-          <url>http://b:t/wo@second.example.org</url>
-          <host>proxy.example.org</host>
-          """))
-          .isEqualTo("""
-            <url>https://a@first.example.org/</url>
-            <url>http://b@second.example.org</url>
-            <host>proxy.example.org</host>
-            """);
-    }
+  @Test
+  void redactAllUrlsInText() {
+    assertThat(UriPasswords.redactAll("""
+      <url>https://a:one@first.example.org/</url>
+      <url>http://b:t/wo@second.example.org</url>
+      <host>proxy.example.org</host>
+      """))
+      .isEqualTo("""
+        <url>https://a@first.example.org/</url>
+        <url>http://b@second.example.org</url>
+        <host>proxy.example.org</host>
+        """);
+  }
 }

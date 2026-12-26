@@ -25,144 +25,144 @@ import org.openrewrite.internal.ListUtils;
  */
 public class NormalizeFormatVisitor<P> extends HclIsoVisitor<P> {
 
-    @Override
-    public Hcl.Attribute visitAttribute(Hcl.Attribute attribute, P p) {
-        Hcl.Attribute a = super.visitAttribute(attribute, p);
+  @Override
+  public Hcl.Attribute visitAttribute(Hcl.Attribute attribute, P p) {
+    Hcl.Attribute a = super.visitAttribute(attribute, p);
 
-        if (a.getName().getPrefix() != Space.EMPTY) {
-            a = concatenateSpace(a, a.getName().getPrefix());
-            a = a.withName(a.getName().withPrefix(Space.EMPTY));
-        }
-
-        return a;
+    if (a.getName().getPrefix() != Space.EMPTY) {
+      a = concatenateSpace(a, a.getName().getPrefix());
+      a = a.withName(a.getName().withPrefix(Space.EMPTY));
     }
 
-    @Override
-    public Hcl.AttributeAccess visitAttributeAccess(Hcl.AttributeAccess attributeAccess, P p) {
-        Hcl.AttributeAccess a = super.visitAttributeAccess(attributeAccess, p);
+    return a;
+  }
 
-        if (a.getAttribute().getPrefix() != Space.EMPTY) {
-            a = concatenateSpace(a, a.getAttribute().getPrefix());
-            a = a.withAttribute(a.getAttribute().withPrefix(Space.EMPTY));
-        }
+  @Override
+  public Hcl.AttributeAccess visitAttributeAccess(Hcl.AttributeAccess attributeAccess, P p) {
+    Hcl.AttributeAccess a = super.visitAttributeAccess(attributeAccess, p);
 
-        return a;
+    if (a.getAttribute().getPrefix() != Space.EMPTY) {
+      a = concatenateSpace(a, a.getAttribute().getPrefix());
+      a = a.withAttribute(a.getAttribute().withPrefix(Space.EMPTY));
     }
 
-    @Override
-    public Hcl.Binary visitBinary(Hcl.Binary binary, P p) {
-        Hcl.Binary b = super.visitBinary(binary, p);
+    return a;
+  }
 
-        if (b.getLeft().getPrefix() != Space.EMPTY) {
-            b = concatenateSpace(b, b.getLeft().getPrefix());
-            b = b.withLeft(b.getLeft().withPrefix(Space.EMPTY));
-        }
+  @Override
+  public Hcl.Binary visitBinary(Hcl.Binary binary, P p) {
+    Hcl.Binary b = super.visitBinary(binary, p);
 
-        return b;
+    if (b.getLeft().getPrefix() != Space.EMPTY) {
+      b = concatenateSpace(b, b.getLeft().getPrefix());
+      b = b.withLeft(b.getLeft().withPrefix(Space.EMPTY));
     }
 
-    @Override
-    public Hcl.Block visitBlock(Hcl.Block block, P p) {
-        Hcl.Block b = super.visitBlock(block, p);
+    return b;
+  }
 
-        Hcl.Identifier type = b.getType();
-        if (type != null) {
-            if (type.getPrefix() != Space.EMPTY) {
-                b = concatenateSpace(b, type.getPrefix());
-                b = b.withType(type.withPrefix(Space.EMPTY));
-            }
-        }
+  @Override
+  public Hcl.Block visitBlock(Hcl.Block block, P p) {
+    Hcl.Block b = super.visitBlock(block, p);
 
-        return b;
+    Hcl.Identifier type = b.getType();
+    if (type != null) {
+      if (type.getPrefix() != Space.EMPTY) {
+        b = concatenateSpace(b, type.getPrefix());
+        b = b.withType(type.withPrefix(Space.EMPTY));
+      }
     }
 
-    @Override
-    public Hcl.Conditional visitConditional(Hcl.Conditional conditional, P p) {
-        Hcl.Conditional c = super.visitConditional(conditional, p);
+    return b;
+  }
 
-        if (c.getCondition().getPrefix() != Space.EMPTY) {
-            c = concatenateSpace(c, c.getCondition().getPrefix());
-            c = c.withCondition(c.getCondition().withPrefix(Space.EMPTY));
-        }
+  @Override
+  public Hcl.Conditional visitConditional(Hcl.Conditional conditional, P p) {
+    Hcl.Conditional c = super.visitConditional(conditional, p);
 
-        return c;
+    if (c.getCondition().getPrefix() != Space.EMPTY) {
+      c = concatenateSpace(c, c.getCondition().getPrefix());
+      c = c.withCondition(c.getCondition().withPrefix(Space.EMPTY));
     }
 
-    @Override
-    public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile configFile, P p) {
-        Hcl.ConfigFile c = super.visitConfigFile(configFile, p);
+    return c;
+  }
 
-        if (Space.firstPrefix(c.getBody()) != Space.EMPTY) {
-            c = concatenateSpace(c, Space.firstPrefix(c.getBody()));
-            c = c.withBody(Space.formatFirstPrefix(c.getBody(), Space.EMPTY));
-        }
+  @Override
+  public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile configFile, P p) {
+    Hcl.ConfigFile c = super.visitConfigFile(configFile, p);
 
-        return c;
+    if (Space.firstPrefix(c.getBody()) != Space.EMPTY) {
+      c = concatenateSpace(c, Space.firstPrefix(c.getBody()));
+      c = c.withBody(Space.formatFirstPrefix(c.getBody(), Space.EMPTY));
     }
 
-    @Override
-    public Hcl.FunctionCall visitFunctionCall(Hcl.FunctionCall functionCall, P p) {
-        Hcl.FunctionCall f = super.visitFunctionCall(functionCall, p);
+    return c;
+  }
 
-        if (f.getName().getPrefix() != Space.EMPTY) {
-            f = concatenateSpace(f, f.getName().getPrefix());
-            f = f.withName(f.getName().withPrefix(Space.EMPTY));
-        }
+  @Override
+  public Hcl.FunctionCall visitFunctionCall(Hcl.FunctionCall functionCall, P p) {
+    Hcl.FunctionCall f = super.visitFunctionCall(functionCall, p);
 
-        return f;
+    if (f.getName().getPrefix() != Space.EMPTY) {
+      f = concatenateSpace(f, f.getName().getPrefix());
+      f = f.withName(f.getName().withPrefix(Space.EMPTY));
     }
 
-    @Override
-    public Hcl.Index visitIndex(Hcl.Index index, P p) {
-        Hcl.Index i = super.visitIndex(index, p);
+    return f;
+  }
 
-        if (i.getIndexed().getPrefix() != Space.EMPTY) {
-            i = concatenateSpace(i, i.getIndexed().getPrefix());
-            i = i.withIndexed(i.getIndexed().withPrefix(Space.EMPTY));
-        }
+  @Override
+  public Hcl.Index visitIndex(Hcl.Index index, P p) {
+    Hcl.Index i = super.visitIndex(index, p);
 
-        return i;
+    if (i.getIndexed().getPrefix() != Space.EMPTY) {
+      i = concatenateSpace(i, i.getIndexed().getPrefix());
+      i = i.withIndexed(i.getIndexed().withPrefix(Space.EMPTY));
     }
 
-    @Override
-    public Hcl.Unary visitUnary(Hcl.Unary unary, P p) {
-        Hcl.Unary u = super.visitUnary(unary, p);
+    return i;
+  }
 
-        if (u.getExpression().getPrefix() != Space.EMPTY) {
-            u = concatenateSpace(u, u.getExpression().getPrefix());
-            u = u.withExpression(u.getExpression().withPrefix(Space.EMPTY));
-        }
+  @Override
+  public Hcl.Unary visitUnary(Hcl.Unary unary, P p) {
+    Hcl.Unary u = super.visitUnary(unary, p);
 
-        return u;
+    if (u.getExpression().getPrefix() != Space.EMPTY) {
+      u = concatenateSpace(u, u.getExpression().getPrefix());
+      u = u.withExpression(u.getExpression().withPrefix(Space.EMPTY));
     }
 
-    @Override
-    public Hcl.VariableExpression visitVariableExpression(Hcl.VariableExpression variableExpression, P p) {
-        Hcl.VariableExpression v = super.visitVariableExpression(variableExpression, p);
+    return u;
+  }
 
-        if (v.getName().getPrefix() != Space.EMPTY) {
-            v = concatenateSpace(v, v.getName().getPrefix());
-            v = v.withName(v.getName().withPrefix(Space.EMPTY));
-        }
+  @Override
+  public Hcl.VariableExpression visitVariableExpression(Hcl.VariableExpression variableExpression, P p) {
+    Hcl.VariableExpression v = super.visitVariableExpression(variableExpression, p);
 
-        return v;
+    if (v.getName().getPrefix() != Space.EMPTY) {
+      v = concatenateSpace(v, v.getName().getPrefix());
+      v = v.withName(v.getName().withPrefix(Space.EMPTY));
     }
 
-    private <H extends Hcl> H concatenateSpace(H h, Space prefix) {
-        Hcl h2 = h;
+    return v;
+  }
 
-        if (h2.getPrefix().getComments().isEmpty()) {
-            h2 = h2.withPrefix(h2.getPrefix().withWhitespace(h2.getPrefix().getWhitespace() + prefix.getWhitespace()));
-        } else {
-            h2 = h2.withPrefix(h2.getPrefix().withComments(ListUtils.mapLast(h2.getPrefix().getComments(), c -> c
-                    .withSuffix(c.getSuffix() + prefix.getWhitespace()))));
-        }
+  private <H extends Hcl> H concatenateSpace(H h, Space prefix) {
+    Hcl h2 = h;
 
-        if (!prefix.getComments().isEmpty()) {
-            h2 = h2.withPrefix(h2.getPrefix().withComments(ListUtils.concatAll(h2.getPrefix().getComments(), prefix.getComments())));
-        }
-
-        //noinspection unchecked
-        return (H) h2;
+    if (h2.getPrefix().getComments().isEmpty()) {
+      h2 = h2.withPrefix(h2.getPrefix().withWhitespace(h2.getPrefix().getWhitespace() + prefix.getWhitespace()));
+    } else {
+      h2 = h2.withPrefix(h2.getPrefix().withComments(ListUtils.mapLast(h2.getPrefix().getComments(), c -> c
+        .withSuffix(c.getSuffix() + prefix.getWhitespace()))));
     }
+
+    if (!prefix.getComments().isEmpty()) {
+      h2 = h2.withPrefix(h2.getPrefix().withComments(ListUtils.concatAll(h2.getPrefix().getComments(), prefix.getComments())));
+    }
+
+    //noinspection unchecked
+    return (H) h2;
+  }
 }

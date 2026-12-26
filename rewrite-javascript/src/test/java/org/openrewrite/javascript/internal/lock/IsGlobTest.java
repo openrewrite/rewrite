@@ -35,50 +35,50 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class IsGlobTest {
 
-    static Stream<Arguments> calls() {
-        List<Arguments> out = new ArrayList<>();
-        for (IsGlob.Release release : IsGlob.Release.values()) {
-            for (Call call : UpstreamCalls.read(resource(release))) {
-                if (notPorted(call) == null) {
-                    out.add(Arguments.of(release, call));
-                }
-            }
+  static Stream<Arguments> calls() {
+    List<Arguments> out = new ArrayList<>();
+    for (IsGlob.Release release : IsGlob.Release.values()) {
+      for (Call call : UpstreamCalls.read(resource(release))) {
+        if (notPorted(call) == null) {
+          out.add(Arguments.of(release, call));
         }
-        return out.stream();
+      }
     }
+    return out.stream();
+  }
 
-    private static String resource(IsGlob.Release release) {
-        return "is-glob-" + release.name().substring(1).replace('_', '.') + ".jsonl";
+  private static String resource(IsGlob.Release release) {
+    return "is-glob-" + release.name().substring(1).replace('_', '.') + ".jsonl";
+  }
+
+  static @Nullable String notPorted(Call call) {
+    if (!(call.arg(0) instanceof String)) {
+      return "a value that is not a string: every caller passes one";
     }
+    return call.has(1) ? "options.strict false: glob-parent 5.1.2 asks the strict check" : null;
+  }
 
-    static @Nullable String notPorted(Call call) {
-        if (!(call.arg(0) instanceof String)) {
-            return "a value that is not a string: every caller passes one";
+  @ParameterizedTest(name = "{0} {1}")
+  @MethodSource("calls")
+  void answersAsTheReleaseDoes(IsGlob.Release release, Call call) {
+    assertThat(IsGlob.isGlob((String) call.arg(0), release)).isEqualTo(call.getOut());
+  }
+
+  @Test
+  void namesEveryUpstreamCallItDoesNotReplay() {
+    Map<String, Integer> notPorted = new LinkedHashMap<>();
+    for (IsGlob.Release release : IsGlob.Release.values()) {
+      for (Call call : UpstreamCalls.read(resource(release))) {
+        String reason = notPorted(call);
+        if (reason != null) {
+          notPorted.merge(release + " " + reason, 1, Integer::sum);
         }
-        return call.has(1) ? "options.strict false: glob-parent 5.1.2 asks the strict check" : null;
+      }
     }
-
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("calls")
-    void answersAsTheReleaseDoes(IsGlob.Release release, Call call) {
-        assertThat(IsGlob.isGlob((String) call.arg(0), release)).isEqualTo(call.getOut());
-    }
-
-    @Test
-    void namesEveryUpstreamCallItDoesNotReplay() {
-        Map<String, Integer> notPorted = new LinkedHashMap<>();
-        for (IsGlob.Release release : IsGlob.Release.values()) {
-            for (Call call : UpstreamCalls.read(resource(release))) {
-                String reason = notPorted(call);
-                if (reason != null) {
-                    notPorted.merge(release + " " + reason, 1, Integer::sum);
-                }
-            }
-        }
-        Map<String, Integer> expected = new LinkedHashMap<>();
-        expected.put("V2_0_1 a value that is not a string: every caller passes one", 4);
-        expected.put("V4_0_3 a value that is not a string: every caller passes one", 4);
-        expected.put("V4_0_3 options.strict false: glob-parent 5.1.2 asks the strict check", 22);
-        assertThat(notPorted).isEqualTo(expected);
-    }
+    Map<String, Integer> expected = new LinkedHashMap<>();
+    expected.put("V2_0_1 a value that is not a string: every caller passes one", 4);
+    expected.put("V4_0_3 a value that is not a string: every caller passes one", 4);
+    expected.put("V4_0_3 options.strict false: glob-parent 5.1.2 asks the strict check", 22);
+    assertThat(notPorted).isEqualTo(expected);
+  }
 }

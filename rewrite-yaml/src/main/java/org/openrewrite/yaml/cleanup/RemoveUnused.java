@@ -22,14 +22,14 @@ import org.openrewrite.TreeVisitor;
 
 public class RemoveUnused extends Recipe {
 
-    @Getter
-    final String displayName = "Remove unused YAML";
+  @Getter
+  final String displayName = "Remove unused YAML";
 
-    @Getter
-    final String description = "Remove YAML mappings and sequence keys that have no value.";
+  @Getter
+  final String description = "Remove YAML mappings and sequence keys that have no value.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new RemoveUnusedVisitor<>(null);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new RemoveUnusedVisitor<>(null);
+  }
 }

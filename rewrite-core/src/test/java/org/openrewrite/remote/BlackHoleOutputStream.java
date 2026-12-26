@@ -18,8 +18,8 @@ package org.openrewrite.remote;
 import java.io.OutputStream;
 
 public class BlackHoleOutputStream extends OutputStream {
-    @Override
-    public void write(int b) {
-        // Do nothing. This is used for testing length of input stream. See RemoteArchiveTest and RemoteFileTest
-    }
+  @Override
+  public void write(int b) {
+    // Do nothing. This is used for testing length of input stream. See RemoteArchiveTest and RemoteFileTest
+  }
 }

@@ -24,58 +24,58 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ReplaceConstantTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ReplaceConstant("java.nio.charset.StandardCharsets", "UTF_8", "\"UTF-8\""));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ReplaceConstant("java.nio.charset.StandardCharsets", "UTF_8", "\"UTF-8\""));
+  }
 
-    @Test
-    void replaceConstantInTrailingLambda() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.nio.charset.StandardCharsets.UTF_8
+  @Test
+  void replaceConstantInTrailingLambda() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.nio.charset.StandardCharsets.UTF_8
 
-              class Test {
-                  fun supply(name: String, supplier: () -> Any) {}
-                  fun test() {
-                      supply("charset") { UTF_8 }
-                  }
+          class Test {
+              fun supply(name: String, supplier: () -> Any) {}
+              fun test() {
+                  supply("charset") { UTF_8 }
               }
-              """,
-            """
-              class Test {
-                  fun supply(name: String, supplier: () -> Any) {}
-                  fun test() {
-                      supply("charset") { "UTF-8" }
-                  }
+          }
+          """,
+        """
+          class Test {
+              fun supply(name: String, supplier: () -> Any) {}
+              fun test() {
+                  supply("charset") { "UTF-8" }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void replaceConstantInMethodBody() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.nio.charset.StandardCharsets.UTF_8
+  @Test
+  void replaceConstantInMethodBody() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.nio.charset.StandardCharsets.UTF_8
 
-              class Test {
-                  fun test(): Any {
-                      return UTF_8
-                  }
+          class Test {
+              fun test(): Any {
+                  return UTF_8
               }
-              """,
-            """
-              class Test {
-                  fun test(): Any {
-                      return "UTF-8"
-                  }
+          }
+          """,
+        """
+          class Test {
+              fun test(): Any {
+                  return "UTF-8"
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

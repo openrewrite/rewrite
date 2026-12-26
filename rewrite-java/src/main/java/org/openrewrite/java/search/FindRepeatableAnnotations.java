@@ -29,48 +29,48 @@ import static java.util.Objects.requireNonNull;
 
 public class FindRepeatableAnnotations extends Recipe {
 
-    @Getter
-    final String displayName = "Find uses of `@Repeatable` annotations";
+  @Getter
+  final String displayName = "Find uses of `@Repeatable` annotations";
 
-    @Getter
-    final String description = "Java 8 introduced the concept of `@Repeatable` annotations.";
+  @Getter
+  final String description = "Java 8 introduced the concept of `@Repeatable` annotations.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new JavaVisitor<ExecutionContext>() {
-            @Override
-            public J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof JavaSourceFile) {
-                    JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                    for (JavaType javaType : cu.getTypesInUse().getTypesInUse()) {
-                        if (isRepeatable(javaType)) {
-                            return SearchResult.found(cu);
-                        }
-                    }
-                    return cu;
-                }
-                return (J) tree;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new JavaVisitor<ExecutionContext>() {
+      @Override
+      public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof JavaSourceFile) {
+          JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+          for (JavaType javaType : cu.getTypesInUse().getTypesInUse()) {
+            if (isRepeatable(javaType)) {
+              return SearchResult.found(cu);
             }
-        }, new JavaVisitor<ExecutionContext>() {
-            @Override
-            public J visitAnnotation(J.Annotation annotation, ExecutionContext ctx) {
-                if (isRepeatable(annotation.getType())) {
-                    return SearchResult.found(annotation);
-                }
-                return super.visitAnnotation(annotation, ctx);
-            }
-        });
-    }
-
-    public static boolean isRepeatable(@Nullable JavaType javaType) {
-        JavaType.FullyQualified type = TypeUtils.asFullyQualified(javaType);
-        if (type != null && TypeUtils.isAssignableTo("java.lang.annotation.Annotation", type)) {
-            for (JavaType.FullyQualified ann : type.getAnnotations()) {
-                if (TypeUtils.isOfClassType(ann, "java.lang.annotation.Repeatable")) {
-                    return true;
-                }
-            }
+          }
+          return cu;
         }
-        return false;
+        return (J) tree;
+      }
+    }, new JavaVisitor<ExecutionContext>() {
+      @Override
+      public J visitAnnotation(J.Annotation annotation, ExecutionContext ctx) {
+        if (isRepeatable(annotation.getType())) {
+          return SearchResult.found(annotation);
+        }
+        return super.visitAnnotation(annotation, ctx);
+      }
+    });
+  }
+
+  public static boolean isRepeatable(@Nullable JavaType javaType) {
+    JavaType.FullyQualified type = TypeUtils.asFullyQualified(javaType);
+    if (type != null && TypeUtils.isAssignableTo("java.lang.annotation.Annotation", type)) {
+      for (JavaType.FullyQualified ann : type.getAnnotations()) {
+        if (TypeUtils.isOfClassType(ann, "java.lang.annotation.Repeatable")) {
+          return true;
+        }
+      }
     }
+    return false;
+  }
 }

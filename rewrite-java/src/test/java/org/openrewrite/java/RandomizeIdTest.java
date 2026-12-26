@@ -31,46 +31,46 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RandomizeIdTest {
 
-    @Test
-    void assignNewIdsWithoutChangingPrintedSource() {
-        // given
-        String source = """
-          class Test {
-              int a = 1;
-          }
-          """;
-        J.CompilationUnit before = JavaParser.fromJavaVersion().build()
-          .parse(source)
-          .map(J.CompilationUnit.class::cast)
-          .findFirst()
-          .orElseThrow();
-        Set<UUID> beforeIds = ids(before);
+  @Test
+  void assignNewIdsWithoutChangingPrintedSource() {
+    // given
+    String source = """
+      class Test {
+          int a = 1;
+      }
+      """;
+    J.CompilationUnit before = JavaParser.fromJavaVersion().build()
+      .parse(source)
+      .map(J.CompilationUnit.class::cast)
+      .findFirst()
+      .orElseThrow();
+    Set<UUID> beforeIds = ids(before);
 
-        // when
-        List<Result> results = new RandomizeId()
-          .run(new InMemoryLargeSourceSet(List.of(before)), new InMemoryExecutionContext(t -> {
-              throw new AssertionError(t);
-          }))
-          .getChangeset()
-          .getAllResults();
+    // when
+    List<Result> results = new RandomizeId()
+      .run(new InMemoryLargeSourceSet(List.of(before)), new InMemoryExecutionContext(t -> {
+        throw new AssertionError(t);
+      }))
+      .getChangeset()
+      .getAllResults();
 
-        // then
-        assertThat(results).hasSize(1);
-        SourceFile after = results.getFirst().getAfter();
-        assertThat(after).isNotNull();
-        assertThat(after.printAll()).isEqualTo(source);
-        assertThat(ids(after)).hasSameSizeAs(beforeIds).doesNotContainAnyElementsOf(beforeIds);
-    }
+    // then
+    assertThat(results).hasSize(1);
+    SourceFile after = results.getFirst().getAfter();
+    assertThat(after).isNotNull();
+    assertThat(after.printAll()).isEqualTo(source);
+    assertThat(ids(after)).hasSameSizeAs(beforeIds).doesNotContainAnyElementsOf(beforeIds);
+  }
 
-    private static Set<UUID> ids(SourceFile sourceFile) {
-        Set<UUID> ids = ConcurrentHashMap.newKeySet();
-        new JavaIsoVisitor<Set<UUID>>() {
-            @Override
-            public J preVisit(J tree, Set<UUID> acc) {
-                acc.add(tree.getId());
-                return tree;
-            }
-        }.visit(sourceFile, ids);
-        return ids;
-    }
+  private static Set<UUID> ids(SourceFile sourceFile) {
+    Set<UUID> ids = ConcurrentHashMap.newKeySet();
+    new JavaIsoVisitor<Set<UUID>>() {
+      @Override
+      public J preVisit(J tree, Set<UUID> acc) {
+        acc.add(tree.getId());
+        return tree;
+      }
+    }.visit(sourceFile, ids);
+    return ids;
+  }
 }

@@ -30,19 +30,19 @@ import java.util.UUID;
  * leading prefix.
  */
 public class CommaContinuation implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public CommaContinuation(UUID id) {
-        this.id = id;
-    }
+  public CommaContinuation(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public CommaContinuation withId(UUID id) {
-        return new CommaContinuation(id);
-    }
+  @Override
+  public CommaContinuation withId(UUID id) {
+    return new CommaContinuation(id);
+  }
 }

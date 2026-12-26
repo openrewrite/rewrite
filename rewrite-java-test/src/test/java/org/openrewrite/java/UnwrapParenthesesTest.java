@@ -29,310 +29,310 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings({"StatementWithEmptyBody", "ConstantConditions", "ClassInitializerMayBeStatic"})
 class UnwrapParenthesesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-            @Override
-            public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens, ExecutionContext ctx) {
-                doAfterVisit(new UnwrapParentheses<>(parens));
-                return super.visitParentheses(parens, ctx);
-            }
-        }));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+      @Override
+      public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens, ExecutionContext ctx) {
+        doAfterVisit(new UnwrapParentheses<>(parens));
+        return super.visitParentheses(parens, ctx);
+      }
+    }));
+  }
 
-    @DocumentExample
-    @Test
-    void unwrapAssignment() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                  boolean a;
-                  {
-                      a = (true);
-                  }
+  @DocumentExample
+  @Test
+  void unwrapAssignment() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+              boolean a;
+              {
+                  a = (true);
               }
-              """,
-            """
-              public class A {
-                  boolean a;
-                  {
-                      a = true;
-                  }
+          }
+          """,
+        """
+          public class A {
+              boolean a;
+              {
+                  a = true;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unwrapIfCondition() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                  {
-                      if((true)) {}
-                  }
+  @Test
+  void unwrapIfCondition() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+              {
+                  if((true)) {}
               }
-              """,
-            """
-              public class A {
-                  {
-                      if(true) {}
-                  }
+          }
+          """,
+        """
+          public class A {
+              {
+                  if(true) {}
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepParenthesesBetweenMatchingUnarySigns() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int positive(int n) {
-                      return +(+n);
-                  }
+  @Test
+  void keepParenthesesBetweenMatchingUnarySigns() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int positive(int n) {
+                  return +(+n);
+              }
 
-                  int negative(int n) {
-                      return -(-n);
-                  }
+              int negative(int n) {
+                  return -(-n);
+              }
 
-                  int increment(int n) {
-                      return +(++n);
-                  }
+              int increment(int n) {
+                  return +(++n);
+              }
 
-                  int decrement(int n) {
-                      return -(--n);
-                  }
+              int decrement(int n) {
+                  return -(--n);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepParenthesesAroundNegativeLiteral() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int negate() {
-                      return -(-1);
-                  }
+  @Test
+  void keepParenthesesAroundNegativeLiteral() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int negate() {
+                  return -(-1);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unwrapDifferentUnarySigns() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int negate(int n) {
-                      return -(+n);
-                  }
+  @Test
+  void unwrapDifferentUnarySigns() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int negate(int n) {
+                  return -(+n);
               }
-              """,
-            """
-              class Test {
-                  int negate(int n) {
-                      return -+n;
-                  }
+          }
+          """,
+        """
+          class Test {
+              int negate(int n) {
+                  return -+n;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unwrapOnUnaryWithWrappedPreIncrement() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                  static int count = 0;
-                  static {
-                    ++(count);
-                  }
+  @Test
+  void unwrapOnUnaryWithWrappedPreIncrement() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+              static int count = 0;
+              static {
+                ++(count);
               }
-              """,
-            """
-              public class A {
-                  static int count = 0;
-                  static {
-                    ++count;
-                  }
+          }
+          """,
+        """
+          public class A {
+              static int count = 0;
+              static {
+                ++count;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unwrapOnUnaryWithWrappedPostIncrement() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                  static int count = 0;
-                  static {
-                    (count)++;
-                  }
+  @Test
+  void unwrapOnUnaryWithWrappedPostIncrement() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+              static int count = 0;
+              static {
+                (count)++;
               }
-              """,
-            """
-              public class A {
-                  static int count = 0;
-                  static {
-                    count++;
-                  }
+          }
+          """,
+        """
+          public class A {
+              static int count = 0;
+              static {
+                count++;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unwrapOnUnaryWithWrappedPreDecrement() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                  static int count = 0;
-                  static {
-                    --(count);
-                  }
+  @Test
+  void unwrapOnUnaryWithWrappedPreDecrement() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+              static int count = 0;
+              static {
+                --(count);
               }
-              """,
-            """
-              public class A {
-                  static int count = 0;
-                  static {
-                    --count;
-                  }
+          }
+          """,
+        """
+          public class A {
+              static int count = 0;
+              static {
+                --count;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unwrapOnUnaryWithWrappedPostDecrement() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                  static int count = 0;
-                  static {
-                    (count)--;
-                  }
+  @Test
+  void unwrapOnUnaryWithWrappedPostDecrement() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+              static int count = 0;
+              static {
+                (count)--;
               }
-              """,
-            """
-              public class A {
-                  static int count = 0;
-                  static {
-                    count--;
-                  }
+          }
+          """,
+        """
+          public class A {
+              static int count = 0;
+              static {
+                count--;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepParenthesesOnUnaryWithWrappedBinary() {
-        rewriteRun(
-          java(
-            """
-              import java.util.HashSet;
-              public class A {
-                  static HashSet<String> set = new HashSet<>();
-                  static boolean notEmpty = !(set == null || set.isEmpty());
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void keepParenthesesOnUnaryWithWrappedBinary() {
+    rewriteRun(
+      java(
+        """
+          import java.util.HashSet;
+          public class A {
+              static HashSet<String> set = new HashSet<>();
+              static boolean notEmpty = !(set == null || set.isEmpty());
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unwrapOnUnaryWithWrappedMethodCall() {
-        rewriteRun(
-          java(
-            """
-              import java.util.HashSet;
+  @Test
+  void unwrapOnUnaryWithWrappedMethodCall() {
+    rewriteRun(
+      java(
+        """
+          import java.util.HashSet;
 
-              public class A {
-                  static boolean notEmpty = !(new HashSet<>().isEmpty());
-              }
-              """,
-            """
-              import java.util.HashSet;
+          public class A {
+              static boolean notEmpty = !(new HashSet<>().isEmpty());
+          }
+          """,
+        """
+          import java.util.HashSet;
 
-              public class A {
-                  static boolean notEmpty = !new HashSet<>().isEmpty();
-              }
-              """
-          )
-        );
-    }
+          public class A {
+              static boolean notEmpty = !new HashSet<>().isEmpty();
+          }
+          """
+      )
+    );
+  }
 
-    @ExpectedToFail("Parentheses are removed as intended but overall formatting looks weird.")
-    @Test
-    void unwrapOnUnaryWithWrappedSwitch() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                  static int count = 100;
-                  static boolean uncategorized = !(
-                      switch (count) {
-                        case 10:
-                        case 20:
-                            return true;
-                        default:
-                            return false;
-                      }
-                  );
-              }
-              """,
-            """
-              public class A {
-                  static int count = 100;
-                  static boolean uncategorized = !switch (count) {
+  @ExpectedToFail("Parentheses are removed as intended but overall formatting looks weird.")
+  @Test
+  void unwrapOnUnaryWithWrappedSwitch() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+              static int count = 100;
+              static boolean uncategorized = !(
+                  switch (count) {
                     case 10:
                     case 20:
                         return true;
                     default:
                         return false;
-                  };
-              }
-              """
-          )
-        );
-    }
+                  }
+              );
+          }
+          """,
+        """
+          public class A {
+              static int count = 100;
+              static boolean uncategorized = !switch (count) {
+                case 10:
+                case 20:
+                    return true;
+                default:
+                    return false;
+              };
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void parensAroundSwitchAreNecessary() {
-        rewriteRun(
-          // language=java
-          java(
-            """
-            public class Foo {
-                public int foo(int i) {
-                    return (switch(i) {
-                        default -> "foo";
-                    }).length();
-               }
-            }
-            """
-          ));
-    }
+  @Test
+  void parensAroundSwitchAreNecessary() {
+    rewriteRun(
+      // language=java
+      java(
+        """
+          public class Foo {
+              public int foo(int i) {
+                  return (switch(i) {
+                      default -> "foo";
+                  }).length();
+             }
+          }
+          """
+      ));
+  }
 }

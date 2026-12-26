@@ -25,134 +25,134 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"ClassInitializerMayBeStatic", "ResultOfMethodCallIgnored"})
 class UsesAllMethodsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void usesBothMethods() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
-            new MethodMatcher("java.util.Collections emptyList()"),
-            new MethodMatcher("java.util.Collections emptySet()")
-          ))),
-          java(
-            """
-              import java.util.Collections;
-              class Test {
-                  {
-                      Collections.emptyList();
-                      Collections.emptySet();
-                  }
+  @DocumentExample
+  @Test
+  void usesBothMethods() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
+        new MethodMatcher("java.util.Collections emptyList()"),
+        new MethodMatcher("java.util.Collections emptySet()")
+      ))),
+      java(
+        """
+          import java.util.Collections;
+          class Test {
+              {
+                  Collections.emptyList();
+                  Collections.emptySet();
               }
-              """,
-            """
-              /*~~>*/import java.util.Collections;
-              class Test {
-                  {
-                      Collections.emptyList();
-                      Collections.emptySet();
-                  }
+          }
+          """,
+        """
+          /*~~>*/import java.util.Collections;
+          class Test {
+              {
+                  Collections.emptyList();
+                  Collections.emptySet();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void usesNeitherMethods() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
-            new MethodMatcher("java.util.Collections emptyList()"),
-            new MethodMatcher("java.util.Collections emptySet()")
-          ))),
-          java(
-            """
-              import java.util.Collections;
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void usesNeitherMethods() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
+        new MethodMatcher("java.util.Collections emptyList()"),
+        new MethodMatcher("java.util.Collections emptySet()")
+      ))),
+      java(
+        """
+          import java.util.Collections;
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void usesOneMethod() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
-            new MethodMatcher("java.util.Collections emptyList()"),
-            new MethodMatcher("java.util.Collections emptySet()")
-          ))),
-          java(
-            """
-              import java.util.Collections;
-              class Test {
-                  {
-                      Collections.emptyList();
-                  }
+  @Test
+  void usesOneMethod() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
+        new MethodMatcher("java.util.Collections emptyList()"),
+        new MethodMatcher("java.util.Collections emptySet()")
+      ))),
+      java(
+        """
+          import java.util.Collections;
+          class Test {
+              {
+                  Collections.emptyList();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void usesBothExitEarlyMethods() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
-            new MethodMatcher("java.util.Collections emptyList()"),
-            new MethodMatcher("java.util.Collections emptySet()")
-          ))),
-          java(
-            """
-              import java.util.Collections;
-              class Test {
-                  {
-                      Collections.emptyList();
-                      Collections.emptySet();
-                      System.out.println("Hello");
-                  }
+  @Test
+  void usesBothExitEarlyMethods() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
+        new MethodMatcher("java.util.Collections emptyList()"),
+        new MethodMatcher("java.util.Collections emptySet()")
+      ))),
+      java(
+        """
+          import java.util.Collections;
+          class Test {
+              {
+                  Collections.emptyList();
+                  Collections.emptySet();
+                  System.out.println("Hello");
               }
-              """,
-            """
-              /*~~>*/import java.util.Collections;
-              class Test {
-                  {
-                      Collections.emptyList();
-                      Collections.emptySet();
-                      System.out.println("Hello");
-                  }
+          }
+          """,
+        """
+          /*~~>*/import java.util.Collections;
+          class Test {
+              {
+                  Collections.emptyList();
+                  Collections.emptySet();
+                  System.out.println("Hello");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void matchesMultipleMethods() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
-            new MethodMatcher("java.util.Collections emptyList()"),
-            new MethodMatcher("java.util.Collections *()"),
-            new MethodMatcher("java.util.Collections emptySet()")
-          ))),
-          java(
-            """
-              import java.util.Collections;
-              class Test {
-                  {
-                      Collections.emptyList();
-                      Collections.emptySet();
-                  }
+  @Test
+  void matchesMultipleMethods() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new UsesAllMethods<>(
+        new MethodMatcher("java.util.Collections emptyList()"),
+        new MethodMatcher("java.util.Collections *()"),
+        new MethodMatcher("java.util.Collections emptySet()")
+      ))),
+      java(
+        """
+          import java.util.Collections;
+          class Test {
+              {
+                  Collections.emptyList();
+                  Collections.emptySet();
               }
-              """,
-            """
-              /*~~>*/import java.util.Collections;
-              class Test {
-                  {
-                      Collections.emptyList();
-                      Collections.emptySet();
-                  }
+          }
+          """,
+        """
+          /*~~>*/import java.util.Collections;
+          class Test {
+              {
+                  Collections.emptyList();
+                  Collections.emptySet();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

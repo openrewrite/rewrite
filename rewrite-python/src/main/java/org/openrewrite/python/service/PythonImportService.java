@@ -26,37 +26,37 @@ import org.openrewrite.java.service.ImportService;
  */
 public class PythonImportService extends ImportService {
 
-    @Override
-    public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName,
-                                               String typeName,
-                                               @Nullable String member,
-                                               @Nullable String alias,
-                                               boolean onlyIfReferenced) {
-        // A `member` is Java's static import, whose Python equivalent imports the member from
-        // the type's own module: `from <package>.<type> import <member>`.
-        String fqType = member == null ? packageName : packageName == null ? typeName : packageName + "." + typeName;
-        String boundName = member == null ? typeName : member;
-        // A name with no dot becomes a plain `import <name>` with a null name.
-        String module = fqType == null || fqType.isEmpty() ? boundName : fqType;
-        String name = fqType == null || fqType.isEmpty() ? null : boundName;
-        return new PythonAddImportVisitor<>(module, name, alias, onlyIfReferenced);
-    }
+  @Override
+  public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName,
+    String typeName,
+    @Nullable String member,
+    @Nullable String alias,
+    boolean onlyIfReferenced) {
+    // A `member` is Java's static import, whose Python equivalent imports the member from
+    // the type's own module: `from <package>.<type> import <member>`.
+    String fqType = member == null ? packageName : packageName == null ? typeName : packageName + "." + typeName;
+    String boundName = member == null ? typeName : member;
+    // A name with no dot becomes a plain `import <name>` with a null name.
+    String module = fqType == null || fqType.isEmpty() ? boundName : fqType;
+    String name = fqType == null || fqType.isEmpty() ? null : boundName;
+    return new PythonAddImportVisitor<>(module, name, alias, onlyIfReferenced);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> removeImportVisitor(String fullyQualifiedName) {
-        int lastDot = fullyQualifiedName.lastIndexOf('.');
-        String packageName = lastDot == -1 ? null : fullyQualifiedName.substring(0, lastDot);
-        String typeName = lastDot == -1 ? fullyQualifiedName : fullyQualifiedName.substring(lastDot + 1);
-        String module = packageName == null || packageName.isEmpty() ? typeName : packageName;
-        String name = packageName == null || packageName.isEmpty() ? null : typeName;
-        return new PythonRemoveImportVisitor<>(module, name);
-    }
+  @Override
+  public <P> JavaVisitor<P> removeImportVisitor(String fullyQualifiedName) {
+    int lastDot = fullyQualifiedName.lastIndexOf('.');
+    String packageName = lastDot == -1 ? null : fullyQualifiedName.substring(0, lastDot);
+    String typeName = lastDot == -1 ? fullyQualifiedName : fullyQualifiedName.substring(lastDot + 1);
+    String module = packageName == null || packageName.isEmpty() ? typeName : packageName;
+    String name = packageName == null || packageName.isEmpty() ? null : typeName;
+    return new PythonRemoveImportVisitor<>(module, name);
+  }
 
-    /**
-     * Python imports are {@code Py.MultiImport} statements, so {@code getImports()} is always empty.
-     */
-    @Override
-    public boolean usesStatementBasedImports() {
-        return true;
-    }
+  /**
+   * Python imports are {@code Py.MultiImport} statements, so {@code getImports()} is always empty.
+   */
+  @Override
+  public boolean usesStatementBasedImports() {
+    return true;
+  }
 }

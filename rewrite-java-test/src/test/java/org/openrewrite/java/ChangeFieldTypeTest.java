@@ -25,29 +25,29 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class ChangeFieldTypeTest implements RewriteTest {
 
-    @DocumentExample
-    @SuppressWarnings("rawtypes")
-    @Test
-    void changeFieldTypeDeclarative() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ChangeFieldType<>(
-            JavaType.ShallowClass.build("java.util.List"),
-            JavaType.ShallowClass.build("java.util.Collection")))),
-          java(
-            """
-              import java.util.List;
-              public class A {
-                 List collection;
-              }
-              """,
-            """
-              import java.util.Collection;
+  @DocumentExample
+  @SuppressWarnings("rawtypes")
+  @Test
+  void changeFieldTypeDeclarative() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ChangeFieldType<>(
+        JavaType.ShallowClass.build("java.util.List"),
+        JavaType.ShallowClass.build("java.util.Collection")))),
+      java(
+        """
+          import java.util.List;
+          public class A {
+             List collection;
+          }
+          """,
+        """
+          import java.util.Collection;
 
-              public class A {
-                 Collection collection;
-              }
-              """
-          )
-        );
-    }
+          public class A {
+             Collection collection;
+          }
+          """
+      )
+    );
+  }
 }

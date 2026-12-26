@@ -26,59 +26,59 @@ import java.util.Collections;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class FormatFirstClassPrefixTest {
-    @Test
-    void classWithNoTopLevelClasses() {
-        J.CompilationUnit cu = parse("interface Augmentation {}");
-        J.ClassDeclaration declaration = cu.getClasses().get(0);
+  @Test
+  void classWithNoTopLevelClasses() {
+    J.CompilationUnit cu = parse("interface Augmentation {}");
+    J.ClassDeclaration declaration = cu.getClasses().get(0);
 
-        // Module augmentation can contain an interface without any top-level classes.
-        assertThat(new FormatFirstClassPrefix<>().visit(declaration, null,
-          new Cursor(null, cu.withClasses(Collections.emptyList()))))
-          .isSameAs(declaration);
-    }
+    // Module augmentation can contain an interface without any top-level classes.
+    assertThat(new FormatFirstClassPrefix<>().visit(declaration, null,
+      new Cursor(null, cu.withClasses(Collections.emptyList()))))
+      .isSameAs(declaration);
+  }
 
-    @Test
-    void firstTopLevelClassIsFormatted() {
-        J.CompilationUnit cu = parse("public   class A {}");
-        J.ClassDeclaration declaration = cu.getClasses().get(0);
+  @Test
+  void firstTopLevelClassIsFormatted() {
+    J.CompilationUnit cu = parse("public   class A {}");
+    J.ClassDeclaration declaration = cu.getClasses().get(0);
 
-        J result = new FormatFirstClassPrefix<>().visit(declaration, null, new Cursor(null, cu));
+    J result = new FormatFirstClassPrefix<>().visit(declaration, null, new Cursor(null, cu));
 
-        assertThat(result).isNotNull();
-        assertThat(result.printTrimmed(new Cursor(null, cu))).isEqualTo("public class A {}");
-    }
+    assertThat(result).isNotNull();
+    assertThat(result.printTrimmed(new Cursor(null, cu))).isEqualTo("public class A {}");
+  }
 
-    @Test
-    void laterTopLevelClassIsUnchanged() {
-        J.CompilationUnit cu = parse("class A {} class B{}");
-        J.ClassDeclaration declaration = cu.getClasses().get(1);
+  @Test
+  void laterTopLevelClassIsUnchanged() {
+    J.CompilationUnit cu = parse("class A {} class B{}");
+    J.ClassDeclaration declaration = cu.getClasses().get(1);
 
-        assertThat(new FormatFirstClassPrefix<>().visit(declaration, null, new Cursor(null, cu)))
-          .isSameAs(declaration);
-    }
+    assertThat(new FormatFirstClassPrefix<>().visit(declaration, null, new Cursor(null, cu)))
+      .isSameAs(declaration);
+  }
 
-    @Test
-    void differentInstanceWithSameIdIsUnchanged() {
-        J.CompilationUnit cu = parse("class A {}");
-        J.ClassDeclaration declaration = cu.getClasses().get(0).withPrefix(Space.format("\n\n"));
+  @Test
+  void differentInstanceWithSameIdIsUnchanged() {
+    J.CompilationUnit cu = parse("class A {}");
+    J.ClassDeclaration declaration = cu.getClasses().get(0).withPrefix(Space.format("\n\n"));
 
-        assertThat(new FormatFirstClassPrefix<>().visit(declaration, null, new Cursor(null, cu)))
-          .isSameAs(declaration);
-    }
+    assertThat(new FormatFirstClassPrefix<>().visit(declaration, null, new Cursor(null, cu)))
+      .isSameAs(declaration);
+  }
 
-    @Test
-    void nestedClassIsUnchanged() {
-        J.CompilationUnit cu = parse("class A { class Nested{} }");
-        J.ClassDeclaration outer = cu.getClasses().get(0);
-        J.ClassDeclaration nested = (J.ClassDeclaration) outer.getBody().getStatements().get(0);
+  @Test
+  void nestedClassIsUnchanged() {
+    J.CompilationUnit cu = parse("class A { class Nested{} }");
+    J.ClassDeclaration outer = cu.getClasses().get(0);
+    J.ClassDeclaration nested = (J.ClassDeclaration) outer.getBody().getStatements().get(0);
 
-        assertThat(new FormatFirstClassPrefix<>().visit(nested, null,
-          new Cursor(new Cursor(null, cu), outer)))
-          .isSameAs(nested);
-    }
+    assertThat(new FormatFirstClassPrefix<>().visit(nested, null,
+      new Cursor(new Cursor(null, cu), outer)))
+      .isSameAs(nested);
+  }
 
-    private static J.CompilationUnit parse(String source) {
-        return (J.CompilationUnit) JavaParser.fromJavaVersion().build().parse(source)
-          .findFirst().orElseThrow(IllegalStateException::new);
-    }
+  private static J.CompilationUnit parse(String source) {
+    return (J.CompilationUnit) JavaParser.fromJavaVersion().build().parse(source)
+      .findFirst().orElseThrow(IllegalStateException::new);
+  }
 }

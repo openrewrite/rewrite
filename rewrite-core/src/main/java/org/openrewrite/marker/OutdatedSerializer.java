@@ -25,10 +25,10 @@ import java.util.UUID;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @With
 public class OutdatedSerializer implements Marker {
-    @EqualsAndHashCode.Include
-    UUID id;
+  @EqualsAndHashCode.Include
+  UUID id;
 
-    String language;
-    String minimumVersion;
-    String actualVersion;
+  String language;
+  String minimumVersion;
+  String actualVersion;
 }

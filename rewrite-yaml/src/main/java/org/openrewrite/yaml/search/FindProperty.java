@@ -35,98 +35,98 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class FindProperty extends Recipe {
 
-    @Option(displayName = "Property key",
-            description = "The key to look for. Glob is supported.",
-            example = "management.metrics.binders.*.enabled")
-    String propertyKey;
+  @Option(displayName = "Property key",
+    description = "The key to look for. Glob is supported.",
+    example = "management.metrics.binders.*.enabled")
+  String propertyKey;
 
-    @Option(displayName = "Use relaxed binding",
-            description = "Whether to match the `propertyKey` using [relaxed binding](https://docs.spring.io/spring-boot/docs/2.5.6/reference/html/features.html#features.external-config.typesafe-configuration-properties.relaxed-binding) " +
-                    "rules. Defaults to `true`. If you want to use exact matching in your search, set this to `false`.",
-            required = false)
-    @Nullable
-    Boolean relaxedBinding;
+  @Option(displayName = "Use relaxed binding",
+    description = "Whether to match the `propertyKey` using [relaxed binding](https://docs.spring.io/spring-boot/docs/2.5.6/reference/html/features.html#features.external-config.typesafe-configuration-properties.relaxed-binding) " +
+      "rules. Defaults to `true`. If you want to use exact matching in your search, set this to `false`.",
+    required = false)
+  @Nullable
+  Boolean relaxedBinding;
 
-    @Option(displayName = "Property value",
-            example = "false",
-            description = "If provided, only properties specified in propertyKey having this value will be found. Works only for scalar values",
-            required = false)
-    @Nullable
-    String propertyValue;
+  @Option(displayName = "Property value",
+    example = "false",
+    description = "If provided, only properties specified in propertyKey having this value will be found. Works only for scalar values",
+    required = false)
+  @Nullable
+  String propertyValue;
 
-    String displayName = "Find YAML properties";
+  String displayName = "Find YAML properties";
 
-    String description = "Find YAML properties that match the specified `propertyKey`. Expects dot notation for nested YAML mappings, similar to how Spring Boot interprets `application.yml` files.";
+  String description = "Find YAML properties that match the specified `propertyKey`. Expects dot notation for nested YAML mappings, similar to how Spring Boot interprets `application.yml` files.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
-                NameCaseConvention.LOWER_CAMEL :
-                NameCaseConvention.EXACT).compile(propertyKey);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
+      NameCaseConvention.LOWER_CAMEL :
+      NameCaseConvention.EXACT).compile(propertyKey);
 
-        return new YamlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, ExecutionContext ctx) {
-                Yaml.Mapping.Entry e = super.visitMappingEntry(entry, ctx);
-                String prop = getProperty(getCursor());
-                if (keyMatcher.matchesGlob(prop)) {
-                    if (!Objects.isNull(propertyValue)) {
-                        if (entry.getValue() instanceof Yaml.Scalar) {
-                            Yaml.Scalar scalar = (Yaml.Scalar) entry.getValue();
-                            if (scalar.getValue().equals(propertyValue)) {
-                                e = e.withValue(SearchResult.found(e.getValue()));
-                            }
-                        }
-                    } else {
-                        e = e.withValue(SearchResult.found(e.getValue()));
-                    }
-                }
-                return e;
+    return new YamlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, ExecutionContext ctx) {
+        Yaml.Mapping.Entry e = super.visitMappingEntry(entry, ctx);
+        String prop = getProperty(getCursor());
+        if (keyMatcher.matchesGlob(prop)) {
+          if (!Objects.isNull(propertyValue)) {
+            if (entry.getValue() instanceof Yaml.Scalar) {
+              Yaml.Scalar scalar = (Yaml.Scalar) entry.getValue();
+              if (scalar.getValue().equals(propertyValue)) {
+                e = e.withValue(SearchResult.found(e.getValue()));
+              }
             }
-        };
-    }
-
-    public static Set<Yaml.Block> find(Yaml y, String propertyKey, @Nullable Boolean relaxedBinding) {
-        NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
-                NameCaseConvention.LOWER_CAMEL :
-                NameCaseConvention.EXACT).compile(propertyKey);
-
-        YamlVisitor<Set<Yaml.Block>> findVisitor = new YamlIsoVisitor<Set<Yaml.Block>>() {
-            @Override
-            public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, Set<Yaml.Block> values) {
-                Yaml.Mapping.Entry e = super.visitMappingEntry(entry, values);
-                String prop = getProperty(getCursor());
-                if (keyMatcher.matchesGlob(prop)) {
-                    values.add(entry.getValue());
-                }
-                return e;
-            }
-        };
-
-        return findVisitor.reduce(y, new HashSet<>());
-    }
-
-    public static boolean matches(Cursor cursor, String propertyKey, @Nullable Boolean relaxedBinding) {
-        String prop = getProperty(cursor);
-        return !Boolean.FALSE.equals(relaxedBinding) ?
-                NameCaseConvention.matchesGlobRelaxedBinding(prop, propertyKey) :
-                StringUtils.matchesGlob(prop, propertyKey);
-    }
-
-    private static String getProperty(Cursor cursor) {
-        StringBuilder asProperty = new StringBuilder();
-        Iterator<Object> path = cursor.getPath();
-        int i = 0;
-        while (path.hasNext()) {
-            Object next = path.next();
-            if (next instanceof Yaml.Mapping.Entry) {
-                Yaml.Mapping.Entry entry = (Yaml.Mapping.Entry) next;
-                if (i++ > 0) {
-                    asProperty.insert(0, '.');
-                }
-                asProperty.insert(0, entry.getKey().getValue());
-            }
+          } else {
+            e = e.withValue(SearchResult.found(e.getValue()));
+          }
         }
-        return asProperty.toString();
+        return e;
+      }
+    };
+  }
+
+  public static Set<Yaml.Block> find(Yaml y, String propertyKey, @Nullable Boolean relaxedBinding) {
+    NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
+      NameCaseConvention.LOWER_CAMEL :
+      NameCaseConvention.EXACT).compile(propertyKey);
+
+    YamlVisitor<Set<Yaml.Block>> findVisitor = new YamlIsoVisitor<Set<Yaml.Block>>() {
+      @Override
+      public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, Set<Yaml.Block> values) {
+        Yaml.Mapping.Entry e = super.visitMappingEntry(entry, values);
+        String prop = getProperty(getCursor());
+        if (keyMatcher.matchesGlob(prop)) {
+          values.add(entry.getValue());
+        }
+        return e;
+      }
+    };
+
+    return findVisitor.reduce(y, new HashSet<>());
+  }
+
+  public static boolean matches(Cursor cursor, String propertyKey, @Nullable Boolean relaxedBinding) {
+    String prop = getProperty(cursor);
+    return !Boolean.FALSE.equals(relaxedBinding) ?
+      NameCaseConvention.matchesGlobRelaxedBinding(prop, propertyKey) :
+      StringUtils.matchesGlob(prop, propertyKey);
+  }
+
+  private static String getProperty(Cursor cursor) {
+    StringBuilder asProperty = new StringBuilder();
+    Iterator<Object> path = cursor.getPath();
+    int i = 0;
+    while (path.hasNext()) {
+      Object next = path.next();
+      if (next instanceof Yaml.Mapping.Entry) {
+        Yaml.Mapping.Entry entry = (Yaml.Mapping.Entry) next;
+        if (i++ > 0) {
+          asProperty.insert(0, '.');
+        }
+        asProperty.insert(0, entry.getKey().getValue());
+      }
     }
+    return asProperty.toString();
+  }
 }

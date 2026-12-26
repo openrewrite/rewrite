@@ -23,42 +23,42 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SubclassCodecDispatchTest {
 
-    /**
-     * An example non-final SourceFile subtype whose
-     * runtime class name is not the canonical type registered with the codec.
-     */
-    static class LazyXmlDocument extends Xml.Document {
-        LazyXmlDocument() {
-            super(null, null, null, null, null, false, null, null, null, null, null);
-        }
+  /**
+   * An example non-final SourceFile subtype whose
+   * runtime class name is not the canonical type registered with the codec.
+   */
+  static class LazyXmlDocument extends Xml.Document {
+    LazyXmlDocument() {
+      super(null, null, null, null, null, false, null, null, null, null, null);
     }
+  }
 
-    @Test
-    void codecResolvesForSubclassByRuntimeClassName() {
-        Xml.Document proxy = new LazyXmlDocument();
-        // Sanity: codec resolves under the canonical type name (passes today).
-        assertThat(DynamicDispatchRpcCodec.getCodec(proxy, Xml.Document.class.getName()))
-                .as("codec under canonical type name").isNotNull();
-        // Bug: RewriteRpc derives the codec key from getClass().getName(); for a
-        // proxy/subclass that key is not in the codec map -> null codec (FAILS today).
-        assertThat(DynamicDispatchRpcCodec.getCodec(proxy, proxy.getClass().getName()))
-                .as("codec under subclass (proxy) runtime class name").isNotNull();
-    }
+  @Test
+  void codecResolvesForSubclassByRuntimeClassName() {
+    Xml.Document proxy = new LazyXmlDocument();
+    // Sanity: codec resolves under the canonical type name (passes today).
+    assertThat(DynamicDispatchRpcCodec.getCodec(proxy, Xml.Document.class.getName()))
+      .as("codec under canonical type name").isNotNull();
+    // Bug: RewriteRpc derives the codec key from getClass().getName(); for a
+    // proxy/subclass that key is not in the codec map -> null codec (FAILS today).
+    assertThat(DynamicDispatchRpcCodec.getCodec(proxy, proxy.getClass().getName()))
+      .as("codec under subclass (proxy) runtime class name").isNotNull();
+  }
 
-    @Test
-    void canonicalSourceFileTypeWalksToRegisteredSupertype() {
-        // The wire string the rest of the pipeline (including the Python receiver) keys on
-        // must be the canonical, codec-registered type name, not the proxy subclass name.
-        assertThat(DynamicDispatchRpcCodec.canonicalSourceFileType(LazyXmlDocument.class))
-                .as("proxy subclass resolves to canonical registered type")
-                .isEqualTo(Xml.Document.class.getName());
-    }
+  @Test
+  void canonicalSourceFileTypeWalksToRegisteredSupertype() {
+    // The wire string the rest of the pipeline (including the Python receiver) keys on
+    // must be the canonical, codec-registered type name, not the proxy subclass name.
+    assertThat(DynamicDispatchRpcCodec.canonicalSourceFileType(LazyXmlDocument.class))
+      .as("proxy subclass resolves to canonical registered type")
+      .isEqualTo(Xml.Document.class.getName());
+  }
 
-    @Test
-    void canonicalSourceFileTypeUnchangedForRegisteredType() {
-        // A normal LST whose runtime class IS the registered type must be unaffected.
-        assertThat(DynamicDispatchRpcCodec.canonicalSourceFileType(Xml.Document.class))
-                .as("registered type resolves to itself")
-                .isEqualTo(Xml.Document.class.getName());
-    }
+  @Test
+  void canonicalSourceFileTypeUnchangedForRegisteredType() {
+    // A normal LST whose runtime class IS the registered type must be unaffected.
+    assertThat(DynamicDispatchRpcCodec.canonicalSourceFileType(Xml.Document.class))
+      .as("registered type resolves to itself")
+      .isEqualTo(Xml.Document.class.getName());
+  }
 }

@@ -25,166 +25,166 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class AutoFormatVisitorTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AutoFormat());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AutoFormat());
+  }
 
-    @Test
-    void tupleDeclaration() {
-        rewriteRun(
-          groovy(
-            """
-              def parts = "org:lib:1.0".split(":")
-              def (group, artifact, version) = parts
-              """
-          )
-        );
-    }
+  @Test
+  void tupleDeclaration() {
+    rewriteRun(
+      groovy(
+        """
+          def parts = "org:lib:1.0".split(":")
+          def (group, artifact, version) = parts
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4531")
-    @Test
-    void preserveSpaceBeforeAsKeywordInCast() {
-        rewriteRun(
-          groovy(
-            """
-              int something = sh(
-                      script: 'echo 1',
-                      returnStatus: true
-              ).trim() as Integer
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4531")
+  @Test
+  void preserveSpaceBeforeAsKeywordInCast() {
+    rewriteRun(
+      groovy(
+        """
+          int something = sh(
+                  script: 'echo 1',
+                  returnStatus: true
+          ).trim() as Integer
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4531")
-    @Test
-    void preserveSpaceBeforeAsKeywordInSimpleCast() {
-        rewriteRun(
-          groovy(
-            """
-              String foo = "hallo" as String
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4531")
+  @Test
+  void preserveSpaceBeforeAsKeywordInSimpleCast() {
+    rewriteRun(
+      groovy(
+        """
+          String foo = "hallo" as String
+          """
+      )
+    );
+  }
 
-    @DocumentExample
-    @Test
-    void keepMaximumBetweenHeaderAndPackage() {
-        rewriteRun(
-          groovy(
-            """
-              /*
-               * This is a sample file.
-               */
-
-
+  @DocumentExample
+  @Test
+  void keepMaximumBetweenHeaderAndPackage() {
+    rewriteRun(
+      groovy(
+        """
+          /*
+           * This is a sample file.
+           */
 
 
-              package com.intellij.samples
-
-              class Test {
-              }
-              """,
-            """
-              /*
-               * This is a sample file.
-               */
 
 
-              package com.intellij.samples
+          package com.intellij.samples
 
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          class Test {
+          }
+          """,
+        """
+          /*
+           * This is a sample file.
+           */
 
-    @Test
-    void parenthesizedClosureReturnValue() {
-        rewriteRun(
-          groovy(
-            """
-              if (convertTemplate == null)
-                  convertTemplate = inTypemap.find({ key, value -> (key instanceof Pattern && key.matcher(apiType).matches()) })?.value
-              """,
-            """
-              if (convertTemplate == null)
-                  convertTemplate = inTypemap.find { key, value -> (key instanceof Pattern && key.matcher(apiType).matches()) }?.value
-              """
-          )
-        );
-    }
 
-    @Test
-    void keepsSingleLineClosureOnOneLine() {
-        rewriteRun(
-          groovy(
-            """
-              develocity {
+          package com.intellij.samples
+
+          class Test {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void parenthesizedClosureReturnValue() {
+    rewriteRun(
+      groovy(
+        """
+          if (convertTemplate == null)
+              convertTemplate = inTypemap.find({ key, value -> (key instanceof Pattern && key.matcher(apiType).matches()) })?.value
+          """,
+        """
+          if (convertTemplate == null)
+              convertTemplate = inTypemap.find { key, value -> (key instanceof Pattern && key.matcher(apiType).matches()) }?.value
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepsSingleLineClosureOnOneLine() {
+    rewriteRun(
+      groovy(
+        """
+          develocity {
+          buildScan {
+          publishing.onlyIf { !it.buildResult.failures.empty }
+          }
+          }
+          """,
+        """
+          develocity {
               buildScan {
-              publishing.onlyIf { !it.buildResult.failures.empty }
+                  publishing.onlyIf { !it.buildResult.failures.empty }
               }
-              }
-              """,
-            """
-              develocity {
-                  buildScan {
-                      publishing.onlyIf { !it.buildResult.failures.empty }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void stillWrapsAClosureTheAuthorWroteAcrossLines() {
-        rewriteRun(
-          groovy(
-            """
-              develocity {
+  @Test
+  void stillWrapsAClosureTheAuthorWroteAcrossLines() {
+    rewriteRun(
+      groovy(
+        """
+          develocity {
+          buildScan {
+          publishing.onlyIf {
+          !it.buildResult.failures.empty
+          }
+          }
+          }
+          """,
+        """
+          develocity {
               buildScan {
-              publishing.onlyIf {
-              !it.buildResult.failures.empty
-              }
-              }
-              }
-              """,
-            """
-              develocity {
-                  buildScan {
-                      publishing.onlyIf {
-                          !it.buildResult.failures.empty
-                      }
+                  publishing.onlyIf {
+                      !it.buildResult.failures.empty
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void wrapsAClosureWhoseStatementsSpanLines() {
-        rewriteRun(
-          groovy(
-            """
-              develocity {
-                  buildScan { publishing.enabled = true
-                      publishing.onlyIf { true } }
+  @Test
+  void wrapsAClosureWhoseStatementsSpanLines() {
+    rewriteRun(
+      groovy(
+        """
+          develocity {
+              buildScan { publishing.enabled = true
+                  publishing.onlyIf { true } }
+          }
+          """,
+        """
+          develocity {
+              buildScan {
+                  publishing.enabled = true
+                  publishing.onlyIf { true }
               }
-              """,
-            """
-              develocity {
-                  buildScan {
-                      publishing.enabled = true
-                      publishing.onlyIf { true }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

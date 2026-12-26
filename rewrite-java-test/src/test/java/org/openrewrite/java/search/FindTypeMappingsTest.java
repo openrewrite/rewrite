@@ -25,45 +25,45 @@ import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.java.table.TypeMappings.Row;
 
 class FindTypeMappingsTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindTypeMappings());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindTypeMappings());
+  }
 
-    @Test
-    void findTypeMappings() {
-        rewriteRun(
-          spec -> spec.dataTable(Row.class, table ->
-              assertThat(table.stream()
-                .map(row -> "%-3s%-38s%-15s%d%s".formatted(row.getCompilationUnitName(), row.getTreeName(), row.getTypeName(), row.getCount(),
-                  row.getNearestNonNullTreeName() == null ? "" : "  " + row.getNearestNonNullTreeName()))
-                .sorted()
-                .collect(joining("\n", "", "\n")))
-                .isEqualTo(
-                  """
-                    J  J$ClassDeclaration                    Class          1
-                    J  J$FieldAccess                         Class          2
-                    J  J$FieldAccess                         Unknown        2
-                    J  J$Identifier                          Class          6
-                    J  J$Identifier                          Parameterized  1
-                    J  J$Identifier                          Unknown        4
-                    J  J$Identifier                          Variable       1
-                    J  J$Identifier                          null           10  J$Identifier
-                    J  J$NewClass                            Method         1
-                    J  J$ParameterizedType                   Parameterized  2
-                    J  J$VariableDeclarations$NamedVariable  Variable       1
-                    """
-                )),
-          java(
+  @Test
+  void findTypeMappings() {
+    rewriteRun(
+      spec -> spec.dataTable(Row.class, table ->
+        assertThat(table.stream()
+          .map(row -> "%-3s%-38s%-15s%d%s".formatted(row.getCompilationUnitName(), row.getTreeName(), row.getTypeName(), row.getCount(),
+            row.getNearestNonNullTreeName() == null ? "" : "  " + row.getNearestNonNullTreeName()))
+          .sorted()
+          .collect(joining("\n", "", "\n")))
+          .isEqualTo(
             """
-              import java.util.ArrayList;
-              import java.util.List;
-
-              public class Test {
-                  List<String> l = new ArrayList<>();
-              }
+              J  J$ClassDeclaration                    Class          1
+              J  J$FieldAccess                         Class          2
+              J  J$FieldAccess                         Unknown        2
+              J  J$Identifier                          Class          6
+              J  J$Identifier                          Parameterized  1
+              J  J$Identifier                          Unknown        4
+              J  J$Identifier                          Variable       1
+              J  J$Identifier                          null           10  J$Identifier
+              J  J$NewClass                            Method         1
+              J  J$ParameterizedType                   Parameterized  2
+              J  J$VariableDeclarations$NamedVariable  Variable       1
               """
-          )
-        );
-    }
+          )),
+      java(
+        """
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class Test {
+              List<String> l = new ArrayList<>();
+          }
+          """
+      )
+    );
+  }
 }

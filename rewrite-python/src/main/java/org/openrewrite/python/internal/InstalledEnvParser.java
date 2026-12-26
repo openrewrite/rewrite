@@ -40,137 +40,137 @@ import static java.util.Collections.emptyList;
  */
 public final class InstalledEnvParser {
 
-    private static final Pattern EXTRA_MARKER_PATTERN = Pattern.compile("\\bextra\\s*==");
+  private static final Pattern EXTRA_MARKER_PATTERN = Pattern.compile("\\bextra\\s*==");
 
-    private InstalledEnvParser() {
-    }
+  private InstalledEnvParser() {
+  }
 
-    public static List<ResolvedDependency> parse(Path env) {
-        Path sitePackages = findSitePackages(env);
-        if (sitePackages == null) {
-            return emptyList();
-        }
-        List<PythonResolutionLinker.UnlinkedPackage> packages = scanDistInfos(sitePackages);
-        packages.sort(Comparator.comparing(PythonResolutionLinker.UnlinkedPackage::getName));
-        return PythonResolutionLinker.buildGraph(packages);
+  public static List<ResolvedDependency> parse(Path env) {
+    Path sitePackages = findSitePackages(env);
+    if (sitePackages == null) {
+      return emptyList();
     }
+    List<PythonResolutionLinker.UnlinkedPackage> packages = scanDistInfos(sitePackages);
+    packages.sort(Comparator.comparing(PythonResolutionLinker.UnlinkedPackage::getName));
+    return PythonResolutionLinker.buildGraph(packages);
+  }
 
-    /**
-     * One package per {@code site-packages/*.dist-info}: name and version from the
-     * directory name, dependency names from its METADATA.
-     */
-    private static List<PythonResolutionLinker.UnlinkedPackage> scanDistInfos(Path sitePackages) {
-        List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>();
-        try (DirectoryStream<Path> ds = Files.newDirectoryStream(sitePackages, "*.dist-info")) {
-            for (Path distInfo : ds) {
-                String dir = distInfo.getFileName().toString();
-                String base = dir.substring(0, dir.length() - ".dist-info".length());
-                int dash = base.lastIndexOf('-');
-                if (dash > 0) {
-                    packages.add(new PythonResolutionLinker.UnlinkedPackage(
-                            base.substring(0, dash), base.substring(dash + 1), null,
-                            readRequiresDist(distInfo.resolve("METADATA"))));
-                }
-            }
-        } catch (IOException e) {
-            return new ArrayList<>();
+  /**
+   * One package per {@code site-packages/*.dist-info}: name and version from the
+   * directory name, dependency names from its METADATA.
+   */
+  private static List<PythonResolutionLinker.UnlinkedPackage> scanDistInfos(Path sitePackages) {
+    List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>();
+    try (DirectoryStream<Path> ds = Files.newDirectoryStream(sitePackages, "*.dist-info")) {
+      for (Path distInfo : ds) {
+        String dir = distInfo.getFileName().toString();
+        String base = dir.substring(0, dir.length() - ".dist-info".length());
+        int dash = base.lastIndexOf('-');
+        if (dash > 0) {
+          packages.add(new PythonResolutionLinker.UnlinkedPackage(
+            base.substring(0, dash), base.substring(dash + 1), null,
+            readRequiresDist(distInfo.resolve("METADATA"))));
         }
-        return packages;
+      }
+    } catch (IOException e) {
+      return new ArrayList<>();
     }
+    return packages;
+  }
 
-    /** {@code <env>/lib/pythonX.Y/site-packages} (POSIX) or {@code <env>/Lib/site-packages} (Windows). */
-    public static @Nullable Path findSitePackages(Path env) {
-        Path lib = env.resolve("lib");
-        if (Files.isDirectory(lib)) {
-            try (DirectoryStream<Path> ds = Files.newDirectoryStream(lib, "python*")) {
-                for (Path p : ds) {
-                    Path sp = p.resolve("site-packages");
-                    if (Files.isDirectory(sp)) {
-                        return sp;
-                    }
-                }
-            } catch (IOException ignored) {
-            }
+  /** {@code <env>/lib/pythonX.Y/site-packages} (POSIX) or {@code <env>/Lib/site-packages} (Windows). */
+  public static @Nullable Path findSitePackages(Path env) {
+    Path lib = env.resolve("lib");
+    if (Files.isDirectory(lib)) {
+      try (DirectoryStream<Path> ds = Files.newDirectoryStream(lib, "python*")) {
+        for (Path p : ds) {
+          Path sp = p.resolve("site-packages");
+          if (Files.isDirectory(sp)) {
+            return sp;
+          }
         }
-        Path winSp = env.resolve("Lib").resolve("site-packages");
-        return Files.isDirectory(winSp) ? winSp : null;
+      } catch (IOException ignored) {
+      }
     }
+    Path winSp = env.resolve("Lib").resolve("site-packages");
+    return Files.isDirectory(winSp) ? winSp : null;
+  }
 
-    /**
-     * Whether {@code env} still holds the packages it was installed with: site-packages carries at
-     * least one {@code *.dist-info}, and each has the METADATA every wheel is required to write.
-     * An env emptied out from under a cache still presents the directory skeleton it was built with.
-     */
-    public static boolean isIntact(Path env) {
-        Path sitePackages = findSitePackages(env);
-        if (sitePackages == null) {
-            return false;
-        }
-        boolean any = false;
-        try (DirectoryStream<Path> ds = Files.newDirectoryStream(sitePackages, "*.dist-info")) {
-            for (Path distInfo : ds) {
-                if (!Files.isRegularFile(distInfo.resolve("METADATA"))) {
-                    return false;
-                }
-                any = true;
-            }
-        } catch (IOException e) {
-            return false;
-        }
-        return any;
+  /**
+   * Whether {@code env} still holds the packages it was installed with: site-packages carries at
+   * least one {@code *.dist-info}, and each has the METADATA every wheel is required to write.
+   * An env emptied out from under a cache still presents the directory skeleton it was built with.
+   */
+  public static boolean isIntact(Path env) {
+    Path sitePackages = findSitePackages(env);
+    if (sitePackages == null) {
+      return false;
     }
+    boolean any = false;
+    try (DirectoryStream<Path> ds = Files.newDirectoryStream(sitePackages, "*.dist-info")) {
+      for (Path distInfo : ds) {
+        if (!Files.isRegularFile(distInfo.resolve("METADATA"))) {
+          return false;
+        }
+        any = true;
+      }
+    } catch (IOException e) {
+      return false;
+    }
+    return any;
+  }
 
-    /**
-     * Link transitive dependencies by reading each package's {@code dist-info/METADATA}
-     * ({@code Requires-Dist} entries) from {@code sitePackages}, building the graph via
-     * {@link PythonResolutionLinker#buildGraph}. Packages are matched to dist-info
-     * directories by normalized name and exact version, so freeze-output spellings
-     * that differ from the canonical directory name still resolve.
-     *
-     * @param resolved flat list of resolved dependencies installed in {@code sitePackages}
-     * @return new list with dependencies linked
-     */
-    public static List<ResolvedDependency> linkDependenciesFromMetadata(List<ResolvedDependency> resolved, Path sitePackages) {
-        Map<String, List<String>> requiresDistByPackage = new HashMap<>();
-        for (PythonResolutionLinker.UnlinkedPackage pkg : scanDistInfos(sitePackages)) {
-            requiresDistByPackage.putIfAbsent(
-                    PythonResolutionResult.normalizeName(pkg.getName()) + "@" + pkg.getVersion(),
-                    pkg.getDependencyNames());
-        }
-        List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>(resolved.size());
-        for (ResolvedDependency r : resolved) {
-            List<String> requiresDist = requiresDistByPackage.getOrDefault(
-                    PythonResolutionResult.normalizeName(r.getName()) + "@" + r.getVersion(), emptyList());
-            packages.add(new PythonResolutionLinker.UnlinkedPackage(
-                    r.getName(), r.getVersion(), r.getSource(), requiresDist));
-        }
-        return PythonResolutionLinker.buildGraph(packages);
+  /**
+   * Link transitive dependencies by reading each package's {@code dist-info/METADATA}
+   * ({@code Requires-Dist} entries) from {@code sitePackages}, building the graph via
+   * {@link PythonResolutionLinker#buildGraph}. Packages are matched to dist-info
+   * directories by normalized name and exact version, so freeze-output spellings
+   * that differ from the canonical directory name still resolve.
+   *
+   * @param resolved flat list of resolved dependencies installed in {@code sitePackages}
+   * @return new list with dependencies linked
+   */
+  public static List<ResolvedDependency> linkDependenciesFromMetadata(List<ResolvedDependency> resolved, Path sitePackages) {
+    Map<String, List<String>> requiresDistByPackage = new HashMap<>();
+    for (PythonResolutionLinker.UnlinkedPackage pkg : scanDistInfos(sitePackages)) {
+      requiresDistByPackage.putIfAbsent(
+        PythonResolutionResult.normalizeName(pkg.getName()) + "@" + pkg.getVersion(),
+        pkg.getDependencyNames());
     }
+    List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>(resolved.size());
+    for (ResolvedDependency r : resolved) {
+      List<String> requiresDist = requiresDistByPackage.getOrDefault(
+        PythonResolutionResult.normalizeName(r.getName()) + "@" + r.getVersion(), emptyList());
+      packages.add(new PythonResolutionLinker.UnlinkedPackage(
+        r.getName(), r.getVersion(), r.getSource(), requiresDist));
+    }
+    return PythonResolutionLinker.buildGraph(packages);
+  }
 
-    /**
-     * Read the names of a package's required (non-extra) dependencies: the
-     * {@code Requires-Dist} headers of its METADATA file, minus entries gated by
-     * {@code extra ==} markers (optional extras, not always installed).
-     *
-     * @return list of required package names (not normalized)
-     */
-    private static List<String> readRequiresDist(Path metadataFile) {
-        List<String> requiresDist;
-        try {
-            requiresDist = MetadataParser.parse(Files.readAllBytes(metadataFile)).getRequiresDist();
-        } catch (IOException e) {
-            return emptyList();
-        }
-        List<String> names = new ArrayList<>();
-        for (String value : requiresDist) {
-            if (EXTRA_MARKER_PATTERN.matcher(value).find()) {
-                continue;
-            }
-            String name = PyProjectHelper.extractPackageName(value);
-            if (name != null) {
-                names.add(name);
-            }
-        }
-        return names;
+  /**
+   * Read the names of a package's required (non-extra) dependencies: the
+   * {@code Requires-Dist} headers of its METADATA file, minus entries gated by
+   * {@code extra ==} markers (optional extras, not always installed).
+   *
+   * @return list of required package names (not normalized)
+   */
+  private static List<String> readRequiresDist(Path metadataFile) {
+    List<String> requiresDist;
+    try {
+      requiresDist = MetadataParser.parse(Files.readAllBytes(metadataFile)).getRequiresDist();
+    } catch (IOException e) {
+      return emptyList();
     }
+    List<String> names = new ArrayList<>();
+    for (String value : requiresDist) {
+      if (EXTRA_MARKER_PATTERN.matcher(value).find()) {
+        continue;
+      }
+      String name = PyProjectHelper.extractPackageName(value);
+      if (name != null) {
+        names.add(name);
+      }
+    }
+    return names;
+  }
 }

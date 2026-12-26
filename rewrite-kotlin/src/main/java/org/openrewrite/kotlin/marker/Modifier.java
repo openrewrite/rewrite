@@ -25,9 +25,9 @@ import java.util.UUID;
 @Value
 @With
 public class Modifier implements Marker {
-    UUID id;
+  UUID id;
 
-    public Modifier(UUID id) {
-        this.id = id;
-    }
+  public Modifier(UUID id) {
+    this.id = id;
+  }
 }

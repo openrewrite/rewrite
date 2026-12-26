@@ -34,43 +34,43 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class WorkspaceRootFinderTest {
 
-    private static final Set<String> HELD = new HashSet<>(Arrays.asList("pnpm-workspace.yaml",
-      "packages/a/package.json", "tools/pnpm-workspace.yaml", "tools/x/package.json"));
+  private static final Set<String> HELD = new HashSet<>(Arrays.asList("pnpm-workspace.yaml",
+    "packages/a/package.json", "tools/pnpm-workspace.yaml", "tools/x/package.json"));
 
-    private static @Nullable String find(String cwd, @Nullable Map<String, String> env) {
-        return WorkspaceRootFinder.findWorkspaceDir(HELD::contains, cwd, env);
-    }
+  private static @Nullable String find(String cwd, @Nullable Map<String, String> env) {
+    return WorkspaceRootFinder.findWorkspaceDir(HELD::contains, cwd, env);
+  }
 
-    @Test
-    void findsTheNearestWorkspaceManifestUp() {
-        assertThat(find("packages/a", null)).isEqualTo("");
-        assertThat(find("tools/x", Collections.emptyMap())).isEqualTo("tools");
-        assertThat(WorkspaceRootFinder.findWorkspaceDir(path -> false, "packages/a", null)).isNull();
-    }
+  @Test
+  void findsTheNearestWorkspaceManifestUp() {
+    assertThat(find("packages/a", null)).isEqualTo("");
+    assertThat(find("tools/x", Collections.emptyMap())).isEqualTo("tools");
+    assertThat(WorkspaceRootFinder.findWorkspaceDir(path -> false, "packages/a", null)).isNull();
+  }
 
-    @Test
-    void theEnvironmentNamesTheWorkspaceDirectory() {
-        assertThat(find("packages/a", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "../../tools")))
-          .isEqualTo("tools");
-        assertThat(find("tools/x", Collections.singletonMap("npm_config_workspace_dir", "../..")))
-          .isEqualTo("");
-        assertThat(find("tools/x", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", ""))).isEqualTo("tools");
-    }
+  @Test
+  void theEnvironmentNamesTheWorkspaceDirectory() {
+    assertThat(find("packages/a", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "../../tools")))
+      .isEqualTo("tools");
+    assertThat(find("tools/x", Collections.singletonMap("npm_config_workspace_dir", "../..")))
+      .isEqualTo("");
+    assertThat(find("tools/x", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", ""))).isEqualTo("tools");
+  }
 
-    @Test
-    void aWorkspaceDirectoryOutsideTheProject() {
-        assertThatThrownBy(() -> find("", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "/srv/ws")))
-          .isInstanceOf(CannotKnow.class);
-        assertThatThrownBy(() -> find("", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "..")))
-          .isInstanceOf(CannotKnow.class);
-    }
+  @Test
+  void aWorkspaceDirectoryOutsideTheProject() {
+    assertThatThrownBy(() -> find("", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "/srv/ws")))
+      .isInstanceOf(CannotKnow.class);
+    assertThatThrownBy(() -> find("", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "..")))
+      .isInstanceOf(CannotKnow.class);
+  }
 
-    /**
-     * root-finder's 'finds overridden workspace dir': the directory named, which need not hold a workspace manifest.
-     */
-    @Test
-    void findsOverriddenWorkspaceDir() {
-        assertThat(find("", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "FAKE_PATH"))).isEqualTo("FAKE_PATH");
-        assertThat(find("tools/x", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "."))).isEqualTo("tools/x");
-    }
+  /**
+   * root-finder's 'finds overridden workspace dir': the directory named, which need not hold a workspace manifest.
+   */
+  @Test
+  void findsOverriddenWorkspaceDir() {
+    assertThat(find("", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "FAKE_PATH"))).isEqualTo("FAKE_PATH");
+    assertThat(find("tools/x", Collections.singletonMap("NPM_CONFIG_WORKSPACE_DIR", "."))).isEqualTo("tools/x");
+  }
 }

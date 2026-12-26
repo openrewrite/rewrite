@@ -24,8 +24,8 @@ import org.openrewrite.style.StyleHelper;
 @With
 public class WrappingAndBracesStyle implements PythonStyle {
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.wrappingAndBraces(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.wrappingAndBraces(), this);
+  }
 }

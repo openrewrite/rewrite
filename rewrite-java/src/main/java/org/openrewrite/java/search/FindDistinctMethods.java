@@ -38,92 +38,92 @@ import static java.util.stream.Collectors.joining;
 @EqualsAndHashCode(callSuper = false)
 public class FindDistinctMethods extends ScanningRecipe<Map<String, UUID>> {
 
-    /**
-     * A method pattern that is used to find matching method invocations.
-     * See {@link MethodMatcher} for details on the expression's syntax.
-     */
-    @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.util.List add(..)",
-            required = false)
-    @Nullable
-    String methodPattern;
+  /**
+   * A method pattern that is used to find matching method invocations.
+   * See {@link MethodMatcher} for details on the expression's syntax.
+   */
+  @Option(displayName = "Method pattern",
+    description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.util.List add(..)",
+    required = false)
+  @Nullable
+  String methodPattern;
 
-    @Option(displayName = "Match on overrides",
-            description = "When enabled, find methods that are overrides of the method pattern.",
-            required = false)
-    @Nullable
-    Boolean matchOverrides;
+  @Option(displayName = "Match on overrides",
+    description = "When enabled, find methods that are overrides of the method pattern.",
+    required = false)
+  @Nullable
+  Boolean matchOverrides;
 
-    transient MethodCalls methodCalls = new MethodCalls(this);
+  transient MethodCalls methodCalls = new MethodCalls(this);
 
-    String displayName = "Find distinct methods in use";
+  String displayName = "Find distinct methods in use";
 
-    String description = "A sample of every distinct method in use in a repository. The code sample in the " +
-               "method calls data table will be a representative use of the method, though there " +
-               "may be many other such uses of the method.";
+  String description = "A sample of every distinct method in use in a repository. The code sample in the " +
+    "method calls data table will be a representative use of the method, though there " +
+    "may be many other such uses of the method.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(MethodMatcher.validate(methodPattern));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
 
-    @Override
-    public Map<String, UUID> getInitialValue(ExecutionContext ctx) {
-        return new LinkedHashMap<>();
-    }
+  @Override
+  public Map<String, UUID> getInitialValue(ExecutionContext ctx) {
+    return new LinkedHashMap<>();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Map<String, UUID> acc) {
-        return Preconditions.check(new UsesMethod<>(getMethodPattern(), matchOverrides), new JavaVisitor<ExecutionContext>() {
-            final MethodMatcher methodMatcher = new MethodMatcher(getMethodPattern(), matchOverrides);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Map<String, UUID> acc) {
+    return Preconditions.check(new UsesMethod<>(getMethodPattern(), matchOverrides), new JavaVisitor<ExecutionContext>() {
+      final MethodMatcher methodMatcher = new MethodMatcher(getMethodPattern(), matchOverrides);
 
-            @Override
-            public J visitExpression(Expression expression, ExecutionContext ctx) {
-                if (expression instanceof MethodCall) {
-                    MethodCall methodCall = (MethodCall) expression;
-                    if (methodMatcher.matches(methodCall) && methodCall.getMethodType() != null) {
-                        acc.computeIfAbsent(methodCall.getMethodType().toString(), signature -> expression.getId());
-                    }
-                }
-                return super.visitExpression(expression, ctx);
+      @Override
+      public J visitExpression(Expression expression, ExecutionContext ctx) {
+        if (expression instanceof MethodCall) {
+          MethodCall methodCall = (MethodCall) expression;
+          if (methodMatcher.matches(methodCall) && methodCall.getMethodType() != null) {
+            acc.computeIfAbsent(methodCall.getMethodType().toString(), signature -> expression.getId());
+          }
+        }
+        return super.visitExpression(expression, ctx);
+      }
+    });
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Map<String, UUID> acc) {
+    return Preconditions.check(new UsesMethod<>(getMethodPattern(), matchOverrides), new JavaVisitor<ExecutionContext>() {
+      final MethodMatcher methodMatcher = new MethodMatcher(getMethodPattern(), matchOverrides);
+
+      @Override
+      public J visitExpression(Expression expression, ExecutionContext ctx) {
+        J e = super.visitExpression(expression, ctx);
+        if (expression instanceof MethodCall) {
+          MethodCall methodCall = (MethodCall) expression;
+          if (methodMatcher.matches(methodCall) && methodCall.getMethodType() != null) {
+            String key = methodCall.getMethodType().toString();
+            if (methodCall.getId().equals(acc.get(key))) {
+              Cursor methodCursor = getCursor();
+              methodCalls.insertRow(ctx, new MethodCalls.Row(
+                methodCursor.firstEnclosingOrThrow(SourceFile.class).getSourcePath().toString(),
+                methodCall.printTrimmed(methodCursor.getParentOrThrow()),
+                requireNonNull(methodCall.getMethodType()).getDeclaringType().getFullyQualifiedName(),
+                methodCall.getMethodType().getName(),
+                methodCall.getMethodType().getParameterTypes().stream().map(Object::toString)
+                  .collect(joining(","))
+              ));
+              acc.remove(key);
+              e = SearchResult.found(e);
             }
-        });
-    }
+          }
+        }
+        return e;
+      }
+    });
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Map<String, UUID> acc) {
-        return Preconditions.check(new UsesMethod<>(getMethodPattern(), matchOverrides), new JavaVisitor<ExecutionContext>() {
-            final MethodMatcher methodMatcher = new MethodMatcher(getMethodPattern(), matchOverrides);
-
-            @Override
-            public J visitExpression(Expression expression, ExecutionContext ctx) {
-                J e = super.visitExpression(expression, ctx);
-                if (expression instanceof MethodCall) {
-                    MethodCall methodCall = (MethodCall) expression;
-                    if (methodMatcher.matches(methodCall) && methodCall.getMethodType() != null) {
-                        String key = methodCall.getMethodType().toString();
-                        if (methodCall.getId().equals(acc.get(key))) {
-                            Cursor methodCursor = getCursor();
-                            methodCalls.insertRow(ctx, new MethodCalls.Row(
-                                    methodCursor.firstEnclosingOrThrow(SourceFile.class).getSourcePath().toString(),
-                                    methodCall.printTrimmed(methodCursor.getParentOrThrow()),
-                                    requireNonNull(methodCall.getMethodType()).getDeclaringType().getFullyQualifiedName(),
-                                    methodCall.getMethodType().getName(),
-                                    methodCall.getMethodType().getParameterTypes().stream().map(Object::toString)
-                                            .collect(joining(","))
-                            ));
-                            acc.remove(key);
-                            e = SearchResult.found(e);
-                        }
-                    }
-                }
-                return e;
-            }
-        });
-    }
-
-    private String getMethodPattern() {
-        return methodPattern == null ? "*..* *(..)" : methodPattern;
-    }
+  private String getMethodPattern() {
+    return methodPattern == null ? "*..* *(..)" : methodPattern;
+  }
 }

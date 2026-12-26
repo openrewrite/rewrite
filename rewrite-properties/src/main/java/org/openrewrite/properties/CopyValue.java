@@ -36,155 +36,155 @@ import static org.openrewrite.Tree.randomId;
 @EqualsAndHashCode(callSuper = false)
 public class CopyValue extends ScanningRecipe<CopyValue.Accumulator> {
 
-    @Option(displayName = "Old property key",
-            description = "The property key to copy the value from. Supports glob patterns.",
-            example = "app.source.property")
-    String oldPropertyKey;
+  @Option(displayName = "Old property key",
+    description = "The property key to copy the value from. Supports glob patterns.",
+    example = "app.source.property")
+  String oldPropertyKey;
 
-    @Option(displayName = "Old file path",
-            description = "The file path to the properties file to copy the value from. " +
-                          "If `null` then the value will be copied from any properties file it appears within.",
-            example = "src/main/resources/application.properties",
-            required = false)
-    @Nullable
-    String oldFilePath;
+  @Option(displayName = "Old file path",
+    description = "The file path to the properties file to copy the value from. " +
+      "If `null` then the value will be copied from any properties file it appears within.",
+    example = "src/main/resources/application.properties",
+    required = false)
+  @Nullable
+  String oldFilePath;
 
-    @Option(displayName = "New property key",
-            description = "The property key to copy the value to.",
-            example = "app.destination.property")
-    String newPropertyKey;
+  @Option(displayName = "New property key",
+    description = "The property key to copy the value to.",
+    example = "app.destination.property")
+  String newPropertyKey;
 
-    @Option(displayName = "New file path",
-            description = "The file path to the properties file to copy the value to. " +
-                          "If `null` then the value will be copied only into the same file it was found in.",
-            example = "src/main/resources/application.properties",
-            required = false)
-    @Nullable
-    String newFilePath;
+  @Option(displayName = "New file path",
+    description = "The file path to the properties file to copy the value to. " +
+      "If `null` then the value will be copied only into the same file it was found in.",
+    example = "src/main/resources/application.properties",
+    required = false)
+  @Nullable
+  String newFilePath;
 
-    @Option(displayName = "Create new keys",
-            description = "When the destination key does _not_ already exist, create it. Default is `true`.",
-            required = false)
-    @Nullable
-    Boolean createNewKeys;
+  @Option(displayName = "Create new keys",
+    description = "When the destination key does _not_ already exist, create it. Default is `true`.",
+    required = false)
+  @Nullable
+  Boolean createNewKeys;
 
-    @Option(displayName = "Use relaxed binding",
-            description = "Whether to match the `oldPropertyKey` using [relaxed binding](https://docs.spring.io/spring-boot/docs/2.5.6/reference/html/features.html#features.external-config.typesafe-configuration-properties.relaxed-binding) " +
-                          "rules. Default is `true`. Set to `false` to use exact matching.",
-            required = false)
-    @Nullable
-    Boolean relaxedBinding;
+  @Option(displayName = "Use relaxed binding",
+    description = "Whether to match the `oldPropertyKey` using [relaxed binding](https://docs.spring.io/spring-boot/docs/2.5.6/reference/html/features.html#features.external-config.typesafe-configuration-properties.relaxed-binding) " +
+      "rules. Default is `true`. Set to `false` to use exact matching.",
+    required = false)
+  @Nullable
+  Boolean relaxedBinding;
 
-    String displayName = "Copy property value";
+  String displayName = "Copy property value";
 
-    String description = "Copies a property value from one key to another. " +
-               "The existing key/value pair remains unaffected by this change. " +
-               "If the destination key already exists, its value will be replaced. " +
-               "By default, creates the destination key if it does not exist.";
+  String description = "Copies a property value from one key to another. " +
+    "The existing key/value pair remains unaffected by this change. " +
+    "If the destination key already exists, its value will be replaced. " +
+    "By default, creates the destination key if it does not exist.";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("%s`%s` to %s`%s`",
-                (oldFilePath == null) ? "" : oldFilePath + ":",
-                oldPropertyKey,
-                (newFilePath == null) ? "" : newFilePath + ":",
-                newPropertyKey);
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("%s`%s` to %s`%s`",
+      (oldFilePath == null) ? "" : oldFilePath + ":",
+      oldPropertyKey,
+      (newFilePath == null) ? "" : newFilePath + ":",
+      newPropertyKey);
+  }
+
+  @Data
+  public static class Accumulator {
+    Map<Path, String> valuesByPath = new HashMap<>();
+  }
+
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    return new Accumulator();
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
+      NameCaseConvention.LOWER_CAMEL :
+      NameCaseConvention.EXACT).compile(oldPropertyKey);
+
+    TreeVisitor<?, ExecutionContext> visitor = new PropertiesIsoVisitor<ExecutionContext>() {
+      @Override
+      public Properties.Entry visitEntry(Properties.Entry entry, ExecutionContext ctx) {
+        if (keyMatcher.matchesGlob(entry.getKey())) {
+          Path sourcePath = getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath();
+          acc.valuesByPath.putIfAbsent(sourcePath, entry.getValue().getText());
+        }
+        return super.visitEntry(entry, ctx);
+      }
+    };
+
+    if (oldFilePath != null) {
+      visitor = Preconditions.check(new FindSourceFiles(oldFilePath), visitor);
     }
 
-    @Data
-    public static class Accumulator {
-        Map<Path, String> valuesByPath = new HashMap<>();
+    return visitor;
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    if (acc.valuesByPath.isEmpty()) {
+      return TreeVisitor.noop();
     }
 
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator();
-    }
+    TreeVisitor<?, ExecutionContext> visitor = new PropertiesIsoVisitor<ExecutionContext>() {
+      boolean found;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
-                NameCaseConvention.LOWER_CAMEL :
-                NameCaseConvention.EXACT).compile(oldPropertyKey);
-
-        TreeVisitor<?, ExecutionContext> visitor = new PropertiesIsoVisitor<ExecutionContext>() {
-            @Override
-            public Properties.Entry visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-                if (keyMatcher.matchesGlob(entry.getKey())) {
-                    Path sourcePath = getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath();
-                    acc.valuesByPath.putIfAbsent(sourcePath, entry.getValue().getText());
-                }
-                return super.visitEntry(entry, ctx);
-            }
-        };
-
-        if (oldFilePath != null) {
-            visitor = Preconditions.check(new FindSourceFiles(oldFilePath), visitor);
+      @Override
+      public Properties.File visitFile(Properties.File file, ExecutionContext ctx) {
+        Path sourcePath = file.getSourcePath();
+        String value = resolveValue(sourcePath, acc);
+        if (value == null) {
+          return file;
         }
 
-        return visitor;
-    }
+        found = false;
+        Properties.File f = super.visitFile(file, ctx);
+        if (!found && !Boolean.FALSE.equals(createNewKeys)) {
+          Properties.Value propertyValue = new Properties.Value(randomId(), "", Markers.EMPTY, value);
+          Properties.Entry newEntry = new Properties.Entry(
+            randomId(), "\n", Markers.EMPTY,
+            newPropertyKey, "", Properties.Entry.Delimiter.EQUALS, propertyValue);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        if (acc.valuesByPath.isEmpty()) {
-            return TreeVisitor.noop();
+          List<Properties.Content> newContent = new ArrayList<>(f.getContent());
+          newContent.add(newEntry);
+          f = f.withContent(newContent);
         }
+        return f;
+      }
 
-        TreeVisitor<?, ExecutionContext> visitor = new PropertiesIsoVisitor<ExecutionContext>() {
-            boolean found;
-
-            @Override
-            public Properties.File visitFile(Properties.File file, ExecutionContext ctx) {
-                Path sourcePath = file.getSourcePath();
-                String value = resolveValue(sourcePath, acc);
-                if (value == null) {
-                    return file;
-                }
-
-                found = false;
-                Properties.File f = super.visitFile(file, ctx);
-                if (!found && !Boolean.FALSE.equals(createNewKeys)) {
-                    Properties.Value propertyValue = new Properties.Value(randomId(), "", Markers.EMPTY, value);
-                    Properties.Entry newEntry = new Properties.Entry(
-                            randomId(), "\n", Markers.EMPTY,
-                            newPropertyKey, "", Properties.Entry.Delimiter.EQUALS, propertyValue);
-
-                    List<Properties.Content> newContent = new ArrayList<>(f.getContent());
-                    newContent.add(newEntry);
-                    f = f.withContent(newContent);
-                }
-                return f;
+      @Override
+      public Properties.Entry visitEntry(Properties.Entry entry, ExecutionContext ctx) {
+        if (entry.getKey().equals(newPropertyKey)) {
+          Path sourcePath = getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath();
+          String value = resolveValue(sourcePath, acc);
+          if (value != null) {
+            found = true;
+            if (!entry.getValue().getText().equals(value)) {
+              return entry.withValue(entry.getValue().withText(value));
             }
+          }
+        }
+        return super.visitEntry(entry, ctx);
+      }
 
-            @Override
-            public Properties.Entry visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-                if (entry.getKey().equals(newPropertyKey)) {
-                    Path sourcePath = getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath();
-                    String value = resolveValue(sourcePath, acc);
-                    if (value != null) {
-                        found = true;
-                        if (!entry.getValue().getText().equals(value)) {
-                            return entry.withValue(entry.getValue().withText(value));
-                        }
-                    }
-                }
-                return super.visitEntry(entry, ctx);
-            }
-
-            private @Nullable String resolveValue(Path sourcePath, Accumulator acc) {
-                if (newFilePath != null) {
-                    // When a specific destination file is set, use the first scanned value
-                    return acc.valuesByPath.values().iterator().next();
-                }
-                // When no destination file is set, copy within the same file
-                return acc.valuesByPath.get(sourcePath);
-            }
-        };
-
+      private @Nullable String resolveValue(Path sourcePath, Accumulator acc) {
         if (newFilePath != null) {
-            return Preconditions.check(new FindSourceFiles(newFilePath), visitor);
+          // When a specific destination file is set, use the first scanned value
+          return acc.valuesByPath.values().iterator().next();
         }
-        return visitor;
+        // When no destination file is set, copy within the same file
+        return acc.valuesByPath.get(sourcePath);
+      }
+    };
+
+    if (newFilePath != null) {
+      return Preconditions.check(new FindSourceFiles(newFilePath), visitor);
     }
+    return visitor;
+  }
 }

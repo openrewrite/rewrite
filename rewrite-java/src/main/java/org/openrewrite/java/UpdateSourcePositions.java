@@ -29,122 +29,122 @@ import static org.openrewrite.Tree.randomId;
 
 @Incubating(since = "7.18.0")
 public class UpdateSourcePositions extends Recipe {
-    @Getter
-    final String displayName = "Update source positions";
+  @Getter
+  final String displayName = "Update source positions";
 
-    @Getter
-    final String description = "Calculate start position and length for every LST element.";
+  @Getter
+  final String description = "Calculate start position and length for every LST element.";
+
+  @Override
+  public @Nullable TreeVisitor<?, ExecutionContext> getVisitor() {
+    Map<Tree, Range> positionMap = new IdentityHashMap<>();
+    PositionPrintOutputCapture ppoc = new PositionPrintOutputCapture();
+
+    JavaPrinter<ExecutionContext> printer = new JavaPrinter<ExecutionContext>() {
+      final JavaPrinter<ExecutionContext> spacePrinter = new JavaPrinter<>();
+
+      @Override
+      public @Nullable J visit(@Nullable Tree tree, PrintOutputCapture<ExecutionContext> outputCapture) {
+        if (tree == null) {
+          return null;
+        }
+
+        J t = (J) tree;
+
+        PositionPrintOutputCapture prefix = new PositionPrintOutputCapture(ppoc.pos, ppoc.line, ppoc.column);
+        spacePrinter.visitSpace(t.getPrefix(), Space.Location.ANY, prefix);
+
+        Range.Position startPosition = new Range.Position(prefix.pos, prefix.line, prefix.column);
+        t = super.visit(tree, outputCapture);
+        Range.Position endPosition = new Range.Position(ppoc.pos, ppoc.line, ppoc.column);
+        positionMap.put(t, new Range(randomId(), startPosition, endPosition));
+
+        return t;
+      }
+    };
+
+    return new JavaVisitor<ExecutionContext>() {
+      boolean firstVisit = true;
+
+      @Override
+      public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree == null) {
+          return null;
+        }
+        if (firstVisit) {
+          tree = printer.visitNonNull(tree, ppoc);
+          firstVisit = false;
+        }
+
+        Range range = positionMap.get(tree);
+        if (range != null) {
+          J t = tree.withMarkers(tree.getMarkers().add(range));
+          return super.visit(t, ctx);
+        }
+        return super.visit(tree, ctx);
+      }
+    };
+  }
+
+  private static class PositionPrintOutputCapture extends PrintOutputCapture<ExecutionContext> {
+    int pos = 0;
+    int line = 1;
+    int column = 0;
+    private boolean lineBoundary;
+
+    public PositionPrintOutputCapture() {
+      super(new InMemoryExecutionContext());
+    }
+
+    public PositionPrintOutputCapture(int pos, int line, int column) {
+      this();
+      this.pos = pos;
+      this.line = line;
+      this.column = column;
+    }
 
     @Override
-    public @Nullable TreeVisitor<?, ExecutionContext> getVisitor() {
-        Map<Tree, Range> positionMap = new IdentityHashMap<>();
-        PositionPrintOutputCapture ppoc = new PositionPrintOutputCapture();
-
-        JavaPrinter<ExecutionContext> printer = new JavaPrinter<ExecutionContext>() {
-            final JavaPrinter<ExecutionContext> spacePrinter = new JavaPrinter<>();
-
-            @Override
-            public @Nullable J visit(@Nullable Tree tree, PrintOutputCapture<ExecutionContext> outputCapture) {
-                if (tree == null) {
-                    return null;
-                }
-
-                J t = (J) tree;
-
-                PositionPrintOutputCapture prefix = new PositionPrintOutputCapture(ppoc.pos, ppoc.line, ppoc.column);
-                spacePrinter.visitSpace(t.getPrefix(), Space.Location.ANY, prefix);
-
-                Range.Position startPosition = new Range.Position(prefix.pos, prefix.line, prefix.column);
-                t = super.visit(tree, outputCapture);
-                Range.Position endPosition = new Range.Position(ppoc.pos, ppoc.line, ppoc.column);
-                positionMap.put(t, new Range(randomId(), startPosition, endPosition));
-
-                return t;
-            }
-        };
-
-        return new JavaVisitor<ExecutionContext>() {
-            boolean firstVisit = true;
-
-            @Override
-            public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree == null) {
-                    return null;
-                }
-                if (firstVisit) {
-                    tree = printer.visitNonNull(tree, ppoc);
-                    firstVisit = false;
-                }
-
-                Range range = positionMap.get(tree);
-                if (range != null) {
-                    J t = tree.withMarkers(tree.getMarkers().add(range));
-                    return super.visit(t, ctx);
-                }
-                return super.visit(tree, ctx);
-            }
-        };
+    public PrintOutputCapture<ExecutionContext> append(char c) {
+      pos++;
+      if (lineBoundary) {
+        line++;
+        column = 0;
+        lineBoundary = false;
+      } else {
+        column++;
+      }
+      if (c == '\n') {
+        lineBoundary = true;
+      }
+      return this;
     }
 
-    private static class PositionPrintOutputCapture extends PrintOutputCapture<ExecutionContext> {
-        int pos = 0;
-        int line = 1;
-        int column = 0;
-        private boolean lineBoundary;
-
-        public PositionPrintOutputCapture() {
-            super(new InMemoryExecutionContext());
+    @Override
+    public PrintOutputCapture<ExecutionContext> append(@Nullable String text) {
+      if (text != null) {
+        if (lineBoundary) {
+          line++;
+          column = 0;
+          lineBoundary = false;
         }
-
-        public PositionPrintOutputCapture(int pos, int line, int column) {
-            this();
-            this.pos = pos;
-            this.line = line;
-            this.column = column;
+        int length = text.length();
+        pos += length;
+        int numberOfLines = 0;
+        int indexOfLastNewLine = -1;
+        for (int i = 0; i < length; i++) {
+          if (text.charAt(i) == '\n') {
+            indexOfLastNewLine = i;
+            numberOfLines++;
+          }
         }
-
-        @Override
-        public PrintOutputCapture<ExecutionContext> append(char c) {
-            pos++;
-            if (lineBoundary) {
-                line++;
-                column = 0;
-                lineBoundary = false;
-            } else {
-                column++;
-            }
-            if (c == '\n') {
-                lineBoundary = true;
-            }
-            return this;
+        if (numberOfLines > 0) {
+          line += numberOfLines;
+          column = length - indexOfLastNewLine;
+        } else {
+          column += length;
         }
-
-        @Override
-        public PrintOutputCapture<ExecutionContext> append(@Nullable String text) {
-            if (text != null) {
-                if (lineBoundary) {
-                    line++;
-                    column = 0;
-                    lineBoundary = false;
-                }
-                int length = text.length();
-                pos += length;
-                int numberOfLines = 0;
-                int indexOfLastNewLine = -1;
-                for (int i = 0; i < length; i++) {
-                    if (text.charAt(i) == '\n') {
-                        indexOfLastNewLine = i;
-                        numberOfLines++;
-                    }
-                }
-                if (numberOfLines > 0) {
-                    line += numberOfLines;
-                    column = length - indexOfLastNewLine;
-                } else {
-                    column += length;
-                }
-            }
-            return this;
-        }
+      }
+      return this;
     }
+  }
 }

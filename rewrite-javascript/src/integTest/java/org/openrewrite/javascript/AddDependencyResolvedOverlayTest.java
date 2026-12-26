@@ -48,7 +48,7 @@ import static org.openrewrite.test.SourceSpecs.text;
  * the class is disabled until then.
  */
 @Disabled("Overlay-on-add assertions invalidated by native fail-loud regeneration; needs rework to a " +
-        "closure-unchanged-upgrade overlay parity check recorded against a real package manager.")
+  "closure-unchanged-upgrade overlay parity check recorded against a real package manager.")
 class AddDependencyResolvedOverlayTest implements RewriteTest {
 
   @Override
@@ -56,164 +56,164 @@ class AddDependencyResolvedOverlayTest implements RewriteTest {
     spec.recipe(new AddDependency("lodash", "^4.17.21", "dependencies"));
   }
 
-    private static final String PACKAGE_JSON = "{\n" +
+  private static final String PACKAGE_JSON = "{\n" +
+    "  \"name\": \"x\",\n" +
+    "  \"dependencies\": {\n" +
+    "    \"uuid\": \"^9.0.0\"\n" +
+    "  }\n" +
+    "}\n";
+
+  @Test
+  void addDependencyOverlaysResolvedVersion(@TempDir Path tempDir) {
+    // Ensure workspace exists so we can read the initial lock file.
+    Path workspace = DependencyWorkspace.getOrCreateWorkspace(PACKAGE_JSON);
+    Path lockFilePath = workspace.resolve("package-lock.json");
+    String lockFileContent;
+    try {
+      lockFileContent = Files.readString(lockFilePath);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not read package-lock.json from workspace", e);
+    }
+
+    AtomicReference<NodeResolutionResult> capturedAfterMarker = new AtomicReference<>();
+
+    rewriteRun(
+      npm(tempDir,
+        packageJson(
+          PACKAGE_JSON,
+          "{\n" +
             "  \"name\": \"x\",\n" +
             "  \"dependencies\": {\n" +
-            "    \"uuid\": \"^9.0.0\"\n" +
+            "    \"uuid\": \"^9.0.0\",\n" +
+            "    \"lodash\": \"^4.17.21\"\n" +
             "  }\n" +
-            "}\n";
+            "}\n",
+          spec -> spec.afterRecipe(d -> {
+            if (d instanceof Json.Document) {
+              capturedAfterMarker.set(((Json.Document) d).getMarkers()
+                .findFirst(NodeResolutionResult.class).orElse(null));
+            }
+          })),
+        text(lockFileContent, s -> s.path("package-lock.json")
+          // Let the lock file change; we don't validate its exact after-content here.
+          .after(after -> after)
+          .noTrim())));
 
-    @Test
-    void addDependencyOverlaysResolvedVersion(@TempDir Path tempDir) {
-        // Ensure workspace exists so we can read the initial lock file.
-        Path workspace = DependencyWorkspace.getOrCreateWorkspace(PACKAGE_JSON);
-        Path lockFilePath = workspace.resolve("package-lock.json");
-        String lockFileContent;
-        try {
-            lockFileContent = Files.readString(lockFilePath);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not read package-lock.json from workspace", e);
-        }
+    NodeResolutionResult after = capturedAfterMarker.get();
+    assertThat(after).as("modified package.json must have a marker").isNotNull();
 
-        AtomicReference<NodeResolutionResult> capturedAfterMarker = new AtomicReference<>();
+    // The new lodash dep should now be in the resolved deps.
+    ResolvedDependency lodash = after.getResolvedDependency("lodash");
+    assertThat(lodash).as("lodash should be resolved post-edit").isNotNull();
+    // ^4.17.21 allows any 4.x.x >= 4.17.21; npm may resolve to a newer patch or minor.
+    assertThat(lodash.getVersion()).matches("4\\.\\d+\\.\\d+");
 
-        rewriteRun(
-                npm(tempDir,
-                        packageJson(
-                                PACKAGE_JSON,
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"uuid\": \"^9.0.0\",\n" +
-                                "    \"lodash\": \"^4.17.21\"\n" +
-                                "  }\n" +
-                                "}\n",
-                                spec -> spec.afterRecipe(d -> {
-                                    if (d instanceof Json.Document) {
-                                        capturedAfterMarker.set(((Json.Document) d).getMarkers()
-                                                .findFirst(NodeResolutionResult.class).orElse(null));
-                                    }
-                                })),
-                        text(lockFileContent, s -> s.path("package-lock.json")
-                                // Let the lock file change; we don't validate its exact after-content here.
-                                .after(after -> after)
-                                .noTrim())));
+    // The declared lodash Dependency entry should have its `resolved` populated.
+    assertThat(after.getDependencies())
+      .filteredOn(d -> "lodash".equals(d.getName()))
+      .singleElement()
+      .satisfies(d -> assertThat(d.getResolved()).isNotNull());
+  }
 
-        NodeResolutionResult after = capturedAfterMarker.get();
-        assertThat(after).as("modified package.json must have a marker").isNotNull();
+  @Test
+  void addDependencyOverlaysResolvedVersionYarnBerry(@TempDir Path tempDir) throws IOException {
+    Assumptions.assumeTrue(PackageManagerExecutor.YARN.find() != null,
+      "yarn not installed");
+    String packageJsonContent = "{\n" +
+      "  \"name\": \"x\",\n" +
+      "  \"packageManager\": \"yarn@4.0.2\",\n" +
+      "  \"dependencies\": {\n" +
+      "    \"uuid\": \"^9.0.0\"\n" +
+      "  }\n" +
+      "}\n";
+    Path workspace = DependencyWorkspace.getOrCreateWorkspace(packageJsonContent, PackageManager.YarnBerry);
+    String lockFileContent = Files.readString(workspace.resolve("yarn.lock"));
 
-        // The new lodash dep should now be in the resolved deps.
-        ResolvedDependency lodash = after.getResolvedDependency("lodash");
-        assertThat(lodash).as("lodash should be resolved post-edit").isNotNull();
-        // ^4.17.21 allows any 4.x.x >= 4.17.21; npm may resolve to a newer patch or minor.
-        assertThat(lodash.getVersion()).matches("4\\.\\d+\\.\\d+");
+    AtomicReference<NodeResolutionResult> capturedAfterMarker = new AtomicReference<>();
 
-        // The declared lodash Dependency entry should have its `resolved` populated.
-        assertThat(after.getDependencies())
-                .filteredOn(d -> "lodash".equals(d.getName()))
-                .singleElement()
-                .satisfies(d -> assertThat(d.getResolved()).isNotNull());
-    }
+    rewriteRun(
+      yarnBerry(tempDir,
+        packageJson(
+          packageJsonContent,
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"packageManager\": \"yarn@4.0.2\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"uuid\": \"^9.0.0\",\n" +
+            "    \"lodash\": \"^4.17.21\"\n" +
+            "  }\n" +
+            "}\n",
+          spec -> spec.afterRecipe(d -> {
+            if (d instanceof Json.Document) {
+              capturedAfterMarker.set(((Json.Document) d).getMarkers()
+                .findFirst(NodeResolutionResult.class).orElse(null));
+            }
+          })),
+        text(lockFileContent, s -> s.path("yarn.lock")
+          .after(after -> after)
+          .noTrim())));
 
-    @Test
-    void addDependencyOverlaysResolvedVersionYarnBerry(@TempDir Path tempDir) throws IOException {
-        Assumptions.assumeTrue(PackageManagerExecutor.YARN.find() != null,
-                "yarn not installed");
-        String packageJsonContent = "{\n" +
-                "  \"name\": \"x\",\n" +
-                "  \"packageManager\": \"yarn@4.0.2\",\n" +
-                "  \"dependencies\": {\n" +
-                "    \"uuid\": \"^9.0.0\"\n" +
-                "  }\n" +
-                "}\n";
-        Path workspace = DependencyWorkspace.getOrCreateWorkspace(packageJsonContent, PackageManager.YarnBerry);
-        String lockFileContent = Files.readString(workspace.resolve("yarn.lock"));
+    NodeResolutionResult after = capturedAfterMarker.get();
+    assertThat(after).as("modified package.json must have a marker").isNotNull();
 
-        AtomicReference<NodeResolutionResult> capturedAfterMarker = new AtomicReference<>();
+    NodeResolutionResult.ResolvedDependency lodash = after.getResolvedDependency("lodash");
+    assertThat(lodash).as("lodash should be resolved post-edit").isNotNull();
+    assertThat(lodash.getVersion()).matches("4\\.\\d+\\.\\d+");
 
-        rewriteRun(
-                yarnBerry(tempDir,
-                        packageJson(
-                                packageJsonContent,
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"packageManager\": \"yarn@4.0.2\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"uuid\": \"^9.0.0\",\n" +
-                                "    \"lodash\": \"^4.17.21\"\n" +
-                                "  }\n" +
-                                "}\n",
-                                spec -> spec.afterRecipe(d -> {
-                                    if (d instanceof Json.Document) {
-                                        capturedAfterMarker.set(((Json.Document) d).getMarkers()
-                                                .findFirst(NodeResolutionResult.class).orElse(null));
-                                    }
-                                })),
-                        text(lockFileContent, s -> s.path("yarn.lock")
-                                .after(after -> after)
-                                .noTrim())));
+    assertThat(after.getDependencies())
+      .filteredOn(d -> "lodash".equals(d.getName()))
+      .singleElement()
+      .satisfies(d -> assertThat(d.getResolved()).isNotNull());
+  }
 
-        NodeResolutionResult after = capturedAfterMarker.get();
-        assertThat(after).as("modified package.json must have a marker").isNotNull();
+  @Test
+  void addDependencyOverlaysResolvedVersionPnpm(@TempDir Path tempDir) throws IOException {
+    Assumptions.assumeTrue(PackageManagerExecutor.PNPM.find() != null,
+      "pnpm not installed");
+    String packageJsonContent = "{\n" +
+      "  \"name\": \"x\",\n" +
+      "  \"packageManager\": \"pnpm@8.15.4\",\n" +
+      "  \"dependencies\": {\n" +
+      "    \"uuid\": \"^9.0.0\"\n" +
+      "  }\n" +
+      "}\n";
+    Path workspace = DependencyWorkspace.getOrCreateWorkspace(packageJsonContent, PackageManager.Pnpm);
+    String lockFileContent = Files.readString(workspace.resolve("pnpm-lock.yaml"));
 
-        NodeResolutionResult.ResolvedDependency lodash = after.getResolvedDependency("lodash");
-        assertThat(lodash).as("lodash should be resolved post-edit").isNotNull();
-        assertThat(lodash.getVersion()).matches("4\\.\\d+\\.\\d+");
+    AtomicReference<NodeResolutionResult> capturedAfterMarker = new AtomicReference<>();
 
-        assertThat(after.getDependencies())
-                .filteredOn(d -> "lodash".equals(d.getName()))
-                .singleElement()
-                .satisfies(d -> assertThat(d.getResolved()).isNotNull());
-    }
+    rewriteRun(
+      pnpm(tempDir,
+        packageJson(
+          packageJsonContent,
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"packageManager\": \"pnpm@8.15.4\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"uuid\": \"^9.0.0\",\n" +
+            "    \"lodash\": \"^4.17.21\"\n" +
+            "  }\n" +
+            "}\n",
+          spec -> spec.afterRecipe(d -> {
+            if (d instanceof Json.Document) {
+              capturedAfterMarker.set(((Json.Document) d).getMarkers()
+                .findFirst(NodeResolutionResult.class).orElse(null));
+            }
+          })),
+        text(lockFileContent, s -> s.path("pnpm-lock.yaml")
+          .after(after -> after)
+          .noTrim())));
 
-    @Test
-    void addDependencyOverlaysResolvedVersionPnpm(@TempDir Path tempDir) throws IOException {
-        Assumptions.assumeTrue(PackageManagerExecutor.PNPM.find() != null,
-                "pnpm not installed");
-        String packageJsonContent = "{\n" +
-                "  \"name\": \"x\",\n" +
-                "  \"packageManager\": \"pnpm@8.15.4\",\n" +
-                "  \"dependencies\": {\n" +
-                "    \"uuid\": \"^9.0.0\"\n" +
-                "  }\n" +
-                "}\n";
-        Path workspace = DependencyWorkspace.getOrCreateWorkspace(packageJsonContent, PackageManager.Pnpm);
-        String lockFileContent = Files.readString(workspace.resolve("pnpm-lock.yaml"));
+    NodeResolutionResult after = capturedAfterMarker.get();
+    assertThat(after).as("modified package.json must have a marker").isNotNull();
 
-        AtomicReference<NodeResolutionResult> capturedAfterMarker = new AtomicReference<>();
+    NodeResolutionResult.ResolvedDependency lodash = after.getResolvedDependency("lodash");
+    assertThat(lodash).as("lodash should be resolved post-edit").isNotNull();
+    assertThat(lodash.getVersion()).matches("4\\.\\d+\\.\\d+");
 
-        rewriteRun(
-                pnpm(tempDir,
-                        packageJson(
-                                packageJsonContent,
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"packageManager\": \"pnpm@8.15.4\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"uuid\": \"^9.0.0\",\n" +
-                                "    \"lodash\": \"^4.17.21\"\n" +
-                                "  }\n" +
-                                "}\n",
-                                spec -> spec.afterRecipe(d -> {
-                                    if (d instanceof Json.Document) {
-                                        capturedAfterMarker.set(((Json.Document) d).getMarkers()
-                                                .findFirst(NodeResolutionResult.class).orElse(null));
-                                    }
-                                })),
-                        text(lockFileContent, s -> s.path("pnpm-lock.yaml")
-                                .after(after -> after)
-                                .noTrim())));
-
-        NodeResolutionResult after = capturedAfterMarker.get();
-        assertThat(after).as("modified package.json must have a marker").isNotNull();
-
-        NodeResolutionResult.ResolvedDependency lodash = after.getResolvedDependency("lodash");
-        assertThat(lodash).as("lodash should be resolved post-edit").isNotNull();
-        assertThat(lodash.getVersion()).matches("4\\.\\d+\\.\\d+");
-
-        assertThat(after.getDependencies())
-                .filteredOn(d -> "lodash".equals(d.getName()))
-                .singleElement()
-                .satisfies(d -> assertThat(d.getResolved()).isNotNull());
-    }
+    assertThat(after.getDependencies())
+      .filteredOn(d -> "lodash".equals(d.getName()))
+      .singleElement()
+      .satisfies(d -> assertThat(d.getResolved()).isNotNull());
+  }
 }

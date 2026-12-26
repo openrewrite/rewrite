@@ -33,14 +33,14 @@ import java.io.Serializable;
 @AllArgsConstructor(onConstructor_ = {@JsonCreator})
 public class AndroidProductFlavor implements Serializable {
 
-    String name;
+  String name;
 
-    @Nullable
-    String dimension;
+  @Nullable
+  String dimension;
 
-    @Nullable
-    String applicationIdSuffix;
+  @Nullable
+  String applicationIdSuffix;
 
-    @Nullable
-    String versionNameSuffix;
+  @Nullable
+  String versionNameSuffix;
 }

@@ -27,56 +27,56 @@ import org.openrewrite.java.tree.Javadoc;
 
 @Incubating(since = "7.33.0")
 public class RenameJavaDocParamNameVisitor<P> extends JavaIsoVisitor<P> {
-    private final MethodMatcher methodMatcher;
+  private final MethodMatcher methodMatcher;
+  private final String oldName;
+  private final String newName;
+
+  public RenameJavaDocParamNameVisitor(J.MethodDeclaration targetScope,
+    String oldName,
+    String newName) {
+    String methodPattern = MethodMatcher.methodPattern(targetScope);
+    this.methodMatcher = new MethodMatcher(methodPattern);
+    this.oldName = oldName;
+    this.newName = newName;
+  }
+
+  @Override
+  public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, P p) {
+    J.MethodDeclaration md = super.visitMethodDeclaration(method, p);
+    if (methodMatcher.matches(md.getMethodType()) && md.getComments().stream().anyMatch(Javadoc.DocComment.class::isInstance)) {
+      md = md.withComments(ListUtils.map(md.getComments(), it -> {
+        if (it instanceof Javadoc.DocComment) {
+          Javadoc.DocComment docComment = (Javadoc.DocComment) it;
+          return (Comment) new RenameParamVisitor<P>(oldName, newName).visitDocComment(docComment, p);
+        }
+        return it;
+      }));
+    }
+    return md;
+  }
+
+  private static class RenameParamVisitor<P> extends JavadocVisitor<P> {
     private final String oldName;
     private final String newName;
 
-    public RenameJavaDocParamNameVisitor(J.MethodDeclaration targetScope,
-                                         String oldName,
-                                         String newName) {
-        String methodPattern = MethodMatcher.methodPattern(targetScope);
-        this.methodMatcher = new MethodMatcher(methodPattern);
-        this.oldName = oldName;
-        this.newName = newName;
+    public RenameParamVisitor(String oldName,
+      String newName) {
+      super(new JavaVisitor<>());
+      this.oldName = oldName;
+      this.newName = newName;
     }
 
     @Override
-    public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, P p) {
-        J.MethodDeclaration md = super.visitMethodDeclaration(method, p);
-        if (methodMatcher.matches(md.getMethodType()) && md.getComments().stream().anyMatch(Javadoc.DocComment.class::isInstance)) {
-            md = md.withComments(ListUtils.map(md.getComments(), it -> {
-                if (it instanceof Javadoc.DocComment) {
-                    Javadoc.DocComment docComment = (Javadoc.DocComment) it;
-                    return (Comment) new RenameParamVisitor<P>(oldName, newName).visitDocComment(docComment, p);
-                }
-                return it;
-            }));
+    public Javadoc visitParameter(Javadoc.Parameter parameter, P p) {
+      Javadoc.Parameter pp = (Javadoc.Parameter) super.visitParameter(parameter, p);
+      if (pp.getNameReference() != null) {
+        if (pp.getNameReference().getTree() instanceof J.Identifier &&
+          oldName.equals(((J.Identifier) pp.getNameReference().getTree()).getSimpleName())) {
+          J.Identifier id = ((J.Identifier) pp.getNameReference().getTree()).withSimpleName(newName);
+          pp = pp.withNameReference(pp.getNameReference().withTree(id));
         }
-        return md;
+      }
+      return pp;
     }
-
-    private static class RenameParamVisitor<P> extends JavadocVisitor<P> {
-        private final String oldName;
-        private final String newName;
-
-        public RenameParamVisitor(String oldName,
-                                  String newName) {
-            super(new JavaVisitor<>());
-            this.oldName = oldName;
-            this.newName = newName;
-        }
-
-        @Override
-        public Javadoc visitParameter(Javadoc.Parameter parameter, P p) {
-            Javadoc.Parameter pp = (Javadoc.Parameter) super.visitParameter(parameter, p);
-            if (pp.getNameReference() != null) {
-                if (pp.getNameReference().getTree() instanceof J.Identifier &&
-                        oldName.equals(((J.Identifier) pp.getNameReference().getTree()).getSimpleName())) {
-                    J.Identifier id = ((J.Identifier) pp.getNameReference().getTree()).withSimpleName(newName);
-                    pp = pp.withNameReference(pp.getNameReference().withTree(id));
-                }
-            }
-            return pp;
-        }
-    }
+  }
 }

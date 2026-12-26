@@ -40,36 +40,36 @@ import java.util.Map;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class DependencyConversions {
 
-    static List<Dependency> toAether(List<org.apache.maven.model.Dependency> deps,
-                                     ArtifactTypeRegistry stereotypes) {
-        List<Dependency> out = new ArrayList<>(deps.size());
-        for (org.apache.maven.model.Dependency d : deps) {
-            out.add(toAether(d, stereotypes));
-        }
-        return out;
+  static List<Dependency> toAether(List<org.apache.maven.model.Dependency> deps,
+    ArtifactTypeRegistry stereotypes) {
+    List<Dependency> out = new ArrayList<>(deps.size());
+    for (org.apache.maven.model.Dependency d : deps) {
+      out.add(toAether(d, stereotypes));
     }
+    return out;
+  }
 
-    static List<Dependency> managedOf(Model model, ArtifactTypeRegistry stereotypes) {
-        return model.getDependencyManagement() == null ? Collections.emptyList() :
-                toAether(model.getDependencyManagement().getDependencies(), stereotypes);
-    }
+  static List<Dependency> managedOf(Model model, ArtifactTypeRegistry stereotypes) {
+    return model.getDependencyManagement() == null ? Collections.emptyList() :
+      toAether(model.getDependencyManagement().getDependencies(), stereotypes);
+  }
 
-    static Dependency toAether(org.apache.maven.model.Dependency dependency,
-                               ArtifactTypeRegistry stereotypes) {
-        ArtifactType stereotype = stereotypes.get(dependency.getType());
-        if (stereotype == null) {
-            stereotype = new DefaultArtifactType(dependency.getType());
-        }
-        boolean system = dependency.getSystemPath() != null && !dependency.getSystemPath().isEmpty();
-        Map<String, String> props = system ?
-                Collections.singletonMap(ArtifactProperties.LOCAL_PATH, dependency.getSystemPath()) : null;
-        Artifact artifact = new DefaultArtifact(dependency.getGroupId(), dependency.getArtifactId(),
-                dependency.getClassifier(), null, dependency.getVersion(), props, stereotype);
-        List<Exclusion> exclusions = new ArrayList<>(dependency.getExclusions().size());
-        for (org.apache.maven.model.Exclusion e : dependency.getExclusions()) {
-            exclusions.add(new Exclusion(e.getGroupId(), e.getArtifactId(), "*", "*"));
-        }
-        return new Dependency(artifact, dependency.getScope(),
-                dependency.getOptional() != null ? dependency.isOptional() : null, exclusions);
+  static Dependency toAether(org.apache.maven.model.Dependency dependency,
+    ArtifactTypeRegistry stereotypes) {
+    ArtifactType stereotype = stereotypes.get(dependency.getType());
+    if (stereotype == null) {
+      stereotype = new DefaultArtifactType(dependency.getType());
     }
+    boolean system = dependency.getSystemPath() != null && !dependency.getSystemPath().isEmpty();
+    Map<String, String> props = system ?
+      Collections.singletonMap(ArtifactProperties.LOCAL_PATH, dependency.getSystemPath()) : null;
+    Artifact artifact = new DefaultArtifact(dependency.getGroupId(), dependency.getArtifactId(),
+      dependency.getClassifier(), null, dependency.getVersion(), props, stereotype);
+    List<Exclusion> exclusions = new ArrayList<>(dependency.getExclusions().size());
+    for (org.apache.maven.model.Exclusion e : dependency.getExclusions()) {
+      exclusions.add(new Exclusion(e.getGroupId(), e.getArtifactId(), "*", "*"));
+    }
+    return new Dependency(artifact, dependency.getScope(),
+      dependency.getOptional() != null ? dependency.isOptional() : null, exclusions);
+  }
 }

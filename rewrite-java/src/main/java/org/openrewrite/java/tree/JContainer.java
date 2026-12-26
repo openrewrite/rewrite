@@ -40,145 +40,145 @@ import static java.util.Collections.emptyList;
  */
 public class JContainer<T> {
 
-    private transient @Nullable Padding<T> padding;
+  private transient @Nullable Padding<T> padding;
 
-    private static final JContainer<?> EMPTY = new JContainer<>(Space.EMPTY, emptyList(), Markers.EMPTY);
+  private static final JContainer<?> EMPTY = new JContainer<>(Space.EMPTY, emptyList(), Markers.EMPTY);
 
-    private final Space before;
-    private final List<JRightPadded<T>> elements;
-    private final Markers markers;
+  private final Space before;
+  private final List<JRightPadded<T>> elements;
+  private final Markers markers;
 
-    private JContainer(Space before, List<JRightPadded<T>> elements, Markers markers) {
-        this.before = before;
-        this.elements = elements;
-        this.markers = markers;
+  private JContainer(Space before, List<JRightPadded<T>> elements, Markers markers) {
+    this.before = before;
+    this.elements = elements;
+    this.markers = markers;
+  }
+
+  public static <T> JContainer<T> build(List<JRightPadded<T>> elements) {
+    return new JContainer<>(Space.EMPTY, elements, Markers.EMPTY);
+  }
+
+  @JsonCreator
+  public static <T> JContainer<T> build(@Nullable Space before, @Nullable List<JRightPadded<T>> elements, @Nullable Markers markers) {
+    before = before == null ? Space.EMPTY : before;
+    elements = elements == null ? emptyList() : elements;
+    markers = markers == null ? Markers.EMPTY : markers;
+
+    if (before.isEmpty() && elements.isEmpty() && markers.getMarkers().isEmpty()) {
+      return empty();
+    }
+    return new JContainer<>(before, elements, markers);
+  }
+
+  @SuppressWarnings("unchecked")
+  public static <T> JContainer<T> empty() {
+    return (JContainer<T>) EMPTY;
+  }
+
+  public JContainer<T> withBefore(Space before) {
+    return getBefore() == before ? this : new JContainer<>(before, elements, markers);
+  }
+
+  public JContainer<T> withMarkers(Markers markers) {
+    return getMarkers() == markers ? this : new JContainer<>(before, elements, markers);
+  }
+
+  public Markers getMarkers() {
+    return markers;
+  }
+
+  public List<T> getElements() {
+    return JRightPadded.getElements(elements);
+  }
+
+  public Space getBefore() {
+    return before;
+  }
+
+  public JContainer<T> map(UnaryOperator<T> map) {
+    return getPadding().withElements(ListUtils.map(elements, t -> t.map(map)));
+  }
+
+  public Space getLastSpace() {
+    return elements.isEmpty() ? Space.EMPTY : elements.get(elements.size() - 1).getAfter();
+  }
+
+  public enum Location {
+    ANNOTATION_ARGUMENTS(Space.Location.ANNOTATION_ARGUMENTS, JRightPadded.Location.ANNOTATION_ARGUMENT),
+    CASE(Space.Location.CASE, JRightPadded.Location.CASE),
+    CASE_EXPRESSION(Space.Location.CASE_EXPRESSION, JRightPadded.Location.CASE_EXPRESSION),
+    CASE_LABEL(Space.Location.CASE_LABEL, JRightPadded.Location.CASE_LABEL),
+    DECONSTRUCTION_PATTERN_NESTED(Space.Location.DECONSTRUCTION_PATTERN_NESTED, JRightPadded.Location.DECONSTRUCTION_PATTERN_NESTED),
+    IMPLEMENTS(Space.Location.IMPLEMENTS, JRightPadded.Location.IMPLEMENTS),
+    PERMITS(Space.Location.PERMITS, JRightPadded.Location.PERMITS),
+    LANGUAGE_EXTENSION(Space.Location.LANGUAGE_EXTENSION, JRightPadded.Location.LANGUAGE_EXTENSION),
+    METHOD_DECLARATION_PARAMETERS(Space.Location.METHOD_DECLARATION_PARAMETERS, JRightPadded.Location.METHOD_DECLARATION_PARAMETER),
+    METHOD_INVOCATION_ARGUMENTS(Space.Location.METHOD_INVOCATION_ARGUMENTS, JRightPadded.Location.METHOD_INVOCATION_ARGUMENT),
+    NEW_ARRAY_INITIALIZER(Space.Location.NEW_ARRAY_INITIALIZER, JRightPadded.Location.NEW_ARRAY_INITIALIZER),
+    NEW_CLASS_ARGUMENTS(Space.Location.NEW_CLASS_ARGUMENTS, JRightPadded.Location.NEW_CLASS_ARGUMENTS),
+    RECORD_STATE_VECTOR(Space.Location.RECORD_STATE_VECTOR, JRightPadded.Location.RECORD_STATE_VECTOR),
+    THROWS(Space.Location.THROWS, JRightPadded.Location.THROWS),
+    TRY_RESOURCES(Space.Location.TRY_RESOURCES, JRightPadded.Location.TRY_RESOURCE),
+    TYPE_BOUNDS(Space.Location.TYPE_BOUNDS, JRightPadded.Location.TYPE_BOUND),
+    TYPE_PARAMETERS(Space.Location.TYPE_PARAMETERS, JRightPadded.Location.TYPE_PARAMETER),
+    ANY(Space.Location.ANY, JRightPadded.Location.ANY);
+
+    private final Space.Location beforeLocation;
+    private final JRightPadded.Location elementLocation;
+
+    Location(Space.Location beforeLocation, JRightPadded.Location elementLocation) {
+      this.beforeLocation = beforeLocation;
+      this.elementLocation = elementLocation;
     }
 
-    public static <T> JContainer<T> build(List<JRightPadded<T>> elements) {
-        return new JContainer<>(Space.EMPTY, elements, Markers.EMPTY);
+    public Space.Location getBeforeLocation() {
+      return beforeLocation;
     }
 
-    @JsonCreator
-    public static <T> JContainer<T> build(@Nullable Space before, @Nullable List<JRightPadded<T>> elements, @Nullable Markers markers) {
-        before = before == null ? Space.EMPTY : before;
-        elements = elements == null ? emptyList() : elements;
-        markers = markers == null ? Markers.EMPTY : markers;
+    public JRightPadded.Location getElementLocation() {
+      return elementLocation;
+    }
+  }
 
-        if (before.isEmpty() && elements.isEmpty() && markers.getMarkers().isEmpty()) {
-            return empty();
-        }
-        return new JContainer<>(before, elements, markers);
+  public Padding<T> getPadding() {
+    if (padding == null) {
+      this.padding = new Padding<>(this);
+    }
+    return padding;
+  }
+
+  @RequiredArgsConstructor
+  public static class Padding<T> {
+    private final JContainer<T> c;
+
+    public List<JRightPadded<T>> getElements() {
+      return c.elements;
     }
 
-    @SuppressWarnings("unchecked")
-    public static <T> JContainer<T> empty() {
-        return (JContainer<T>) EMPTY;
+    public JContainer<T> withElements(List<JRightPadded<T>> elements) {
+      return c.elements == elements ? c : build(c.before, elements, c.markers);
     }
+  }
 
-    public JContainer<T> withBefore(Space before) {
-        return getBefore() == before ? this : new JContainer<>(before, elements, markers);
+  public static <J2 extends J> @Nullable JContainer<J2> withElementsNullable(@Nullable JContainer<J2> before, @Nullable List<J2> elements) {
+    if (elements == null || elements.isEmpty()) {
+      return null;
     }
-
-    public JContainer<T> withMarkers(Markers markers) {
-        return getMarkers() == markers ? this : new JContainer<>(before, elements, markers);
+    if (before == null) {
+      return JContainer.build(Space.EMPTY, JRightPadded.withElements(emptyList(), elements), Markers.EMPTY);
     }
+    return before.getPadding().withElements(JRightPadded.withElements(before.elements, elements));
+  }
 
-    public Markers getMarkers() {
-        return markers;
+  public static <J2 extends J> JContainer<J2> withElements(JContainer<J2> before, @Nullable List<J2> elements) {
+    if (elements == null) {
+      return before.getPadding().withElements(emptyList());
     }
+    return before.getPadding().withElements(JRightPadded.withElements(before.elements, elements));
+  }
 
-    public List<T> getElements() {
-        return JRightPadded.getElements(elements);
-    }
-
-    public Space getBefore() {
-        return before;
-    }
-
-    public JContainer<T> map(UnaryOperator<T> map) {
-        return getPadding().withElements(ListUtils.map(elements, t -> t.map(map)));
-    }
-
-    public Space getLastSpace() {
-        return elements.isEmpty() ? Space.EMPTY : elements.get(elements.size() - 1).getAfter();
-    }
-
-    public enum Location {
-        ANNOTATION_ARGUMENTS(Space.Location.ANNOTATION_ARGUMENTS, JRightPadded.Location.ANNOTATION_ARGUMENT),
-        CASE(Space.Location.CASE, JRightPadded.Location.CASE),
-        CASE_EXPRESSION(Space.Location.CASE_EXPRESSION, JRightPadded.Location.CASE_EXPRESSION),
-        CASE_LABEL(Space.Location.CASE_LABEL, JRightPadded.Location.CASE_LABEL),
-        DECONSTRUCTION_PATTERN_NESTED(Space.Location.DECONSTRUCTION_PATTERN_NESTED, JRightPadded.Location.DECONSTRUCTION_PATTERN_NESTED),
-        IMPLEMENTS(Space.Location.IMPLEMENTS, JRightPadded.Location.IMPLEMENTS),
-        PERMITS(Space.Location.PERMITS, JRightPadded.Location.PERMITS),
-        LANGUAGE_EXTENSION(Space.Location.LANGUAGE_EXTENSION, JRightPadded.Location.LANGUAGE_EXTENSION),
-        METHOD_DECLARATION_PARAMETERS(Space.Location.METHOD_DECLARATION_PARAMETERS, JRightPadded.Location.METHOD_DECLARATION_PARAMETER),
-        METHOD_INVOCATION_ARGUMENTS(Space.Location.METHOD_INVOCATION_ARGUMENTS, JRightPadded.Location.METHOD_INVOCATION_ARGUMENT),
-        NEW_ARRAY_INITIALIZER(Space.Location.NEW_ARRAY_INITIALIZER, JRightPadded.Location.NEW_ARRAY_INITIALIZER),
-        NEW_CLASS_ARGUMENTS(Space.Location.NEW_CLASS_ARGUMENTS, JRightPadded.Location.NEW_CLASS_ARGUMENTS),
-        RECORD_STATE_VECTOR(Space.Location.RECORD_STATE_VECTOR, JRightPadded.Location.RECORD_STATE_VECTOR),
-        THROWS(Space.Location.THROWS, JRightPadded.Location.THROWS),
-        TRY_RESOURCES(Space.Location.TRY_RESOURCES, JRightPadded.Location.TRY_RESOURCE),
-        TYPE_BOUNDS(Space.Location.TYPE_BOUNDS, JRightPadded.Location.TYPE_BOUND),
-        TYPE_PARAMETERS(Space.Location.TYPE_PARAMETERS, JRightPadded.Location.TYPE_PARAMETER),
-        ANY(Space.Location.ANY, JRightPadded.Location.ANY);
-
-        private final Space.Location beforeLocation;
-        private final JRightPadded.Location elementLocation;
-
-        Location(Space.Location beforeLocation, JRightPadded.Location elementLocation) {
-            this.beforeLocation = beforeLocation;
-            this.elementLocation = elementLocation;
-        }
-
-        public Space.Location getBeforeLocation() {
-            return beforeLocation;
-        }
-
-        public JRightPadded.Location getElementLocation() {
-            return elementLocation;
-        }
-    }
-
-    public Padding<T> getPadding() {
-        if (padding == null) {
-            this.padding = new Padding<>(this);
-        }
-        return padding;
-    }
-
-    @RequiredArgsConstructor
-    public static class Padding<T> {
-        private final JContainer<T> c;
-
-        public List<JRightPadded<T>> getElements() {
-            return c.elements;
-        }
-
-        public JContainer<T> withElements(List<JRightPadded<T>> elements) {
-            return c.elements == elements ? c : build(c.before, elements, c.markers);
-        }
-    }
-
-    public static <J2 extends J> @Nullable JContainer<J2> withElementsNullable(@Nullable JContainer<J2> before, @Nullable List<J2> elements) {
-        if (elements == null || elements.isEmpty()) {
-            return null;
-        }
-        if (before == null) {
-            return JContainer.build(Space.EMPTY, JRightPadded.withElements(emptyList(), elements), Markers.EMPTY);
-        }
-        return before.getPadding().withElements(JRightPadded.withElements(before.elements, elements));
-    }
-
-    public static <J2 extends J> JContainer<J2> withElements(JContainer<J2> before, @Nullable List<J2> elements) {
-        if (elements == null) {
-            return before.getPadding().withElements(emptyList());
-        }
-        return before.getPadding().withElements(JRightPadded.withElements(before.elements, elements));
-    }
-
-    @Override
-    public String toString() {
-        return "JContainer(before=" + before + ", elementCount=" + elements.size() + ')';
-    }
+  @Override
+  public String toString() {
+    return "JContainer(before=" + before + ", elementCount=" + elements.size() + ')';
+  }
 }

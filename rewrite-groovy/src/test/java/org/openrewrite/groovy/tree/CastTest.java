@@ -24,114 +24,114 @@ import static org.openrewrite.groovy.Assertions.groovy;
 @SuppressWarnings({"UnnecessaryQualifiedReference", "GroovyUnusedAssignment", "GrUnnecessarySemicolon"})
 class CastTest implements RewriteTest {
 
-    @Test
-    void cast() {
-        rewriteRun(
-          groovy(
-            """
-              String foo = ( String ) "hallo"
-              String bar = "hallo" as String
-              """
-          )
-        );
-    }
+  @Test
+  void cast() {
+    rewriteRun(
+      groovy(
+        """
+          String foo = ( String ) "hallo"
+          String bar = "hallo" as String
+          """
+      )
+    );
+  }
 
-    @Test
-    void javaStyleCast() {
-        rewriteRun(
-          groovy(
-            """
-              String foo = ( String ) null
-              Integer i = (/**/java.lang.Integer/*
-              */)1;
-              """
-          )
-        );
-    }
+  @Test
+  void javaStyleCast() {
+    rewriteRun(
+      groovy(
+        """
+          String foo = ( String ) null
+          Integer i = (/**/java.lang.Integer/*
+          */)1;
+          """
+      )
+    );
+  }
 
-    @Test
-    void groovyStyleCast() {
-        rewriteRun(
-          groovy(
-            """
-              String foo = null as String
-              String bar = foo
-              """
-          )
-        );
-    }
+  @Test
+  void groovyStyleCast() {
+    rewriteRun(
+      groovy(
+        """
+          String foo = null as String
+          String bar = foo
+          """
+      )
+    );
+  }
 
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2885")
-    @Test
-    void arrayCast() {
-        rewriteRun(
-          groovy(
-            """
-              def foo(String[][] a) {
-              }
-              def r = [["foo"], ["bar"]] as String  [/**/][
-               // comment
-              ]
-              foo(r)
-              foo((String [ ] [ ] )r)
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/2885")
+  @Test
+  void arrayCast() {
+    rewriteRun(
+      groovy(
+        """
+          def foo(String[][] a) {
+          }
+          def r = [["foo"], ["bar"]] as String  [/**/][
+           // comment
+          ]
+          foo(r)
+          foo((String [ ] [ ] )r)
+          """
+      )
+    );
+  }
 
-    @Test
-    void groovyCastAndInvokeMethod() {
-        rewriteRun(
-          groovy(
-            """
-              ( "x" as String      ).toString()
-              """
-          )
-        );
-    }
+  @Test
+  void groovyCastAndInvokeMethod() {
+    rewriteRun(
+      groovy(
+        """
+          ( "x" as String      ).toString()
+          """
+      )
+    );
+  }
 
-    @Test
-    void groovyCastAndInvokeMethodWithParentheses() {
-        rewriteRun(
-          groovy(
-            """
-              (((((( "" as String ))))).toString())
-              """
-          )
-        );
-    }
+  @Test
+  void groovyCastAndInvokeMethodWithParentheses() {
+    rewriteRun(
+      groovy(
+        """
+          (((((( "" as String ))))).toString())
+          """
+      )
+    );
+  }
 
-    @Test
-    void javaCastAndInvokeMethod() {
-        rewriteRun(
-          groovy(
-            """
-              ( (String) "" ).toString()
-              """
-          )
-        );
-    }
+  @Test
+  void javaCastAndInvokeMethod() {
+    rewriteRun(
+      groovy(
+        """
+          ( (String) "" ).toString()
+          """
+      )
+    );
+  }
 
-    @Test
-    void javaCastAndInvokeMethodWithParentheses() {
-        rewriteRun(
-          groovy(
-            """
-              (((((( (String) "" )).toString()))))
-              """
-          )
-        );
-    }
+  @Test
+  void javaCastAndInvokeMethodWithParentheses() {
+    rewriteRun(
+      groovy(
+        """
+          (((((( (String) "" )).toString()))))
+          """
+      )
+    );
+  }
 
-    @Test
-    void asStyleCastOfParenthesizedCast() {
-        rewriteRun(
-          groovy(
-            """
-              def x = (foo as Bar).name as Set
-              """
-          )
-        );
-    }
+  @Test
+  void asStyleCastOfParenthesizedCast() {
+    rewriteRun(
+      groovy(
+        """
+          def x = (foo as Bar).name as Set
+          """
+      )
+    );
+  }
 }

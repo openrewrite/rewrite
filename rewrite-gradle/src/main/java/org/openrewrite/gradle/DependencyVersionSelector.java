@@ -43,116 +43,116 @@ import java.util.List;
 @Incubating(since = "8.17.0")
 @Value
 public class DependencyVersionSelector {
-    MavenMetadataFailures metadataFailures;
+  MavenMetadataFailures metadataFailures;
 
-    @Nullable
-    GradleProject gradleProject;
+  @Nullable
+  GradleProject gradleProject;
 
-    @Nullable
-    GradleSettings gradleSettings;
+  @Nullable
+  GradleSettings gradleSettings;
 
-    /**
-     * Used to select a version for a new dependency that has no prior version, or the caller is not sure what the prior version is.
-     *
-     * @param ga             The group and artifact of the new dependency.
-     * @param configuration  The configuration to select the version for. The configuration influences
+  /**
+   * Used to select a version for a new dependency that has no prior version, or the caller is not sure what the prior version is.
+   *
+   * @param ga             The group and artifact of the new dependency.
+   * @param configuration  The configuration to select the version for. The configuration influences
      *                       which set of Maven repositories (either plugin repositories or regular repositories)
      *                       are used to resolve Maven metadata from.
-     * @param version        The version to select, in node-semver format.
-     * @param versionPattern The version pattern to select, if any.
-     * @param ctx            The execution context, which can influence dependency resolution.
-     * @return The selected version, if any.
-     * @throws MavenDownloadingException If there is a problem downloading metadata for the dependency.
-     */
-    public @Nullable String select(GroupArtifact ga,
-                         @Nullable String configuration,
-                         @Nullable String version,
-                         @Nullable String versionPattern,
-                         ExecutionContext ctx) throws MavenDownloadingException {
-        String currentVersion = RequestedVersion.find(ga, configuration, gradleProject, gradleSettings);
-        return currentVersion == null ?
-                VersionSelector.of(version, versionPattern, metadataFailures)
-                        .select(ga, null, new MavenPomDownloader(ctx), repositories(configuration), ctx) :
-                select(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
-                        configuration, version, versionPattern, ctx);
-    }
+   * @param version        The version to select, in node-semver format.
+   * @param versionPattern The version pattern to select, if any.
+   * @param ctx            The execution context, which can influence dependency resolution.
+   * @return The selected version, if any.
+   * @throws MavenDownloadingException If there is a problem downloading metadata for the dependency.
+   */
+  public @Nullable String select(GroupArtifact ga,
+    @Nullable String configuration,
+    @Nullable String version,
+    @Nullable String versionPattern,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    String currentVersion = RequestedVersion.find(ga, configuration, gradleProject, gradleSettings);
+    return currentVersion == null ?
+      VersionSelector.of(version, versionPattern, metadataFailures)
+        .select(ga, null, new MavenPomDownloader(ctx), repositories(configuration), ctx) :
+      select(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
+        configuration, version, versionPattern, ctx);
+  }
 
-    /**
-     * Used to upgrade a version for a dependency that already has a version.
-     *
-     * @param gav            The group, artifact, and version of the existing dependency.
-     * @param configuration  The configuration to select the version for. The configuration influences
+  /**
+   * Used to upgrade a version for a dependency that already has a version.
+   *
+   * @param gav            The group, artifact, and version of the existing dependency.
+   * @param configuration  The configuration to select the version for. The configuration influences
      *                       which set of Maven repositories (either plugin repositories or regular repositories)
      *                       are used to resolve Maven metadata from.
-     * @param version        The version to select, in node-semver format.
-     * @param versionPattern The version pattern to select, if any.
-     * @param ctx            The execution context, which can influence dependency resolution.
-     * @return The selected version, if any.
-     * @throws MavenDownloadingException If there is a problem downloading metadata for the dependency.
-     */
-    public @Nullable String select(ResolvedGroupArtifactVersion gav,
-                         String configuration,
-                         @Nullable String version,
-                         @Nullable String versionPattern,
-                         ExecutionContext ctx) throws MavenDownloadingException {
-        return select(new GroupArtifactVersion(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()),
-                configuration, version, versionPattern, ctx);
-    }
+   * @param version        The version to select, in node-semver format.
+   * @param versionPattern The version pattern to select, if any.
+   * @param ctx            The execution context, which can influence dependency resolution.
+   * @return The selected version, if any.
+   * @throws MavenDownloadingException If there is a problem downloading metadata for the dependency.
+   */
+  public @Nullable String select(ResolvedGroupArtifactVersion gav,
+    String configuration,
+    @Nullable String version,
+    @Nullable String versionPattern,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    return select(new GroupArtifactVersion(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()),
+      configuration, version, versionPattern, ctx);
+  }
 
-    /**
-     * Used to upgrade a version for a dependency that already has a version.
-     *
-     * @param gav            The group, artifact, and version of the existing dependency.
-     * @param configuration  The configuration to select the version for. The configuration influences
+  /**
+   * Used to upgrade a version for a dependency that already has a version.
+   *
+   * @param gav            The group, artifact, and version of the existing dependency.
+   * @param configuration  The configuration to select the version for. The configuration influences
      *                       which set of Maven repositories (either plugin repositories or regular repositories)
      *                       are used to resolve Maven metadata from.     * @param version        The version to select, in node-semver format.
-     * @param versionPattern The version pattern to select, if any.
-     * @param ctx            The execution context, which can influence dependency resolution.
-     * @return The selected version, if any.
-     * @throws MavenDownloadingException If there is a problem downloading metadata for the dependency.
-     */
-    public @Nullable String select(
-            GroupArtifactVersion gav,
-            @Nullable String configuration,
-            @Nullable String version,
-            @Nullable String versionPattern,
-            ExecutionContext ctx) throws MavenDownloadingException {
-        return upgrade(gav, configuration, VersionSelector.of(version, versionPattern, metadataFailures).withExactAsGiven(true), ctx);
-    }
+   * @param versionPattern The version pattern to select, if any.
+   * @param ctx            The execution context, which can influence dependency resolution.
+   * @return The selected version, if any.
+   * @throws MavenDownloadingException If there is a problem downloading metadata for the dependency.
+   */
+  public @Nullable String select(
+    GroupArtifactVersion gav,
+    @Nullable String configuration,
+    @Nullable String version,
+    @Nullable String versionPattern,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    return upgrade(gav, configuration, VersionSelector.of(version, versionPattern, metadataFailures).withExactAsGiven(true), ctx);
+  }
 
-    /**
-     * Used to upgrade a version for a dependency that already has a version.
-     *
-     * @param gav            The group, artifact, and version of the existing dependency.
-     * @param configuration  The configuration to select the version for. The configuration influences
+  /**
+   * Used to upgrade a version for a dependency that already has a version.
+   *
+   * @param gav            The group, artifact, and version of the existing dependency.
+   * @param configuration  The configuration to select the version for. The configuration influences
      *                       which set of Maven repositories (either plugin repositories or regular repositories)
      *                       are used to resolve Maven metadata from.     * @param version        The version to select, in node-semver format.
-     * @param versionComparator the comparator used to establish the validity of a potential upgrade
-     * @param ctx            The execution context, which can influence dependency resolution.
-     * @return The selected version, if any.
-     * @throws MavenDownloadingException If there is a problem downloading metadata for the dependency.
-     */
-    public @Nullable String select(
-            GroupArtifactVersion gav,
-            @Nullable String configuration,
-            @Nullable String version,
-            VersionComparator versionComparator,
-            ExecutionContext ctx) throws MavenDownloadingException {
-        return upgrade(gav, configuration, new VersionSelector(versionComparator, null, false, true, metadataFailures), ctx);
-    }
+   * @param versionComparator the comparator used to establish the validity of a potential upgrade
+   * @param ctx            The execution context, which can influence dependency resolution.
+   * @return The selected version, if any.
+   * @throws MavenDownloadingException If there is a problem downloading metadata for the dependency.
+   */
+  public @Nullable String select(
+    GroupArtifactVersion gav,
+    @Nullable String configuration,
+    @Nullable String version,
+    VersionComparator versionComparator,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    return upgrade(gav, configuration, new VersionSelector(versionComparator, null, false, true, metadataFailures), ctx);
+  }
 
-    private @Nullable String upgrade(GroupArtifactVersion gav, @Nullable String configuration, VersionSelector versions,
-                                     ExecutionContext ctx) throws MavenDownloadingException {
-        if (gav.getVersion() == null) {
-            throw new IllegalArgumentException("Version must be specified. Call the select method " +
-                                               "that accepts a GroupArtifact instead if there is no " +
-                                               "current version.");
-        }
-        return versions.upgrade(gav, new MavenPomDownloader(ctx), repositories(configuration), ctx);
+  private @Nullable String upgrade(GroupArtifactVersion gav, @Nullable String configuration, VersionSelector versions,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    if (gav.getVersion() == null) {
+      throw new IllegalArgumentException("Version must be specified. Call the select method " +
+        "that accepts a GroupArtifact instead if there is no " +
+        "current version.");
     }
+    return versions.upgrade(gav, new MavenPomDownloader(ctx), repositories(configuration), ctx);
+  }
 
-    private @Nullable List<MavenRepository> repositories(@Nullable String configuration) {
-        ProjectRepositories repositories = ProjectRepositories.of(gradleProject, gradleSettings);
-        return repositories == null ? null : repositories.forConfiguration(configuration);
-    }
+  private @Nullable List<MavenRepository> repositories(@Nullable String configuration) {
+    ProjectRepositories repositories = ProjectRepositories.of(gradleProject, gradleSettings);
+    return repositories == null ? null : repositories.forConfiguration(configuration);
+  }
 }

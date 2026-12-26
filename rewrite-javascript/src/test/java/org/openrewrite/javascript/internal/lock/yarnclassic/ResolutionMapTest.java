@@ -28,30 +28,30 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ResolutionMapTest {
 
-    @Test
-    void parsePackagePath() {
-        assertThat(ResolutionMap.parsePackagePath("foo/bar/baz")).containsExactly("foo", "bar", "baz");
-        assertThat(ResolutionMap.parsePackagePath("@foo/bar/baz")).containsExactly("@foo/bar", "baz");
-        assertThat(ResolutionMap.parsePackagePath("@foo/bar/@foo/baz")).containsExactly("@foo/bar", "@foo/baz");
-        assertThat(ResolutionMap.parsePackagePath("invalidname/")).containsExactly("invalidname");
-    }
+  @Test
+  void parsePackagePath() {
+    assertThat(ResolutionMap.parsePackagePath("foo/bar/baz")).containsExactly("foo", "bar", "baz");
+    assertThat(ResolutionMap.parsePackagePath("@foo/bar/baz")).containsExactly("@foo/bar", "baz");
+    assertThat(ResolutionMap.parsePackagePath("@foo/bar/@foo/baz")).containsExactly("@foo/bar", "@foo/baz");
+    assertThat(ResolutionMap.parsePackagePath("invalidname/")).containsExactly("invalidname");
+  }
 
-    @Test
-    void isValidPackagePath() {
-        assertThat(ResolutionMap.isValidPackagePath("foo/bar/baz")).isTrue();
-        assertThat(ResolutionMap.isValidPackagePath("@foo/bar/baz")).isTrue();
-        assertThat(ResolutionMap.isValidPackagePath("@foo/bar/@foo/baz")).isTrue();
-        assertThat(ResolutionMap.isValidPackagePath("invalidname/")).isFalse();
-        assertThat(ResolutionMap.isValidPackagePath("invalidname//invalidname")).isFalse();
-        assertThat(ResolutionMap.isValidPackagePath("invalidname/invalidname/*")).isFalse();
-    }
+  @Test
+  void isValidPackagePath() {
+    assertThat(ResolutionMap.isValidPackagePath("foo/bar/baz")).isTrue();
+    assertThat(ResolutionMap.isValidPackagePath("@foo/bar/baz")).isTrue();
+    assertThat(ResolutionMap.isValidPackagePath("@foo/bar/@foo/baz")).isTrue();
+    assertThat(ResolutionMap.isValidPackagePath("invalidname/")).isFalse();
+    assertThat(ResolutionMap.isValidPackagePath("invalidname//invalidname")).isFalse();
+    assertThat(ResolutionMap.isValidPackagePath("invalidname/invalidname/*")).isFalse();
+  }
 
-    @Test
-    void sortAlpha() {
-        List<String> sorted = new ArrayList<>(Arrays.asList("foo@6.x", "foo@^6.5.0", "foo@~6.8.x", "foo@^6.7.0",
-                "foo@~6.8.0", "foo@^6.8.0", "foo@6.8.0"));
-        sorted.sort(Misc::sortAlpha);
-        assertThat(sorted).containsExactly("foo@6.8.0", "foo@6.x", "foo@^6.5.0", "foo@^6.7.0", "foo@^6.8.0",
-                "foo@~6.8.0", "foo@~6.8.x");
-    }
+  @Test
+  void sortAlpha() {
+    List<String> sorted = new ArrayList<>(Arrays.asList("foo@6.x", "foo@^6.5.0", "foo@~6.8.x", "foo@^6.7.0",
+      "foo@~6.8.0", "foo@^6.8.0", "foo@6.8.0"));
+    sorted.sort(Misc::sortAlpha);
+    assertThat(sorted).containsExactly("foo@6.8.0", "foo@6.x", "foo@^6.5.0", "foo@^6.7.0", "foo@^6.8.0",
+      "foo@~6.8.0", "foo@~6.8.x");
+  }
 }

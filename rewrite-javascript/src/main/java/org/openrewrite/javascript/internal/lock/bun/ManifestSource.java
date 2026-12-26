@@ -24,16 +24,16 @@ import java.util.Map;
  */
 public interface ManifestSource {
 
-    /** Live request adapters bind or explicitly decline the manager's network policy. */
-    default ManifestSource withNetworkSettings(Map<String, ?> settings) {
-        return this;
-    }
+  /** Live request adapters bind or explicitly decline the manager's network policy. */
+  default ManifestSource withNetworkSettings(Map<String, ?> settings) {
+    return this;
+  }
 
 
-    /**
-     * {@code GET <registry><name>}: the abbreviated packument, or the full one (with {@code time}) when
-     * {@code extended}; null when the registry has no such package.
-     */
-    @Nullable
-    String packument(String registry, String name, boolean extended);
+  /**
+   * {@code GET <registry><name>}: the abbreviated packument, or the full one (with {@code time}) when
+   * {@code extended}; null when the registry has no such package.
+   */
+  @Nullable
+  String packument(String registry, String name, boolean extended);
 }

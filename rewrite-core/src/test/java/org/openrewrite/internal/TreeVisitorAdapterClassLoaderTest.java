@@ -25,24 +25,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TreeVisitorAdapterClassLoaderTest {
 
-    @Test
-    void resolvesAndMemoizesRegisteredMixin() {
-        TreeVisitorAdapterClassLoader cl = new TreeVisitorAdapterClassLoader(getClass().getClassLoader());
+  @Test
+  void resolvesAndMemoizesRegisteredMixin() {
+    TreeVisitorAdapterClassLoader cl = new TreeVisitorAdapterClassLoader(getClass().getClassLoader());
 
-        Optional<Class<?>> first = cl.mixinClass(MixinDelegate.class, MixinTarget.class);
-        Optional<Class<?>> second = cl.mixinClass(MixinDelegate.class, MixinTarget.class);
+    Optional<Class<?>> first = cl.mixinClass(MixinDelegate.class, MixinTarget.class);
+    Optional<Class<?>> second = cl.mixinClass(MixinDelegate.class, MixinTarget.class);
 
-        assertThat(first).contains(RegisteredMixin.class);
-        // ClassValue memoizes per (delegate, adaptTo): the same Optional instance is
-        // returned, proving the classpath scan ran only once.
-        assertThat(second).isSameAs(first);
-    }
+    assertThat(first).contains(RegisteredMixin.class);
+    // ClassValue memoizes per (delegate, adaptTo): the same Optional instance is
+    // returned, proving the classpath scan ran only once.
+    assertThat(second).isSameAs(first);
+  }
 
-    @Test
-    void emptyWhenNoMixinRegistered() {
-        TreeVisitorAdapterClassLoader cl = new TreeVisitorAdapterClassLoader(getClass().getClassLoader());
-        assertThat(cl.mixinClass(UnregisteredDelegate.class, MixinTarget.class)).isEmpty();
-    }
+  @Test
+  void emptyWhenNoMixinRegistered() {
+    TreeVisitorAdapterClassLoader cl = new TreeVisitorAdapterClassLoader(getClass().getClassLoader());
+    assertThat(cl.mixinClass(UnregisteredDelegate.class, MixinTarget.class)).isEmpty();
+  }
 }
 
 class MixinTarget extends TreeVisitor<Tree, Integer> {

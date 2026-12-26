@@ -27,66 +27,66 @@ import org.openrewrite.javascript.internal.LockFileRegeneration.Reason;
 @Getter
 public final class Rejected extends RuntimeException {
 
-    enum Outcome {
-        /**
-         * An error of its own, carrying its code or its message.
-         */
-        VERDICT,
-
-        /**
-         * An error with no code of its own: JavaScript's, an exhausted heap or stack, a resolution without end.
-         */
-        CRASH,
-
-        DISCARDS_LOCK,
-        DELETES_LOCK
-    }
-
-    @Getter(AccessLevel.PACKAGE)
-    private final Outcome outcome;
-
-    private final Reason reason;
-    private final @Nullable String packageName;
+  enum Outcome {
+    /**
+     * An error of its own, carrying its code or its message.
+     */
+    VERDICT,
 
     /**
-     * The package manager's own code, for one that prints its errors by it ({@code ERESOLVE}).
+     * An error with no code of its own: JavaScript's, an exhausted heap or stack, a resolution without end.
      */
-    private final @Nullable String code;
+    CRASH,
 
-    private Rejected(Outcome outcome, Reason reason, @Nullable String packageName, @Nullable String code,
-                     String message) {
-        super(message);
-        this.outcome = outcome;
-        this.reason = reason;
-        this.packageName = packageName;
-        this.code = code;
-    }
+    DISCARDS_LOCK,
+    DELETES_LOCK
+  }
 
-    public static Rejected rejects(Reason reason, String message) {
-        return rejects(reason, null, message);
-    }
+  @Getter(AccessLevel.PACKAGE)
+  private final Outcome outcome;
 
-    public static Rejected rejects(Reason reason, @Nullable String packageName, String message) {
-        return new Rejected(Outcome.VERDICT, reason, packageName, null, message);
-    }
+  private final Reason reason;
+  private final @Nullable String packageName;
 
-    public static Rejected rejects(SharedError error, @Nullable String packageName, String message) {
-        return rejects(error.getReason(), packageName, message);
-    }
+  /**
+   * The package manager's own code, for one that prints its errors by it ({@code ERESOLVE}).
+   */
+  private final @Nullable String code;
 
-    public static Rejected coded(Reason reason, @Nullable String packageName, String code, String message) {
-        return new Rejected(Outcome.VERDICT, reason, packageName, code, message);
-    }
+  private Rejected(Outcome outcome, Reason reason, @Nullable String packageName, @Nullable String code,
+    String message) {
+    super(message);
+    this.outcome = outcome;
+    this.reason = reason;
+    this.packageName = packageName;
+    this.code = code;
+  }
 
-    public static Rejected crashes(Reason reason, @Nullable String packageName, String message) {
-        return new Rejected(Outcome.CRASH, reason, packageName, null, message);
-    }
+  public static Rejected rejects(Reason reason, String message) {
+    return rejects(reason, null, message);
+  }
 
-    public static Rejected discardsLock(String message) {
-        return new Rejected(Outcome.DISCARDS_LOCK, Reason.MALFORMED_LOCK, null, null, message);
-    }
+  public static Rejected rejects(Reason reason, @Nullable String packageName, String message) {
+    return new Rejected(Outcome.VERDICT, reason, packageName, null, message);
+  }
 
-    public static Rejected deletesLock(String message) {
-        return new Rejected(Outcome.DELETES_LOCK, Reason.RESOLUTION_REQUIRED, null, null, message);
-    }
+  public static Rejected rejects(SharedError error, @Nullable String packageName, String message) {
+    return rejects(error.getReason(), packageName, message);
+  }
+
+  public static Rejected coded(Reason reason, @Nullable String packageName, String code, String message) {
+    return new Rejected(Outcome.VERDICT, reason, packageName, code, message);
+  }
+
+  public static Rejected crashes(Reason reason, @Nullable String packageName, String message) {
+    return new Rejected(Outcome.CRASH, reason, packageName, null, message);
+  }
+
+  public static Rejected discardsLock(String message) {
+    return new Rejected(Outcome.DISCARDS_LOCK, Reason.MALFORMED_LOCK, null, null, message);
+  }
+
+  public static Rejected deletesLock(String message) {
+    return new Rejected(Outcome.DELETES_LOCK, Reason.RESOLUTION_REQUIRED, null, null, message);
+  }
 }

@@ -23,69 +23,69 @@ import static org.openrewrite.java.Assertions.java;
 
 class HasMethodTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void markFileUsingMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new HasMethod("java.util.List add(..)", null)),
-          java(
-            """
-              import java.util.List;
+  @DocumentExample
+  @Test
+  void markFileUsingMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new HasMethod("java.util.List add(..)", null)),
+      java(
+        """
+          import java.util.List;
 
-              class Test {
-                  void test(List<String> list) {
-                      list.add("a");
-                  }
+          class Test {
+              void test(List<String> list) {
+                  list.add("a");
               }
-              """,
-            """
-              /*~~>*/import java.util.List;
+          }
+          """,
+        """
+          /*~~>*/import java.util.List;
 
-              class Test {
-                  void test(List<String> list) {
-                      list.add("a");
-                  }
+          class Test {
+              void test(List<String> list) {
+                  list.add("a");
               }
-              """
-          ),
-          java(
-            """
-              import java.util.List;
+          }
+          """
+      ),
+      java(
+        """
+          import java.util.List;
 
-              class Other {
-                  int test(List<String> list) {
-                      return list.size();
-                  }
+          class Other {
+              int test(List<String> list) {
+                  return list.size();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void markFileUsingOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new HasMethod("java.util.Collection add(..)", true)),
-          java(
-            """
-              import java.util.ArrayList;
+  @Test
+  void markFileUsingOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new HasMethod("java.util.Collection add(..)", true)),
+      java(
+        """
+          import java.util.ArrayList;
 
-              class Test {
-                  void test(ArrayList<String> list) {
-                      list.add("a");
-                  }
+          class Test {
+              void test(ArrayList<String> list) {
+                  list.add("a");
               }
-              """,
-            """
-              /*~~>*/import java.util.ArrayList;
+          }
+          """,
+        """
+          /*~~>*/import java.util.ArrayList;
 
-              class Test {
-                  void test(ArrayList<String> list) {
-                      list.add("a");
-                  }
+          class Test {
+              void test(ArrayList<String> list) {
+                  list.add("a");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

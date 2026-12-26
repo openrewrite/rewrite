@@ -31,44 +31,44 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class AssertionsTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/30")
-    @Test
-    void isChanged() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new KotlinIsoVisitor<>() {
-              @Override
-              public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext ctx) {
-                  J.VariableDeclarations.NamedVariable n = super.visitVariable(variable, ctx);
-                  if ("a".equals(n.getSimpleName())) {
-                      return n.withName(n.getName().withSimpleName("b").withType(null).withFieldType(null)).withType(null).withVariableType(null);
-                  }
-                  return n;
-              }
-          })),
-          kotlin(
-            """
-            class A {
-                val a = 1
-            }
-            """,
-            """
-            class A {
-                val b = 1
-            }
-            """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/30")
+  @Test
+  void isChanged() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new KotlinIsoVisitor<>() {
+        @Override
+        public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext ctx) {
+          J.VariableDeclarations.NamedVariable n = super.visitVariable(variable, ctx);
+          if ("a".equals(n.getSimpleName())) {
+            return n.withName(n.getName().withSimpleName("b").withType(null).withFieldType(null)).withType(null).withVariableType(null);
+          }
+          return n;
+        }
+      })),
+      kotlin(
+        """
+          class A {
+              val a = 1
+          }
+          """,
+        """
+          class A {
+              val b = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void invalidSyntax() {
-        Optional<SourceFile> sf = KotlinParser.builder().build()
-                .parse(
-                    //language=none
-                    "a++")
-                .findFirst();
-        assertThat(sf.isPresent()).isTrue();
-        //noinspection OptionalGetWithoutIsPresent
-        assertThat(sf.get()).isInstanceOf(ParseError.class);
-    }
+  @Test
+  void invalidSyntax() {
+    Optional<SourceFile> sf = KotlinParser.builder().build()
+      .parse(
+        //language=none
+        "a++")
+      .findFirst();
+    assertThat(sf.isPresent()).isTrue();
+    //noinspection OptionalGetWithoutIsPresent
+    assertThat(sf.get()).isInstanceOf(ParseError.class);
+  }
 }

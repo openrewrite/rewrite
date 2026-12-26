@@ -32,19 +32,19 @@ import java.util.UUID;
 @Value
 @With
 public class PartialTypeAttribution implements Marker, RpcCodec<PartialTypeAttribution> {
-    UUID id;
-    String reason;
+  UUID id;
+  String reason;
 
-    @Override
-    public void rpcSend(PartialTypeAttribution after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, PartialTypeAttribution::getReason);
-    }
+  @Override
+  public void rpcSend(PartialTypeAttribution after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, PartialTypeAttribution::getReason);
+  }
 
-    @Override
-    public PartialTypeAttribution rpcReceive(PartialTypeAttribution before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withReason(q.receive(before.getReason()));
-    }
+  @Override
+  public PartialTypeAttribution rpcReceive(PartialTypeAttribution before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withReason(q.receive(before.getReason()));
+  }
 }

@@ -22,18 +22,18 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class ExtendTest implements RewriteTest {
 
-    @Test
-    void extend() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              extend google.protobuf.FieldOptions {
+  @Test
+  void extend() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          extend google.protobuf.FieldOptions {
 
-                optional bool redacted = 22200;
-              }
-              """
-          )
-        );
-    }
+            optional bool redacted = 22200;
+          }
+          """
+      )
+    );
+  }
 }

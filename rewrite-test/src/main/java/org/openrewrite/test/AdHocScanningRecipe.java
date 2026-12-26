@@ -32,78 +32,78 @@ import static java.util.Collections.emptyList;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AdHocScanningRecipe extends ScanningRecipe<Void> {
-    @With
-    @Nullable
-    @Language("markdown")
-    String displayName;
+  @With
+  @Nullable
+  @Language("markdown")
+  String displayName;
 
-    @With
-    @Nullable
-    String name;
+  @With
+  @Nullable
+  String name;
 
-    @With
-    @Nullable
-    Boolean causesAnotherCycle;
+  @With
+  @Nullable
+  Boolean causesAnotherCycle;
 
-    @With
-    Supplier<TreeVisitor<?, ExecutionContext>> getVisitor;
+  @With
+  Supplier<TreeVisitor<?, ExecutionContext>> getVisitor;
 
-    @Nullable
-    @With
-    Supplier<Collection<SourceFile>> generator;
+  @Nullable
+  @With
+  Supplier<Collection<SourceFile>> generator;
 
-    @With
-    @Nullable
-    List<Maintainer> maintainers;
+  @With
+  @Nullable
+  List<Maintainer> maintainers;
 
-    @With
-    @Nullable
-    Integer maxCycles;
+  @With
+  @Nullable
+  Integer maxCycles;
 
-    @Override
-    public String getDisplayName() {
-        return StringUtils.isBlank(displayName) ? "Ad hoc recipe" : displayName;
-    }
+  @Override
+  public String getDisplayName() {
+    return StringUtils.isBlank(displayName) ? "Ad hoc recipe" : displayName;
+  }
 
-    String description = "An ad hoc recipe used in RewriteTest.";
+  String description = "An ad hoc recipe used in RewriteTest.";
 
-    @Override
-    public String getName() {
-        return StringUtils.isBlank(name) ? super.getName() : name;
-    }
+  @Override
+  public String getName() {
+    return StringUtils.isBlank(name) ? super.getName() : name;
+  }
 
-    @Override
-    public boolean causesAnotherCycle() {
-        return causesAnotherCycle == null ? super.causesAnotherCycle() : causesAnotherCycle;
-    }
+  @Override
+  public boolean causesAnotherCycle() {
+    return causesAnotherCycle == null ? super.causesAnotherCycle() : causesAnotherCycle;
+  }
 
-    @Override
-    public int maxCycles() {
-        return maxCycles == null ? super.maxCycles() : maxCycles;
-    }
+  @Override
+  public int maxCycles() {
+    return maxCycles == null ? super.maxCycles() : maxCycles;
+  }
 
-    @Override
-    public List<Maintainer> getMaintainers() {
-        return maintainers == null ? emptyList() : maintainers;
-    }
+  @Override
+  public List<Maintainer> getMaintainers() {
+    return maintainers == null ? emptyList() : maintainers;
+  }
 
-    @Override
-    public @Nullable Void getInitialValue(ExecutionContext ctx) {
-        return null;
-    }
+  @Override
+  public @Nullable Void getInitialValue(ExecutionContext ctx) {
+    return null;
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Void acc) {
-        return TreeVisitor.noop();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Void acc) {
+    return TreeVisitor.noop();
+  }
 
-    @Override
-    public Collection<? extends SourceFile> generate(Void acc, ExecutionContext ctx) {
-        return generator == null ? emptyList() : generator.get();
-    }
+  @Override
+  public Collection<? extends SourceFile> generate(Void acc, ExecutionContext ctx) {
+    return generator == null ? emptyList() : generator.get();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Void acc) {
-        return getVisitor.get();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Void acc) {
+    return getVisitor.get();
+  }
 }

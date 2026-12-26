@@ -26,40 +26,40 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import static org.openrewrite.Tree.randomId;
 
 public class OmitParenthesesForLastArgumentLambdaVisitor<P> extends GroovyIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public OmitParenthesesForLastArgumentLambdaVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+  public OmitParenthesesForLastArgumentLambdaVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, P p) {
-        J.MethodInvocation m = super.visitMethodInvocation(method, p);
-        return method.withArguments(ListUtils.mapLast(m.getArguments(), last -> {
-            if (last instanceof J.Lambda) {
-                J l = last.getPrefix().getWhitespace().isEmpty() ?
-                        ((J.Lambda) last).withPrefix(last.getPrefix().withWhitespace(" ")) :
-                        last;
-                return l.withMarkers(l.getMarkers().computeByType(new OmitParentheses(randomId()), (s1, s2) -> s1));
-            }
-            return last;
-        }));
-    }
+  @Override
+  public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, P p) {
+    J.MethodInvocation m = super.visitMethodInvocation(method, p);
+    return method.withArguments(ListUtils.mapLast(m.getArguments(), last -> {
+      if (last instanceof J.Lambda) {
+        J l = last.getPrefix().getWhitespace().isEmpty() ?
+          ((J.Lambda) last).withPrefix(last.getPrefix().withWhitespace(" ")) :
+          last;
+        return l.withMarkers(l.getMarkers().computeByType(new OmitParentheses(randomId()), (s1, s2) -> s1));
+      }
+      return last;
+    }));
+  }
 
-    @Override
-    public @Nullable J postVisit(J tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
+  @Override
+  public @Nullable J postVisit(J tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(JavaSourceFile.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
 
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (J) tree;
-        }
-        return super.visit(tree, p);
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (J) tree;
     }
+    return super.visit(tree, p);
+  }
 }

@@ -44,91 +44,91 @@ import static java.util.Collections.emptySet;
 @AbstractRecipe
 @RequiredArgsConstructor
 public class RecipeThatMadeChanges extends Recipe implements RpcCodec<RecipeThatMadeChanges> {
-    private static final URI SOURCE = URI.create("rpc:recipe-that-made-changes");
+  private static final URI SOURCE = URI.create("rpc:recipe-that-made-changes");
 
-    private final String name;
-    private final @Nullable String displayName;
-    private final @Nullable String instanceName;
-    private final @Nullable Map<String, Object> options;
-    private final @Nullable Duration estimatedEffortPerOccurrence;
+  private final String name;
+  private final @Nullable String displayName;
+  private final @Nullable String instanceName;
+  private final @Nullable Map<String, Object> options;
+  private final @Nullable Duration estimatedEffortPerOccurrence;
 
-    public static RecipeThatMadeChanges of(Recipe recipe) {
-        if (recipe instanceof RecipeThatMadeChanges) {
-            return (RecipeThatMadeChanges) recipe;
+  public static RecipeThatMadeChanges of(Recipe recipe) {
+    if (recipe instanceof RecipeThatMadeChanges) {
+      return (RecipeThatMadeChanges) recipe;
+    }
+    RecipeDescriptor descriptor = recipe.getDescriptor();
+    Map<String, Object> options = null;
+    for (OptionDescriptor option : descriptor.getOptions()) {
+      // A secret is given to the recipe, but never recorded with what it changed.
+      if (option.getValue() != null && !option.isSecret()) {
+        if (options == null) {
+          options = new LinkedHashMap<>();
         }
-        RecipeDescriptor descriptor = recipe.getDescriptor();
-        Map<String, Object> options = null;
-        for (OptionDescriptor option : descriptor.getOptions()) {
-            // A secret is given to the recipe, but never recorded with what it changed.
-            if (option.getValue() != null && !option.isSecret()) {
-                if (options == null) {
-                    options = new LinkedHashMap<>();
-                }
-                options.put(option.getName(), option.getValue());
-            }
-        }
-        return new RecipeThatMadeChanges(recipe.getName(), descriptor.getDisplayName(),
-                descriptor.getInstanceName(), options, descriptor.getEstimatedEffortPerOccurrence());
+        options.put(option.getName(), option.getValue());
+      }
     }
+    return new RecipeThatMadeChanges(recipe.getName(), descriptor.getDisplayName(),
+      descriptor.getInstanceName(), options, descriptor.getEstimatedEffortPerOccurrence());
+  }
 
-    @Override
-    public String getName() {
-        return name;
-    }
+  @Override
+  public String getName() {
+    return name;
+  }
 
-    @Override
-    public String getDisplayName() {
-        return displayName == null ? name : displayName;
-    }
+  @Override
+  public String getDisplayName() {
+    return displayName == null ? name : displayName;
+  }
 
-    @Override
-    public String getDescription() {
-        return "";
-    }
+  @Override
+  public String getDescription() {
+    return "";
+  }
 
-    @Override
-    public String getInstanceName() {
-        return instanceName == null ? super.getInstanceName() : instanceName;
-    }
+  @Override
+  public String getInstanceName() {
+    return instanceName == null ? super.getInstanceName() : instanceName;
+  }
 
-    @Override
-    public @Nullable Duration getEstimatedEffortPerOccurrence() {
-        return estimatedEffortPerOccurrence;
-    }
+  @Override
+  public @Nullable Duration getEstimatedEffortPerOccurrence() {
+    return estimatedEffortPerOccurrence;
+  }
 
-    @Override
-    protected RecipeDescriptor createRecipeDescriptor() {
-        List<OptionDescriptor> optionDescriptors = new ArrayList<>();
-        if (options != null) {
-            for (Map.Entry<String, Object> option : options.entrySet()) {
-                // Option types don't travel, only their values.
-                optionDescriptors.add(new OptionDescriptor(option.getKey(), "", "", "", null, null, false, option.getValue(), false));
-            }
-        }
-        return new RecipeDescriptor(name, getDisplayName(), getInstanceName(), "", emptySet(),
-                estimatedEffortPerOccurrence, optionDescriptors, emptyList(), emptyList(), emptyList(),
-                emptyList(), emptyList(), emptyList(), SOURCE);
+  @Override
+  protected RecipeDescriptor createRecipeDescriptor() {
+    List<OptionDescriptor> optionDescriptors = new ArrayList<>();
+    if (options != null) {
+      for (Map.Entry<String, Object> option : options.entrySet()) {
+        // Option types don't travel, only their values.
+        optionDescriptors.add(new OptionDescriptor(option.getKey(), "", "", "", null, null, false, option.getValue(), false));
+      }
     }
+    return new RecipeDescriptor(name, getDisplayName(), getInstanceName(), "", emptySet(),
+      estimatedEffortPerOccurrence, optionDescriptors, emptyList(), emptyList(), emptyList(),
+      emptyList(), emptyList(), emptyList(), SOURCE);
+  }
 
-    /** Field order is the protocol; every peer codec mirrors it. */
-    @Override
-    public void rpcSend(RecipeThatMadeChanges after, RpcSendQueue q) {
-        q.getAndSend(after, RecipeThatMadeChanges::getName);
-        q.getAndSend(after, r -> r.displayName);
-        q.getAndSend(after, r -> r.instanceName);
-        q.getAndSend(after, r -> r.options);
-        q.getAndSend(after, r -> r.estimatedEffortPerOccurrence == null ?
-                null : r.estimatedEffortPerOccurrence.toMillis());
-    }
+  /** Field order is the protocol; every peer codec mirrors it. */
+  @Override
+  public void rpcSend(RecipeThatMadeChanges after, RpcSendQueue q) {
+    q.getAndSend(after, RecipeThatMadeChanges::getName);
+    q.getAndSend(after, r -> r.displayName);
+    q.getAndSend(after, r -> r.instanceName);
+    q.getAndSend(after, r -> r.options);
+    q.getAndSend(after, r -> r.estimatedEffortPerOccurrence == null ?
+      null : r.estimatedEffortPerOccurrence.toMillis());
+  }
 
-    @Override
-    public RecipeThatMadeChanges rpcReceive(RecipeThatMadeChanges before, RpcReceiveQueue q) {
-        return new RecipeThatMadeChanges(
-                q.receive(before.name),
-                q.receive(before.displayName),
-                q.receive(before.instanceName),
-                q.receive(before.options),
-                q.receiveAndGet(before.estimatedEffortPerOccurrence,
-                        (Number millis) -> Duration.ofMillis(millis.longValue())));
-    }
+  @Override
+  public RecipeThatMadeChanges rpcReceive(RecipeThatMadeChanges before, RpcReceiveQueue q) {
+    return new RecipeThatMadeChanges(
+      q.receive(before.name),
+      q.receive(before.displayName),
+      q.receive(before.instanceName),
+      q.receive(before.options),
+      q.receiveAndGet(before.estimatedEffortPerOccurrence,
+        (Number millis) -> Duration.ofMillis(millis.longValue())));
+  }
 }

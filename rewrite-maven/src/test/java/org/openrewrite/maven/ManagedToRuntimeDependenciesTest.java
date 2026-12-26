@@ -25,133 +25,94 @@ import static org.openrewrite.maven.Assertions.pomXml;
 class ManagedToRuntimeDependenciesTest implements RewriteTest {
 
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ManagedToRuntimeDependencies());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ManagedToRuntimeDependencies());
+  }
 
 
-    @DocumentExample
-    @Test
-    void convertNonImportManagedDependencies() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>com.fasterxml.jackson</groupId>
-                              <artifactId>jackson-bom</artifactId>
-                              <version>2.15.2</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                          <dependency>
-                              <groupId>org.slf4j</groupId>
-                              <artifactId>slf4j-api</artifactId>
-                              <version>1.7.36</version>
-                          </dependency>
-                          <dependency>
-                              <groupId>commons-lang</groupId>
-                              <artifactId>commons-lang</artifactId>
-                              <version>2.6</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>com.fasterxml.jackson</groupId>
-                              <artifactId>jackson-bom</artifactId>
-                              <version>2.15.2</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
+  @DocumentExample
+  @Test
+  void convertNonImportManagedDependencies() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson</groupId>
+                          <artifactId>jackson-bom</artifactId>
+                          <version>2.15.2</version>
+                          <type>pom</type>
+                          <scope>import</scope>
+                      </dependency>
                       <dependency>
                           <groupId>org.slf4j</groupId>
                           <artifactId>slf4j-api</artifactId>
                           <version>1.7.36</version>
-                          <scope>runtime</scope>
                       </dependency>
                       <dependency>
                           <groupId>commons-lang</groupId>
                           <artifactId>commons-lang</artifactId>
                           <version>2.6</version>
-                          <scope>runtime</scope>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson</groupId>
+                          <artifactId>jackson-bom</artifactId>
+                          <version>2.15.2</version>
+                          <type>pom</type>
+                          <scope>import</scope>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.slf4j</groupId>
+                      <artifactId>slf4j-api</artifactId>
+                      <version>1.7.36</version>
+                      <scope>runtime</scope>
+                  </dependency>
+                  <dependency>
+                      <groupId>commons-lang</groupId>
+                      <artifactId>commons-lang</artifactId>
+                      <version>2.6</version>
+                      <scope>runtime</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void scopeMapping() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>junit</groupId>
-                              <artifactId>junit</artifactId>
-                              <version>4.12</version>
-                              <scope>test</scope>
-                          </dependency>
-                          <dependency>
-                              <groupId>javax.servlet</groupId>
-                              <artifactId>servlet-api</artifactId>
-                              <version>2.5</version>
-                              <scope>provided</scope>
-                          </dependency>
-                          <dependency>
-                              <groupId>org.slf4j</groupId>
-                              <artifactId>slf4j-api</artifactId>
-                              <version>1.7.36</version>
-                              <scope>compile</scope>
-                          </dependency>
-                          <dependency>
-                              <groupId>commons-logging</groupId>
-                              <artifactId>commons-logging</artifactId>
-                              <version>1.2</version>
-                              <scope>runtime</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                      </dependencies>
-                  </dependencyManagement>
+  @Test
+  void scopeMapping() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>junit</groupId>
@@ -169,7 +130,7 @@ class ManagedToRuntimeDependenciesTest implements RewriteTest {
                           <groupId>org.slf4j</groupId>
                           <artifactId>slf4j-api</artifactId>
                           <version>1.7.36</version>
-                          <scope>runtime</scope>
+                          <scope>compile</scope>
                       </dependency>
                       <dependency>
                           <groupId>commons-logging</groupId>
@@ -178,166 +139,176 @@ class ManagedToRuntimeDependenciesTest implements RewriteTest {
                           <scope>runtime</scope>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void addToExistingDependencies() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.slf4j</groupId>
-                              <artifactId>slf4j-api</artifactId>
-                              <version>1.7.36</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
-                      <dependency>
-                          <groupId>org.springframework</groupId>
-                          <artifactId>spring-core</artifactId>
-                          <version>5.3.21</version>
-                      </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                      </dependencies>
-                  </dependencyManagement>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>junit</groupId>
+                      <artifactId>junit</artifactId>
+                      <version>4.12</version>
+                      <scope>test</scope>
+                  </dependency>
+                  <dependency>
+                      <groupId>javax.servlet</groupId>
+                      <artifactId>servlet-api</artifactId>
+                      <version>2.5</version>
+                      <scope>provided</scope>
+                  </dependency>
+                  <dependency>
+                      <groupId>org.slf4j</groupId>
+                      <artifactId>slf4j-api</artifactId>
+                      <version>1.7.36</version>
+                      <scope>runtime</scope>
+                  </dependency>
+                  <dependency>
+                      <groupId>commons-logging</groupId>
+                      <artifactId>commons-logging</artifactId>
+                      <version>1.2</version>
+                      <scope>runtime</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void addToExistingDependencies() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
-                      <dependency>
-                          <groupId>org.springframework</groupId>
-                          <artifactId>spring-core</artifactId>
-                          <version>5.3.21</version>
-                      </dependency>
                       <dependency>
                           <groupId>org.slf4j</groupId>
                           <artifactId>slf4j-api</artifactId>
                           <version>1.7.36</version>
-                          <scope>runtime</scope>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.springframework</groupId>
+                      <artifactId>spring-core</artifactId>
+                      <version>5.3.21</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
+                  <dependencies>
+                  </dependencies>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.springframework</groupId>
+                      <artifactId>spring-core</artifactId>
+                      <version>5.3.21</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>org.slf4j</groupId>
+                      <artifactId>slf4j-api</artifactId>
+                      <version>1.7.36</version>
+                      <scope>runtime</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void onlyImportScopedDependencies() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>com.fasterxml.jackson</groupId>
-                              <artifactId>jackson-bom</artifactId>
-                              <version>2.15.2</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                          <dependency>
-                              <groupId>org.springframework</groupId>
-                              <artifactId>spring-framework-bom</artifactId>
-                              <version>5.3.21</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void noDependencyManagement() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @Test
+  void onlyImportScopedDependencies() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
+                          <groupId>com.fasterxml.jackson</groupId>
+                          <artifactId>jackson-bom</artifactId>
+                          <version>2.15.2</version>
+                          <type>pom</type>
+                          <scope>import</scope>
+                      </dependency>
+                      <dependency>
                           <groupId>org.springframework</groupId>
-                          <artifactId>spring-core</artifactId>
+                          <artifactId>spring-framework-bom</artifactId>
                           <version>5.3.21</version>
+                          <type>pom</type>
+                          <scope>import</scope>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void preserveOtherDependencyElements() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.slf4j</groupId>
-                              <artifactId>slf4j-api</artifactId>
-                              <version>1.7.36</version>
-                              <type>jar</type>
-                              <classifier>sources</classifier>
-                              <optional>true</optional>
-                              <exclusions>
-                                  <exclusion>
-                                      <groupId>commons-logging</groupId>
-                                      <artifactId>commons-logging</artifactId>
-                                  </exclusion>
-                              </exclusions>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                      </dependencies>
-                  </dependencyManagement>
+  @Test
+  void noDependencyManagement() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.springframework</groupId>
+                      <artifactId>spring-core</artifactId>
+                      <version>5.3.21</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void preserveOtherDependencyElements() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>org.slf4j</groupId>
@@ -346,7 +317,6 @@ class ManagedToRuntimeDependenciesTest implements RewriteTest {
                           <type>jar</type>
                           <classifier>sources</classifier>
                           <optional>true</optional>
-                          <scope>runtime</scope>
                           <exclusions>
                               <exclusion>
                                   <groupId>commons-logging</groupId>
@@ -355,9 +325,39 @@ class ManagedToRuntimeDependenciesTest implements RewriteTest {
                           </exclusions>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
+                  <dependencies>
+                  </dependencies>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.slf4j</groupId>
+                      <artifactId>slf4j-api</artifactId>
+                      <version>1.7.36</version>
+                      <type>jar</type>
+                      <classifier>sources</classifier>
+                      <optional>true</optional>
+                      <scope>runtime</scope>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>commons-logging</groupId>
+                              <artifactId>commons-logging</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 }

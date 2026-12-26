@@ -26,32 +26,32 @@ import org.openrewrite.javascript.internal.lock.YarnpkgSemverUtils;
  */
 final class NpmHttpFetcher implements Fetcher {
 
-    @Override
-    public boolean supports(Locator locator, FetchOptions opts) {
-        if (!locator.reference.startsWith(NpmHttpUtils.PROTOCOL)) {
-            return false;
-        }
-        StructUtils.Range range = StructUtils.parseRange(locator.reference);
-        if (!YarnpkgSemverUtils.valid(range.getSelector())) {
-            return false;
-        }
-        Map<String, Object> params = range.getParams();
-        return params != null && params.get("__archiveUrl") instanceof String;
+  @Override
+  public boolean supports(Locator locator, FetchOptions opts) {
+    if (!locator.reference.startsWith(NpmHttpUtils.PROTOCOL)) {
+      return false;
     }
+    StructUtils.Range range = StructUtils.parseRange(locator.reference);
+    if (!YarnpkgSemverUtils.valid(range.getSelector())) {
+      return false;
+    }
+    Map<String, Object> params = range.getParams();
+    return params != null && params.get("__archiveUrl") instanceof String;
+  }
 
-    @Override
-    public @Nullable String fetch(Locator locator, FetchOptions opts) {
-        Project project = opts.getProject();
-        return Cache.fetchPackageFromCache(locator, () -> {
-            StructUtils.Range range = StructUtils.parseRange(locator.reference);
-            Object archiveUrl = range.getParams() == null ? null : range.getParams().get("__archiveUrl");
-            if (!(archiveUrl instanceof String)) {
-                throw new JsError(JsError.ERROR, "Assertion failed: The archiveUrl querystring parameter should " +
-                                                 "have been available");
-            }
-            byte[] tgz = NpmHttpUtils.get((String) archiveUrl, locator, range.getSelector(), project,
-                    opts.getRegistry());
-            return () -> Cache.checksum(tgz, locator, project.configuration);
-        }, project);
-    }
+  @Override
+  public @Nullable String fetch(Locator locator, FetchOptions opts) {
+    Project project = opts.getProject();
+    return Cache.fetchPackageFromCache(locator, () -> {
+      StructUtils.Range range = StructUtils.parseRange(locator.reference);
+      Object archiveUrl = range.getParams() == null ? null : range.getParams().get("__archiveUrl");
+      if (!(archiveUrl instanceof String)) {
+        throw new JsError(JsError.ERROR, "Assertion failed: The archiveUrl querystring parameter should " +
+          "have been available");
+      }
+      byte[] tgz = NpmHttpUtils.get((String) archiveUrl, locator, range.getSelector(), project,
+        opts.getRegistry());
+      return () -> Cache.checksum(tgz, locator, project.configuration);
+    }, project);
+  }
 }

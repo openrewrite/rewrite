@@ -24,14 +24,14 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.groovy.Assertions.groovy;
 
 class NoWhitespaceBeforeTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new NoWhitespaceBefore());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new NoWhitespaceBefore());
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/233")
-    @Test
-    void jenkinsLibrary() {
-        rewriteRun(groovy("library 'someLibrary@version'"));
-    }
+  @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/233")
+  @Test
+  void jenkinsLibrary() {
+    rewriteRun(groovy("library 'someLibrary@version'"));
+  }
 }

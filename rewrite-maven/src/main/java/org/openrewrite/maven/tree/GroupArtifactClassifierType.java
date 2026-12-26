@@ -25,12 +25,12 @@ import java.io.Serializable;
 @Value
 @With
 public class GroupArtifactClassifierType implements Serializable {
-    String groupId;
-    String artifactId;
+  String groupId;
+  String artifactId;
 
-    @Nullable
-    String classifier;
+  @Nullable
+  String classifier;
 
-    @Nullable
-    String type;
+  @Nullable
+  String type;
 }

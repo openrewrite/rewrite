@@ -28,52 +28,52 @@ import java.util.UUID;
 @Value
 @With
 public class Quark implements SourceFile {
-    UUID id;
-    Path sourcePath;
-    Markers markers;
+  UUID id;
+  Path sourcePath;
+  Markers markers;
 
-    @Nullable
-    Checksum checksum;
+  @Nullable
+  Checksum checksum;
 
-    @Nullable
-    FileAttributes fileAttributes;
+  @Nullable
+  FileAttributes fileAttributes;
 
-    @Override
-    public <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
-        return v.isAdaptableTo(QuarkVisitor.class);
-    }
+  @Override
+  public <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
+    return v.isAdaptableTo(QuarkVisitor.class);
+  }
 
-    @SuppressWarnings("ConstantConditions")
-    @Override
-    public <R extends Tree, P> @Nullable R accept(TreeVisitor<R, P> v, P p) {
-        //noinspection unchecked
-        return (R) v.adapt(QuarkVisitor.class).visitQuark(this, p);
-    }
+  @SuppressWarnings("ConstantConditions")
+  @Override
+  public <R extends Tree, P> @Nullable R accept(TreeVisitor<R, P> v, P p) {
+    //noinspection unchecked
+    return (R) v.adapt(QuarkVisitor.class).visitQuark(this, p);
+  }
 
-    @Override
-    public Charset getCharset() {
-        throw new UnsupportedOperationException("The contents of a quark are unknown, so the charset is unknown.");
-    }
+  @Override
+  public Charset getCharset() {
+    throw new UnsupportedOperationException("The contents of a quark are unknown, so the charset is unknown.");
+  }
 
-    @SuppressWarnings("unchecked")
-    @Override
-    public SourceFile withCharset(Charset charset) {
-        throw new UnsupportedOperationException("The contents of a quark are unknown, so the charset is unknown.");
-    }
+  @SuppressWarnings("unchecked")
+  @Override
+  public SourceFile withCharset(Charset charset) {
+    throw new UnsupportedOperationException("The contents of a quark are unknown, so the charset is unknown.");
+  }
 
-    @Override
-    public boolean isCharsetBomMarked() {
-        throw new UnsupportedOperationException("The contents of a quark are unknown, so the charset is unknown.");
-    }
+  @Override
+  public boolean isCharsetBomMarked() {
+    throw new UnsupportedOperationException("The contents of a quark are unknown, so the charset is unknown.");
+  }
 
-    @SuppressWarnings("unchecked")
-    @Override
-    public SourceFile withCharsetBomMarked(boolean marked) {
-        throw new UnsupportedOperationException("The contents of a quark are unknown, so the charset is unknown.");
-    }
+  @SuppressWarnings("unchecked")
+  @Override
+  public SourceFile withCharsetBomMarked(boolean marked) {
+    throw new UnsupportedOperationException("The contents of a quark are unknown, so the charset is unknown.");
+  }
 
-    @Override
-    public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
-        return new QuarkPrinter<>();
-    }
+  @Override
+  public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+    return new QuarkPrinter<>();
+  }
 }

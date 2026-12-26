@@ -28,54 +28,54 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TypeUtilsArityTest {
 
-    private static final JavaType.Class LIST = JavaType.ShallowClass.build("System.Collections.Generic.List`1");
-    private static final JavaType.Class TASK = JavaType.ShallowClass.build("System.Threading.Tasks.Task");
-    private static final JavaType.Class GENERIC_TASK = JavaType.ShallowClass.build("System.Threading.Tasks.Task`1");
+  private static final JavaType.Class LIST = JavaType.ShallowClass.build("System.Collections.Generic.List`1");
+  private static final JavaType.Class TASK = JavaType.ShallowClass.build("System.Threading.Tasks.Task");
+  private static final JavaType.Class GENERIC_TASK = JavaType.ShallowClass.build("System.Threading.Tasks.Task`1");
 
-    @Test
-    void namesCompareExactly() {
-        assertThat(TypeUtils.isOfClassType(LIST, "System.Collections.Generic.List`1")).isTrue();
-        assertThat(TypeUtils.isOfClassType(LIST, "System.Collections.Generic.List")).isFalse();
-        assertThat(TypeUtils.isOfClassType(new JavaType.Parameterized(null, LIST, List.of(JavaType.Primitive.Int)),
-          "System.Collections.Generic.List`1")).isTrue();
-        assertThat(TypeUtils.isOfClassType(TASK, "System.Threading.Tasks.Task")).isTrue();
-        assertThat(TypeUtils.isOfClassType(TASK, "System.Threading.Tasks.Task`1")).isFalse();
-        assertThat(TypeUtils.isOfClassType(GENERIC_TASK, "System.Threading.Tasks.Task")).isFalse();
-        assertThat(TypeUtils.isOfType(TASK, GENERIC_TASK)).isFalse();
-        assertThat(TypeUtils.fullyQualifiedNamesAreEqual("N.Outer`1$Inner", "N.Outer`1.Inner")).isTrue();
-        assertThat(TypeUtils.fullyQualifiedNamesAreEqual("N.Outer`1$Inner", "N.Outer.Inner")).isFalse();
-    }
+  @Test
+  void namesCompareExactly() {
+    assertThat(TypeUtils.isOfClassType(LIST, "System.Collections.Generic.List`1")).isTrue();
+    assertThat(TypeUtils.isOfClassType(LIST, "System.Collections.Generic.List")).isFalse();
+    assertThat(TypeUtils.isOfClassType(new JavaType.Parameterized(null, LIST, List.of(JavaType.Primitive.Int)),
+      "System.Collections.Generic.List`1")).isTrue();
+    assertThat(TypeUtils.isOfClassType(TASK, "System.Threading.Tasks.Task")).isTrue();
+    assertThat(TypeUtils.isOfClassType(TASK, "System.Threading.Tasks.Task`1")).isFalse();
+    assertThat(TypeUtils.isOfClassType(GENERIC_TASK, "System.Threading.Tasks.Task")).isFalse();
+    assertThat(TypeUtils.isOfType(TASK, GENERIC_TASK)).isFalse();
+    assertThat(TypeUtils.fullyQualifiedNamesAreEqual("N.Outer`1$Inner", "N.Outer`1.Inner")).isTrue();
+    assertThat(TypeUtils.fullyQualifiedNamesAreEqual("N.Outer`1$Inner", "N.Outer.Inner")).isFalse();
+  }
 
-    @Test
-    void assignabilityComparesNamesExactly() {
-        JavaType.Class enumerable = JavaType.ShallowClass.build("System.Collections.Generic.IEnumerable`1");
-        JavaType.Class bag = new JavaType.Class(null, 1, "N.Bag", JavaType.FullyQualified.Kind.Class, null,
-          null, null, emptyList(), List.of(enumerable), emptyList(), emptyList());
+  @Test
+  void assignabilityComparesNamesExactly() {
+    JavaType.Class enumerable = JavaType.ShallowClass.build("System.Collections.Generic.IEnumerable`1");
+    JavaType.Class bag = new JavaType.Class(null, 1, "N.Bag", JavaType.FullyQualified.Kind.Class, null,
+      null, null, emptyList(), List.of(enumerable), emptyList(), emptyList());
 
-        assertThat(TypeUtils.isAssignableTo("System.Collections.Generic.IEnumerable`1", bag)).isTrue();
-        assertThat(TypeUtils.isAssignableTo("System.Collections.Generic.IEnumerable", bag)).isFalse();
-        assertThat(bag.isAssignableTo("System.Collections.Generic.IEnumerable`1")).isTrue();
-        assertThat(bag.isAssignableTo("System.Collections.Generic.IEnumerable")).isFalse();
-    }
+    assertThat(TypeUtils.isAssignableTo("System.Collections.Generic.IEnumerable`1", bag)).isTrue();
+    assertThat(TypeUtils.isAssignableTo("System.Collections.Generic.IEnumerable", bag)).isFalse();
+    assertThat(bag.isAssignableTo("System.Collections.Generic.IEnumerable`1")).isTrue();
+    assertThat(bag.isAssignableTo("System.Collections.Generic.IEnumerable")).isFalse();
+  }
 
-    @Test
-    void classNameIsTheNameSourceWrites() {
-        assertThat(LIST.getClassName()).isEqualTo("List");
-        assertThat(LIST.getRawClassName()).isEqualTo("List`1");
-        assertThat(LIST.getFullyQualifiedName()).isEqualTo("System.Collections.Generic.List`1");
-        assertThat(JavaType.ShallowClass.build("N.Outer`1$Inner`2").getClassName()).isEqualTo("Outer.Inner");
-        assertThat(JavaType.ShallowClass.build("java.util.Map$Entry").getClassName()).isEqualTo("Map.Entry");
-    }
+  @Test
+  void classNameIsTheNameSourceWrites() {
+    assertThat(LIST.getClassName()).isEqualTo("List");
+    assertThat(LIST.getRawClassName()).isEqualTo("List`1");
+    assertThat(LIST.getFullyQualifiedName()).isEqualTo("System.Collections.Generic.List`1");
+    assertThat(JavaType.ShallowClass.build("N.Outer`1$Inner`2").getClassName()).isEqualTo("Outer.Inner");
+    assertThat(JavaType.ShallowClass.build("java.util.Map$Entry").getClassName()).isEqualTo("Map.Entry");
+  }
 
-    @Test
-    void withoutArity() {
-        assertThat(TypeUtils.withoutArity("N.Outer`1$Inner`2")).isEqualTo("N.Outer$Inner");
-        assertThat(TypeUtils.withoutArity("N.Outer`1.Inner")).isEqualTo("N.Outer.Inner");
-        assertThat(TypeUtils.withoutArity("OneOf.OneOf`10")).isEqualTo("OneOf.OneOf");
-        // a backtick that doesn't end a name in digits is no arity
-        assertThat(TypeUtils.withoutArity("N.Odd`Name")).isEqualTo("N.Odd`Name");
-        assertThat(TypeUtils.withoutArity("N.Odd`1Name")).isEqualTo("N.Odd`1Name");
-        String jvmName = "java.util.Map$Entry";
-        assertThat(TypeUtils.withoutArity(jvmName)).isSameAs(jvmName);
-    }
+  @Test
+  void withoutArity() {
+    assertThat(TypeUtils.withoutArity("N.Outer`1$Inner`2")).isEqualTo("N.Outer$Inner");
+    assertThat(TypeUtils.withoutArity("N.Outer`1.Inner")).isEqualTo("N.Outer.Inner");
+    assertThat(TypeUtils.withoutArity("OneOf.OneOf`10")).isEqualTo("OneOf.OneOf");
+    // a backtick that doesn't end a name in digits is no arity
+    assertThat(TypeUtils.withoutArity("N.Odd`Name")).isEqualTo("N.Odd`Name");
+    assertThat(TypeUtils.withoutArity("N.Odd`1Name")).isEqualTo("N.Odd`1Name");
+    String jvmName = "java.util.Map$Entry";
+    assertThat(TypeUtils.withoutArity(jvmName)).isSameAs(jvmName);
+  }
 }

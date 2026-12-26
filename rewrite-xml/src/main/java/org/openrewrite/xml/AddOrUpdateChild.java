@@ -29,59 +29,59 @@ import static org.openrewrite.xml.SemanticallyEqual.areEqual;
 
 @AllArgsConstructor
 public class AddOrUpdateChild<P> extends XmlVisitor<P> {
-    Xml.Tag scope;
-    Xml.Tag child;
+  Xml.Tag scope;
+  Xml.Tag child;
 
-    @Override
-    public Xml visitTag(Xml.Tag tag, P p) {
-        Xml.Tag t = (Xml.Tag) super.visitTag(tag, p);
-        if (scope.isScope(tag)) {
-            Optional<Xml.Tag> maybeChild = scope.getChild(child.getName());
-            if (maybeChild.isPresent()) {
-                if (areEqual(maybeChild.get(), child)) {
-                    return t;
-                }
-                t = mapChildren(t, it -> {
-                    if (it == maybeChild.get()) {
-                        // the replacement keeps the indentation of the line the replaced child started
-                        String prefix = maybeChild.get().getPrefix();
-                        Xml.Tag formatted = autoFormat(child.withPrefix(prefix), p, getCursor());
-                        return formatted.withPrefix(LineStart.keep(formatted.getPrefix(), prefix, prefix));
-                    }
-                    return it;
-                });
-            } else {
-                t = addToTag(t, child, getCursor().getParentOrThrow());
-            }
+  @Override
+  public Xml visitTag(Xml.Tag tag, P p) {
+    Xml.Tag t = (Xml.Tag) super.visitTag(tag, p);
+    if (scope.isScope(tag)) {
+      Optional<Xml.Tag> maybeChild = scope.getChild(child.getName());
+      if (maybeChild.isPresent()) {
+        if (areEqual(maybeChild.get(), child)) {
+          return t;
         }
-        return t;
+        t = mapChildren(t, it -> {
+          if (it == maybeChild.get()) {
+            // the replacement keeps the indentation of the line the replaced child started
+            String prefix = maybeChild.get().getPrefix();
+            Xml.Tag formatted = autoFormat(child.withPrefix(prefix), p, getCursor());
+            return formatted.withPrefix(LineStart.keep(formatted.getPrefix(), prefix, prefix));
+          }
+          return it;
+        });
+      } else {
+        t = addToTag(t, child, getCursor().getParentOrThrow());
+      }
     }
+    return t;
+  }
 
-    /**
-     * Add the specified child tag to the parent tag's children. If a tag with the same name as the new child tag already
-     * exists within the parent tag's children it is replaced. If no tag with the same name exists, the child tag is added.
-     *
-     * @param parent the tag to add 'child' to.
-     * @param child the tag to add to the children of 'parent'.
-     * @param parentCursor A cursor pointing one level above 'parent'. Determines the final indentation of 'child'.
-     * @return 'parent' with 'child' among its direct child tags.
-     */
-    public static Xml.Tag addOrUpdateChild(Xml.Tag parent, Xml.Tag child, Cursor parentCursor) {
-        return addOrUpdateChild(parent, parent, child, parentCursor);
-    }
+  /**
+   * Add the specified child tag to the parent tag's children. If a tag with the same name as the new child tag already
+   * exists within the parent tag's children it is replaced. If no tag with the same name exists, the child tag is added.
+   *
+   * @param parent the tag to add 'child' to.
+   * @param child the tag to add to the children of 'parent'.
+   * @param parentCursor A cursor pointing one level above 'parent'. Determines the final indentation of 'child'.
+   * @return 'parent' with 'child' among its direct child tags.
+   */
+  public static Xml.Tag addOrUpdateChild(Xml.Tag parent, Xml.Tag child, Cursor parentCursor) {
+    return addOrUpdateChild(parent, parent, child, parentCursor);
+  }
 
-    /**
-     * Add the specified child tag to the parent tag's children. If a tag with the same name as the new child tag already
-     * exists within the parent tag's children it is replaced. If no tag with the same name exists, the child tag is added.
-     *
-     * @param parentScope a tag which contains 'parent' as a direct or transitive child element.
-     * @param parent the tag to add 'child' to.
-     * @param child the tag to add to the children of 'parent'.
-     * @param parentCursor A cursor pointing one level above 'parent'. Determines the final indentation of 'child'.
-     * @return 'parentScope' which somewhere contains 'parent' with 'child' among its direct child tags.
-     */
-    public static Xml.Tag addOrUpdateChild(Xml.Tag parentScope, Xml.Tag parent, Xml.Tag child, Cursor parentCursor) {
-        //noinspection ConstantConditions
-        return (Xml.Tag) new AddOrUpdateChild<Integer>(parent, child).visitNonNull(parentScope, 0, parentCursor);
-    }
+  /**
+   * Add the specified child tag to the parent tag's children. If a tag with the same name as the new child tag already
+   * exists within the parent tag's children it is replaced. If no tag with the same name exists, the child tag is added.
+   *
+   * @param parentScope a tag which contains 'parent' as a direct or transitive child element.
+   * @param parent the tag to add 'child' to.
+   * @param child the tag to add to the children of 'parent'.
+   * @param parentCursor A cursor pointing one level above 'parent'. Determines the final indentation of 'child'.
+   * @return 'parentScope' which somewhere contains 'parent' with 'child' among its direct child tags.
+   */
+  public static Xml.Tag addOrUpdateChild(Xml.Tag parentScope, Xml.Tag parent, Xml.Tag child, Cursor parentCursor) {
+    //noinspection ConstantConditions
+    return (Xml.Tag) new AddOrUpdateChild<Integer>(parent, child).visitNonNull(parentScope, 0, parentCursor);
+  }
 }

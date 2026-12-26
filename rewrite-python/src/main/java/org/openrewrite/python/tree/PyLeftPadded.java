@@ -19,18 +19,18 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 public class PyLeftPadded {
-    @Getter
-    @RequiredArgsConstructor
-    public enum Location {
-        BINARY_OPERATOR(PySpace.Location.BINARY_OPERATOR),
-        COMPREHENSION_EXPRESSION_CLAUSE_ITERATED_LIST(PySpace.Location.COMPREHENSION_EXPRESSION_CLAUSE_ITERATED_LIST),
-        ERROR_FROM_FROM(PySpace.Location.ERROR_FROM_SOURCE),
-        MATCH_CASE_GUARD(PySpace.Location.MATCH_CASE_GUARD),
-        NAMED_ARGUMENT_VALUE(PySpace.Location.NAMED_ARGUMENT),
-        TRAILING_ELSE_WRAPPER_ELSE_BLOCK(PySpace.Location.TRAILING_ELSE_WRAPPER_ELSE_BLOCK),
-        TYPE_ALIAS_VALUE(PySpace.Location.TYPE_ALIAS_VALUE),
+  @Getter
+  @RequiredArgsConstructor
+  public enum Location {
+    BINARY_OPERATOR(PySpace.Location.BINARY_OPERATOR),
+    COMPREHENSION_EXPRESSION_CLAUSE_ITERATED_LIST(PySpace.Location.COMPREHENSION_EXPRESSION_CLAUSE_ITERATED_LIST),
+    ERROR_FROM_FROM(PySpace.Location.ERROR_FROM_SOURCE),
+    MATCH_CASE_GUARD(PySpace.Location.MATCH_CASE_GUARD),
+    NAMED_ARGUMENT_VALUE(PySpace.Location.NAMED_ARGUMENT),
+    TRAILING_ELSE_WRAPPER_ELSE_BLOCK(PySpace.Location.TRAILING_ELSE_WRAPPER_ELSE_BLOCK),
+    TYPE_ALIAS_VALUE(PySpace.Location.TYPE_ALIAS_VALUE),
         ;
 
-        private final PySpace.Location beforeLocation;
-    }
+    private final PySpace.Location beforeLocation;
+  }
 }

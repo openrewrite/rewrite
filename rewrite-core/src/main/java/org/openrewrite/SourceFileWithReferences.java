@@ -27,42 +27,42 @@ import java.util.*;
 @Incubating(since = "8.39.0")
 public interface SourceFileWithReferences extends SourceFile {
 
-    References getReferences();
+  References getReferences();
 
-    default SoftReference<References> build(@Nullable SoftReference<@Nullable References> references) {
-        References cache = references == null ? null : references.get();
-        if (cache == null || cache.getSourceFile() != this) {
-            return new SoftReference<>(References.build(this));
+  default SoftReference<References> build(@Nullable SoftReference<@Nullable References> references) {
+    References cache = references == null ? null : references.get();
+    if (cache == null || cache.getSourceFile() != this) {
+      return new SoftReference<>(References.build(this));
+    }
+    return references;
+  }
+
+  @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+  class References {
+    @Getter(AccessLevel.PRIVATE)
+    private final SourceFile sourceFile;
+    @Getter
+    private final Set<Reference> references;
+
+    public Collection<Reference> findMatches(Reference.Matcher matcher) {
+      List<Reference> list = new ArrayList<>();
+      for (Reference ref : references) {
+        if (ref.matches(matcher)) {
+          list.add(ref);
         }
-        return references;
+      }
+      return list;
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    class References {
-        @Getter(AccessLevel.PRIVATE)
-        private final SourceFile sourceFile;
-        @Getter
-        private final Set<Reference> references;
-
-        public Collection<Reference> findMatches(Reference.Matcher matcher) {
-            List<Reference> list = new ArrayList<>();
-            for (Reference ref : references) {
-                if (ref.matches(matcher)) {
-                    list.add(ref);
-                }
-            }
-            return list;
+    private static References build(SourceFile sourceFile) {
+      Set<Reference> references = new HashSet<>();
+      ServiceLoader<Reference.Provider> loader = ServiceLoader.load(Reference.Provider.class);
+      loader.forEach(provider -> {
+        if (provider.isAcceptable(sourceFile)) {
+          references.addAll(provider.getReferences(sourceFile));
         }
-
-        private static References build(SourceFile sourceFile) {
-            Set<Reference> references = new HashSet<>();
-            ServiceLoader<Reference.Provider> loader = ServiceLoader.load(Reference.Provider.class);
-            loader.forEach(provider -> {
-                if (provider.isAcceptable(sourceFile)) {
-                    references.addAll(provider.getReferences(sourceFile));
-                }
-            });
-            return new References(sourceFile, references);
-        }
+      });
+      return new References(sourceFile, references);
     }
+  }
 }

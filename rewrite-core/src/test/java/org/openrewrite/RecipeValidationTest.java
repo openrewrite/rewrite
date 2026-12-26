@@ -28,106 +28,106 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RecipeValidationTest {
 
-    @Test
-    void validate() {
-        assertThat(new JSpecifyAnnotatedRecipeOptions(null).validate().isValid())
-          .isTrue();
+  @Test
+  void validate() {
+    assertThat(new JSpecifyAnnotatedRecipeOptions(null).validate().isValid())
+      .isTrue();
+  }
+
+  @Test
+  void deepBothChainDoesNotOverflow() {
+    Validated<Object> chain = Validated.none();
+    for (int i = 0; i < 25_000; i++) {
+      chain = chain.and(Validated.valid("field" + i, i));
+    }
+    // Would throw StackOverflowError before the fix
+    List<Validated.Invalid<Object>> failures = chain.failures();
+    assertThat(failures).isEmpty();
+  }
+
+  @Test
+  void validateAllWithManyChildRecipesDoesNotOverflow() {
+    // Simulates a large composite recipe like MigrateToJava25 with 15,000+ sub-recipes.
+    // Before the fix, validate() would .and() all children's validations into one deep
+    // Both chain, and Both.iterator() would recurse that chain on the call stack.
+    Recipe[] children = new Recipe[15_000];
+    for (int i = 0; i < children.length; i++) {
+      children[i] = new FailingRecipe("child" + i);
+    }
+    Recipe root = new ParentRecipe(children);
+
+    Collection<Validated<Object>> all = root.validateAll();
+
+    long failureCount = all.stream()
+      .flatMap(v -> v.failures().stream())
+      .count();
+    assertThat(failureCount).isEqualTo(15_000);
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false)
+  public static class JSpecifyAnnotatedRecipeOptions extends Recipe {
+
+    @Option(displayName = "An optional field",
+      description = "Something that can be null.",
+      required = false,
+      example = "Anything")
+    @Nullable
+    String optionalField;
+
+    String displayName = "Validate nullable JSpecify annotations";
+
+    String description = "NullUtils should see these annotations.";
+  }
+
+  static class FailingRecipe extends Recipe {
+    private final String id;
+
+    FailingRecipe(String id) {
+      this.id = id;
     }
 
-    @Test
-    void deepBothChainDoesNotOverflow() {
-        Validated<Object> chain = Validated.none();
-        for (int i = 0; i < 25_000; i++) {
-            chain = chain.and(Validated.valid("field" + i, i));
-        }
-        // Would throw StackOverflowError before the fix
-        List<Validated.Invalid<Object>> failures = chain.failures();
-        assertThat(failures).isEmpty();
+    @Override
+    public String getDisplayName() {
+      return "Failing recipe " + id;
     }
 
-    @Test
-    void validateAllWithManyChildRecipesDoesNotOverflow() {
-        // Simulates a large composite recipe like MigrateToJava25 with 15,000+ sub-recipes.
-        // Before the fix, validate() would .and() all children's validations into one deep
-        // Both chain, and Both.iterator() would recurse that chain on the call stack.
-        Recipe[] children = new Recipe[15_000];
-        for (int i = 0; i < children.length; i++) {
-            children[i] = new FailingRecipe("child" + i);
-        }
-        Recipe root = new ParentRecipe(children);
-
-        Collection<Validated<Object>> all = root.validateAll();
-
-        long failureCount = all.stream()
-                .flatMap(v -> v.failures().stream())
-                .count();
-        assertThat(failureCount).isEqualTo(15_000);
+    @Override
+    public String getDescription() {
+      return "A recipe that always fails validation.";
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false)
-    public static class JSpecifyAnnotatedRecipeOptions extends Recipe {
-
-        @Option(displayName = "An optional field",
-          description = "Something that can be null.",
-          required = false,
-          example = "Anything")
-        @Nullable
-        String optionalField;
-
-        String displayName = "Validate nullable JSpecify annotations";
-
-        String description = "NullUtils should see these annotations.";
+    @Override
+    public String getName() {
+      return "test.FailingRecipe." + id;
     }
 
-    static class FailingRecipe extends Recipe {
-        private final String id;
+    @Override
+    public Validated<Object> validate() {
+      return Validated.invalid(id, null, "always fails");
+    }
+  }
 
-        FailingRecipe(String id) {
-            this.id = id;
-        }
+  static class ParentRecipe extends Recipe {
+    private final List<Recipe> children;
 
-        @Override
-        public String getDisplayName() {
-            return "Failing recipe " + id;
-        }
-
-        @Override
-        public String getDescription() {
-            return "A recipe that always fails validation.";
-        }
-
-        @Override
-        public String getName() {
-            return "test.FailingRecipe." + id;
-        }
-
-        @Override
-        public Validated<Object> validate() {
-            return Validated.invalid(id, null, "always fails");
-        }
+    ParentRecipe(Recipe... children) {
+      this.children = Arrays.asList(children);
     }
 
-    static class ParentRecipe extends Recipe {
-        private final List<Recipe> children;
-
-        ParentRecipe(Recipe... children) {
-            this.children = Arrays.asList(children);
-        }
-
-        @Override
-        public String getDisplayName() {
-            return "Parent recipe";
-        }
-
-        @Override
-        public String getDescription() {
-            return "A recipe with children.";
-        }
-
-        @Override
-        public List<Recipe> getRecipeList() {
-            return children;
-        }
+    @Override
+    public String getDisplayName() {
+      return "Parent recipe";
     }
+
+    @Override
+    public String getDescription() {
+      return "A recipe with children.";
+    }
+
+    @Override
+    public List<Recipe> getRecipeList() {
+      return children;
+    }
+  }
 }

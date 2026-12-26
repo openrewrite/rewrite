@@ -24,33 +24,33 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class TypecastParenPadGroovyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new TypecastParenPad());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new TypecastParenPad());
+  }
 
-    @Test
-    void removesPadding() {
-        rewriteRun(
-          groovy(
-            """
-              def a = ( int ) 0L
-              """,
-            """
-              def a = (int) 0L
-              """
-          )
-        );
-    }
+  @Test
+  void removesPadding() {
+    rewriteRun(
+      groovy(
+        """
+          def a = ( int ) 0L
+          """,
+        """
+          def a = (int) 0L
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotCorruptAsStyleCast() {
-        rewriteRun(
-          groovy(
-            """
-              def a = 0L as Integer
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotCorruptAsStyleCast() {
+    rewriteRun(
+      groovy(
+        """
+          def a = 0L as Integer
+          """
+      )
+    );
+  }
 }

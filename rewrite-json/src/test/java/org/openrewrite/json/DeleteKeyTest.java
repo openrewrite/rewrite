@@ -24,84 +24,84 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.json.Assertions.json;
 
 class DeleteKeyTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void deleteNestedKey() {
-        rewriteRun(
-          spec -> spec.recipe(new DeleteKey("$.metadata.name")),
-          json(
-                """
-              {
-                "apiVersion": "v1",
-                "metadata": {
-                  "name": "monitoring-tools",
-                  "namespace": "monitoring-tools"
-                }
-              }
-              """,
-            """
-              {
-                "apiVersion": "v1",
-                "metadata": {
-                  "namespace": "monitoring-tools"
-                }
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void deleteNestedKey() {
+    rewriteRun(
+      spec -> spec.recipe(new DeleteKey("$.metadata.name")),
+      json(
+        """
+          {
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "monitoring-tools",
+              "namespace": "monitoring-tools"
+            }
+          }
+          """,
+        """
+          {
+            "apiVersion": "v1",
+            "metadata": {
+              "namespace": "monitoring-tools"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void deleteArrayKey() {
-        rewriteRun(
-          spec -> spec.recipe(new DeleteKey("$.subjects.kind")),
-          json(
-                """
+  @Test
+  void deleteArrayKey() {
+    rewriteRun(
+      spec -> spec.recipe(new DeleteKey("$.subjects.kind")),
+      json(
+        """
+          {
+            "subjects": [
               {
-                "subjects": [
-                  {
-                    "kind": "ServiceAccount",
-                    "name": "monitoring-tools"
-                  }
-                ]
+                "kind": "ServiceAccount",
+                "name": "monitoring-tools"
               }
-              """,
-            """
+            ]
+          }
+          """,
+        """
+          {
+            "subjects": [
               {
-                "subjects": [
-                  {
-                    "name": "monitoring-tools"
-                  }
-                ]
+                "name": "monitoring-tools"
               }
-              """
-          )
-        );
-    }
+            ]
+          }
+          """
+      )
+    );
+  }
 
-    @Disabled
-    @Issue("https://github.com/openrewrite/rewrite/issues/1175")
-    @Test
-    void deleteNestedKeyRemovingUnusedKeysRecursively() {
-        rewriteRun(
-          spec -> spec.recipe(new DeleteKey("$.b.c.d")),
-          json(
-                """
-              {
-                "a": "a-value",
-                "b": {
-                  "c": {
-                    "d": "d-value"
-                  }
-                }
+  @Disabled
+  @Issue("https://github.com/openrewrite/rewrite/issues/1175")
+  @Test
+  void deleteNestedKeyRemovingUnusedKeysRecursively() {
+    rewriteRun(
+      spec -> spec.recipe(new DeleteKey("$.b.c.d")),
+      json(
+        """
+          {
+            "a": "a-value",
+            "b": {
+              "c": {
+                "d": "d-value"
               }
-              """,
-            """
-              {
-                "a": "a-value"
-              }
-              """
-          )
-        );
-    }
+            }
+          }
+          """,
+        """
+          {
+            "a": "a-value"
+          }
+          """
+      )
+    );
+  }
 }

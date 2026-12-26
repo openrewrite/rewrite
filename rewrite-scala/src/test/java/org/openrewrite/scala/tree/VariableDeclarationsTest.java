@@ -32,298 +32,298 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class VariableDeclarationsTest implements RewriteTest {
 
-    @Test
-    void extraSpaceBetweenAnnotationAndVal() {
-        rewriteRun(
-          scala(
-            """
-            class Test {
-              @deprecated   val x = 1
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void extraSpaceBetweenAnnotationAndVal() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            @deprecated   val x = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotationNewlineBeforeModifier() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              @deprecated
-              private var x = 1
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void annotationNewlineBeforeModifier() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            @deprecated
+            private var x = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void extraSpaceBetweenModifierAndVal() {
-        rewriteRun(
-          scala(
-            """
-            class Test {
-              private   val x = 1
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void extraSpaceBetweenModifierAndVal() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            private   val x = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void modifierExtraSpaceBeforeVar() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              private  var x = 1
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void modifierExtraSpaceBeforeVar() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            private  var x = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotationExtraSpaceBeforeVar() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              @deprecated  var x = 1
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void annotationExtraSpaceBeforeVar() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            @deprecated  var x = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotationNewlineBeforeVar() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              @deprecated
-              var x = 1
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void annotationNewlineBeforeVar() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            @deprecated
+            var x = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void valDeclaration() {
-        rewriteRun(
-          scala("val x = 5")
-        );
-    }
+  @Test
+  void valDeclaration() {
+    rewriteRun(
+      scala("val x = 5")
+    );
+  }
 
-    @Test
-    void varDeclaration() {
-        rewriteRun(
-          scala("var y = 10")
-        );
-    }
+  @Test
+  void varDeclaration() {
+    rewriteRun(
+      scala("var y = 10")
+    );
+  }
 
-    @Test
-    void valWithTypeAnnotation() {
-        rewriteRun(
-          scala("val x: Int = 5")
-        );
-    }
+  @Test
+  void valWithTypeAnnotation() {
+    rewriteRun(
+      scala("val x: Int = 5")
+    );
+  }
 
-    @Test
-    void varWithTypeAnnotation() {
-        rewriteRun(
-          scala("var y: String = \"hello\"")
-        );
-    }
+  @Test
+  void varWithTypeAnnotation() {
+    rewriteRun(
+      scala("var y: String = \"hello\"")
+    );
+  }
 
-    @Test
-    void lazyVal() {
-        rewriteRun(
-          scala("lazy val z = compute()")
-        );
-    }
+  @Test
+  void lazyVal() {
+    rewriteRun(
+      scala("lazy val z = compute()")
+    );
+  }
 
-    @Test
-    void patternDeclaration() {
-        rewriteRun(
-          scala("val (a, b) = (1, 2)")
-        );
-    }
+  @Test
+  void patternDeclaration() {
+    rewriteRun(
+      scala("val (a, b) = (1, 2)")
+    );
+  }
 
-    @Test
-    void commentsAroundPatternDefinition() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                private /* a /* b */ c */ val (a, b) /* d /* e */ f */ = /* g /* h */ i */ (1, 2)
-                private /* a /* b */ c */ lazy /* val */ val (c, d) = (1, 2)
+  @Test
+  void commentsAroundPatternDefinition() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            private /* a /* b */ c */ val (a, b) /* d /* e */ f */ = /* g /* h */ i */ (1, 2)
+            private /* a /* b */ c */ lazy /* val */ val (c, d) = (1, 2)
+          }
+          """
+      )
+    );
+  }
+
+  @SuppressWarnings("deprecation")
+  @Test
+  void patternDefinitionHoldingOnlyItsSourceTextStillPrints() {
+    String source = "object Test {\n  val (a, b) = (1, 2)\n}";
+    J cu = ScalaParser.builder().build().parse(source).map(J.class::cast).findFirst().orElseThrow();
+    J asWrittenBefore = new ScalaVisitor<Integer>() {
+      @Override
+      public J visitPatternDefinition(S.PatternDefinition patDef, Integer p) {
+        return new S.PatternDefinition(patDef.getId(), patDef.getPrefix(), patDef.getMarkers(),
+          null, null, null, null, null, "val (a, b) = (1, 2)");
+      }
+    }.visitNonNull(cu, 0);
+
+    assertThat(((SourceFile) asWrittenBefore).printAll()).isEqualTo(source);
+    assertThat(new ScalaVisitor<Integer>().visitNonNull(asWrittenBefore, 0)).isSameAs(asWrittenBefore);
+  }
+
+  @Test
+  void patternDefinitionsHoldTheirPatternsAsTrees() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val (a, b) = (1, 2)
+            var Some(x) = Option(1)
+            private lazy val ((c, d), e) = ((1, 2), 3)
+            @deprecated val p @ (f, g) = (1, 2)
+            val h :: t = List(1, 2)
+            val K, L: Int = 3
+            val (m, n): (Int, Int) = (1, 2)
+            val _ = 4
+          }
+          trait Abstract {
+            val q, r: Int
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          List<String> shapes = new ArrayList<>();
+          List<String> boundTypes = new ArrayList<>();
+          new ScalaVisitor<Integer>() {
+            @Override
+            public J visitIdentifier(J.Identifier identifier, Integer p) {
+              if (("a".equals(identifier.getSimpleName()) || "b".equals(identifier.getSimpleName())) &&
+                identifier.getFieldType() != null) {
+                boundTypes.add(identifier.getSimpleName() + ": " + identifier.getFieldType().getType());
               }
-              """
-          )
-        );
-    }
+              return identifier;
+            }
 
-    @SuppressWarnings("deprecation")
-    @Test
-    void patternDefinitionHoldingOnlyItsSourceTextStillPrints() {
-        String source = "object Test {\n  val (a, b) = (1, 2)\n}";
-        J cu = ScalaParser.builder().build().parse(source).map(J.class::cast).findFirst().orElseThrow();
-        J asWrittenBefore = new ScalaVisitor<Integer>() {
             @Override
             public J visitPatternDefinition(S.PatternDefinition patDef, Integer p) {
-                return new S.PatternDefinition(patDef.getId(), patDef.getPrefix(), patDef.getMarkers(),
-                  null, null, null, null, null, "val (a, b) = (1, 2)");
+              shapes.add((patDef.getModifiers().getLast().getType() == J.Modifier.Type.Final ? "final " : "") +
+                patDef.getModifiers().getLast().getKeyword() + " " + patDef.getPatterns().stream()
+                .map(pattern -> pattern.getClass().getSimpleName()).collect(Collectors.joining(",")) +
+                (patDef.getTypeExpression() == null ? "" : " :") + (patDef.getInitializer() == null ? "" : " ="));
+              return super.visitPatternDefinition(patDef, p);
             }
-        }.visitNonNull(cu, 0);
+          }.visit(cu, 0);
+          assertThat(boundTypes).containsExactly("a: int", "b: int");
+          assertThat(shapes).containsExactly(
+            "final val TuplePattern =",
+            "var DeconstructionPattern =",
+            "final val TuplePattern =",
+            "final val Binding =",
+            "final val DeconstructionPattern =",
+            "final val Identifier,Identifier : =",
+            "final val TuplePattern : =",
+            "final val Wildcard =",
+            "final val Identifier,Identifier :"
+          );
+        })
+      )
+    );
+  }
 
-        assertThat(((SourceFile) asWrittenBefore).printAll()).isEqualTo(source);
-        assertThat(new ScalaVisitor<Integer>().visitNonNull(asWrittenBefore, 0)).isSameAs(asWrittenBefore);
-    }
+  @Test
+  void multipleDeclarations() {
+    rewriteRun(
+      scala(
+        """
+          val x = 1
+          val y = 2
+          val z = 3
+          """
+      )
+    );
+  }
 
-    @Test
-    void patternDefinitionsHoldTheirPatternsAsTrees() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val (a, b) = (1, 2)
-                var Some(x) = Option(1)
-                private lazy val ((c, d), e) = ((1, 2), 3)
-                @deprecated val p @ (f, g) = (1, 2)
-                val h :: t = List(1, 2)
-                val K, L: Int = 3
-                val (m, n): (Int, Int) = (1, 2)
-                val _ = 4
-              }
-              trait Abstract {
-                val q, r: Int
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                List<String> shapes = new ArrayList<>();
-                List<String> boundTypes = new ArrayList<>();
-                new ScalaVisitor<Integer>() {
-                    @Override
-                    public J visitIdentifier(J.Identifier identifier, Integer p) {
-                        if (("a".equals(identifier.getSimpleName()) || "b".equals(identifier.getSimpleName())) &&
-                            identifier.getFieldType() != null) {
-                            boundTypes.add(identifier.getSimpleName() + ": " + identifier.getFieldType().getType());
-                        }
-                        return identifier;
-                    }
+  @Test
+  void privateVal() {
+    rewriteRun(
+      scala("private val secret = 42")
+    );
+  }
 
-                    @Override
-                    public J visitPatternDefinition(S.PatternDefinition patDef, Integer p) {
-                        shapes.add((patDef.getModifiers().getLast().getType() == J.Modifier.Type.Final ? "final " : "") +
-                                   patDef.getModifiers().getLast().getKeyword() + " " + patDef.getPatterns().stream()
-                          .map(pattern -> pattern.getClass().getSimpleName()).collect(Collectors.joining(",")) +
-                                   (patDef.getTypeExpression() == null ? "" : " :") + (patDef.getInitializer() == null ? "" : " ="));
-                        return super.visitPatternDefinition(patDef, p);
-                    }
-                }.visit(cu, 0);
-                assertThat(boundTypes).containsExactly("a: int", "b: int");
-                assertThat(shapes).containsExactly(
-                  "final val TuplePattern =",
-                  "var DeconstructionPattern =",
-                  "final val TuplePattern =",
-                  "final val Binding =",
-                  "final val DeconstructionPattern =",
-                  "final val Identifier,Identifier : =",
-                  "final val TuplePattern : =",
-                  "final val Wildcard =",
-                  "final val Identifier,Identifier :"
-                );
-            })
-          )
-        );
-    }
+  @Test
+  void protectedVar() {
+    rewriteRun(
+      scala("protected var count = 0")
+    );
+  }
 
-    @Test
-    void multipleDeclarations() {
-        rewriteRun(
-          scala(
-            """
-            val x = 1
-            val y = 2
-            val z = 3
-            """
-          )
-        );
-    }
+  @Test
+  void finalVal() {
+    rewriteRun(
+      scala("final val constant = 3.14")
+    );
+  }
 
-    @Test
-    void privateVal() {
-        rewriteRun(
-          scala("private val secret = 42")
-        );
-    }
+  @Test
+  void valWithComplexType() {
+    rewriteRun(
+      scala("val list: List[Int] = List(1, 2, 3)")
+    );
+  }
 
-    @Test
-    void protectedVar() {
-        rewriteRun(
-          scala("protected var count = 0")
-        );
-    }
+  @Test
+  void valWithNoInitializer() {
+    rewriteRun(
+      scala("var x: Int = _")
+    );
+  }
 
-    @Test
-    void finalVal() {
-        rewriteRun(
-          scala("final val constant = 3.14")
-        );
-    }
+  @Test
+  void tuplePatternWithExtraSpace() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val pair = (1, 2)
+            val (a, b) = pair
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void valWithComplexType() {
-        rewriteRun(
-          scala("val list: List[Int] = List(1, 2, 3)")
-        );
-    }
-
-    @Test
-    void valWithNoInitializer() {
-        rewriteRun(
-          scala("var x: Int = _")
-        );
-    }
-
-    @Test
-    void tuplePatternWithExtraSpace() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val pair = (1, 2)
-              val (a, b) = pair
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void significantCharactersInComments() {
-        // visitValDef — `(` in line comment between `val` and tuple pattern
-        rewriteRun(
-          scala(
-            """
-            val // (
-            (a, b) = (1, 2)
-            """
-          )
-        );
-        // visitValDef — `_` in line comment between `val` and underscore pattern
-        rewriteRun(
-          scala(
-            """
-            val // _
-            _ = println("x")
-            """
-          )
-        );
-    }
+  @Test
+  void significantCharactersInComments() {
+    // visitValDef — `(` in line comment between `val` and tuple pattern
+    rewriteRun(
+      scala(
+        """
+          val // (
+          (a, b) = (1, 2)
+          """
+      )
+    );
+    // visitValDef — `_` in line comment between `val` and underscore pattern
+    rewriteRun(
+      scala(
+        """
+          val // _
+          _ = println("x")
+          """
+      )
+    );
+  }
 }

@@ -25,16 +25,16 @@ import java.util.UUID;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @With
 public class BuildTool implements Marker {
-    @EqualsAndHashCode.Include
-    UUID id;
+  @EqualsAndHashCode.Include
+  UUID id;
 
-    Type type;
-    String version;
+  Type type;
+  String version;
 
-    public enum Type {
-        Gradle,
-        Maven,
-        Bazel,
-        ModerneCli
-    }
+  public enum Type {
+    Gradle,
+    Maven,
+    Bazel,
+    ModerneCli
+  }
 }

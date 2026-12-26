@@ -26,22 +26,22 @@ import org.openrewrite.style.Style;
 
 public class TabsAndIndents extends Recipe {
 
-    @Getter
-    final String displayName = "Tabs and indents";
+  @Getter
+  final String displayName = "Tabs and indents";
 
-    @Getter
-    final String description = "Format tabs and indents in HCL code.";
+  @Getter
+  final String description = "Format tabs and indents in HCL code.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TabsAndIndentsFromCompilationUnitStyle();
+  }
+
+  private static class TabsAndIndentsFromCompilationUnitStyle extends HclIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TabsAndIndentsFromCompilationUnitStyle();
+    public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile cf, ExecutionContext ctx) {
+      TabsAndIndentsStyle style = Style.from(TabsAndIndentsStyle.class, cf, () -> TabsAndIndentsStyle.DEFAULT);
+      return (Hcl.ConfigFile) new TabsAndIndentsVisitor<>(style).visitNonNull(cf, ctx);
     }
-
-    private static class TabsAndIndentsFromCompilationUnitStyle extends HclIsoVisitor<ExecutionContext> {
-        @Override
-        public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile cf, ExecutionContext ctx) {
-            TabsAndIndentsStyle style = Style.from(TabsAndIndentsStyle.class, cf, () -> TabsAndIndentsStyle.DEFAULT);
-            return (Hcl.ConfigFile) new TabsAndIndentsVisitor<>(style).visitNonNull(cf, ctx);
-        }
-    }
+  }
 }

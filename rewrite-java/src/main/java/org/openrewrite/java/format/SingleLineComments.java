@@ -25,28 +25,28 @@ import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.TextComment;
 
 public class SingleLineComments extends Recipe {
-    @Getter
-    final String displayName = "Single line comments begin with a whitespace";
+  @Getter
+  final String displayName = "Single line comments begin with a whitespace";
 
-    @Getter
-    final String description = "Write `// hi` instead of `//hi`.";
+  @Getter
+  final String description = "Write `// hi` instead of `//hi`.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
-                return space.withComments(ListUtils.map(space.getComments(), c -> {
-                    if (!c.isMultiline()) {
-                        TextComment tc = (TextComment) c;
-                        String commentText = tc.getText();
-                        if (!commentText.isEmpty() && !commentText.startsWith(" ")) {
-                            return tc.withText(" " + commentText);
-                        }
-                    }
-                    return c;
-                }));
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
+        return space.withComments(ListUtils.map(space.getComments(), c -> {
+          if (!c.isMultiline()) {
+            TextComment tc = (TextComment) c;
+            String commentText = tc.getText();
+            if (!commentText.isEmpty() && !commentText.startsWith(" ")) {
+              return tc.withText(" " + commentText);
             }
-        };
-    }
+          }
+          return c;
+        }));
+      }
+    };
+  }
 }

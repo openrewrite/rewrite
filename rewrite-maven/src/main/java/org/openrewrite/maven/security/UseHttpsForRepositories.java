@@ -32,74 +32,74 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class UseHttpsForRepositories extends Recipe {
-    private static final XPathMatcher REPOSITORY_URL_MATCHER = new XPathMatcher("/project/repositories/repository/url");
-    private static final XPathMatcher PLUGIN_REPOSITORY_URL_MATCHER = new XPathMatcher("/project/pluginRepositories/pluginRepository/url");
-    private static final XPathMatcher DISTRIBUTION_MANAGEMENT_REPOSITORY_URL_MATCHER = new XPathMatcher("/project/distributionManagement/repository/url");
-    private static final XPathMatcher DISTRIBUTION_MANAGEMENT_SNAPSHOT_REPOSITORY_URL_MATCHER = new XPathMatcher("/project/distributionManagement/snapshotRepository/url");
+  private static final XPathMatcher REPOSITORY_URL_MATCHER = new XPathMatcher("/project/repositories/repository/url");
+  private static final XPathMatcher PLUGIN_REPOSITORY_URL_MATCHER = new XPathMatcher("/project/pluginRepositories/pluginRepository/url");
+  private static final XPathMatcher DISTRIBUTION_MANAGEMENT_REPOSITORY_URL_MATCHER = new XPathMatcher("/project/distributionManagement/repository/url");
+  private static final XPathMatcher DISTRIBUTION_MANAGEMENT_SNAPSHOT_REPOSITORY_URL_MATCHER = new XPathMatcher("/project/distributionManagement/snapshotRepository/url");
 
-    @Getter
-    final String displayName = "Use HTTPS for repositories";
+  @Getter
+  final String displayName = "Use HTTPS for repositories";
 
-    @Getter
-    final String description = "Use HTTPS for repository URLs.";
+  @Getter
+  final String description = "Use HTTPS for repository URLs.";
 
-    @Getter
-    final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
+  @Getter
+  final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
 
-    @Getter
-    final Set<String> tags = new HashSet<>(Arrays.asList("security", "CWE-829"));
+  @Getter
+  final Set<String> tags = new HashSet<>(Arrays.asList("security", "CWE-829"));
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if (isRepositoryUrlTag()) {
+          if (isInsecureTag(tag)) {
+            doAfterVisit(replaceInsecure(tag));
+          } else {
+            String propertyName = MavenProperty.propertyName(tag.getValue().orElse(null));
+            if (propertyName != null) {
+              doAfterVisit(new UpdateMavenPropertyToHttpsVisitor(propertyName));
+            }
+          }
+        }
+        return super.visitTag(tag, ctx);
+
+      }
+
+      private boolean isRepositoryUrlTag() {
+        return REPOSITORY_URL_MATCHER.matches(getCursor()) ||
+          PLUGIN_REPOSITORY_URL_MATCHER.matches(getCursor()) ||
+          DISTRIBUTION_MANAGEMENT_REPOSITORY_URL_MATCHER.matches(getCursor()) ||
+          DISTRIBUTION_MANAGEMENT_SNAPSHOT_REPOSITORY_URL_MATCHER.matches(getCursor());
+      }
+    };
+  }
+
+  @AllArgsConstructor
+  static class UpdateMavenPropertyToHttpsVisitor extends MavenIsoVisitor<ExecutionContext> {
+    final String propertyName;
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (isRepositoryUrlTag()) {
-                    if (isInsecureTag(tag)) {
-                        doAfterVisit(replaceInsecure(tag));
-                    } else {
-                        String propertyName = MavenProperty.propertyName(tag.getValue().orElse(null));
-                        if (propertyName != null) {
-                            doAfterVisit(new UpdateMavenPropertyToHttpsVisitor(propertyName));
-                        }
-                    }
-                }
-                return super.visitTag(tag, ctx);
-
-            }
-
-            private boolean isRepositoryUrlTag() {
-                return REPOSITORY_URL_MATCHER.matches(getCursor()) ||
-                    PLUGIN_REPOSITORY_URL_MATCHER.matches(getCursor()) ||
-                    DISTRIBUTION_MANAGEMENT_REPOSITORY_URL_MATCHER.matches(getCursor()) ||
-                    DISTRIBUTION_MANAGEMENT_SNAPSHOT_REPOSITORY_URL_MATCHER.matches(getCursor());
-            }
-        };
+    public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+      if (isPropertyTag() && propertyName.equals(tag.getName()) && isInsecureTag(tag)) {
+        doAfterVisit(replaceInsecure(tag));
+      }
+      return super.visitTag(tag, ctx);
     }
+  }
 
-    @AllArgsConstructor
-    static class UpdateMavenPropertyToHttpsVisitor extends MavenIsoVisitor<ExecutionContext> {
-        final String propertyName;
+  private static boolean isInsecureTag(Xml.Tag tag) {
+    return tag.getValue().map(UseHttpsForRepositories::isInsecure).orElse(false);
+  }
 
-        @Override
-        public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-            if (isPropertyTag() && propertyName.equals(tag.getName()) && isInsecureTag(tag)) {
-                doAfterVisit(replaceInsecure(tag));
-            }
-            return super.visitTag(tag, ctx);
-        }
-    }
+  @SuppressWarnings("HttpUrlsUsage")
+  private static boolean isInsecure(String value) {
+    return value.startsWith("http://") || value.startsWith("ftp://");
+  }
 
-    private static boolean isInsecureTag(Xml.Tag tag) {
-        return tag.getValue().map(UseHttpsForRepositories::isInsecure).orElse(false);
-    }
-
-    @SuppressWarnings("HttpUrlsUsage")
-    private static boolean isInsecure(String value) {
-        return value.startsWith("http://") || value.startsWith("ftp://");
-    }
-
-    private static TreeVisitor<?, ExecutionContext> replaceInsecure(Xml.Tag tag) {
-        return new ChangeTagValue.RegexReplaceVisitor<>(tag, "^(http|ftp)://", "$1s://");
-    }
+  private static TreeVisitor<?, ExecutionContext> replaceInsecure(Xml.Tag tag) {
+    return new ChangeTagValue.RegexReplaceVisitor<>(tag, "^(http|ftp)://", "$1s://");
+  }
 }

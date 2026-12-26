@@ -22,143 +22,143 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class BinaryTest implements RewriteTest {
 
-    @Test
-    void addition() {
-        rewriteRun(
-          scala("1 + 2")
-        );
-    }
+  @Test
+  void addition() {
+    rewriteRun(
+      scala("1 + 2")
+    );
+  }
 
-    @Test
-    void subtraction() {
-        rewriteRun(
-          scala("5 - 3")
-        );
-    }
+  @Test
+  void subtraction() {
+    rewriteRun(
+      scala("5 - 3")
+    );
+  }
 
-    @Test
-    void multiplication() {
-        rewriteRun(
-          scala("2 * 3")
-        );
-    }
+  @Test
+  void multiplication() {
+    rewriteRun(
+      scala("2 * 3")
+    );
+  }
 
-    @Test
-    void division() {
-        rewriteRun(
-          scala("10 / 2")
-        );
-    }
+  @Test
+  void division() {
+    rewriteRun(
+      scala("10 / 2")
+    );
+  }
 
-    @Test
-    void modulo() {
-        rewriteRun(
-          scala("10 % 3")
-        );
-    }
+  @Test
+  void modulo() {
+    rewriteRun(
+      scala("10 % 3")
+    );
+  }
 
-    @Test
-    void lessThan() {
-        rewriteRun(
-          scala("1 < 2")
-        );
-    }
+  @Test
+  void lessThan() {
+    rewriteRun(
+      scala("1 < 2")
+    );
+  }
 
-    @Test
-    void greaterThan() {
-        rewriteRun(
-          scala("2 > 1")
-        );
-    }
+  @Test
+  void greaterThan() {
+    rewriteRun(
+      scala("2 > 1")
+    );
+  }
 
-    @Test
-    void lessThanOrEqual() {
-        rewriteRun(
-          scala("1 <= 2")
-        );
-    }
+  @Test
+  void lessThanOrEqual() {
+    rewriteRun(
+      scala("1 <= 2")
+    );
+  }
 
-    @Test
-    void greaterThanOrEqual() {
-        rewriteRun(
-          scala("2 >= 1")
-        );
-    }
+  @Test
+  void greaterThanOrEqual() {
+    rewriteRun(
+      scala("2 >= 1")
+    );
+  }
 
-    @Test
-    void equal() {
-        rewriteRun(
-          scala("1 == 1")
-        );
-    }
+  @Test
+  void equal() {
+    rewriteRun(
+      scala("1 == 1")
+    );
+  }
 
-    @Test
-    void notEqual() {
-        rewriteRun(
-          scala("1 != 2")
-        );
-    }
+  @Test
+  void notEqual() {
+    rewriteRun(
+      scala("1 != 2")
+    );
+  }
 
-    @Test
-    void logicalAnd() {
-        rewriteRun(
-          scala("true && false")
-        );
-    }
+  @Test
+  void logicalAnd() {
+    rewriteRun(
+      scala("true && false")
+    );
+  }
 
-    @Test
-    void logicalOr() {
-        rewriteRun(
-          scala("true || false")
-        );
-    }
+  @Test
+  void logicalOr() {
+    rewriteRun(
+      scala("true || false")
+    );
+  }
 
-    @Test
-    void infixMethodCall() {
-        rewriteRun(
-          scala("list map func")
-        );
-    }
+  @Test
+  void infixMethodCall() {
+    rewriteRun(
+      scala("list map func")
+    );
+  }
 
-    @Test
-    void infixWithDot() {
-        rewriteRun(
-          scala("1.+(2)")
-        );
-    }
+  @Test
+  void infixWithDot() {
+    rewriteRun(
+      scala("1.+(2)")
+    );
+  }
 
-    @Test
-    void bitwiseAnd() {
-        rewriteRun(
-          scala("5 & 3")
-        );
-    }
+  @Test
+  void bitwiseAnd() {
+    rewriteRun(
+      scala("5 & 3")
+    );
+  }
 
-    @Test
-    void bitwiseOr() {
-        rewriteRun(
-          scala("5 | 3")
-        );
-    }
+  @Test
+  void bitwiseOr() {
+    rewriteRun(
+      scala("5 | 3")
+    );
+  }
 
-    @Test
-    void bitwiseXor() {
-        rewriteRun(
-          scala("5 ^ 3")
-        );
-    }
+  @Test
+  void bitwiseXor() {
+    rewriteRun(
+      scala("5 ^ 3")
+    );
+  }
 
-    @Test
-    void leftShift() {
-        rewriteRun(
-          scala("1 << 2")
-        );
-    }
+  @Test
+  void leftShift() {
+    rewriteRun(
+      scala("1 << 2")
+    );
+  }
 
-    @Test
-    void rightShift() {
-        rewriteRun(
-          scala("8 >> 2")
-        );
-    }
+  @Test
+  void rightShift() {
+    rewriteRun(
+      scala("8 >> 2")
+    );
+  }
 }

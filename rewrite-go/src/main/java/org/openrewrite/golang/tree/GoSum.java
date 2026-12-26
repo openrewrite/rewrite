@@ -40,66 +40,66 @@ import java.util.UUID;
 @With
 public class GoSum implements SourceFile, GoSumTree {
 
+  UUID id;
+
+  Space prefix;
+
+  Markers markers;
+
+  Path sourcePath;
+
+  @Nullable
+  @With(AccessLevel.PRIVATE)
+  String charsetName;
+
+  boolean charsetBomMarked;
+
+  @Nullable
+  Checksum checksum;
+
+  @Nullable
+  FileAttributes fileAttributes;
+
+  List<JRightPadded<Line>> lines;
+
+  Space eof;
+
+  @Override
+  public Charset getCharset() {
+    return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
+  }
+
+  @SuppressWarnings("unchecked")
+  @Override
+  public SourceFile withCharset(Charset charset) {
+    return withCharsetName(charset.name());
+  }
+
+  @Override
+  public <P> GoSumTree acceptGoSum(GoSumVisitor<P> v, P p) {
+    return v.visitGoSum(this, p);
+  }
+
+  @Override
+  public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+    return new GoSumPrinter<>();
+  }
+
+  // One go.sum entry: `module version[/go.mod] h1:hash`.
+  @lombok.Value
+  @With
+  public static class Line implements GoSumTree {
     UUID id;
-
     Space prefix;
-
     Markers markers;
-
-    Path sourcePath;
-
-    @Nullable
-    @With(AccessLevel.PRIVATE)
-    String charsetName;
-
-    boolean charsetBomMarked;
-
-    @Nullable
-    Checksum checksum;
-
-    @Nullable
-    FileAttributes fileAttributes;
-
-    List<JRightPadded<Line>> lines;
-
-    Space eof;
-
-    @Override
-    public Charset getCharset() {
-        return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
-    }
-
-    @SuppressWarnings("unchecked")
-    @Override
-    public SourceFile withCharset(Charset charset) {
-        return withCharsetName(charset.name());
-    }
+    String modulePath;
+    String version;
+    boolean goMod;
+    String hash;
 
     @Override
     public <P> GoSumTree acceptGoSum(GoSumVisitor<P> v, P p) {
-        return v.visitGoSum(this, p);
+      return v.visitLine(this, p);
     }
-
-    @Override
-    public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
-        return new GoSumPrinter<>();
-    }
-
-    // One go.sum entry: `module version[/go.mod] h1:hash`.
-    @lombok.Value
-    @With
-    public static class Line implements GoSumTree {
-        UUID id;
-        Space prefix;
-        Markers markers;
-        String modulePath;
-        String version;
-        boolean goMod;
-        String hash;
-
-        @Override
-        public <P> GoSumTree acceptGoSum(GoSumVisitor<P> v, P p) {
-            return v.visitLine(this, p);
-        }
-    }
+  }
 }

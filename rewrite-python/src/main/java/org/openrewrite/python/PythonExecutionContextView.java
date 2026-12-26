@@ -24,59 +24,59 @@ import java.util.List;
 import static java.util.Collections.emptyList;
 
 public class PythonExecutionContextView extends DelegatingExecutionContext {
-    private static final String PACKAGE_INDEXES = "org.openrewrite.python.packageIndexes";
-    private static final String INDEX_CREDENTIALS = "org.openrewrite.python.indexCredentials";
-    private static final String UV_VERSION = "org.openrewrite.python.uvVersion";
+  private static final String PACKAGE_INDEXES = "org.openrewrite.python.packageIndexes";
+  private static final String INDEX_CREDENTIALS = "org.openrewrite.python.indexCredentials";
+  private static final String UV_VERSION = "org.openrewrite.python.uvVersion";
 
-    public PythonExecutionContextView(ExecutionContext delegate) {
-        super(delegate);
-    }
+  public PythonExecutionContextView(ExecutionContext delegate) {
+    super(delegate);
+  }
 
-    public static PythonExecutionContextView view(ExecutionContext ctx) {
-        if (ctx instanceof PythonExecutionContextView) {
-            return (PythonExecutionContextView) ctx;
-        }
-        return new PythonExecutionContextView(ctx);
+  public static PythonExecutionContextView view(ExecutionContext ctx) {
+    if (ctx instanceof PythonExecutionContextView) {
+      return (PythonExecutionContextView) ctx;
     }
+    return new PythonExecutionContextView(ctx);
+  }
 
-    /**
-     * Host-supplied package indexes: the full-override channel. When set, index
-     * discovery is skipped entirely and these indexes are used exactly as given,
-     * including their credentials.
-     */
-    public PythonExecutionContextView setPackageIndexes(List<PythonPackageIndex> packageIndexes) {
-        putMessage(PACKAGE_INDEXES, packageIndexes);
-        return this;
-    }
+  /**
+   * Host-supplied package indexes: the full-override channel. When set, index
+   * discovery is skipped entirely and these indexes are used exactly as given,
+   * including their credentials.
+   */
+  public PythonExecutionContextView setPackageIndexes(List<PythonPackageIndex> packageIndexes) {
+    putMessage(PACKAGE_INDEXES, packageIndexes);
+    return this;
+  }
 
-    public List<PythonPackageIndex> getPackageIndexes() {
-        return getMessage(PACKAGE_INDEXES, emptyList());
-    }
+  public List<PythonPackageIndex> getPackageIndexes() {
+    return getMessage(PACKAGE_INDEXES, emptyList());
+  }
 
-    /**
-     * Host-supplied credentials, matched by host against discovered indexes whose URL
-     * embeds none. URL-embedded credentials win over these; these win over netrc.
-     * Ignored when {@link #setPackageIndexes(List)} supplies the indexes outright.
-     */
-    public PythonExecutionContextView setIndexCredentials(List<PythonIndexCredentials> credentials) {
-        putMessage(INDEX_CREDENTIALS, credentials);
-        return this;
-    }
+  /**
+   * Host-supplied credentials, matched by host against discovered indexes whose URL
+   * embeds none. URL-embedded credentials win over these; these win over netrc.
+   * Ignored when {@link #setPackageIndexes(List)} supplies the indexes outright.
+   */
+  public PythonExecutionContextView setIndexCredentials(List<PythonIndexCredentials> credentials) {
+    putMessage(INDEX_CREDENTIALS, credentials);
+    return this;
+  }
 
-    public List<PythonIndexCredentials> getIndexCredentials() {
-        return getMessage(INDEX_CREDENTIALS, emptyList());
-    }
+  public List<PythonIndexCredentials> getIndexCredentials() {
+    return getMessage(INDEX_CREDENTIALS, emptyList());
+  }
 
-    /**
-     * The uv release the host runs the project with. A changed {@code uv.lock} is then written
-     * with that release's revision stamp. Without it the lock keeps its own.
-     */
-    public PythonExecutionContextView setUvVersion(@Nullable String uvVersion) {
-        putMessage(UV_VERSION, uvVersion);
-        return this;
-    }
+  /**
+   * The uv release the host runs the project with. A changed {@code uv.lock} is then written
+   * with that release's revision stamp. Without it the lock keeps its own.
+   */
+  public PythonExecutionContextView setUvVersion(@Nullable String uvVersion) {
+    putMessage(UV_VERSION, uvVersion);
+    return this;
+  }
 
-    public @Nullable String getUvVersion() {
-        return getMessage(UV_VERSION);
-    }
+  public @Nullable String getUvVersion() {
+    return getMessage(UV_VERSION);
+  }
 }

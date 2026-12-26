@@ -23,8 +23,8 @@ import org.gradle.internal.service.scopes.AbstractGradleModuleServices;
  * Registers {@link RewriteResourceConnectorFactory} with Gradle in place of Gradle's own http and https transport.
  */
 public final class RewriteTransportServices extends AbstractGradleModuleServices {
-    @Override
-    public void registerGlobalServices(ServiceRegistration registration) {
-        registration.add(ResourceConnectorFactory.class, new RewriteResourceConnectorFactory());
-    }
+  @Override
+  public void registerGlobalServices(ServiceRegistration registration) {
+    registration.add(ResourceConnectorFactory.class, new RewriteResourceConnectorFactory());
+  }
 }

@@ -23,40 +23,40 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class TaskTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1236")
-    @Test
-    void declareTaskOldStyle() {
-        rewriteRun(
-          buildGradle(
-            """
-              task(testWithCloud, type: Test) {
-                useTestNG()
-                options.excludeGroups = [] as Set
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1236")
+  @Test
+  void declareTaskOldStyle() {
+    rewriteRun(
+      buildGradle(
+        """
+          task(testWithCloud, type: Test) {
+            useTestNG()
+            options.excludeGroups = [] as Set
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1929")
-    @Test
-    void dsl() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1929")
+  @Test
+  void dsl() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              test {
-                  // Ex: -PexcludeTests=com/google/cloud/healthcare/etl/runner/hl7v2tofhir/integ/*
-                  if (project.hasProperty('excludeTests')) {
-                      exclude project.property('excludeTests') as String
-                  }
-                  dependsOn('buildDeps')
+          test {
+              // Ex: -PexcludeTests=com/google/cloud/healthcare/etl/runner/hl7v2tofhir/integ/*
+              if (project.hasProperty('excludeTests')) {
+                  exclude project.property('excludeTests') as String
               }
-              """
-          )
-        );
-    }
+              dependsOn('buildDeps')
+          }
+          """
+      )
+    );
+  }
 }

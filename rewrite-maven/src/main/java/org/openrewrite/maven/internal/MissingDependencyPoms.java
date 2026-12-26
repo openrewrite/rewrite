@@ -35,33 +35,33 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class MissingDependencyPoms {
-    private static final String KEY = "org.openrewrite.maven.internal.resolution.missingDependencyPoms";
+  private static final String KEY = "org.openrewrite.maven.internal.resolution.missingDependencyPoms";
 
-    public static void record(ExecutionContext ctx, @Nullable Path pom, List<MavenDownloadingException> missing) {
-        if (pom == null || ctx.getMessage(ExecutionContext.CURRENT_CYCLE) == null) {
-            return;
-        }
-        Map<Path, List<MavenDownloadingException>> byPom = ctx.computeMessageIfAbsent(KEY, k -> new ConcurrentHashMap<>());
-        if (missing.isEmpty()) {
-            byPom.remove(pom);
-        } else {
-            byPom.put(pom, missing);
-        }
+  public static void record(ExecutionContext ctx, @Nullable Path pom, List<MavenDownloadingException> missing) {
+    if (pom == null || ctx.getMessage(ExecutionContext.CURRENT_CYCLE) == null) {
+      return;
     }
+    Map<Path, List<MavenDownloadingException>> byPom = ctx.computeMessageIfAbsent(KEY, k -> new ConcurrentHashMap<>());
+    if (missing.isEmpty()) {
+      byPom.remove(pom);
+    } else {
+      byPom.put(pom, missing);
+    }
+  }
 
-    /**
-     * Adds a warning to each dependency in the document whose pom its latest resolution could not find.
-     */
-    public static Xml.Document warn(ExecutionContext ctx, Xml.Document document) {
-        Map<Path, List<MavenDownloadingException>> byPom = ctx.getMessage(KEY);
-        List<MavenDownloadingException> missing = byPom == null ? null : byPom.remove(document.getSourcePath());
-        if (missing == null) {
-            return document;
-        }
-        MavenDownloadingExceptions exceptions = null;
-        for (MavenDownloadingException e : missing) {
-            exceptions = MavenDownloadingExceptions.append(exceptions, e);
-        }
-        return exceptions == null ? document : exceptions.warn(document);
+  /**
+   * Adds a warning to each dependency in the document whose pom its latest resolution could not find.
+   */
+  public static Xml.Document warn(ExecutionContext ctx, Xml.Document document) {
+    Map<Path, List<MavenDownloadingException>> byPom = ctx.getMessage(KEY);
+    List<MavenDownloadingException> missing = byPom == null ? null : byPom.remove(document.getSourcePath());
+    if (missing == null) {
+      return document;
     }
+    MavenDownloadingExceptions exceptions = null;
+    for (MavenDownloadingException e : missing) {
+      exceptions = MavenDownloadingExceptions.append(exceptions, e);
+    }
+    return exceptions == null ? document : exceptions.warn(document);
+  }
 }

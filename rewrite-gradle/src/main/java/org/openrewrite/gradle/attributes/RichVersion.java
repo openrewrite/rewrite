@@ -26,18 +26,18 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RichVersion {
 
-    /**
-     * "true" when the dependency's version is strict, as {@code version { strictly '1.0' }} declares.
-     */
-    public static final String STRICTLY = "org.gradle.version.strictly";
+  /**
+   * "true" when the dependency's version is strict, as {@code version { strictly '1.0' }} declares.
+   */
+  public static final String STRICTLY = "org.gradle.version.strictly";
 
-    /**
-     * The preferred version, when it differs from the dependency's version.
-     */
-    public static final String PREFER = "org.gradle.version.prefer";
+  /**
+   * The preferred version, when it differs from the dependency's version.
+   */
+  public static final String PREFER = "org.gradle.version.prefer";
 
-    /**
-     * The rejected versions, separated by semicolons.
-     */
-    public static final String REJECT = "org.gradle.version.reject";
+  /**
+   * The rejected versions, separated by semicolons.
+   */
+  public static final String REJECT = "org.gradle.version.reject";
 }

@@ -30,245 +30,245 @@ import static org.openrewrite.xml.Assertions.xml;
 @SuppressWarnings("CheckTagEmptyBody")
 class AddToTagTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void addElement() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  if (x.getRoot().getChildren().stream().noneMatch(c -> c.getAttributes().stream()
-                    .anyMatch(attr -> "id".equals(attr.getKey().getName()) && "myBean2".equals(attr.getValueAsString())))) {
-                      doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<bean id=\"myBean2\"/>")));
-                  }
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans>
-                <bean id="myBean"/>
-              </beans>
-              """,
-            """
-              <beans>
-                <bean id="myBean"/>
-                <bean id="myBean2"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void addElement() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          if (x.getRoot().getChildren().stream().noneMatch(c -> c.getAttributes().stream()
+            .anyMatch(attr -> "id".equals(attr.getKey().getName()) && "myBean2".equals(attr.getValueAsString())))) {
+            doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<bean id=\"myBean2\"/>")));
+          }
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans>
+            <bean id="myBean"/>
+          </beans>
+          """,
+        """
+          <beans>
+            <bean id="myBean"/>
+            <bean id="myBean2"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addElementToSlashClosedTag() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  if (x.getRoot().getChildren().getFirst().getChildren().size() == 0) {
-                      doAfterVisit(new AddToTagVisitor<>((Xml.Tag) requireNonNull(x.getRoot().getContent()).getFirst(),
-                        Xml.Tag.build("<property name=\"myprop\" ref=\"collaborator\"/>")));
-                  }
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans >
-                <bean id="myBean" />
-              </beans>
-              """,
-            """
-              <beans >
-                <bean id="myBean">
-                  <property name="myprop" ref="collaborator"/>
-                </bean>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addElementToSlashClosedTag() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          if (x.getRoot().getChildren().getFirst().getChildren().size() == 0) {
+            doAfterVisit(new AddToTagVisitor<>((Xml.Tag) requireNonNull(x.getRoot().getContent()).getFirst(),
+              Xml.Tag.build("<property name=\"myprop\" ref=\"collaborator\"/>")));
+          }
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans >
+            <bean id="myBean" />
+          </beans>
+          """,
+        """
+          <beans >
+            <bean id="myBean">
+              <property name="myprop" ref="collaborator"/>
+            </bean>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addElementToEmptyTagOnSameLine() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  if (x.getRoot().getChildren().isEmpty()) {
-                      doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<bean id=\"myBean\"/>"), new TagNameComparator()));
-                  }
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans></beans>
-              """,
-            """
-              <beans>
-                <bean id="myBean"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addElementToEmptyTagOnSameLine() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          if (x.getRoot().getChildren().isEmpty()) {
+            doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<bean id=\"myBean\"/>"), new TagNameComparator()));
+          }
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans></beans>
+          """,
+        """
+          <beans>
+            <bean id="myBean"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addElementInOrder() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  if (x.getRoot().getChildren().stream().noneMatch(c -> "apple".equals(c.getName()))) {
-                      doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<apple/>"), new TagNameComparator()));
-                  }
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans >
-                <banana/>
-              </beans>
-              """,
-            """
-              <beans >
-                <apple/>
-                <banana/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addElementInOrder() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          if (x.getRoot().getChildren().stream().noneMatch(c -> "apple".equals(c.getName()))) {
+            doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<apple/>"), new TagNameComparator()));
+          }
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans >
+            <banana/>
+          </beans>
+          """,
+        """
+          <beans >
+            <apple/>
+            <banana/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotAddSemanticallyEqualDuplicate() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<bean id=\"myBean\"/>")));
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans>
-                <bean id="myBean"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotAddSemanticallyEqualDuplicate() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<bean id=\"myBean\"/>")));
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans>
+            <bean id="myBean"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotAddDuplicateIgnoringAttributeOrder() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  doAfterVisit(new AddToTagVisitor<>(x.getRoot(),
-                          Xml.Tag.build("<bean class=\"C\" id=\"myBean\"/>")));
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans>
-                <bean id="myBean" class="C"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotAddDuplicateIgnoringAttributeOrder() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          doAfterVisit(new AddToTagVisitor<>(x.getRoot(),
+            Xml.Tag.build("<bean class=\"C\" id=\"myBean\"/>")));
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans>
+            <bean id="myBean" class="C"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addsSemanticallyEqualDuplicateWhenAllowDuplicatesTrue() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  if (x.getRoot().getChildren().size() == 1) {
-                      doAfterVisit(new AddToTagVisitor<>(x.getRoot(),
-                              Xml.Tag.build("<bean id=\"myBean\"/>"), true));
-                  }
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans>
-                <bean id="myBean"/>
-              </beans>
-              """,
-            """
-              <beans>
-                <bean id="myBean"/>
-                <bean id="myBean"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addsSemanticallyEqualDuplicateWhenAllowDuplicatesTrue() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          if (x.getRoot().getChildren().size() == 1) {
+            doAfterVisit(new AddToTagVisitor<>(x.getRoot(),
+              Xml.Tag.build("<bean id=\"myBean\"/>"), true));
+          }
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans>
+            <bean id="myBean"/>
+          </beans>
+          """,
+        """
+          <beans>
+            <bean id="myBean"/>
+            <bean id="myBean"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addsWhenChildrenShareNameButDifferentAttributes() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<bean id=\"myBean2\"/>")));
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans>
-                <bean id="myBean"/>
-              </beans>
-              """,
-            """
-              <beans>
-                <bean id="myBean"/>
-                <bean id="myBean2"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void addsWhenChildrenShareNameButDifferentAttributes() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<bean id=\"myBean2\"/>")));
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans>
+            <bean id="myBean"/>
+          </beans>
+          """,
+        """
+          <beans>
+            <bean id="myBean"/>
+            <bean id="myBean2"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1392")
-    @Test
-    void preserveNonTagContent() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  if (x.getRoot().getChildren().stream().noneMatch(c -> "apple".equals(c.getName()))) {
-                      doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<apple/>"), new TagNameComparator()));
-                  }
-                  return super.visitDocument(x, ctx);
-              }
-          })),
-          xml(
-            """
-              <beans>
-                <!-- comment -->
-                <?processing instruction?>
-                <banana/>
-              </beans>
-              """,
-            """
-              <beans>
-                <apple/>
-                <!-- comment -->
-                <?processing instruction?>
-                <banana/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1392")
+  @Test
+  void preserveNonTagContent() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+          if (x.getRoot().getChildren().stream().noneMatch(c -> "apple".equals(c.getName()))) {
+            doAfterVisit(new AddToTagVisitor<>(x.getRoot(), Xml.Tag.build("<apple/>"), new TagNameComparator()));
+          }
+          return super.visitDocument(x, ctx);
+        }
+      })),
+      xml(
+        """
+          <beans>
+            <!-- comment -->
+            <?processing instruction?>
+            <banana/>
+          </beans>
+          """,
+        """
+          <beans>
+            <apple/>
+            <!-- comment -->
+            <?processing instruction?>
+            <banana/>
+          </beans>
+          """
+      )
+    );
+  }
 }

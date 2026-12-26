@@ -25,27 +25,27 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 class RemoveTrailingCommaTest implements RewriteTest {
 
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveTrailingComma());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveTrailingComma());
+  }
 
-    @DocumentExample
-    @Test
-    void methodArgs() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method(arg1: String,
-                         arg2: String,
-              ) {}
-              """,
-            """
-              fun method(arg1: String,
-                         arg2: String
-              ) {}
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void methodArgs() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method(arg1: String,
+                     arg2: String,
+          ) {}
+          """,
+        """
+          fun method(arg1: String,
+                     arg2: String
+          ) {}
+          """
+      )
+    );
+  }
 }

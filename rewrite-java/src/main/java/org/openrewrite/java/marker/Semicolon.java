@@ -30,16 +30,16 @@ import java.util.UUID;
 @Value
 @With
 public class Semicolon implements Marker, RpcCodec<Semicolon> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(Semicolon after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(Semicolon after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public Semicolon rpcReceive(Semicolon before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public Semicolon rpcReceive(Semicolon before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

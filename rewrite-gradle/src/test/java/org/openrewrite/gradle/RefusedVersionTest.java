@@ -38,86 +38,86 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
  * The repository lists 1.2.0 but refuses to serve it, as JFrog Curation does during a release's cooldown.
  */
 class RefusedVersionTest implements RewriteTest {
-    private static final List<MavenRepository> REPOSITORIES = List.of(MavenRepository.builder()
-      .id("fake").uri("https://repo.invalid/maven2").knownToExist(true).build());
+  private static final List<MavenRepository> REPOSITORIES = List.of(MavenRepository.builder()
+    .id("fake").uri("https://repo.invalid/maven2").knownToExist(true).build());
 
-    private static final GradleProject PROJECT = GradleProject.builder()
-      .path(":")
-      .mavenRepositories(REPOSITORIES)
-      .buildscript(GradleBuildscript.builder().mavenRepositories(REPOSITORIES).build())
-      .build();
+  private static final GradleProject PROJECT = GradleProject.builder()
+    .path(":")
+    .mavenRepositories(REPOSITORIES)
+    .buildscript(GradleBuildscript.builder().mavenRepositories(REPOSITORIES).build())
+    .build();
 
-    private ExecutionContext ctx;
+  private ExecutionContext ctx;
 
-    @BeforeEach
-    void fakeRepository() {
-        ctx = new InMemoryExecutionContext(t -> {
-        });
-        HttpSender sender = request -> {
-            String path = request.getUrl().getPath();
-            if (path.endsWith("/maven-metadata.xml")) {
-                return response(200, "<metadata><versioning><versions><version>1.0.0</version><version>1.1.0</version>" +
-                                     "<version>1.2.0</version></versions></versioning></metadata>");
-            }
-            Matcher file = Pattern.compile("/com/example/([^/]+)/([^/]+)/[^/]+\\.(pom|jar)$").matcher(path);
-            if (!file.find()) {
-                return response(404, "");
-            }
-            return "1.2.0".equals(file.group(2)) ? response(403, "") : response(200, """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>%s</artifactId>
-                  <version>%s</version>
-              </project>
-              """.formatted(file.group(1), file.group(2)));
-        };
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(sender);
-        MavenExecutionContextView.view(ctx).setMavenSettings(null).setAddCentralRepository(false).setAddLocalRepository(false);
-    }
+  @BeforeEach
+  void fakeRepository() {
+    ctx = new InMemoryExecutionContext(t -> {
+    });
+    HttpSender sender = request -> {
+      String path = request.getUrl().getPath();
+      if (path.endsWith("/maven-metadata.xml")) {
+        return response(200, "<metadata><versioning><versions><version>1.0.0</version><version>1.1.0</version>" +
+          "<version>1.2.0</version></versions></versioning></metadata>");
+      }
+      Matcher file = Pattern.compile("/com/example/([^/]+)/([^/]+)/[^/]+\\.(pom|jar)$").matcher(path);
+      if (!file.find()) {
+        return response(404, "");
+      }
+      return "1.2.0".equals(file.group(2)) ? response(403, "") : response(200, """
+        <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.example</groupId>
+            <artifactId>%s</artifactId>
+            <version>%s</version>
+        </project>
+        """.formatted(file.group(1), file.group(2)));
+    };
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(sender);
+    MavenExecutionContextView.view(ctx).setMavenSettings(null).setAddCentralRepository(false).setAddLocalRepository(false);
+  }
 
-    private static HttpSender.Response response(int code, String body) {
-        return new HttpSender.Response(code, new ByteArrayInputStream(body.getBytes()), () -> {
-        });
-    }
+  private static HttpSender.Response response(int code, String body) {
+    return new HttpSender.Response(code, new ByteArrayInputStream(body.getBytes()), () -> {
+    });
+  }
 
-    @Test
-    void upgradeSkipsIt() {
-        rewriteRun(
-          spec -> spec.executionContext(ctx).recipe(new UpgradeDependencyVersion("com.example", "lib", "latest.release", null)),
-          buildGradle(
-            """
-              dependencies {
-                  implementation 'com.example:lib:1.0.0'
-              }
-              """,
-            """
-              dependencies {
-                  implementation 'com.example:lib:1.1.0'
-              }
-              """,
-            spec -> spec.markers(PROJECT)
-          )
-        );
-    }
+  @Test
+  void upgradeSkipsIt() {
+    rewriteRun(
+      spec -> spec.executionContext(ctx).recipe(new UpgradeDependencyVersion("com.example", "lib", "latest.release", null)),
+      buildGradle(
+        """
+          dependencies {
+              implementation 'com.example:lib:1.0.0'
+          }
+          """,
+        """
+          dependencies {
+              implementation 'com.example:lib:1.1.0'
+          }
+          """,
+        spec -> spec.markers(PROJECT)
+      )
+    );
+  }
 
-    @Test
-    void anExactVersionIsTakenAsGiven() {
-        rewriteRun(
-          spec -> spec.executionContext(ctx).recipe(new UpgradeDependencyVersion("com.example", "lib", "1.2.0", null)),
-          buildGradle(
-            """
-              dependencies {
-                  implementation 'com.example:lib:1.0.0'
-              }
-              """,
-            """
-              dependencies {
-                  implementation 'com.example:lib:1.2.0'
-              }
-              """,
-            spec -> spec.markers(PROJECT)
-          )
-        );
-    }
+  @Test
+  void anExactVersionIsTakenAsGiven() {
+    rewriteRun(
+      spec -> spec.executionContext(ctx).recipe(new UpgradeDependencyVersion("com.example", "lib", "1.2.0", null)),
+      buildGradle(
+        """
+          dependencies {
+              implementation 'com.example:lib:1.0.0'
+          }
+          """,
+        """
+          dependencies {
+              implementation 'com.example:lib:1.2.0'
+          }
+          """,
+        spec -> spec.markers(PROJECT)
+      )
+    );
+  }
 }

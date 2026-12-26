@@ -27,52 +27,52 @@ import java.util.Objects;
  */
 final class PickRegistryForPackage {
 
-    private PickRegistryForPackage() {
-    }
+  private PickRegistryForPackage() {
+  }
 
-    static String pickRegistryForPackage(Map<String, String> registries, String packageName,
-                                         @Nullable String bareSpecifier) {
-        return pickRegistryForPackage(registries, packageName, bareSpecifier, PnpmRelease.PORTED);
-    }
+  static String pickRegistryForPackage(Map<String, String> registries, String packageName,
+    @Nullable String bareSpecifier) {
+    return pickRegistryForPackage(registries, packageName, bareSpecifier, PnpmRelease.PORTED);
+  }
 
-    static String pickRegistryForPackage(Map<String, String> registries, String packageName,
-                                         @Nullable String bareSpecifier, PnpmRelease release) {
-        String registry = registryOf(registries, getScope(packageName, bareSpecifier, true));
-        if (bareSpecifier == null || !bareSpecifier.startsWith("npm:")) {
-            return registry;
-        }
-        String ofTheAliasScope = registryOf(registries, getScope(packageName, bareSpecifier, false));
-        return Objects.equals(registry, ofTheAliasScope) ||
-               release.fetchesAnUnscopedAliasTargetFromTheDefaultRegistry() ? registry : ofTheAliasScope;
+  static String pickRegistryForPackage(Map<String, String> registries, String packageName,
+    @Nullable String bareSpecifier, PnpmRelease release) {
+    String registry = registryOf(registries, getScope(packageName, bareSpecifier, true));
+    if (bareSpecifier == null || !bareSpecifier.startsWith("npm:")) {
+      return registry;
     }
+    String ofTheAliasScope = registryOf(registries, getScope(packageName, bareSpecifier, false));
+    return Objects.equals(registry, ofTheAliasScope) ||
+      release.fetchesAnUnscopedAliasTargetFromTheDefaultRegistry() ? registry : ofTheAliasScope;
+  }
 
-    private static String registryOf(Map<String, String> registries, @Nullable String scope) {
-        if (scope == null) {
-            return registries.get("default");
-        }
-        if (scope.isEmpty()) {
-            // `"" ?? registries.default` is ""
-            return "";
-        }
-        String registry = registries.get(scope);
-        return registry != null ? registry : registries.get("default");
+  private static String registryOf(Map<String, String> registries, @Nullable String scope) {
+    if (scope == null) {
+      return registries.get("default");
     }
+    if (scope.isEmpty()) {
+      // `"" ?? registries.default` is ""
+      return "";
+    }
+    String registry = registries.get(scope);
+    return registry != null ? registry : registries.get("default");
+  }
 
-    // getScope of 11.2.1 on, which takes an npm: alias's unscoped target as unscoped; before, as the alias's scope
-    private static @Nullable String getScope(String pkgName, @Nullable String bareSpecifier,
-                                             boolean unscopedTargetIsUnscoped) {
-        if (bareSpecifier != null && bareSpecifier.startsWith("npm:")) {
-            String target = bareSpecifier.substring(4);
-            if (!target.isEmpty() && target.charAt(0) == '@') {
-                return target.substring(0, Math.max(0, target.indexOf('/')));
-            }
-            if (unscopedTargetIsUnscoped) {
-                return null;
-            }
-        }
-        if (!pkgName.isEmpty() && pkgName.charAt(0) == '@') {
-            return pkgName.substring(0, Math.max(0, pkgName.indexOf('/')));
-        }
+  // getScope of 11.2.1 on, which takes an npm: alias's unscoped target as unscoped; before, as the alias's scope
+  private static @Nullable String getScope(String pkgName, @Nullable String bareSpecifier,
+    boolean unscopedTargetIsUnscoped) {
+    if (bareSpecifier != null && bareSpecifier.startsWith("npm:")) {
+      String target = bareSpecifier.substring(4);
+      if (!target.isEmpty() && target.charAt(0) == '@') {
+        return target.substring(0, Math.max(0, target.indexOf('/')));
+      }
+      if (unscopedTargetIsUnscoped) {
         return null;
+      }
     }
+    if (!pkgName.isEmpty() && pkgName.charAt(0) == '@') {
+      return pkgName.substring(0, Math.max(0, pkgName.indexOf('/')));
+    }
+    return null;
+  }
 }

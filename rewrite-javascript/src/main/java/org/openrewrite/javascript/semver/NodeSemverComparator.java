@@ -27,166 +27,166 @@ import java.util.regex.Pattern;
  */
 final class NodeSemverComparator {
 
-    // node-semver re.js COMPARATOR: optional operator, optional whitespace, then a full version.
-    // Only groups 1 (operator) and 2 (version) are read; the prerelease group inside is unused.
-    private static final Pattern COMPARATOR = Pattern.compile(
-            "^((?:<|>)?=?)\\s*(v?" +
-                    "(?:" + NodeSemverVersion.NUMERIC_ID + ")\\.(?:" + NodeSemverVersion.NUMERIC_ID + ")\\.(?:" +
-                        NodeSemverVersion.NUMERIC_ID + ")" +
-                    NodeSemverVersion.PRERELEASE_GROUP + "?" + NodeSemverVersion.BUILD + "?)$");
+  // node-semver re.js COMPARATOR: optional operator, optional whitespace, then a full version.
+  // Only groups 1 (operator) and 2 (version) are read; the prerelease group inside is unused.
+  private static final Pattern COMPARATOR = Pattern.compile(
+    "^((?:<|>)?=?)\\s*(v?" +
+      "(?:" + NodeSemverVersion.NUMERIC_ID + ")\\.(?:" + NodeSemverVersion.NUMERIC_ID + ")\\.(?:" +
+      NodeSemverVersion.NUMERIC_ID + ")" +
+      NodeSemverVersion.PRERELEASE_GROUP + "?" + NodeSemverVersion.BUILD + "?)$");
 
-    // node-semver re.js COMPARATORLOOSE.
-    static final Pattern COMPARATOR_LOOSE = Pattern.compile(
-            "^((?:<|>)?=?)\\s*(" + NodeSemverVersion.LOOSE_PLAIN + ")$|^$");
+  // node-semver re.js COMPARATORLOOSE.
+  static final Pattern COMPARATOR_LOOSE = Pattern.compile(
+    "^((?:<|>)?=?)\\s*(" + NodeSemverVersion.LOOSE_PLAIN + ")$|^$");
 
-    private enum Op {
-        LT("<"), LTE("<="), GT(">"), GTE(">="), EQ("=");
+  private enum Op {
+    LT("<"), LTE("<="), GT(">"), GTE(">="), EQ("=");
 
-        private final String symbol;
+    private final String symbol;
 
-        Op(String symbol) {
-            this.symbol = symbol;
-        }
+    Op(String symbol) {
+      this.symbol = symbol;
+    }
+  }
+
+  static final NodeSemverComparator GTE_ZERO =
+    new NodeSemverComparator(Op.GTE, NodeSemverVersion.parse("0.0.0", Options.DEFAULT));
+
+  private final Op op;
+
+  // null == the ANY comparator.
+  private final @Nullable NodeSemverVersion version;
+
+  private NodeSemverComparator(Op op, @Nullable NodeSemverVersion version) {
+    this.op = op;
+    this.version = version;
+  }
+
+  /**
+   * @return the parsed comparator, or {@code null}, which invalidates the whole range.
+   */
+  static @Nullable NodeSemverComparator parse(String token, Options options) {
+    String t = token.trim().replaceAll("\\s+", " ");
+    if (t.isEmpty()) {
+      return new NodeSemverComparator(Op.GTE, null);
+    }
+    Matcher m = (options.loose ? COMPARATOR_LOOSE : COMPARATOR).matcher(t);
+    if (!m.matches() || m.group(2) == null) {
+      return null;
+    }
+    NodeSemverVersion version = NodeSemverVersion.parse(m.group(2), options);
+    if (!version.isStrictSemver()) {
+      return null;
+    }
+    String operator = m.group(1);
+    Op op;
+    switch(operator) {
+      case "<":
+        op = Op.LT;
+        break;
+      case "<=":
+        op = Op.LTE;
+        break;
+      case ">":
+        op = Op.GT;
+        break;
+      case ">=":
+        op = Op.GTE;
+        break;
+      default:
+        // "" and "=" both mean exact equality in node-semver.
+        op = Op.EQ;
+        break;
+    }
+    return new NodeSemverComparator(op, version);
+  }
+
+  boolean isAny() {
+    return version == null;
+  }
+
+  NodeSemverVersion getVersion() {
+    //noinspection DataFlowIssue
+    return version;
+  }
+
+  // node-semver's Comparator.operator: "" for equality and for ANY.
+  String operator() {
+    return version == null || op == Op.EQ ? "" : op.symbol;
+  }
+
+  // node-semver's Comparator.value.
+  String value() {
+    return version == null ? "" : operator() + version.nodeVersion();
+  }
+
+  boolean isNullSet() {
+    return "<0.0.0-0".equals(value());
+  }
+
+  boolean test(NodeSemverVersion candidate) {
+    if (version == null) {
+      return true;
+    }
+    int c = candidate.comparePrecedence(version);
+    switch(op) {
+      case LT:
+        return c < 0;
+      case LTE:
+        return c <= 0;
+      case GT:
+        return c > 0;
+      case GTE:
+        return c >= 0;
+      default:
+        return c == 0;
+    }
+  }
+
+  // Port of node-semver classes/comparator.js intersects.
+  boolean intersects(NodeSemverComparator comp, Options options) {
+    if (operator().isEmpty()) {
+      if (value().isEmpty()) {
+        return true;
+      }
+      NodeSemverRange range = NodeSemverRange.parse(comp.value(), options);
+      return range != null && range.test(value());
+    } else if (comp.operator().isEmpty()) {
+      if (comp.value().isEmpty()) {
+        return true;
+      }
+      NodeSemverRange range = NodeSemverRange.parse(value(), options);
+      return range != null && range.test(comp.getVersion());
     }
 
-    static final NodeSemverComparator GTE_ZERO =
-            new NodeSemverComparator(Op.GTE, NodeSemverVersion.parse("0.0.0", Options.DEFAULT));
-
-    private final Op op;
-
-    // null == the ANY comparator.
-    private final @Nullable NodeSemverVersion version;
-
-    private NodeSemverComparator(Op op, @Nullable NodeSemverVersion version) {
-        this.op = op;
-        this.version = version;
+    if (options.includePrerelease && ("<0.0.0-0".equals(value()) || "<0.0.0-0".equals(comp.value()))) {
+      return false;
+    }
+    if (!options.includePrerelease && (value().startsWith("<0.0.0") || comp.value().startsWith("<0.0.0"))) {
+      return false;
     }
 
-    /**
-     * @return the parsed comparator, or {@code null}, which invalidates the whole range.
-     */
-    static @Nullable NodeSemverComparator parse(String token, Options options) {
-        String t = token.trim().replaceAll("\\s+", " ");
-        if (t.isEmpty()) {
-            return new NodeSemverComparator(Op.GTE, null);
-        }
-        Matcher m = (options.loose ? COMPARATOR_LOOSE : COMPARATOR).matcher(t);
-        if (!m.matches() || m.group(2) == null) {
-            return null;
-        }
-        NodeSemverVersion version = NodeSemverVersion.parse(m.group(2), options);
-        if (!version.isStrictSemver()) {
-            return null;
-        }
-        String operator = m.group(1);
-        Op op;
-        switch (operator) {
-            case "<":
-                op = Op.LT;
-                break;
-            case "<=":
-                op = Op.LTE;
-                break;
-            case ">":
-                op = Op.GT;
-                break;
-            case ">=":
-                op = Op.GTE;
-                break;
-            default:
-                // "" and "=" both mean exact equality in node-semver.
-                op = Op.EQ;
-                break;
-        }
-        return new NodeSemverComparator(op, version);
+    String thisOp = operator();
+    String compOp = comp.operator();
+    if (thisOp.startsWith(">") && compOp.startsWith(">")) {
+      return true;
     }
-
-    boolean isAny() {
-        return version == null;
+    if (thisOp.startsWith("<") && compOp.startsWith("<")) {
+      return true;
     }
-
-    NodeSemverVersion getVersion() {
-        //noinspection DataFlowIssue
-        return version;
+    if (getVersion().nodeVersion().equals(comp.getVersion().nodeVersion()) &&
+      thisOp.contains("=") && compOp.contains("=")) {
+      return true;
     }
-
-    // node-semver's Comparator.operator: "" for equality and for ANY.
-    String operator() {
-        return version == null || op == Op.EQ ? "" : op.symbol;
+    int c = getVersion().comparePrecedence(comp.getVersion());
+    if (c < 0 && thisOp.startsWith(">") && compOp.startsWith("<")) {
+      return true;
     }
+    return c > 0 && thisOp.startsWith("<") && compOp.startsWith(">");
+  }
 
-    // node-semver's Comparator.value.
-    String value() {
-        return version == null ? "" : operator() + version.nodeVersion();
-    }
-
-    boolean isNullSet() {
-        return "<0.0.0-0".equals(value());
-    }
-
-    boolean test(NodeSemverVersion candidate) {
-        if (version == null) {
-            return true;
-        }
-        int c = candidate.comparePrecedence(version);
-        switch (op) {
-            case LT:
-                return c < 0;
-            case LTE:
-                return c <= 0;
-            case GT:
-                return c > 0;
-            case GTE:
-                return c >= 0;
-            default:
-                return c == 0;
-        }
-    }
-
-    // Port of node-semver classes/comparator.js intersects.
-    boolean intersects(NodeSemverComparator comp, Options options) {
-        if (operator().isEmpty()) {
-            if (value().isEmpty()) {
-                return true;
-            }
-            NodeSemverRange range = NodeSemverRange.parse(comp.value(), options);
-            return range != null && range.test(value());
-        } else if (comp.operator().isEmpty()) {
-            if (comp.value().isEmpty()) {
-                return true;
-            }
-            NodeSemverRange range = NodeSemverRange.parse(value(), options);
-            return range != null && range.test(comp.getVersion());
-        }
-
-        if (options.includePrerelease && ("<0.0.0-0".equals(value()) || "<0.0.0-0".equals(comp.value()))) {
-            return false;
-        }
-        if (!options.includePrerelease && (value().startsWith("<0.0.0") || comp.value().startsWith("<0.0.0"))) {
-            return false;
-        }
-
-        String thisOp = operator();
-        String compOp = comp.operator();
-        if (thisOp.startsWith(">") && compOp.startsWith(">")) {
-            return true;
-        }
-        if (thisOp.startsWith("<") && compOp.startsWith("<")) {
-            return true;
-        }
-        if (getVersion().nodeVersion().equals(comp.getVersion().nodeVersion()) &&
-                thisOp.contains("=") && compOp.contains("=")) {
-            return true;
-        }
-        int c = getVersion().comparePrecedence(comp.getVersion());
-        if (c < 0 && thisOp.startsWith(">") && compOp.startsWith("<")) {
-            return true;
-        }
-        return c > 0 && thisOp.startsWith("<") && compOp.startsWith(">");
-    }
-
-    @Override
-    public String toString() {
-        return value();
-    }
+  @Override
+  public String toString() {
+    return value();
+  }
 }

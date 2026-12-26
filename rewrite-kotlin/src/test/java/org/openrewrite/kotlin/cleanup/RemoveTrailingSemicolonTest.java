@@ -25,200 +25,200 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 @SuppressWarnings("All")
 class RemoveTrailingSemicolonTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveTrailingSemicolon());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveTrailingSemicolon());
+  }
 
-    @DocumentExample
-    @Test
-    void variableDeclaration() {
-        rewriteRun(
-          kotlin(
-            """
+  @DocumentExample
+  @Test
+  void variableDeclaration() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              var foo = 1;
+              var bar: Int;
+              var baz: String = "a";
+          }
+          """,
+        """
+          fun method() {
+              var foo = 1
+              var bar: Int
+              var baz: String = "a"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doNotChangeVariableDeclarationsInSameLine() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              var foo = 1; var bar: Int
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void methodInvocation() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun method (t : Test): Test {
+                  method(this);
+                  method(t);
+                  method(method(t));
+                  return this
+              }
+          }
+          """,
+        """
+          class Test {
+              fun method (t : Test): Test {
+                  method(this)
+                  method(t)
+                  method(method(t))
+                  return this
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void operators() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
               fun method() {
-                  var foo = 1;
-                  var bar: Int;
-                  var baz: String = "a";
-              }
-              """,
-            """
+                  var i = 0;
+                  i++;
+                  --i;
+                  i++; ++i;
+              };
+          }
+          """,
+        """
+          class Test {
               fun method() {
-                  var foo = 1
-                  var bar: Int
-                  var baz: String = "a"
+                  var i = 0
+                  i++
+                  --i
+                  i++; ++i
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotChangeVariableDeclarationsInSameLine() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  var foo = 1; var bar: Int
+  @Test
+  void doNotChangeIfMethodInvocationsAreInASameLine() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun method (t : Test): Test {
+                  method(this); method(t)
+                  return this
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void methodInvocation() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun method (t : Test): Test {
-                      method(this);
-                      method(t);
-                      method(method(t));
-                      return this
-                  }
-              }
-              """,
-            """
-              class Test {
-                  fun method (t : Test): Test {
-                      method(this)
-                      method(t)
-                      method(method(t))
-                      return this
-                  }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void imports() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.List;
+          import java.util.Map;
 
-    @Test
-    void operators() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun method() {
-                      var i = 0;
-                      i++;
-                      --i;
-                      i++; ++i;
-                  };
-              }
-              """,
-            """
-              class Test {
-                  fun method() {
-                      var i = 0
-                      i++
-                      --i
-                      i++; ++i
-                  }
-              }
-              """
-          )
-        );
-    }
+          class T
+          """,
+        """
+          import java.util.List
+          import java.util.Map
 
-    @Test
-    void doNotChangeIfMethodInvocationsAreInASameLine() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun method (t : Test): Test {
-                      method(this); method(t)
-                      return this
-                  }
-              }
-              """
-          )
-        );
-    }
+          class T
+          """
+      )
+    );
+  }
 
-    @Test
-    void imports() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.List;
-              import java.util.Map;
+  @Test
+  void noSemicolonAfterReturn() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun method(): Int {
+                  return 1;
+              }
+          }
+          """,
+        """
+          class Test {
+              fun method(): Int {
+                  return 1
+              }
+          }
+          """
+      )
+    );
+  }
 
-              class T
-              """,
-            """
-              import java.util.List
-              import java.util.Map
+  @Test
+  void noSemicolonAfterReturn2() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun method(): Int {
+                  return if (true) 1 else 2;
+              }
+          }
+          """,
+        """
+          class Test {
+              fun method(): Int {
+                  return if (true) 1 else 2
+              }
+          }
+          """
+      )
+    );
+  }
 
-              class T
-              """
-          )
-        );
-    }
-
-    @Test
-    void noSemicolonAfterReturn() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun method(): Int {
-                      return 1;
-                  }
+  @Test
+  void ifStatement() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method () {
+              if (true) {
+              };
+          }
+          """,
+        """
+          fun method () {
+              if (true) {
               }
-              """,
-            """
-              class Test {
-                  fun method(): Int {
-                      return 1
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void noSemicolonAfterReturn2() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun method(): Int {
-                      return if (true) 1 else 2;
-                  }
-              }
-              """,
-            """
-              class Test {
-                  fun method(): Int {
-                      return if (true) 1 else 2
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void ifStatement() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method () {
-                  if (true) {
-                  };
-              }
-              """,
-            """
-              fun method () {
-                  if (true) {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

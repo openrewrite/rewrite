@@ -29,57 +29,57 @@ import org.openrewrite.java.tree.Space;
  * output, so that stays as it is.
  */
 public class RemoveTrailingWhitespaceVisitor<P> extends FormattingVisitor<P> {
-    private final boolean keepIndentsOnEmptyLines;
+  private final boolean keepIndentsOnEmptyLines;
 
-    public RemoveTrailingWhitespaceVisitor() {
-        this(null);
-    }
+  public RemoveTrailingWhitespaceVisitor() {
+    this(null);
+  }
 
-    public RemoveTrailingWhitespaceVisitor(@Nullable Tree stopAfter) {
-        this(CFFormat.tabsAndIndents(), stopAfter);
-    }
+  public RemoveTrailingWhitespaceVisitor(@Nullable Tree stopAfter) {
+    this(CFFormat.tabsAndIndents(), stopAfter);
+  }
 
-    public RemoveTrailingWhitespaceVisitor(TabsAndIndentsStyle style, @Nullable Tree stopAfter) {
-        super(stopAfter);
-        this.keepIndentsOnEmptyLines = style.getKeepIndentsOnEmptyLines();
-    }
+  public RemoveTrailingWhitespaceVisitor(TabsAndIndentsStyle style, @Nullable Tree stopAfter) {
+    super(stopAfter);
+    this.keepIndentsOnEmptyLines = style.getKeepIndentsOnEmptyLines();
+  }
 
-    @Override
-    protected Space whitespace(Space space, Object loc, boolean prefix, P p) {
-        boolean eof = loc == Space.Location.COMPILATION_UNIT_EOF;
-        if (!(eof || Layout.hasLineBreak(space)) || isWritten(loc, prefix) || isInString()) {
-            return space;
-        }
-        Space s = space.withWhitespace(trimmed(space.getWhitespace()))
-                .withComments(ListUtils.map(space.getComments(), comment -> comment.withSuffix(trimmed(comment.getSuffix()))));
-        if (eof) {
-            // what follows the last line break of the file ends its last line
-            String last = s.getLastWhitespace();
-            int lastLine = Layout.lastLineStart(last);
-            String trimmed = lastLine < 0 ? "" : last.substring(0, lastLine);
-            if (!trimmed.equals(last)) {
-                s = s.getComments().isEmpty() ? s.withWhitespace(trimmed) :
-                        s.withComments(ListUtils.mapLast(s.getComments(), c -> c.withSuffix(trimmed)));
-            }
-        }
-        return s;
+  @Override
+  protected Space whitespace(Space space, Object loc, boolean prefix, P p) {
+    boolean eof = loc == Space.Location.COMPILATION_UNIT_EOF;
+    if (!(eof || Layout.hasLineBreak(space)) || isWritten(loc, prefix) || isInString()) {
+      return space;
     }
+    Space s = space.withWhitespace(trimmed(space.getWhitespace()))
+      .withComments(ListUtils.map(space.getComments(), comment -> comment.withSuffix(trimmed(comment.getSuffix()))));
+    if (eof) {
+      // what follows the last line break of the file ends its last line
+      String last = s.getLastWhitespace();
+      int lastLine = Layout.lastLineStart(last);
+      String trimmed = lastLine < 0 ? "" : last.substring(0, lastLine);
+      if (!trimmed.equals(last)) {
+        s = s.getComments().isEmpty() ? s.withWhitespace(trimmed) :
+          s.withComments(ListUtils.mapLast(s.getComments(), c -> c.withSuffix(trimmed)));
+      }
+    }
+    return s;
+  }
 
-    /**
-     * Whitespace without what ends its lines. Only the line before its first line break ends with something other
-     * than a blank line, so that is all that is trimmed when blank lines keep their indents.
-     */
-    private String trimmed(String whitespace) {
-        if (!keepIndentsOnEmptyLines) {
-            return Layout.withoutTrailingWhitespace(whitespace);
-        }
-        int firstBreak = 0;
-        while (firstBreak < whitespace.length() && !Layout.isLineBreak(whitespace.charAt(firstBreak))) {
-            firstBreak++;
-        }
-        if (firstBreak == whitespace.length()) {
-            return whitespace;
-        }
-        return Layout.withoutTrailingWhitespace(whitespace.substring(0, firstBreak + 1)) + whitespace.substring(firstBreak + 1);
+  /**
+   * Whitespace without what ends its lines. Only the line before its first line break ends with something other
+   * than a blank line, so that is all that is trimmed when blank lines keep their indents.
+   */
+  private String trimmed(String whitespace) {
+    if (!keepIndentsOnEmptyLines) {
+      return Layout.withoutTrailingWhitespace(whitespace);
     }
+    int firstBreak = 0;
+    while (firstBreak < whitespace.length() && !Layout.isLineBreak(whitespace.charAt(firstBreak))) {
+      firstBreak++;
+    }
+    if (firstBreak == whitespace.length()) {
+      return whitespace;
+    }
+    return Layout.withoutTrailingWhitespace(whitespace.substring(0, firstBreak + 1)) + whitespace.substring(firstBreak + 1);
+  }
 }

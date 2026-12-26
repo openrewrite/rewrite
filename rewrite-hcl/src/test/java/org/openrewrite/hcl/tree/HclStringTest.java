@@ -28,91 +28,91 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclStringTest implements RewriteTest {
 
-    @Test
-    void literalValueHoldsTheTextTheEscapesStandFor() {
-        rewriteRun(
-          hcl(
-            """
-              resource "a\\"b" x {
-                quoted = "\\u00e9 \\U0001F600 \\"q\\" \\\\ \\n $${x} %%{y} $$z"
-                heredoc = <<EOT
-              \\n $${x}
-              EOT
-              }
-              """,
-            spec -> spec.afterRecipe(config -> {
-                List<Object> values = new ArrayList<>();
-                new HclIsoVisitor<List<Object>>() {
-                    @Override
-                    public Hcl.Literal visitLiteral(Hcl.Literal literal, List<Object> found) {
-                        found.add(literal.getValue());
-                        return literal;
-                    }
-                }.visit(config, values);
-                assertThat(values).containsExactly(
-                  "a\"b",
-                  "é 😀 \"q\" \\ \n ${x} %{y} $$z",
-                  "\\n ${x}"
-                );
-            })
-          )
-        );
-    }
+  @Test
+  void literalValueHoldsTheTextTheEscapesStandFor() {
+    rewriteRun(
+      hcl(
+        """
+          resource "a\\"b" x {
+            quoted = "\\u00e9 \\U0001F600 \\"q\\" \\\\ \\n $${x} %%{y} $$z"
+            heredoc = <<EOT
+          \\n $${x}
+          EOT
+          }
+          """,
+        spec -> spec.afterRecipe(config -> {
+          List<Object> values = new ArrayList<>();
+          new HclIsoVisitor<List<Object>>() {
+            @Override
+            public Hcl.Literal visitLiteral(Hcl.Literal literal, List<Object> found) {
+              found.add(literal.getValue());
+              return literal;
+            }
+          }.visit(config, values);
+          assertThat(values).containsExactly(
+            "a\"b",
+            "é 😀 \"q\" \\ \n ${x} %{y} $$z",
+            "\\n ${x}"
+          );
+        })
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4612")
-    @Test
-    void quoteEscaping() {
-        rewriteRun(
-          hcl(
-            """
-              locals {
-                quotedText = "this is a double quote: \\". Look at me"
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4612")
+  @Test
+  void quoteEscaping() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+            quotedText = "this is a double quote: \\". Look at me"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void escapingTheDollarSign() {
-        // https://github.com/hashicorp/hcl2/blob/master/hcl/hclsyntax/spec.md#template-literals
-        // The interpolation and directive introductions are escaped by doubling their leading characters. The ${
-        // sequence is escaped as $${ and the %{ sequence is escaped as %%{.
-        rewriteRun(
-          hcl(
-            """
-              locals {
-                something = "Not a template/expression, just escaping $${somethingElse}."
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void escapingTheDollarSign() {
+    // https://github.com/hashicorp/hcl2/blob/master/hcl/hclsyntax/spec.md#template-literals
+    // The interpolation and directive introductions are escaped by doubling their leading characters. The ${
+    // sequence is escaped as $${ and the %{ sequence is escaped as %%{.
+    rewriteRun(
+      hcl(
+        """
+          locals {
+            something = "Not a template/expression, just escaping $${somethingElse}."
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4613")
-    @Test
-    void trailingDollarSign() {
-        rewriteRun(
-          hcl(
-            """
-              locals {
-                regexp = "^(.*?)-monitoring$"
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4613")
+  @Test
+  void trailingDollarSign() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+            regexp = "^(.*?)-monitoring$"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void slashesInStrings() {
-        rewriteRun(
-          hcl(
-            """
-              locals {
-                cidr = "192.168.0.0/24"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void slashesInStrings() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+            cidr = "192.168.0.0/24"
+          }
+          """
+      )
+    );
+  }
 }

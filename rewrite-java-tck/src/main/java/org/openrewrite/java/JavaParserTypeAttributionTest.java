@@ -36,107 +36,107 @@ import static org.openrewrite.java.Assertions.java;
 
 class JavaParserTypeAttributionTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.parser(JavaParser.fromJavaVersion().typeAttribution(false))
-          .typeValidationOptions(TypeValidation.none());
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.parser(JavaParser.fromJavaVersion().typeAttribution(false))
+      .typeValidationOptions(TypeValidation.none());
+  }
+
+  @Test
+  void declarationsAreTypedButExpressionsAreNot() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              String s = "a".trim();
+          }
+          """,
+        spec -> spec.beforeRecipe(cu -> {
+          J.ClassDeclaration a = cu.getClasses().get(0);
+          J.VariableDeclarations s = (J.VariableDeclarations) a.getBody().getStatements().get(0);
+          assertThat(a.getType()).isNotNull();
+          assertThat(((J.MethodInvocation) s.getVariables().get(0).getInitializer()).getMethodType()).isNull();
+        })
+      )
+    );
+  }
+
+  @Test
+  @Timeout(value = 30, threadMode = SEPARATE_THREAD)
+  void deeplyNestedCallsToAMissingMethod() {
+    // javac's error recovery re-attributes every argument, multiplying the work at each level
+    StringBuilder call = new StringBuilder("x");
+    for (int i = 0; i < 20; i++) {
+      call.insert(0, "add(").append(", f(x))");
     }
+    rewriteRun(
+      java(String.format("class A extends Missing { Object m(Object x) { return %s; } }", call))
+    );
+  }
 
-    @Test
-    void declarationsAreTypedButExpressionsAreNot() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  String s = "a".trim();
-              }
-              """,
-            spec -> spec.beforeRecipe(cu -> {
-                J.ClassDeclaration a = cu.getClasses().get(0);
-                J.VariableDeclarations s = (J.VariableDeclarations) a.getBody().getStatements().get(0);
-                assertThat(a.getType()).isNotNull();
-                assertThat(((J.MethodInvocation) s.getVariables().get(0).getInitializer()).getMethodType()).isNull();
-            })
-          )
-        );
-    }
+  @Test
+  void stackOverflowIsReportedOnce() {
+    String concat = String.join(" + ", Collections.nCopies(50_000, "\"a\""));
+    List<Throwable> errors = new ArrayList<>();
+    List<SourceFile> parsed = JavaParser.fromJavaVersion().typeAttribution(false).build()
+      .parse(new InMemoryExecutionContext(errors::add), String.format("class A { String s = %s; }", concat))
+      .collect(toList());
 
-    @Test
-    @Timeout(value = 30, threadMode = SEPARATE_THREAD)
-    void deeplyNestedCallsToAMissingMethod() {
-        // javac's error recovery re-attributes every argument, multiplying the work at each level
-        StringBuilder call = new StringBuilder("x");
-        for (int i = 0; i < 20; i++) {
-            call.insert(0, "add(").append(", f(x))");
-        }
-        rewriteRun(
-          java(String.format("class A extends Missing { Object m(Object x) { return %s; } }", call))
-        );
-    }
+    assertThat(parsed.get(0)).isInstanceOf(ParseError.class);
+    assertThat(errors).hasSize(1);
+  }
 
-    @Test
-    void stackOverflowIsReportedOnce() {
-        String concat = String.join(" + ", Collections.nCopies(50_000, "\"a\""));
-        List<Throwable> errors = new ArrayList<>();
-        List<SourceFile> parsed = JavaParser.fromJavaVersion().typeAttribution(false).build()
-          .parse(new InMemoryExecutionContext(errors::add), String.format("class A { String s = %s; }", concat))
-          .collect(toList());
+  @Test
+  void lambdaParameterWithoutAType() {
+    rewriteRun(
+      java(
+        """
+          import java.util.function.Function;
+          class A {
+              Function<Object, Object> f = x -> x;
+          }
+          """
+      )
+    );
+  }
 
-        assertThat(parsed.get(0)).isInstanceOf(ParseError.class);
-        assertThat(errors).hasSize(1);
-    }
-
-    @Test
-    void lambdaParameterWithoutAType() {
-        rewriteRun(
-          java(
-            """
-              import java.util.function.Function;
-              class A {
-                  Function<Object, Object> f = x -> x;
-              }
-              """
-          )
-        );
-    }
-
-    @MinimumJava17
-    @Test
-    void localRecordWithCompactConstructor() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  void m() {
-                      record R(int x) {
-                          R {
-                              var y = x;
-                          }
+  @MinimumJava17
+  @Test
+  void localRecordWithCompactConstructor() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              void m() {
+                  record R(int x) {
+                      R {
+                          var y = x;
                       }
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @MinimumJava21
-    @Test
-    void varInRecordPattern() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  record Pair(Object a, Object b) {
-                  }
+  @MinimumJava21
+  @Test
+  void varInRecordPattern() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              record Pair(Object a, Object b) {
+              }
 
-                  void m(Object o) {
-                      if (o instanceof Pair(var a, var b)) {
-                      }
+              void m(Object o) {
+                  if (o instanceof Pair(var a, var b)) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

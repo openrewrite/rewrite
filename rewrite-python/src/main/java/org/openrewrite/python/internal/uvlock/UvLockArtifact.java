@@ -29,30 +29,30 @@ import org.jspecify.annotations.Nullable;
 @Builder(toBuilder = true)
 public class UvLockArtifact {
 
-    @Nullable
-    String url;
+  @Nullable
+  String url;
 
-    @Nullable
-    String path;
+  @Nullable
+  String path;
 
-    @Nullable
-    String hash;
+  @Nullable
+  String hash;
 
-    @Nullable
-    Long size;
+  @Nullable
+  Long size;
 
-    /**
-     * RFC3339 timestamp verbatim from the file (uv trims trailing fractional zeros,
-     * e.g. {@code "2026-07-07T14:33:57.9Z"}); never parsed or reformatted.
-     */
-    @Nullable
-    String uploadTime;
+  /**
+   * RFC3339 timestamp verbatim from the file (uv trims trailing fractional zeros,
+   * e.g. {@code "2026-07-07T14:33:57.9Z"}); never parsed or reformatted.
+   */
+  @Nullable
+  String uploadTime;
 
-    public static UvLockArtifact remote(String url, String hash, long size, @Nullable String uploadTime) {
-        return new UvLockArtifact(url, null, hash, size, uploadTime);
-    }
+  public static UvLockArtifact remote(String url, String hash, long size, @Nullable String uploadTime) {
+    return new UvLockArtifact(url, null, hash, size, uploadTime);
+  }
 
-    public static UvLockArtifact local(String path) {
-        return new UvLockArtifact(null, path, null, null, null);
-    }
+  public static UvLockArtifact local(String path) {
+    return new UvLockArtifact(null, path, null, null, null);
+  }
 }

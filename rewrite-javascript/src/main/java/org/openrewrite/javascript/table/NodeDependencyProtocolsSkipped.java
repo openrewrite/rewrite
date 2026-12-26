@@ -25,39 +25,39 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class NodeDependencyProtocolsSkipped extends DataTable<NodeDependencyProtocolsSkipped.@NonNull Row> {
 
-    public NodeDependencyProtocolsSkipped(Recipe recipe) {
-        super(recipe, "Node.js dependencies skipped for their protocol",
-                "Dependencies a recipe left unchanged because their value is not a version range.");
-    }
+  public NodeDependencyProtocolsSkipped(Recipe recipe) {
+    super(recipe, "Node.js dependencies skipped for their protocol",
+      "Dependencies a recipe left unchanged because their value is not a version range.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The package.json the recipe left unchanged.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The package.json the recipe left unchanged.")
+    String sourcePath;
 
-        @Column(displayName = "Declared in",
-                description = "The package.json declaring the value.")
-        String declaredIn;
+    @Column(displayName = "Declared in",
+      description = "The package.json declaring the value.")
+    String declaredIn;
 
-        @Column(displayName = "Package name",
-                description = "The dependency left unchanged.")
-        String packageName;
+    @Column(displayName = "Package name",
+      description = "The dependency left unchanged.")
+    String packageName;
 
-        @Column(displayName = "Dependency scope",
-                description = "The manifest field declaring it.")
-        String dependencyScope;
+    @Column(displayName = "Dependency scope",
+      description = "The manifest field declaring it.")
+    String dependencyScope;
 
-        @Column(displayName = "Protocol",
-                description = "The protocol the value names or expands to.")
-        String protocol;
+    @Column(displayName = "Protocol",
+      description = "The protocol the value names or expands to.")
+    String protocol;
 
-        @Column(displayName = "Current value",
-                description = "The declared value.")
-        String currentValue;
+    @Column(displayName = "Current value",
+      description = "The declared value.")
+    String currentValue;
 
-        @Column(displayName = "Requested version",
-                description = "The version the recipe was asked for.")
-        String requestedVersion;
-    }
+    @Column(displayName = "Requested version",
+      description = "The version the recipe was asked for.")
+    String requestedVersion;
+  }
 }

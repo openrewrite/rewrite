@@ -22,42 +22,42 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StyleHelperTest {
 
-    @Test
-    void mergeTabsAndIndentsStyles() {
-        var merged = StyleHelper.merge(IntelliJ.tabsAndIndents(), new TabsAndIndentsStyle(true, 1, 1, 2, true));
-        assertThat(merged.getUseTabCharacter()).isTrue();
-        assertThat(merged.getTabSize()).isEqualTo(1);
-        assertThat(merged.getIndentSize()).isEqualTo(1);
-        assertThat(merged.getContinuationIndent()).isEqualTo(2);
-        assertThat(merged.getIndentsRelativeToExpressionStart()).isTrue();
-    }
+  @Test
+  void mergeTabsAndIndentsStyles() {
+    var merged = StyleHelper.merge(IntelliJ.tabsAndIndents(), new TabsAndIndentsStyle(true, 1, 1, 2, true));
+    assertThat(merged.getUseTabCharacter()).isTrue();
+    assertThat(merged.getTabSize()).isEqualTo(1);
+    assertThat(merged.getIndentSize()).isEqualTo(1);
+    assertThat(merged.getContinuationIndent()).isEqualTo(2);
+    assertThat(merged.getIndentsRelativeToExpressionStart()).isTrue();
+  }
 
-    @Test
-    void mergeSpacesStyles() {
-        var merged = StyleHelper.merge(
-            IntelliJ.spaces(),
-            new SpacesStyle(
-                new SpacesStyle.BeforeParentheses(true, true, false, false, false, false, false, false, false, true),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            )
-        );
-        assertThat(merged.getBeforeParentheses().getMethodDeclaration()).isTrue();
-        assertThat(merged.getBeforeParentheses().getMethodCall()).isTrue();
-        assertThat(merged.getBeforeParentheses().getIfParentheses()).isFalse();
-        assertThat(merged.getBeforeParentheses().getForParentheses()).isFalse();
-        assertThat(merged.getBeforeParentheses().getWhileParentheses()).isFalse();
-        assertThat(merged.getBeforeParentheses().getSwitchParentheses()).isFalse();
-        assertThat(merged.getBeforeParentheses().getTryParentheses()).isFalse();
-        assertThat(merged.getBeforeParentheses().getCatchParentheses()).isFalse();
-        assertThat(merged.getBeforeParentheses().getSynchronizedParentheses()).isFalse();
-        assertThat(merged.getBeforeParentheses().getAnnotationParameters()).isTrue();
-        assertThat(merged.getAroundOperators()).isEqualTo(IntelliJ.spaces().getAroundOperators());
-    }
+  @Test
+  void mergeSpacesStyles() {
+    var merged = StyleHelper.merge(
+      IntelliJ.spaces(),
+      new SpacesStyle(
+        new SpacesStyle.BeforeParentheses(true, true, false, false, false, false, false, false, false, true),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      )
+    );
+    assertThat(merged.getBeforeParentheses().getMethodDeclaration()).isTrue();
+    assertThat(merged.getBeforeParentheses().getMethodCall()).isTrue();
+    assertThat(merged.getBeforeParentheses().getIfParentheses()).isFalse();
+    assertThat(merged.getBeforeParentheses().getForParentheses()).isFalse();
+    assertThat(merged.getBeforeParentheses().getWhileParentheses()).isFalse();
+    assertThat(merged.getBeforeParentheses().getSwitchParentheses()).isFalse();
+    assertThat(merged.getBeforeParentheses().getTryParentheses()).isFalse();
+    assertThat(merged.getBeforeParentheses().getCatchParentheses()).isFalse();
+    assertThat(merged.getBeforeParentheses().getSynchronizedParentheses()).isFalse();
+    assertThat(merged.getBeforeParentheses().getAnnotationParameters()).isTrue();
+    assertThat(merged.getAroundOperators()).isEqualTo(IntelliJ.spaces().getAroundOperators());
+  }
 }

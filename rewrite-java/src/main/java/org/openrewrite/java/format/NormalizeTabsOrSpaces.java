@@ -29,25 +29,25 @@ import static java.util.Objects.requireNonNull;
 
 public class NormalizeTabsOrSpaces extends Recipe {
 
-    @Getter
-    final String displayName = "Normalize to tabs or spaces";
+  @Getter
+  final String displayName = "Normalize to tabs or spaces";
 
-    @Getter
-    final String description = "Consistently use either tabs or spaces in indentation.";
+  @Getter
+  final String description = "Consistently use either tabs or spaces in indentation.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TabsAndIndentsFromCompilationUnitStyle();
+  }
+
+  private static class TabsAndIndentsFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TabsAndIndentsFromCompilationUnitStyle();
+    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+        return new NormalizeTabsOrSpacesVisitor<>(cu, null).visit(cu, ctx);
+      }
+      return (J) tree;
     }
-
-    private static class TabsAndIndentsFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
-        @Override
-        public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                return new NormalizeTabsOrSpacesVisitor<>(cu, null).visit(cu, ctx);
-            }
-            return (J) tree;
-        }
-    }
+  }
 }

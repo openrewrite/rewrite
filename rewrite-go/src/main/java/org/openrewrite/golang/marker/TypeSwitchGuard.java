@@ -27,15 +27,15 @@ import java.util.UUID;
 @Value
 @With
 public class TypeSwitchGuard implements Marker, RpcCodec<TypeSwitchGuard> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(TypeSwitchGuard after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(TypeSwitchGuard after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public TypeSwitchGuard rpcReceive(TypeSwitchGuard before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public TypeSwitchGuard rpcReceive(TypeSwitchGuard before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

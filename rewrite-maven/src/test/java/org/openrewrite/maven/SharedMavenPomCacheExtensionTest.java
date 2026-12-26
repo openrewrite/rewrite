@@ -24,9 +24,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SharedMavenPomCacheExtensionTest implements RewriteTest {
 
-    @Test
-    void mainArtifactRegistersExtensionForAutodetection() {
-        assertThat(MavenExecutionContextView.view(defaultExecutionContext(new SourceSpec[0])).getPomCache())
-          .isInstanceOf(CompositeMavenPomCache.class);
-    }
+  @Test
+  void mainArtifactRegistersExtensionForAutodetection() {
+    assertThat(MavenExecutionContextView.view(defaultExecutionContext(new SourceSpec[0])).getPomCache())
+      .isInstanceOf(CompositeMavenPomCache.class);
+  }
 }

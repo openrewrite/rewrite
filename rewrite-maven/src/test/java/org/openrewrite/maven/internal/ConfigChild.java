@@ -22,32 +22,32 @@ import java.util.List;
 
 
 public class ConfigChild {
-    private final String stringValue;
+  private final String stringValue;
 
-    private final Integer intValue;
+  private final Integer intValue;
 
-    @JacksonXmlElementWrapper(localName = "stringList")
-    @JacksonXmlProperty(localName = "element")
-    private List<String> stringList;
+  @JacksonXmlElementWrapper(localName = "stringList")
+  @JacksonXmlProperty(localName = "element")
+  private List<String> stringList;
 
-    public ConfigChild(String stringValue, Integer intValue) {
-        this.stringValue = stringValue;
-        this.intValue = intValue;
-    }
+  public ConfigChild(String stringValue, Integer intValue) {
+    this.stringValue = stringValue;
+    this.intValue = intValue;
+  }
 
-    public String getStringValue() {
-        return stringValue;
-    }
+  public String getStringValue() {
+    return stringValue;
+  }
 
-    public Integer getIntValue() {
-        return intValue;
-    }
+  public Integer getIntValue() {
+    return intValue;
+  }
 
-    public List<String> getStringList() {
-        return stringList;
-    }
+  public List<String> getStringList() {
+    return stringList;
+  }
 
-    public void setStringList(List<String> stringList) {
-        this.stringList = stringList;
-    }
+  public void setStringList(List<String> stringList) {
+    this.stringList = stringList;
+  }
 }

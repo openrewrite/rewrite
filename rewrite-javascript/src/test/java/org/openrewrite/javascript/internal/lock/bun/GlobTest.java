@@ -28,26 +28,26 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class GlobTest {
 
-    @Test
-    void matchesAsBunDoes() {
-        List<String[]> rows = BunTestData.rows("glob-match.tsv");
-        assertThat(rows).hasSizeGreaterThan(1000);
-        List<String> failures = new ArrayList<>();
-        for (String[] row : rows) {
-            boolean actual = Glob.match(row[0], row[1]).matches();
-            if (!row[2].equals(String.valueOf(actual))) {
-                failures.add("match(\"" + row[0] + "\", \"" + row[1] + "\") is " + actual + ", bun says " + row[2]);
-            }
-        }
-        assertThat(failures).isEmpty();
+  @Test
+  void matchesAsBunDoes() {
+    List<String[]> rows = BunTestData.rows("glob-match.tsv");
+    assertThat(rows).hasSizeGreaterThan(1000);
+    List<String> failures = new ArrayList<>();
+    for (String[] row : rows) {
+      boolean actual = Glob.match(row[0], row[1]).matches();
+      if (!row[2].equals(String.valueOf(actual))) {
+        failures.add("match(\"" + row[0] + "\", \"" + row[1] + "\") is " + actual + ", bun says " + row[2]);
+      }
     }
+    assertThat(failures).isEmpty();
+  }
 
-    @Test
-    void detectsGlobSyntax() {
-        assertThat(Glob.detectGlobSyntax("packages/*")).isTrue();
-        assertThat(Glob.detectGlobSyntax("!packages/a")).isTrue();
-        assertThat(Glob.detectGlobSyntax("packages/{a,b}")).isTrue();
-        assertThat(Glob.detectGlobSyntax("packages/a")).isFalse();
-        assertThat(Glob.detectGlobSyntax("packages/\\*")).isFalse();
-    }
+  @Test
+  void detectsGlobSyntax() {
+    assertThat(Glob.detectGlobSyntax("packages/*")).isTrue();
+    assertThat(Glob.detectGlobSyntax("!packages/a")).isTrue();
+    assertThat(Glob.detectGlobSyntax("packages/{a,b}")).isTrue();
+    assertThat(Glob.detectGlobSyntax("packages/a")).isFalse();
+    assertThat(Glob.detectGlobSyntax("packages/\\*")).isFalse();
+  }
 }

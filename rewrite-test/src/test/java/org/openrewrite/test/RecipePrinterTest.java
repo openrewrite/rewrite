@@ -30,71 +30,71 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
 class RecipePrinterTest implements RewriteTest {
 
-    private StringBuilder sb;
+  private StringBuilder sb;
 
-    @BeforeEach
-    void beforeEach() {
-        sb = new StringBuilder();
-    }
+  @BeforeEach
+  void beforeEach() {
+    sb = new StringBuilder();
+  }
 
-    @Test
-    void printRecipeTreeForSimpleRecipe() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new AnotherTestRecipe())
-            .printRecipe(() -> sb::append)
-        );
+  @Test
+  void printRecipeTreeForSimpleRecipe() {
+    rewriteRun(
+      spec -> spec
+        .recipe(new AnotherTestRecipe())
+        .printRecipe(() -> sb::append)
+    );
 
-        assertThat(sb.toString()).isEqualTo(AnotherTestRecipe.class.getName() + System.lineSeparator());
-    }
+    assertThat(sb.toString()).isEqualTo(AnotherTestRecipe.class.getName() + System.lineSeparator());
+  }
 
-    @Test
-    void printRecipeTreeForRecipeWithNestedRecipes() {
-        Recipe recipe = new CompositeRecipe(List.of(
-          new TestRecipe("the option"),
-          new AnotherTestRecipe(),
-          new CompositeRecipe(singletonList(new AnotherTestRecipe()))
-        ));
-        rewriteRun(
-          spec -> spec
-            .recipe(recipe)
-            .printRecipe(() -> sb::append)
-        );
+  @Test
+  void printRecipeTreeForRecipeWithNestedRecipes() {
+    Recipe recipe = new CompositeRecipe(List.of(
+      new TestRecipe("the option"),
+      new AnotherTestRecipe(),
+      new CompositeRecipe(singletonList(new AnotherTestRecipe()))
+    ));
+    rewriteRun(
+      spec -> spec
+        .recipe(recipe)
+        .printRecipe(() -> sb::append)
+    );
 
-        String output = sb.toString();
+    String output = sb.toString();
 
-        String expected = String.format(
-          "%1$s%n" +
-          "  %2$s: {theOption=the option}%n" +
-          "  %3$s%n" +
-          "  %1$s%n" +
-          "    %3$s%n",
-          CompositeRecipe.class.getName(), TestRecipe.class.getName(), AnotherTestRecipe.class.getName()
-        );
+    String expected = String.format(
+      "%1$s%n" +
+        "  %2$s: {theOption=the option}%n" +
+        "  %3$s%n" +
+        "  %1$s%n" +
+        "    %3$s%n",
+      CompositeRecipe.class.getName(), TestRecipe.class.getName(), AnotherTestRecipe.class.getName()
+    );
 
-        assertThat(output).isEqualTo(expected);
-    }
+    assertThat(output).isEqualTo(expected);
+  }
 
-    @EqualsAndHashCode(callSuper = false)
-    @Value
-    private static class TestRecipe extends Recipe {
+  @EqualsAndHashCode(callSuper = false)
+  @Value
+  private static class TestRecipe extends Recipe {
 
-        @Option(displayName = "An option",
-          description = "A sample option.",
-          example = "Some text.")
-        String theOption;
+    @Option(displayName = "An option",
+      description = "A sample option.",
+      example = "Some text.")
+    String theOption;
 
-        String displayName = "Test recipe";
+    String displayName = "Test recipe";
 
-        String description = "Test recipe.";
-    }
+    String description = "Test recipe.";
+  }
 
-    @EqualsAndHashCode(callSuper = false)
-    @Value
-    private static class AnotherTestRecipe extends Recipe {
+  @EqualsAndHashCode(callSuper = false)
+  @Value
+  private static class AnotherTestRecipe extends Recipe {
 
-        String displayName = "Another Test recipe";
+    String displayName = "Another Test recipe";
 
-        String description = "Another Test recipe.";
-    }
+    String description = "Another Test recipe.";
+  }
 }

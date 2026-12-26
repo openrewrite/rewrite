@@ -41,187 +41,187 @@ import java.util.regex.Pattern;
 /// replaces only that name in the tree's current text.
 @Value
 public class JspReference implements Reference {
-    private static final String IDENTIFIER = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
-    private static final Pattern QUALIFIED_NAME = Pattern.compile(IDENTIFIER + "(?:\\." + IDENTIFIER + ")+");
+  private static final String IDENTIFIER = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
+  private static final Pattern QUALIFIED_NAME = Pattern.compile(IDENTIFIER + "(?:\\." + IDENTIFIER + ")+");
 
-    Cursor cursor;
-    Kind kind;
-    String value;
+  Cursor cursor;
+  Kind kind;
+  String value;
+
+  @Override
+  public Tree getTree() {
+    return cursor.getValue();
+  }
+
+  @Override
+  public boolean supportsRename() {
+    return true;
+  }
+
+  @Override
+  public Tree rename(Renamer renamer, Cursor cursor, ExecutionContext ctx) {
+    Tree tree = cursor.getValue();
+    String renamed = renamer.rename(this);
+    if (renamed.equals(value)) {
+      return tree;
+    }
+    if (tree instanceof Xml.Attribute) {
+      Xml.Attribute attribute = (Xml.Attribute) tree;
+      String text = replaceName(attribute.getValueAsString(), renamed);
+      return attribute.withValue(attribute.getValue().withValue(text));
+    } else if (tree instanceof Xml.Tag) {
+      return renameInCharData((Xml.Tag) tree, renamed);
+    }
+    return tree;
+  }
+
+  /// Entity and character references are their own [Xml.CharData], so each piece is renamed separately to keep
+  /// them escaped.
+  @SuppressWarnings("unchecked")
+  private Xml.Tag renameInCharData(Xml.Tag tag, String renamed) {
+    return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), content ->
+      content instanceof Xml.CharData ?
+        ((Xml.CharData) content).withText(replaceName(((Xml.CharData) content).getText(), renamed)) :
+        content));
+  }
+
+  private String replaceName(String text, String renamed) {
+    return Pattern.compile("(?<![\\p{javaJavaIdentifierPart}.])" + Pattern.quote(value) +
+      "(?!\\p{javaJavaIdentifierPart}|\\.\\p{javaJavaIdentifierStart})")
+      .matcher(text)
+      .replaceAll(java.util.regex.Matcher.quoteReplacement(renamed));
+  }
+
+  public static class Provider implements Reference.Provider {
 
     @Override
-    public Tree getTree() {
-        return cursor.getValue();
+    public boolean isAcceptable(SourceFile sourceFile) {
+      if (!(sourceFile instanceof Xml.Document)) {
+        return false;
+      }
+      String fileName = lowerCaseFileName(sourceFile);
+      return fileName.endsWith(".jsp") || fileName.endsWith(".jspf") || fileName.endsWith(".jspx") ||
+        fileName.endsWith(".tag") || fileName.endsWith(".tagx") || fileName.endsWith(".tld");
     }
 
     @Override
-    public boolean supportsRename() {
-        return true;
-    }
-
-    @Override
-    public Tree rename(Renamer renamer, Cursor cursor, ExecutionContext ctx) {
-        Tree tree = cursor.getValue();
-        String renamed = renamer.rename(this);
-        if (renamed.equals(value)) {
-            return tree;
+    public Set<Reference> getReferences(SourceFile sourceFile) {
+      boolean tld = lowerCaseFileName(sourceFile).endsWith(".tld");
+      return new XmlVisitor<Set<Reference>>() {
+        @Override
+        public Xml visitJspDirective(Xml.JspDirective directive, Set<Reference> refs) {
+          for (Xml.Attribute attribute : directive.getAttributes()) {
+            Cursor attributeCursor = new Cursor(getCursor(), attribute);
+            addDirectiveReferences(directive.getType(), attribute, attributeCursor, refs);
+          }
+          return directive;
         }
-        if (tree instanceof Xml.Attribute) {
-            Xml.Attribute attribute = (Xml.Attribute) tree;
-            String text = replaceName(attribute.getValueAsString(), renamed);
-            return attribute.withValue(attribute.getValue().withValue(text));
-        } else if (tree instanceof Xml.Tag) {
-            return renameInCharData((Xml.Tag) tree, renamed);
-        }
-        return tree;
-    }
-
-    /// Entity and character references are their own [Xml.CharData], so each piece is renamed separately to keep
-    /// them escaped.
-    @SuppressWarnings("unchecked")
-    private Xml.Tag renameInCharData(Xml.Tag tag, String renamed) {
-        return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), content ->
-                content instanceof Xml.CharData ?
-                        ((Xml.CharData) content).withText(replaceName(((Xml.CharData) content).getText(), renamed)) :
-                        content));
-    }
-
-    private String replaceName(String text, String renamed) {
-        return Pattern.compile("(?<![\\p{javaJavaIdentifierPart}.])" + Pattern.quote(value) +
-                               "(?!\\p{javaJavaIdentifierPart}|\\.\\p{javaJavaIdentifierStart})")
-                .matcher(text)
-                .replaceAll(java.util.regex.Matcher.quoteReplacement(renamed));
-    }
-
-    public static class Provider implements Reference.Provider {
 
         @Override
-        public boolean isAcceptable(SourceFile sourceFile) {
-            if (!(sourceFile instanceof Xml.Document)) {
-                return false;
+        public Xml visitTag(Xml.Tag tag, Set<Reference> refs) {
+          String name = tag.getName();
+          if (tld) {
+            if (isTldTypeElement(Namespaced.extractLocalName(name), getCursor())) {
+              tag.getValue().ifPresent(value -> addTypeReferences(value, getCursor(), refs));
             }
-            String fileName = lowerCaseFileName(sourceFile);
-            return fileName.endsWith(".jsp") || fileName.endsWith(".jspf") || fileName.endsWith(".jspx") ||
-                   fileName.endsWith(".tag") || fileName.endsWith(".tagx") || fileName.endsWith(".tld");
-        }
-
-        @Override
-        public Set<Reference> getReferences(SourceFile sourceFile) {
-            boolean tld = lowerCaseFileName(sourceFile).endsWith(".tld");
-            return new XmlVisitor<Set<Reference>>() {
-                @Override
-                public Xml visitJspDirective(Xml.JspDirective directive, Set<Reference> refs) {
-                    for (Xml.Attribute attribute : directive.getAttributes()) {
-                        Cursor attributeCursor = new Cursor(getCursor(), attribute);
-                        addDirectiveReferences(directive.getType(), attribute, attributeCursor, refs);
-                    }
-                    return directive;
-                }
-
-                @Override
-                public Xml visitTag(Xml.Tag tag, Set<Reference> refs) {
-                    String name = tag.getName();
-                    if (tld) {
-                        if (isTldTypeElement(Namespaced.extractLocalName(name), getCursor())) {
-                            tag.getValue().ifPresent(value -> addTypeReferences(value, getCursor(), refs));
-                        }
-                    } else if (name.startsWith("jsp:directive.")) {
-                        String directive = name.substring("jsp:directive.".length());
-                        for (Xml.Attribute attribute : tag.getAttributes()) {
-                            addDirectiveReferences(directive, attribute, new Cursor(getCursor(), attribute), refs);
-                        }
-                    } else if ("jsp:useBean".equals(name)) {
-                        for (Xml.Attribute attribute : tag.getAttributes()) {
-                            switch (attribute.getKeyAsString()) {
-                                case "class":
-                                case "type":
-                                case "beanName":
-                                    Cursor attributeCursor = new Cursor(getCursor(), attribute);
-                                    addTypeReferences(attribute.getValueAsString(), attributeCursor, refs);
-                                    break;
-                                default:
-                                    break;
-                            }
-                        }
-                    }
-                    return super.visitTag(tag, refs);
-                }
-            }.reduce(sourceFile, new HashSet<>());
-        }
-
-        private static String lowerCaseFileName(SourceFile sourceFile) {
-            return sourceFile.getSourcePath().getFileName().toString().toLowerCase(Locale.ROOT);
-        }
-
-        private static void addDirectiveReferences(String directive, Xml.Attribute attribute, Cursor cursor,
-                                                   Set<Reference> refs) {
-            switch (directive + " " + attribute.getKeyAsString()) {
-                case "page import":
-                case "tag import":
-                    addImportReferences(attribute.getValueAsString(), cursor, refs);
-                    break;
-                case "page extends":
-                case "attribute type":
-                case "attribute deferredValueType":
-                case "attribute deferredMethodSignature":
-                case "variable variable-class":
-                    addTypeReferences(attribute.getValueAsString(), cursor, refs);
-                    break;
-                default:
-                    break;
+          } else if (name.startsWith("jsp:directive.")) {
+            String directive = name.substring("jsp:directive.".length());
+            for (Xml.Attribute attribute : tag.getAttributes()) {
+              addDirectiveReferences(directive, attribute, new Cursor(getCursor(), attribute), refs);
             }
-        }
-
-        private static void addImportReferences(String imports, Cursor cursor, Set<Reference> refs) {
-            for (String anImport : imports.split(",")) {
-                String name = anImport.trim();
-                if (name.endsWith(".*")) {
-                    String packageName = name.substring(0, name.length() - 2);
-                    if (QUALIFIED_NAME.matcher(packageName).matches()) {
-                        refs.add(new JspReference(cursor, Kind.PACKAGE, packageName));
-                    }
-                } else if (QUALIFIED_NAME.matcher(name).matches()) {
-                    refs.add(new JspReference(cursor, Kind.TYPE, name));
-                }
-            }
-        }
-
-        private static void addTypeReferences(String typeExpression, Cursor cursor, Set<Reference> refs) {
-            java.util.regex.Matcher names = QUALIFIED_NAME.matcher(typeExpression);
-            while (names.find()) {
-                String name = names.group();
-                if (Character.isUpperCase(name.charAt(name.lastIndexOf('.') + 1))) {
-                    refs.add(new JspReference(cursor, Kind.TYPE, name));
-                }
-            }
-        }
-
-        /// The TLD elements the JSP schemas type as a fully qualified class, type or method signature, by parent.
-        private static boolean isTldTypeElement(String element, Cursor cursor) {
-            Object parent = cursor.getParentTreeCursor().getValue();
-            String parentName = parent instanceof Xml.Tag ?
-                    Namespaced.extractLocalName(((Xml.Tag) parent).getName()) : "";
-            switch (element) {
-                case "tag-class":
-                case "tei-class":
-                case "tagclass":
-                case "teiclass":
-                    return "tag".equals(parentName);
-                case "function-class":
-                case "function-signature":
-                    return "function".equals(parentName);
-                case "listener-class":
-                    return "listener".equals(parentName);
-                case "validator-class":
-                    return "validator".equals(parentName);
-                case "variable-class":
-                    return "variable".equals(parentName);
+          } else if ("jsp:useBean".equals(name)) {
+            for (Xml.Attribute attribute : tag.getAttributes()) {
+              switch(attribute.getKeyAsString()) {
+                case "class":
                 case "type":
-                    return "attribute".equals(parentName) || "deferred-value".equals(parentName);
-                case "method-signature":
-                    return "deferred-method".equals(parentName);
+                case "beanName":
+                  Cursor attributeCursor = new Cursor(getCursor(), attribute);
+                  addTypeReferences(attribute.getValueAsString(), attributeCursor, refs);
+                  break;
                 default:
-                    return false;
+                  break;
+              }
             }
+          }
+          return super.visitTag(tag, refs);
         }
+      }.reduce(sourceFile, new HashSet<>());
     }
+
+    private static String lowerCaseFileName(SourceFile sourceFile) {
+      return sourceFile.getSourcePath().getFileName().toString().toLowerCase(Locale.ROOT);
+    }
+
+    private static void addDirectiveReferences(String directive, Xml.Attribute attribute, Cursor cursor,
+      Set<Reference> refs) {
+      switch(directive + " " + attribute.getKeyAsString()) {
+        case "page import":
+        case "tag import":
+          addImportReferences(attribute.getValueAsString(), cursor, refs);
+          break;
+        case "page extends":
+        case "attribute type":
+        case "attribute deferredValueType":
+        case "attribute deferredMethodSignature":
+        case "variable variable-class":
+          addTypeReferences(attribute.getValueAsString(), cursor, refs);
+          break;
+        default:
+          break;
+      }
+    }
+
+    private static void addImportReferences(String imports, Cursor cursor, Set<Reference> refs) {
+      for (String anImport : imports.split(",")) {
+        String name = anImport.trim();
+        if (name.endsWith(".*")) {
+          String packageName = name.substring(0, name.length() - 2);
+          if (QUALIFIED_NAME.matcher(packageName).matches()) {
+            refs.add(new JspReference(cursor, Kind.PACKAGE, packageName));
+          }
+        } else if (QUALIFIED_NAME.matcher(name).matches()) {
+          refs.add(new JspReference(cursor, Kind.TYPE, name));
+        }
+      }
+    }
+
+    private static void addTypeReferences(String typeExpression, Cursor cursor, Set<Reference> refs) {
+      java.util.regex.Matcher names = QUALIFIED_NAME.matcher(typeExpression);
+      while (names.find()) {
+        String name = names.group();
+        if (Character.isUpperCase(name.charAt(name.lastIndexOf('.') + 1))) {
+          refs.add(new JspReference(cursor, Kind.TYPE, name));
+        }
+      }
+    }
+
+    /// The TLD elements the JSP schemas type as a fully qualified class, type or method signature, by parent.
+    private static boolean isTldTypeElement(String element, Cursor cursor) {
+      Object parent = cursor.getParentTreeCursor().getValue();
+      String parentName = parent instanceof Xml.Tag ?
+        Namespaced.extractLocalName(((Xml.Tag) parent).getName()) : "";
+      switch(element) {
+        case "tag-class":
+        case "tei-class":
+        case "tagclass":
+        case "teiclass":
+          return "tag".equals(parentName);
+        case "function-class":
+        case "function-signature":
+          return "function".equals(parentName);
+        case "listener-class":
+          return "listener".equals(parentName);
+        case "validator-class":
+          return "validator".equals(parentName);
+        case "variable-class":
+          return "variable".equals(parentName);
+        case "type":
+          return "attribute".equals(parentName) || "deferred-value".equals(parentName);
+        case "method-signature":
+          return "deferred-method".equals(parentName);
+        default:
+          return false;
+      }
+    }
+  }
 }

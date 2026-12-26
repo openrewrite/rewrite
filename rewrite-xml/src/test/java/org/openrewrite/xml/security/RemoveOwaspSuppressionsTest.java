@@ -26,175 +26,175 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class RemoveOwaspSuppressionsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveOwaspSuppressions(null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveOwaspSuppressions(null));
+  }
 
-    @DocumentExample
-    @Test
-    void provideExplicitDateRange() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveOwaspSuppressions("2023-02-01")),
-          xml("""
-              <?xml version="1.0" encoding="UTF-8" ?>
-              <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                  <suppress until="2023-01-01">
-                      <notes>
-                      </notes>
-                  </suppress>
-              </suppressions>""",
-            """
-              <?xml version="1.0" encoding="UTF-8" ?>
-              <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-              </suppressions>""",
-            spec -> spec.path("suppressions.xml"))
-        );
-    }
+  @DocumentExample
+  @Test
+  void provideExplicitDateRange() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveOwaspSuppressions("2023-02-01")),
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="2023-01-01">
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""",
+        """
+          <?xml version="1.0" encoding="UTF-8" ?>
+          <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+          </suppressions>""",
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 
-    @Test
-    void removesSuppressionsAtLeastOneDayAgo() {
-        LocalDate today = LocalDate.now();
-        LocalDate dayBeforeYesterday = today.minusDays(2);
+  @Test
+  void removesSuppressionsAtLeastOneDayAgo() {
+    LocalDate today = LocalDate.now();
+    LocalDate dayBeforeYesterday = today.minusDays(2);
 
-        // yesterday in YYYY-MM-DD format + Z to indicate UTC
-        String dayBeforeYesterdayString = dayBeforeYesterday + "Z";
+    // yesterday in YYYY-MM-DD format + Z to indicate UTC
+    String dayBeforeYesterdayString = dayBeforeYesterday + "Z";
 
-        rewriteRun(
-                xml("""
-                                <?xml version="1.0" encoding="UTF-8" ?>
-                                <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                                    <suppress until="%s">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                </suppressions>"""
-                                .formatted(dayBeforeYesterdayString),
-                        """
-                                <?xml version="1.0" encoding="UTF-8" ?>
-                                <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                                </suppressions>""",
-                        spec -> spec.path("suppressions.xml"))
-        );
-    }
+    rewriteRun(
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="%s">
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>"""
+        .formatted(dayBeforeYesterdayString),
+        """
+          <?xml version="1.0" encoding="UTF-8" ?>
+          <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+          </suppressions>""",
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 
-    @Test
-    void onlyRemovesSuppressionsInThePast() {
-        LocalDate today = LocalDate.now();
-        LocalDate tomorrow = today.plusDays(1);
-        LocalDate dayBeforeYesterday = today.minusDays(2);
-        String tomorrowString = tomorrow.toString().substring(0, 10);
-        String dayBeforeYesterdayString = dayBeforeYesterday.toString().substring(0, 10);
+  @Test
+  void onlyRemovesSuppressionsInThePast() {
+    LocalDate today = LocalDate.now();
+    LocalDate tomorrow = today.plusDays(1);
+    LocalDate dayBeforeYesterday = today.minusDays(2);
+    String tomorrowString = tomorrow.toString().substring(0, 10);
+    String dayBeforeYesterdayString = dayBeforeYesterday.toString().substring(0, 10);
 
-        rewriteRun(
-                xml(("""
-                                <?xml version="1.0" encoding="UTF-8" ?>
-                                <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                                    <suppress until="%s">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                    <suppress until="%s">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                </suppressions>""")
-                                .formatted(tomorrowString, dayBeforeYesterdayString),
-                        """
-                                <?xml version="1.0" encoding="UTF-8" ?>
-                                <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                                    <suppress until="%s">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                </suppressions>"""
-                                .formatted(tomorrowString),
-                        spec -> spec.path("suppressions.xml"))
-        );
-    }
+    rewriteRun(
+      xml(("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="%s">
+                <notes>
+                </notes>
+            </suppress>
+            <suppress until="%s">
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""")
+        .formatted(tomorrowString, dayBeforeYesterdayString),
+        """
+          <?xml version="1.0" encoding="UTF-8" ?>
+          <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+              <suppress until="%s">
+                  <notes>
+                  </notes>
+              </suppress>
+          </suppressions>"""
+          .formatted(tomorrowString),
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 
-    @Test
-    void removesSuppressionsWithAndWithoutZ() {
-        LocalDate today = LocalDate.now();
-        LocalDate dayBeforeYesterday = today.minusDays(2);
-        String dayBeforeYesterdayString = dayBeforeYesterday + "Z";
-        String dayBeforeYesterdayStringNoZ = dayBeforeYesterday.toString();
+  @Test
+  void removesSuppressionsWithAndWithoutZ() {
+    LocalDate today = LocalDate.now();
+    LocalDate dayBeforeYesterday = today.minusDays(2);
+    String dayBeforeYesterdayString = dayBeforeYesterday + "Z";
+    String dayBeforeYesterdayStringNoZ = dayBeforeYesterday.toString();
 
-        rewriteRun(
-                xml(("""
-                                <?xml version="1.0" encoding="UTF-8" ?>
-                                <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                                    <suppress until="%s">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                    <suppress until="%s">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                </suppressions>""")
-                                .formatted(dayBeforeYesterdayString, dayBeforeYesterdayStringNoZ),
-                        """
-                                <?xml version="1.0" encoding="UTF-8" ?>
-                                <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                                </suppressions>""",
-                        spec -> spec.path("suppressions.xml"))
-        );
-    }
+    rewriteRun(
+      xml(("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="%s">
+                <notes>
+                </notes>
+            </suppress>
+            <suppress until="%s">
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""")
+        .formatted(dayBeforeYesterdayString, dayBeforeYesterdayStringNoZ),
+        """
+          <?xml version="1.0" encoding="UTF-8" ?>
+          <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+          </suppressions>""",
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 
-    @Test
-    void ignoresMalformedDates() {
-        LocalDate today = LocalDate.now();
-        LocalDate dayBeforeYesterday = today.minusDays(2);
-        String dayBeforeYesterdayString = dayBeforeYesterday.toString().substring(0, 10);
+  @Test
+  void ignoresMalformedDates() {
+    LocalDate today = LocalDate.now();
+    LocalDate dayBeforeYesterday = today.minusDays(2);
+    String dayBeforeYesterdayString = dayBeforeYesterday.toString().substring(0, 10);
 
-        rewriteRun(
-                xml(("""
-                                <?xml version="1.0" encoding="UTF-8" ?>
-                                <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                                    <suppress until="blah">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                    <suppress until="blahZ">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                    <suppress until="%s">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                </suppressions>""")
-                                .formatted(dayBeforeYesterdayString),
-                        """
-                                <?xml version="1.0" encoding="UTF-8" ?>
-                                <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                                    <suppress until="blah">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                    <suppress until="blahZ">
-                                        <notes>
-                                        </notes>
-                                    </suppress>
-                                </suppressions>""",
-                        spec -> spec.path("suppressions.xml"))
-        );
-    }
+    rewriteRun(
+      xml(("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="blah">
+                <notes>
+                </notes>
+            </suppress>
+            <suppress until="blahZ">
+                <notes>
+                </notes>
+            </suppress>
+            <suppress until="%s">
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""")
+        .formatted(dayBeforeYesterdayString),
+        """
+          <?xml version="1.0" encoding="UTF-8" ?>
+          <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+              <suppress until="blah">
+                  <notes>
+                  </notes>
+              </suppress>
+              <suppress until="blahZ">
+                  <notes>
+                  </notes>
+              </suppress>
+          </suppressions>""",
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 
-    @Test
-    void provideExplicitDateRangeDoNotRemove() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveOwaspSuppressions("2023-01-01")),
-          xml("""
-              <?xml version="1.0" encoding="UTF-8" ?>
-              <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                  <suppress until="2023-02-01">
-                      <notes>
-                      </notes>
-                  </suppress>
-              </suppressions>""",
-            spec -> spec.path("suppressions.xml"))
-        );
-    }
+  @Test
+  void provideExplicitDateRangeDoNotRemove() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveOwaspSuppressions("2023-01-01")),
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="2023-02-01">
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""",
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 }

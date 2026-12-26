@@ -28,23 +28,23 @@ import java.util.UUID;
 @Getter
 @ToString
 public class DeserializationError implements Marker {
-    @EqualsAndHashCode.Include
-    UUID id;
+  @EqualsAndHashCode.Include
+  UUID id;
 
-    String message;
-    String detail;
+  String message;
+  String detail;
 
-    @SuppressWarnings("unused")
-    public DeserializationError(UUID id, String message, Throwable cause) {
-        this.id = id;
-        this.message = message;
-        this.detail = ExceptionUtils.sanitizeStackTrace(cause, Object.class);
-    }
+  @SuppressWarnings("unused")
+  public DeserializationError(UUID id, String message, Throwable cause) {
+    this.id = id;
+    this.message = message;
+    this.detail = ExceptionUtils.sanitizeStackTrace(cause, Object.class);
+  }
 
-    @JsonCreator
-    DeserializationError(UUID id, String message, String detail) {
-        this.id = id;
-        this.message = message;
-        this.detail = detail;
-    }
+  @JsonCreator
+  DeserializationError(UUID id, String message, String detail) {
+    this.id = id;
+    this.message = message;
+    this.detail = detail;
+  }
 }

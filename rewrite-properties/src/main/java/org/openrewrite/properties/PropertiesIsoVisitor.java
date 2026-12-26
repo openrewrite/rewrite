@@ -19,18 +19,18 @@ import org.openrewrite.properties.tree.Properties;
 
 public class PropertiesIsoVisitor<P> extends PropertiesVisitor<P> {
 
-    @Override
-    public Properties.Comment visitComment(Properties.Comment comment, P p) {
-        return (Properties.Comment) super.visitComment(comment, p);
-    }
+  @Override
+  public Properties.Comment visitComment(Properties.Comment comment, P p) {
+    return (Properties.Comment) super.visitComment(comment, p);
+  }
 
-    @Override
-    public Properties.File visitFile(Properties.File file, P p) {
-        return (Properties.File) super.visitFile(file, p);
-    }
+  @Override
+  public Properties.File visitFile(Properties.File file, P p) {
+    return (Properties.File) super.visitFile(file, p);
+  }
 
-    @Override
-    public Properties.Entry visitEntry(Properties.Entry entry, P p) {
-        return (Properties.Entry) super.visitEntry(entry, p);
-    }
+  @Override
+  public Properties.Entry visitEntry(Properties.Entry entry, P p) {
+    return (Properties.Entry) super.visitEntry(entry, p);
+  }
 }

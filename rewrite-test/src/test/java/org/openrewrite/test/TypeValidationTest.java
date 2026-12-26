@@ -24,23 +24,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TypeValidationTest {
 
-    @Test
-    void noneInvertsEveryFlagFromAll() throws IllegalAccessException {
-        TypeValidation all = TypeValidation.all();
-        TypeValidation none = TypeValidation.none();
-        for (Field field : TypeValidation.class.getDeclaredFields()) {
-            if (field.getType() == boolean.class && !Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
-                field.setAccessible(true);
-                assertThat(field.getBoolean(none))
-                  .as("%s is not skipped by none()", field.getName())
-                  .isNotEqualTo(field.getBoolean(all));
-            }
-        }
+  @Test
+  void noneInvertsEveryFlagFromAll() throws IllegalAccessException {
+    TypeValidation all = TypeValidation.all();
+    TypeValidation none = TypeValidation.none();
+    for (Field field : TypeValidation.class.getDeclaredFields()) {
+      if (field.getType() == boolean.class && !Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
+        field.setAccessible(true);
+        assertThat(field.getBoolean(none))
+          .as("%s is not skipped by none()", field.getName())
+          .isNotEqualTo(field.getBoolean(all));
+      }
     }
+  }
 
-    @Test
-    void noneSkipsWhitespaceValidation() {
-        assertThat(TypeValidation.none().allowNonWhitespaceInWhitespace()).isTrue();
-        assertThat(TypeValidation.all().allowNonWhitespaceInWhitespace()).isFalse();
-    }
+  @Test
+  void noneSkipsWhitespaceValidation() {
+    assertThat(TypeValidation.none().allowNonWhitespaceInWhitespace()).isTrue();
+    assertThat(TypeValidation.all().allowNonWhitespaceInWhitespace()).isFalse();
+  }
 }

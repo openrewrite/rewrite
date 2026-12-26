@@ -22,52 +22,52 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class UnaryTest implements RewriteTest {
 
-    @Test
-    void negation() {
-        rewriteRun(
-          scala("!true")
-        );
-    }
+  @Test
+  void negation() {
+    rewriteRun(
+      scala("!true")
+    );
+  }
 
-    @Test
-    void unaryMinus() {
-        rewriteRun(
-          scala("-5")
-        );
-    }
+  @Test
+  void unaryMinus() {
+    rewriteRun(
+      scala("-5")
+    );
+  }
 
-    @Test
-    void unaryPlus() {
-        rewriteRun(
-          scala("+5")
-        );
-    }
+  @Test
+  void unaryPlus() {
+    rewriteRun(
+      scala("+5")
+    );
+  }
 
-    @Test
-    void bitwiseNot() {
-        rewriteRun(
-          scala("~5")
-        );
-    }
+  @Test
+  void bitwiseNot() {
+    rewriteRun(
+      scala("~5")
+    );
+  }
 
-    @Test
-    void postfixOperator() {
-        rewriteRun(
-          scala("5!")
-        );
-    }
+  @Test
+  void postfixOperator() {
+    rewriteRun(
+      scala("5!")
+    );
+  }
 
-    @Test
-    void prefixMethodCall() {
-        rewriteRun(
-          scala("x.unary_-")
-        );
-    }
+  @Test
+  void prefixMethodCall() {
+    rewriteRun(
+      scala("x.unary_-")
+    );
+  }
 
-    @Test
-    void withParentheses() {
-        rewriteRun(
-          scala("-(x + y)")
-        );
-    }
+  @Test
+  void withParentheses() {
+    rewriteRun(
+      scala("-(x + y)")
+    );
+  }
 }

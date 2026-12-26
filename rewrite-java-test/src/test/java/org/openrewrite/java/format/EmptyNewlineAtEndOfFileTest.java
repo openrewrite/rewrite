@@ -35,125 +35,125 @@ import static org.openrewrite.java.Assertions.java;
 
 class EmptyNewlineAtEndOfFileTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void autodetectCRLF() {
-        rewriteRun(
-          generalFormat(null),
-          java(
-            "class Test {\r\n}",
-            "class Test {\r\n}\r\n",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void autodetectCRLF() {
+    rewriteRun(
+      generalFormat(null),
+      java(
+        "class Test {\r\n}",
+        "class Test {\r\n}\r\n",
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    private static Consumer<RecipeSpec> generalFormat(@Nullable Boolean useCRLF) {
-        return spec -> {
-            spec.recipe(new EmptyNewlineAtEndOfFile());
-            if(useCRLF != null) {
-                spec.parser(JavaParser.fromJavaVersion().styles(singletonList(
-                    new NamedStyles(
-                      randomId(), "test", "test", "test", emptySet(),
-                      singletonList(new GeneralFormatStyle(useCRLF)))
-                  )
-                ));
-            }
-        };
-    }
+  private static Consumer<RecipeSpec> generalFormat(@Nullable Boolean useCRLF) {
+    return spec -> {
+      spec.recipe(new EmptyNewlineAtEndOfFile());
+      if (useCRLF != null) {
+        spec.parser(JavaParser.fromJavaVersion().styles(singletonList(
+          new NamedStyles(
+            randomId(), "test", "test", "test", emptySet(),
+            singletonList(new GeneralFormatStyle(useCRLF)))
+        )
+        ));
+      }
+    };
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1045")
-    @Test
-    void usesCRLF() {
-        rewriteRun(
-          generalFormat(true),
-          java(
-            "class Test {}",
-            "class Test {}\r\n",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1045")
+  @Test
+  void usesCRLF() {
+    rewriteRun(
+      generalFormat(true),
+      java(
+        "class Test {}",
+        "class Test {}\r\n",
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Test
-    void autodetectLF() {
-        rewriteRun(
-          generalFormat(null),
-          java(
-            "class Test {\n}",
-            "class Test {\n}\n",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @Test
+  void autodetectLF() {
+    rewriteRun(
+      generalFormat(null),
+      java(
+        "class Test {\n}",
+        "class Test {\n}\n",
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Test
-    void noComments() {
-        rewriteRun(
-          generalFormat(false),
-          java(
-            "class Test {}",
-            "class Test {}\n",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @Test
+  void noComments() {
+    rewriteRun(
+      generalFormat(false),
+      java(
+        "class Test {}",
+        "class Test {}\n",
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Test
-    void comments() {
-        rewriteRun(
-          generalFormat(false),
-          java(
-            "class Test {}\n/*comment*/",
-            "class Test {}\n/*comment*/\n",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @Test
+  void comments() {
+    rewriteRun(
+      generalFormat(false),
+      java(
+        "class Test {}\n/*comment*/",
+        "class Test {}\n/*comment*/\n",
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Test
-    void multipleLinesToOne() {
-        rewriteRun(
-          generalFormat(false),
-          java(
-            "class Test {}\n\n",
-            "class Test {}\n",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @Test
+  void multipleLinesToOne() {
+    rewriteRun(
+      generalFormat(false),
+      java(
+        "class Test {}\n\n",
+        "class Test {}\n",
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Test
-    void cleanupTooMuchEmptyNewlineCRLF() {
-        rewriteRun(
-          generalFormat(true),
-          java(
-            "class Test {}\r\n\r\n",
-            "class Test {}\r\n",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @Test
+  void cleanupTooMuchEmptyNewlineCRLF() {
+    rewriteRun(
+      generalFormat(true),
+      java(
+        "class Test {}\r\n\r\n",
+        "class Test {}\r\n",
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Test
-    void dontChangeAnything() {
-        rewriteRun(
-          generalFormat(false),
-          java(
-            "class Test {}\r\n",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @Test
+  void dontChangeAnything() {
+    rewriteRun(
+      generalFormat(false),
+      java(
+        "class Test {}\r\n",
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Test
-    void emptyFileStaysEmpty() {
-        rewriteRun(
-          generalFormat(false),
-          java(
-            "",
-            SourceSpec::noTrim
-          )
-        );
-    }
+  @Test
+  void emptyFileStaysEmpty() {
+    rewriteRun(
+      generalFormat(false),
+      java(
+        "",
+        SourceSpec::noTrim
+      )
+    );
+  }
 }

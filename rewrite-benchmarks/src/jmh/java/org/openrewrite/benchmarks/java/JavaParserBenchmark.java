@@ -38,33 +38,33 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class JavaParserBenchmark {
 
-    @Benchmark
-    public void snappy(JavaCompilationUnitState state, Blackhole bh) {
-        JavaTypeCache typeCache = new JavaCompilationUnitState.SnappyJavaTypeCache();
-        JavaParser parser = state.javaParser.typeFactory(new DefaultJavaTypeFactory(typeCache)).build();
-        parser
-                .parse(state.inputs, null, new InMemoryExecutionContext())
-                .forEach(bh::consume);
-    }
+  @Benchmark
+  public void snappy(JavaCompilationUnitState state, Blackhole bh) {
+    JavaTypeCache typeCache = new JavaCompilationUnitState.SnappyJavaTypeCache();
+    JavaParser parser = state.javaParser.typeFactory(new DefaultJavaTypeFactory(typeCache)).build();
+    parser
+      .parse(state.inputs, null, new InMemoryExecutionContext())
+      .forEach(bh::consume);
+  }
 
-    @Benchmark
-    public void adaptiveRadix(JavaCompilationUnitState state, Blackhole bh) {
-        JavaTypeCache typeCache = new JavaTypeCache();
-        JavaParser parser = state.javaParser.typeFactory(new DefaultJavaTypeFactory(typeCache)).build();
-        parser
-                .parse(state.inputs, null, new InMemoryExecutionContext())
-                .forEach(bh::consume);
-    }
+  @Benchmark
+  public void adaptiveRadix(JavaCompilationUnitState state, Blackhole bh) {
+    JavaTypeCache typeCache = new JavaTypeCache();
+    JavaParser parser = state.javaParser.typeFactory(new DefaultJavaTypeFactory(typeCache)).build();
+    parser
+      .parse(state.inputs, null, new InMemoryExecutionContext())
+      .forEach(bh::consume);
+  }
 
-    public static void main(String[] args) throws RunnerException, URISyntaxException {
-        Options opt = new OptionsBuilder()
-                .include(JavaParserBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .shouldFailOnError(true)
-                .build();
-        new Runner(opt).run();
-        JavaCompilationUnitState state = new JavaCompilationUnitState();
-        state.setup();
-        state.printMemory();
-    }
+  public static void main(String[] args) throws RunnerException, URISyntaxException {
+    Options opt = new OptionsBuilder()
+      .include(JavaParserBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .shouldFailOnError(true)
+      .build();
+    new Runner(opt).run();
+    JavaCompilationUnitState state = new JavaCompilationUnitState();
+    state.setup();
+    state.printMemory();
+  }
 }

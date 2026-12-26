@@ -36,55 +36,55 @@ import java.util.UUID;
 import static java.util.Collections.emptyList;
 
 public class ClasspathTypeCounts extends ScanningRecipe<Set<ClasspathTypeCounts.ProjectSourceSet>> {
-    private final transient ClasspathTypeCount counts = new ClasspathTypeCount(this);
+  private final transient ClasspathTypeCount counts = new ClasspathTypeCount(this);
 
-    @Getter
-    final String displayName = "Study the size of the classpath by source set";
+  @Getter
+  final String displayName = "Study the size of the classpath by source set";
 
-    @Getter
-    final String description = "Emit one data table row per source set in a project, with the number of types in the source set.";
+  @Getter
+  final String description = "Emit one data table row per source set in a project, with the number of types in the source set.";
 
-    @Override
-    public Set<ProjectSourceSet> getInitialValue(ExecutionContext ctx) {
-        return new LinkedHashSet<>();
-    }
+  @Override
+  public Set<ProjectSourceSet> getInitialValue(ExecutionContext ctx) {
+    return new LinkedHashSet<>();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Set<ProjectSourceSet> acc) {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J preVisit(J tree, ExecutionContext ctx) {
-                if (tree instanceof JavaSourceFile) {
-                    JavaProject javaProject = tree.getMarkers().findFirst(JavaProject.class).orElse(null);
-                    JavaSourceSet sourceSet = tree.getMarkers().findFirst(JavaSourceSet.class).orElse(null);
-                    if (javaProject != null && sourceSet != null) {
-                        acc.add(new ProjectSourceSet(javaProject, sourceSet.getId(), sourceSet.getName(),
-                                sourceSet.getClasspath().size()));
-                    }
-                }
-                stopAfterPreVisit();
-                return tree;
-            }
-        };
-    }
-
-    @Override
-    public Collection<? extends SourceFile> generate(Set<ProjectSourceSet> acc, ExecutionContext ctx) {
-        for (ProjectSourceSet projectSourceSet : acc) {
-            counts.insertRow(ctx, new ClasspathTypeCount.Row(
-                    projectSourceSet.getJavaProject().getProjectName(),
-                    projectSourceSet.getSourceSetName(),
-                    projectSourceSet.getClasspathSize()
-            ));
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Set<ProjectSourceSet> acc) {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J preVisit(J tree, ExecutionContext ctx) {
+        if (tree instanceof JavaSourceFile) {
+          JavaProject javaProject = tree.getMarkers().findFirst(JavaProject.class).orElse(null);
+          JavaSourceSet sourceSet = tree.getMarkers().findFirst(JavaSourceSet.class).orElse(null);
+          if (javaProject != null && sourceSet != null) {
+            acc.add(new ProjectSourceSet(javaProject, sourceSet.getId(), sourceSet.getName(),
+              sourceSet.getClasspath().size()));
+          }
         }
-        return emptyList();
-    }
+        stopAfterPreVisit();
+        return tree;
+      }
+    };
+  }
 
-    @Value
-    public static class ProjectSourceSet {
-        JavaProject javaProject;
-        UUID sourceSetId;
-        String sourceSetName;
-        int classpathSize;
+  @Override
+  public Collection<? extends SourceFile> generate(Set<ProjectSourceSet> acc, ExecutionContext ctx) {
+    for (ProjectSourceSet projectSourceSet : acc) {
+      counts.insertRow(ctx, new ClasspathTypeCount.Row(
+        projectSourceSet.getJavaProject().getProjectName(),
+        projectSourceSet.getSourceSetName(),
+        projectSourceSet.getClasspathSize()
+      ));
     }
+    return emptyList();
+  }
+
+  @Value
+  public static class ProjectSourceSet {
+    JavaProject javaProject;
+    UUID sourceSetId;
+    String sourceSetName;
+    int classpathSize;
+  }
 }

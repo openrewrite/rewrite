@@ -30,47 +30,47 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class GolangLiteralValueTest {
 
-    @BeforeAll
-    static void startEngine() throws Exception {
-        BundledEngine.use();
-    }
+  @BeforeAll
+  static void startEngine() throws Exception {
+    BundledEngine.use();
+  }
 
-    @AfterAll
-    static void stopEngine() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterAll
+  static void stopEngine() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void literalValueHasTheBoxClassOfItsType() {
-        SourceFile cu = GolangParser.builder().build()
-          .parse(new InMemoryExecutionContext(), """
-            package main
+  @Test
+  void literalValueHasTheBoxClassOfItsType() {
+    SourceFile cu = GolangParser.builder().build()
+      .parse(new InMemoryExecutionContext(), """
+        package main
 
-            import "time"
+        import "time"
 
-            func main() {
-            	var r rune = '['
-            	var b byte = 0xBF
-            	var u uint64 = 0xFFFFFFFFFFFFFFFF
-            	time.Sleep(1e9)
-            	_, _, _ = r, b, u
-            }
-            """)
-          .findFirst().orElseThrow();
+        func main() {
+        	var r rune = '['
+        	var b byte = 0xBF
+        	var u uint64 = 0xFFFFFFFFFFFFFFFF
+        	time.Sleep(1e9)
+        	_, _, _ = r, b, u
+        }
+        """)
+      .findFirst().orElseThrow();
 
-        Map<String, Object> valueBySource = new HashMap<>();
-        new GolangVisitor<Integer>() {
-            @Override
-            public J visitLiteral(J.Literal literal, Integer p) {
-                valueBySource.put(literal.getValueSource(), literal.getValue());
-                return literal;
-            }
-        }.visit(cu, 0);
+    Map<String, Object> valueBySource = new HashMap<>();
+    new GolangVisitor<Integer>() {
+      @Override
+      public J visitLiteral(J.Literal literal, Integer p) {
+        valueBySource.put(literal.getValueSource(), literal.getValue());
+        return literal;
+      }
+    }.visit(cu, 0);
 
-        assertThat(valueBySource)
-          .containsEntry("'['", '[')
-          .containsEntry("0xBF", (short) 191)
-          .containsEntry("0xFFFFFFFFFFFFFFFF", -1L)
-          .containsEntry("1e9", 1_000_000_000L);
-    }
+    assertThat(valueBySource)
+      .containsEntry("'['", '[')
+      .containsEntry("0xBF", (short) 191)
+      .containsEntry("0xFFFFFFFFFFFFFFFF", -1L)
+      .containsEntry("1e9", 1_000_000_000L);
+  }
 }

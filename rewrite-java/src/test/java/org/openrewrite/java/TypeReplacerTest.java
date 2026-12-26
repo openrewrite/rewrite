@@ -25,17 +25,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TypeReplacerTest {
 
-    @Test
-    void classThatIsItsOwnSupertype() {
-        // given
-        JavaType.Class looped = new JavaType.Class(null, 1, "a.Looped", JavaType.FullyQualified.Kind.Interface,
-          emptyList(), null, null, emptyList(), emptyList(), emptyList(), emptyList());
-        looped.unsafeSet(emptyList(), null, null, emptyList(), List.of(looped), emptyList(), emptyList());
+  @Test
+  void classThatIsItsOwnSupertype() {
+    // given
+    JavaType.Class looped = new JavaType.Class(null, 1, "a.Looped", JavaType.FullyQualified.Kind.Interface,
+      emptyList(), null, null, emptyList(), emptyList(), emptyList(), emptyList());
+    looped.unsafeSet(emptyList(), null, null, emptyList(), List.of(looped), emptyList(), emptyList());
 
-        // when
-        JavaType replaced = new TypeReplacer(fq -> null).replace(looped);
+    // when
+    JavaType replaced = new TypeReplacer(fq -> null).replace(looped);
 
-        // then
-        assertThat(replaced).isSameAs(looped);
-    }
+    // then
+    assertThat(replaced).isSameAs(looped);
+  }
 }

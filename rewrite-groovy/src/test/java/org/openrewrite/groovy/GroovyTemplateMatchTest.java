@@ -27,36 +27,36 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class GroovyTemplateMatchTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void matchBinary() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new GroovyVisitor<>() {
-              @Override
-              public J visitBinary(J.Binary binary, ExecutionContext ctx) {
-                  return GroovyTemplate.matches("1 == #{any(int)}", getCursor()) ?
-                    SearchResult.found(binary) : super.visitBinary(binary, ctx);
-              }
-          })),
-          groovy(
-            """
-              class Test {
-                  boolean b1 = 1 == 2
-                  def b2 = 1 == 3
+  @DocumentExample
+  @Test
+  void matchBinary() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new GroovyVisitor<>() {
+        @Override
+        public J visitBinary(J.Binary binary, ExecutionContext ctx) {
+          return GroovyTemplate.matches("1 == #{any(int)}", getCursor()) ?
+            SearchResult.found(binary) : super.visitBinary(binary, ctx);
+        }
+      })),
+      groovy(
+        """
+          class Test {
+              boolean b1 = 1 == 2
+              def b2 = 1 == 3
 
-                  boolean b3 = 2 == 1
-                  def b4 = 2 == 2 + 3
-              }
-              """,
-            """
-              class Test {
-                  boolean b1 = /*~~>*/1 == 2
-                  def b2 = /*~~>*/1 == 3
+              boolean b3 = 2 == 1
+              def b4 = 2 == 2 + 3
+          }
+          """,
+        """
+          class Test {
+              boolean b1 = /*~~>*/1 == 2
+              def b2 = /*~~>*/1 == 3
 
-                  boolean b3 = 2 == 1
-                  def b4 = 2 == 2 + 3
-              }
-              """
-          ));
-    }
+              boolean b3 = 2 == 1
+              def b4 = 2 == 2 + 3
+          }
+          """
+      ));
+  }
 }

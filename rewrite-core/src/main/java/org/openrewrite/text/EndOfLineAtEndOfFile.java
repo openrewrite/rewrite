@@ -26,34 +26,34 @@ import static java.util.Objects.requireNonNull;
 
 public class EndOfLineAtEndOfFile extends Recipe {
 
-    @Getter
-    final String displayName = "End of Line @ End of File (EOL @ EOF)";
+  @Getter
+  final String displayName = "End of Line @ End of File (EOL @ EOF)";
 
-    @Getter
-    final String description = "Ensure that the file ends with the newline character.\n\n" +
-        "*Note*: If this recipe modifies a file, it converts the file into plain text. " +
-        "As such, this recipe should be run after any recipe that modifies the language-specific LST.";
+  @Getter
+  final String description = "Ensure that the file ends with the newline character.\n\n" +
+    "*Note*: If this recipe modifies a file, it converts the file into plain text. " +
+    "As such, this recipe should be run after any recipe that modifies the language-specific LST.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                if (sourceFile instanceof Quark || sourceFile instanceof Remote || sourceFile instanceof Binary) {
-                    return sourceFile;
-                }
-                PlainText plainText = PlainTextParser.convert(sourceFile);
-                boolean whitespaceContainsCRLF = plainText.getText().contains("\r\n");
-                if (!plainText.getText().endsWith("\n")) {
-                    if (whitespaceContainsCRLF) {
-                        return plainText.withText(plainText.getText() + "\r\n");
-                    } else {
-                        return plainText.withText(plainText.getText() + '\n');
-                    }
-                }
-                return sourceFile;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        if (sourceFile instanceof Quark || sourceFile instanceof Remote || sourceFile instanceof Binary) {
+          return sourceFile;
+        }
+        PlainText plainText = PlainTextParser.convert(sourceFile);
+        boolean whitespaceContainsCRLF = plainText.getText().contains("\r\n");
+        if (!plainText.getText().endsWith("\n")) {
+          if (whitespaceContainsCRLF) {
+            return plainText.withText(plainText.getText() + "\r\n");
+          } else {
+            return plainText.withText(plainText.getText() + '\n');
+          }
+        }
+        return sourceFile;
+      }
+    };
+  }
 }

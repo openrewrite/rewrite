@@ -25,12 +25,12 @@ import org.openrewrite.kotlin.format.TrailingCommaVisitor;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RemoveTrailingComma extends Recipe {
-    String displayName = "Remove trailing comma in Kotlin";
+  String displayName = "Remove trailing comma in Kotlin";
 
-    String description = "Remove trailing commas in variable, parameter, and class property lists.";
+  String description = "Remove trailing commas in variable, parameter, and class property lists.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TrailingCommaVisitor<>(false);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TrailingCommaVisitor<>(false);
+  }
 }

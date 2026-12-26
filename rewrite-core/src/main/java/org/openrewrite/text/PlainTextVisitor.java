@@ -22,27 +22,27 @@ import org.openrewrite.internal.ListUtils;
 
 public class PlainTextVisitor<P> extends TreeVisitor<Tree, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof PlainText;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof PlainText;
+  }
 
-    @Override
-    public boolean isAdaptableTo(@SuppressWarnings("rawtypes") Class<? extends TreeVisitor> adaptTo) {
-        if (adaptTo.isAssignableFrom(getClass())) {
-            return true;
-        }
-        Class<? extends Tree> theirs = visitorTreeType(adaptTo);
-        return theirs.equals(PlainText.class) || theirs.equals(PlainText.Snippet.class);
+  @Override
+  public boolean isAdaptableTo(@SuppressWarnings("rawtypes") Class<? extends TreeVisitor> adaptTo) {
+    if (adaptTo.isAssignableFrom(getClass())) {
+      return true;
     }
+    Class<? extends Tree> theirs = visitorTreeType(adaptTo);
+    return theirs.equals(PlainText.class) || theirs.equals(PlainText.Snippet.class);
+  }
 
-    public PlainText visitText(PlainText text, P p) {
-        PlainText t = text;
-        t = t.withMarkers(visitMarkers(t.getMarkers(), p));
-        return t.withSnippets(ListUtils.map(t.getSnippets(), s -> visitAndCast(s, p)));
-    }
+  public PlainText visitText(PlainText text, P p) {
+    PlainText t = text;
+    t = t.withMarkers(visitMarkers(t.getMarkers(), p));
+    return t.withSnippets(ListUtils.map(t.getSnippets(), s -> visitAndCast(s, p)));
+  }
 
-    public PlainText.Snippet visitSnippet(PlainText.Snippet snippet, P p) {
-        return snippet.withMarkers(visitMarkers(snippet.getMarkers(), p));
-    }
+  public PlainText.Snippet visitSnippet(PlainText.Snippet snippet, P p) {
+    return snippet.withMarkers(visitMarkers(snippet.getMarkers(), p));
+  }
 }

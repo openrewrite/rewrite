@@ -21,34 +21,34 @@ import org.openrewrite.hcl.tree.Space;
 
 public class RemoveTrailingWhitespaceVisitor<P> extends HclIsoVisitor<P> {
 
-    @Override
-    public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile cf, P p) {
-        String eof = cf.getEof().getWhitespace();
-        eof = eof.chars().filter(c -> c == '\n' || c == '\r')
-                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
-                .toString();
+  @Override
+  public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile cf, P p) {
+    String eof = cf.getEof().getWhitespace();
+    eof = eof.chars().filter(c -> c == '\n' || c == '\r')
+      .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
+      .toString();
 
-        Hcl.ConfigFile c = super.visitConfigFile(cf, p);
-        return c.withEof(c.getEof().withWhitespace(eof));
-    }
+    Hcl.ConfigFile c = super.visitConfigFile(cf, p);
+    return c.withEof(c.getEof().withWhitespace(eof));
+  }
 
-    @Override
-    public Space visitSpace(Space space, Space.Location loc, P p) {
-        Space s = space;
-        int lastNewline = s.getWhitespace().lastIndexOf('\n');
-        if (lastNewline > 0) {
-            StringBuilder ws = new StringBuilder();
-            char[] charArray = s.getWhitespace().toCharArray();
-            for (int i = 0; i < charArray.length; i++) {
-                char c = charArray[i];
-                if (i >= lastNewline) {
-                    ws.append(c);
-                } else if (c == '\r' || c == '\n') {
-                    ws.append(c);
-                }
-            }
-            s = s.withWhitespace(ws.toString());
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, P p) {
+    Space s = space;
+    int lastNewline = s.getWhitespace().lastIndexOf('\n');
+    if (lastNewline > 0) {
+      StringBuilder ws = new StringBuilder();
+      char[] charArray = s.getWhitespace().toCharArray();
+      for (int i = 0; i < charArray.length; i++) {
+        char c = charArray[i];
+        if (i >= lastNewline) {
+          ws.append(c);
+        } else if (c == '\r' || c == '\n') {
+          ws.append(c);
         }
-        return s;
+      }
+      s = s.withWhitespace(ws.toString());
     }
+    return s;
+  }
 }

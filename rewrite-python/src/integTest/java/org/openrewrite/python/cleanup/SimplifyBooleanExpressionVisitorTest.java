@@ -33,126 +33,126 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @Timeout(60)
 class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
-                .log(tempDir.resolve("python-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
+      .log(tempDir.resolve("python-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        PythonRewriteRpc.shutdownCurrent();
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
-    }
+  @AfterEach
+  void after() {
+    PythonRewriteRpc.shutdownCurrent();
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(SimplifyBooleanExpressionVisitor::new))
-                .validateRecipeSerialization(false);
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(SimplifyBooleanExpressionVisitor::new))
+      .validateRecipeSerialization(false);
+  }
 
-    @Test
-    void doNotInvertChainedComparison() {
-        rewriteRun(
-                python(
-                        """
-                        def test(value):
-                            if not (0 <= value < 6):
-                                return value
-                        """
-                )
-        );
-    }
+  @Test
+  void doNotInvertChainedComparison() {
+    rewriteRun(
+      python(
+        """
+          def test(value):
+              if not (0 <= value < 6):
+                  return value
+          """
+      )
+    );
+  }
 
-    @Test
-    void invertSingleComparison() {
-        rewriteRun(
-                python(
-                        """
-                        def test(a, b):
-                            if not (a < b):
-                                return a
-                        """,
-                        """
-                        def test(a, b):
-                            if a >= b:
-                                return a
-                        """
-                )
-        );
-    }
+  @Test
+  void invertSingleComparison() {
+    rewriteRun(
+      python(
+        """
+          def test(a, b):
+              if not (a < b):
+                  return a
+          """,
+        """
+          def test(a, b):
+              if a >= b:
+                  return a
+          """
+      )
+    );
+  }
 
-    @Test
-    void negateMethodCallOnFieldAccess() {
-        rewriteRun(
-                python(
-                        """
-                        import os
-                        def test(p):
-                            assert False == os.path.islink(p)
-                        """,
-                        """
-                        import os
-                        def test(p):
-                            assert not os.path.islink(p)
-                        """
-                )
-        );
-    }
+  @Test
+  void negateMethodCallOnFieldAccess() {
+    rewriteRun(
+      python(
+        """
+          import os
+          def test(p):
+              assert False == os.path.islink(p)
+          """,
+        """
+          import os
+          def test(p):
+              assert not os.path.islink(p)
+          """
+      )
+    );
+  }
 
-    @Test
-    void negateIdentifier() {
-        rewriteRun(
-                python(
-                        """
-                        def test(x: bool):
-                            if x == False:
-                                return x
-                        """,
-                        """
-                        def test(x: bool):
-                            if not x:
-                                return x
-                        """
-                )
-        );
-    }
+  @Test
+  void negateIdentifier() {
+    rewriteRun(
+      python(
+        """
+          def test(x: bool):
+              if x == False:
+                  return x
+          """,
+        """
+          def test(x: bool):
+              if not x:
+                  return x
+          """
+      )
+    );
+  }
 
-    @Test
-    void negateFieldAccess() {
-        rewriteRun(
-                python(
-                        """
-                        class C:
-                            flag: bool = True
-                        def test(obj: C):
-                            if obj.flag != True:
-                                return obj
-                        """,
-                        """
-                        class C:
-                            flag: bool = True
-                        def test(obj: C):
-                            if not obj.flag:
-                                return obj
-                        """
-                )
-        );
-    }
+  @Test
+  void negateFieldAccess() {
+    rewriteRun(
+      python(
+        """
+          class C:
+              flag: bool = True
+          def test(obj: C):
+              if obj.flag != True:
+                  return obj
+          """,
+        """
+          class C:
+              flag: bool = True
+          def test(obj: C):
+              if not obj.flag:
+                  return obj
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepNotGluedToBracketedOperand() {
-        rewriteRun(
-                python(
-                        """
-                        def test(x):
-                            if not(x):
-                                return not[x]
-                        """
-                )
-        );
-    }
+  @Test
+  void keepNotGluedToBracketedOperand() {
+    rewriteRun(
+      python(
+        """
+          def test(x):
+              if not(x):
+                  return not[x]
+          """
+      )
+    );
+  }
 }

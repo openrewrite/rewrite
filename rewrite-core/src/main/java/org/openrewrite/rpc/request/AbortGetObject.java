@@ -25,5 +25,5 @@ import lombok.Value;
  */
 @Value
 public class AbortGetObject implements RpcRequest {
-    String id;
+  String id;
 }

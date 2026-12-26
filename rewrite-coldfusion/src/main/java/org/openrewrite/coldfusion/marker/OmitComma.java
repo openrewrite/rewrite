@@ -28,5 +28,5 @@ import java.util.UUID;
 @Value
 @With
 public class OmitComma implements Marker {
-    UUID id;
+  UUID id;
 }

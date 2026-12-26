@@ -24,26 +24,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ProcessWorkingDirectoryTest {
 
-    @Test
-    void csprojServerRunsFromItsProjectDirectory(@TempDir Path tempDir) {
-        Path csproj = tempDir.resolve("tool/OpenRewrite.Tool.csproj");
+  @Test
+  void csprojServerRunsFromItsProjectDirectory(@TempDir Path tempDir) {
+    Path csproj = tempDir.resolve("tool/OpenRewrite.Tool.csproj");
 
-        assertThat(CSharpRewriteRpc.Builder.processWorkingDirectory(csproj, tempDir.resolve("repo")))
-                .isEqualTo(tempDir.resolve("tool").toAbsolutePath().normalize());
-    }
+    assertThat(CSharpRewriteRpc.Builder.processWorkingDirectory(csproj, tempDir.resolve("repo")))
+      .isEqualTo(tempDir.resolve("tool").toAbsolutePath().normalize());
+  }
 
-    @Test
-    void assemblyServerRunsFromTheRequestedDirectory(@TempDir Path tempDir) {
-        Path repo = tempDir.resolve("repo");
+  @Test
+  void assemblyServerRunsFromTheRequestedDirectory(@TempDir Path tempDir) {
+    Path repo = tempDir.resolve("repo");
 
-        assertThat(CSharpRewriteRpc.Builder.processWorkingDirectory(tempDir.resolve("tool/OpenRewrite.Tool.dll"), repo))
-                .isEqualTo(repo);
-    }
+    assertThat(CSharpRewriteRpc.Builder.processWorkingDirectory(tempDir.resolve("tool/OpenRewrite.Tool.dll"), repo))
+      .isEqualTo(repo);
+  }
 
-    @Test
-    void installedToolRunsFromTheRequestedDirectory(@TempDir Path tempDir) {
-        Path repo = tempDir.resolve("repo");
+  @Test
+  void installedToolRunsFromTheRequestedDirectory(@TempDir Path tempDir) {
+    Path repo = tempDir.resolve("repo");
 
-        assertThat(CSharpRewriteRpc.Builder.processWorkingDirectory(null, repo)).isEqualTo(repo);
-    }
+    assertThat(CSharpRewriteRpc.Builder.processWorkingDirectory(null, repo)).isEqualTo(repo);
+  }
 }

@@ -63,155 +63,155 @@ import static org.openrewrite.rpc.RpcObjectData.State.ADD;
  */
 @Timeout(value = 10, unit = TimeUnit.MINUTES)
 class GoRpcTransferTest {
-    private static final String SOURCE = "package main\n\nvar a = 1\n\nfunc f(xs []string) int {\n\treturn len(xs) + a\n}\n";
-    private static final String SOURCE_FILE_TYPE = Go.CompilationUnit.class.getName();
+  private static final String SOURCE = "package main\n\nvar a = 1\n\nfunc f(xs []string) int {\n\treturn len(xs) + a\n}\n";
+  private static final String SOURCE_FILE_TYPE = Go.CompilationUnit.class.getName();
 
-    @BeforeAll
-    static void startEngine() throws Exception {
-        BundledEngine.use();
+  @BeforeAll
+  static void startEngine() throws Exception {
+    BundledEngine.use();
+  }
+
+  @AfterAll
+  static void stopEngine() {
+    GoRewriteRpc.shutdownCurrent();
+  }
+
+  @BeforeEach
+  void forgetEarlierTransfers() {
+    GoRewriteRpc.getOrStart().reset();
+  }
+
+  /**
+   * The engine has no tree for a ternary, and fails on one after Java has sent the whole file and
+   * counted the file, and every ref it sent with it, as received.
+   */
+  @Test
+  void receiveThatFailsInTheEngineIsRolledBackOnBothPeers() {
+    Go.CompilationUnit cu = parse(SOURCE);
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    Go.CompilationUnit undecodable = (Go.CompilationUnit) new GolangVisitor<Integer>() {
+      @Override
+      public J visitLiteral(J.Literal literal, Integer p) {
+        return new J.Ternary(randomId(), literal.getPrefix(), Markers.EMPTY, literal,
+          JLeftPadded.build(literal), JLeftPadded.build(literal), literal.getType());
+      }
+    }.visitNonNull(cu, 0);
+
+    assertThatThrownBy(() -> rpc.print(undecodable)).hasMessageContaining("J$Ternary");
+
+    // the parts of this file went out with the failed transfer, under refs the engine never took
+    assertThat(rpc.print(cu.withId(randomId()))).isEqualTo(SOURCE);
+    assertThat(rpc.print(cu)).isEqualTo(SOURCE);
+  }
+
+  /**
+   * Java fails to read a marker after the engine has handed over the whole file and counted it as received.
+   */
+  @Test
+  void receiveThatFailsInJavaIsRolledBackOnBothPeers() {
+    Go.CompilationUnit cu = parse(SOURCE);
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    FragileMarker marker = new FragileMarker(randomId(), "kept");
+    // printing it leaves the engine holding the marked file
+    assertThat(rpc.print(cu.withMarkers(cu.getMarkers().add(marker)))).isEqualTo(SOURCE);
+
+    String id = cu.getId().toString();
+    FragileMarker.unreadable = true;
+    try {
+      assertThatThrownBy(() -> rpc.getObject(id, SOURCE_FILE_TYPE)).hasStackTraceContaining("unreadable");
+    } finally {
+      FragileMarker.unreadable = false;
     }
 
-    @AfterAll
-    static void stopEngine() {
-        GoRewriteRpc.shutdownCurrent();
+    Go.CompilationUnit returned = rpc.getObject(id, SOURCE_FILE_TYPE);
+    assertThat(returned.getMarkers().findFirst(FragileMarker.class)).contains(marker);
+    assertThat(returned.printAll()).isEqualTo(SOURCE);
+  }
+
+  @Value
+  @With
+  static class FragileMarker implements Marker {
+    static volatile boolean unreadable;
+
+    UUID id;
+    String note;
+
+    @JsonCreator
+    FragileMarker(@JsonProperty("id") UUID id, @JsonProperty("note") String note) {
+      if (unreadable) {
+        throw new IllegalStateException("unreadable");
+      }
+      this.id = id;
+      this.note = note;
     }
+  }
 
-    @BeforeEach
-    void forgetEarlierTransfers() {
-        GoRewriteRpc.getOrStart().reset();
-    }
+  /**
+   * The engine has no type for a marker that Java has no codec for, and returns it as it arrived.
+   */
+  @Test
+  void markersWithoutACodecComeBackFromTheEngine() {
+    Go.CompilationUnit cu = parse(SOURCE);
+    GeneralFormatStyle shared = new GeneralFormatStyle(false);
+    NamedStyles first = new NamedStyles(randomId(), "first", "first", "first", emptySet(), singletonList(shared));
+    NamedStyles second = new NamedStyles(randomId(), "second", "second", "second", emptySet(), singletonList(shared));
+    BuildTool tool = new BuildTool(randomId(), BuildTool.Type.Gradle, "8.0");
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    rpc.print(cu.withMarkers(cu.getMarkers().add(first).add(second).add(tool)));
 
-    /**
-     * The engine has no tree for a ternary, and fails on one after Java has sent the whole file and
-     * counted the file, and every ref it sent with it, as received.
-     */
-    @Test
-    void receiveThatFailsInTheEngineIsRolledBackOnBothPeers() {
-        Go.CompilationUnit cu = parse(SOURCE);
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        Go.CompilationUnit undecodable = (Go.CompilationUnit) new GolangVisitor<Integer>() {
-            @Override
-            public J visitLiteral(J.Literal literal, Integer p) {
-                return new J.Ternary(randomId(), literal.getPrefix(), Markers.EMPTY, literal,
-                        JLeftPadded.build(literal), JLeftPadded.build(literal), literal.getType());
-            }
-        }.visitNonNull(cu, 0);
+    Go.CompilationUnit returned = rpc.getObject(cu.getId().toString(), SOURCE_FILE_TYPE);
 
-        assertThatThrownBy(() -> rpc.print(undecodable)).hasMessageContaining("J$Ternary");
+    assertThat(returned.getMarkers().findAll(NamedStyles.class))
+      .extracting(NamedStyles::getName, NamedStyles::getStyles)
+      .containsExactly(tuple("first", singletonList(shared)), tuple("second", singletonList(shared)));
+    assertThat(returned.getMarkers().findFirst(BuildTool.class)).get().usingRecursiveComparison().isEqualTo(tool);
+  }
 
-        // the parts of this file went out with the failed transfer, under refs the engine never took
-        assertThat(rpc.print(cu.withId(randomId()))).isEqualTo(SOURCE);
-        assertThat(rpc.print(cu)).isEqualTo(SOURCE);
-    }
+  /**
+   * A marker a recipe declares in the engine has no class in Java, which holds it as an
+   * {@code RpcMarker} and writes it as it arrived, its fields beside its id.
+   */
+  @Test
+  void markerWithoutAClassIsWrittenAsItArrived() {
+    Map<String, Object> fromTheEngine = new HashMap<>();
+    fromTheEngine.put("id", randomId().toString());
+    fromTheEngine.put("Note", "kept by the recipe");
 
-    /**
-     * Java fails to read a marker after the engine has handed over the whole file and counted it as received.
-     */
-    @Test
-    void receiveThatFailsInJavaIsRolledBackOnBothPeers() {
-        Go.CompilationUnit cu = parse(SOURCE);
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        FragileMarker marker = new FragileMarker(randomId(), "kept");
-        // printing it leaves the engine holding the marked file
-        assertThat(rpc.print(cu.withMarkers(cu.getMarkers().add(marker)))).isEqualTo(SOURCE);
+    RpcMarker held = new RpcObjectData(ADD, RpcMarker.class.getName(), new HashMap<>(fromTheEngine), null, false).getValue();
+    assertThat(held.getData()).containsOnlyKeys("Note");
 
-        String id = cu.getId().toString();
-        FragileMarker.unreadable = true;
-        try {
-            assertThatThrownBy(() -> rpc.getObject(id, SOURCE_FILE_TYPE)).hasStackTraceContaining("unreadable");
-        } finally {
-            FragileMarker.unreadable = false;
-        }
+    Map<String, Object> written = new ObjectMapper().convertValue(held, new TypeReference<Map<String, Object>>() {
+    });
+    assertThat(written).containsAllEntriesOf(fromTheEngine).doesNotContainKey("data");
+  }
 
-        Go.CompilationUnit returned = rpc.getObject(id, SOURCE_FILE_TYPE);
-        assertThat(returned.getMarkers().findFirst(FragileMarker.class)).contains(marker);
-        assertThat(returned.printAll()).isEqualTo(SOURCE);
-    }
+  @Test
+  void genericValueInstantiationTrailingComma() {
+    // given
+    String source = "package main\nfunc F[T any]() {}\nfunc G[T, U any]() {}\nvar f = F[int /* before */, /* after */]\nvar g = G[int, string,]\n";
 
-    @Value
-    @With
-    static class FragileMarker implements Marker {
-        static volatile boolean unreadable;
+    // when
+    Go.CompilationUnit cu = parse(source);
 
-        UUID id;
-        String note;
+    // then
+    int[] count = {0};
+    new GolangVisitor<Integer>() {
+      @Override
+      public J visitIndexList(Go.IndexList indexList, Integer p) {
+        count[0]++;
+        assertThat(indexList.getPadding().getIndices().getMarkers()
+          .findFirst(TrailingComma.class)).isPresent();
+        return super.visitIndexList(indexList, p);
+      }
+    }.visit(cu, 0);
+    assertThat(count[0]).isEqualTo(2);
+    assertThat(cu.printAll()).isEqualTo(source);
+  }
 
-        @JsonCreator
-        FragileMarker(@JsonProperty("id") UUID id, @JsonProperty("note") String note) {
-            if (unreadable) {
-                throw new IllegalStateException("unreadable");
-            }
-            this.id = id;
-            this.note = note;
-        }
-    }
-
-    /**
-     * The engine has no type for a marker that Java has no codec for, and returns it as it arrived.
-     */
-    @Test
-    void markersWithoutACodecComeBackFromTheEngine() {
-        Go.CompilationUnit cu = parse(SOURCE);
-        GeneralFormatStyle shared = new GeneralFormatStyle(false);
-        NamedStyles first = new NamedStyles(randomId(), "first", "first", "first", emptySet(), singletonList(shared));
-        NamedStyles second = new NamedStyles(randomId(), "second", "second", "second", emptySet(), singletonList(shared));
-        BuildTool tool = new BuildTool(randomId(), BuildTool.Type.Gradle, "8.0");
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        rpc.print(cu.withMarkers(cu.getMarkers().add(first).add(second).add(tool)));
-
-        Go.CompilationUnit returned = rpc.getObject(cu.getId().toString(), SOURCE_FILE_TYPE);
-
-        assertThat(returned.getMarkers().findAll(NamedStyles.class))
-                .extracting(NamedStyles::getName, NamedStyles::getStyles)
-                .containsExactly(tuple("first", singletonList(shared)), tuple("second", singletonList(shared)));
-        assertThat(returned.getMarkers().findFirst(BuildTool.class)).get().usingRecursiveComparison().isEqualTo(tool);
-    }
-
-    /**
-     * A marker a recipe declares in the engine has no class in Java, which holds it as an
-     * {@code RpcMarker} and writes it as it arrived, its fields beside its id.
-     */
-    @Test
-    void markerWithoutAClassIsWrittenAsItArrived() {
-        Map<String, Object> fromTheEngine = new HashMap<>();
-        fromTheEngine.put("id", randomId().toString());
-        fromTheEngine.put("Note", "kept by the recipe");
-
-        RpcMarker held = new RpcObjectData(ADD, RpcMarker.class.getName(), new HashMap<>(fromTheEngine), null, false).getValue();
-        assertThat(held.getData()).containsOnlyKeys("Note");
-
-        Map<String, Object> written = new ObjectMapper().convertValue(held, new TypeReference<Map<String, Object>>() {
-        });
-        assertThat(written).containsAllEntriesOf(fromTheEngine).doesNotContainKey("data");
-    }
-
-    @Test
-    void genericValueInstantiationTrailingComma() {
-        // given
-        String source = "package main\nfunc F[T any]() {}\nfunc G[T, U any]() {}\nvar f = F[int /* before */, /* after */]\nvar g = G[int, string,]\n";
-
-        // when
-        Go.CompilationUnit cu = parse(source);
-
-        // then
-        int[] count = {0};
-        new GolangVisitor<Integer>() {
-            @Override
-            public J visitIndexList(Go.IndexList indexList, Integer p) {
-                count[0]++;
-                assertThat(indexList.getPadding().getIndices().getMarkers()
-                  .findFirst(TrailingComma.class)).isPresent();
-                return super.visitIndexList(indexList, p);
-            }
-        }.visit(cu, 0);
-        assertThat(count[0]).isEqualTo(2);
-        assertThat(cu.printAll()).isEqualTo(source);
-    }
-
-    private static Go.CompilationUnit parse(String source) {
-        return (Go.CompilationUnit) GolangParser.builder().build()
-                .parseInputs(singletonList(Parser.Input.fromString(Paths.get("transfer.go"), source)), null,
-                        new InMemoryExecutionContext())
-                .findFirst().orElseThrow();
-    }
+  private static Go.CompilationUnit parse(String source) {
+    return (Go.CompilationUnit) GolangParser.builder().build()
+      .parseInputs(singletonList(Parser.Input.fromString(Paths.get("transfer.go"), source)), null,
+        new InMemoryExecutionContext())
+      .findFirst().orElseThrow();
+  }
 }

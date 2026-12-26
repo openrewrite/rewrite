@@ -28,43 +28,43 @@ import org.openrewrite.marker.SearchResult;
 @EqualsAndHashCode(callSuper = false)
 public class FindMethodDeclaration extends Recipe {
 
-    @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.util.List add(..)")
-    String methodPattern;
+  @Option(displayName = "Method pattern",
+    description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.util.List add(..)")
+  String methodPattern;
 
-    @Option(displayName = "Match on overrides",
-            description = "When enabled, find methods that are overrides of the method pattern.",
-            required = false)
-    @Nullable
-    Boolean matchOverrides;
+  @Option(displayName = "Match on overrides",
+    description = "When enabled, find methods that are overrides of the method pattern.",
+    required = false)
+  @Nullable
+  Boolean matchOverrides;
 
-    String displayName = "Find method declaration";
+  String displayName = "Find method declaration";
 
-    String description = "Locates the declaration of a method.";
+  String description = "Locates the declaration of a method.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(MethodMatcher.validate(methodPattern));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new DeclaresMethod<>(methodPattern, matchOverrides), new JavaIsoVisitor<ExecutionContext>() {
-            final MethodMatcher m = new MethodMatcher(methodPattern, matchOverrides);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new DeclaresMethod<>(methodPattern, matchOverrides), new JavaIsoVisitor<ExecutionContext>() {
+      final MethodMatcher m = new MethodMatcher(methodPattern, matchOverrides);
 
-            @Override
-            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                J.MethodDeclaration md = super.visitMethodDeclaration(method, ctx);
-                J.ClassDeclaration cd = getCursor().firstEnclosing(J.ClassDeclaration.class);
-                if (cd == null) {
-                    return md;
-                }
-                if (m.matches(md, cd)) {
-                    md = SearchResult.found(md);
-                }
-                return md;
-            }
-        });
-    }
+      @Override
+      public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+        J.MethodDeclaration md = super.visitMethodDeclaration(method, ctx);
+        J.ClassDeclaration cd = getCursor().firstEnclosing(J.ClassDeclaration.class);
+        if (cd == null) {
+          return md;
+        }
+        if (m.matches(md, cd)) {
+          md = SearchResult.found(md);
+        }
+        return md;
+      }
+    });
+  }
 }

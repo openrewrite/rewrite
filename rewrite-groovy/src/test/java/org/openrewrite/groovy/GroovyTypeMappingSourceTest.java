@@ -42,39 +42,39 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class GroovyTypeMappingSourceTest {
 
-    @Test
-    void eachClassFromSourceCarriesThePathOfItsInput() {
-        Map<String, Optional<Path>> sources = new HashMap<>();
-        DefaultJavaTypeFactory factory = new DefaultJavaTypeFactory(new JavaTypeCache()) {
-            @Override
-            public JavaType.Class computeClass(String fqn, long flags, JavaType.FullyQualified.Kind kind,
-                                               @Nullable Path source, Consumer<JavaType.Class> initializer) {
-                sources.putIfAbsent(fqn, Optional.ofNullable(source));
-                return super.computeClass(fqn, flags, kind, source, initializer);
-            }
-        };
-        Path a = Paths.get("src/main/groovy/example/A.groovy");
+  @Test
+  void eachClassFromSourceCarriesThePathOfItsInput() {
+    Map<String, Optional<Path>> sources = new HashMap<>();
+    DefaultJavaTypeFactory factory = new DefaultJavaTypeFactory(new JavaTypeCache()) {
+      @Override
+      public JavaType.Class computeClass(String fqn, long flags, JavaType.FullyQualified.Kind kind,
+        @Nullable Path source, Consumer<JavaType.Class> initializer) {
+        sources.putIfAbsent(fqn, Optional.ofNullable(source));
+        return super.computeClass(fqn, flags, kind, source, initializer);
+      }
+    };
+    Path a = Paths.get("src/main/groovy/example/A.groovy");
 
-        List<SourceFile> parsed = GroovyParser.builder().typeFactory(factory).build()
-          .parseInputs(List.of(Parser.Input.fromString(a, """
-            package example
-            class A {
-                B b
-                missing.Thing thing
-                static class Inner {
-                }
+    List<SourceFile> parsed = GroovyParser.builder().typeFactory(factory).build()
+      .parseInputs(List.of(Parser.Input.fromString(a, """
+        package example
+        class A {
+            B b
+            missing.Thing thing
+            static class Inner {
             }
-            class B {
-            }
-            """)), null, new InMemoryExecutionContext(Throwable::printStackTrace))
-          .collect(toList());
+        }
+        class B {
+        }
+        """)), null, new InMemoryExecutionContext(Throwable::printStackTrace))
+      .collect(toList());
 
-        assertThat(parsed).noneMatch(ParseError.class::isInstance);
-        assertThat(sources)
-          .containsEntry("example.A", Optional.of(a))
-          .containsEntry("example.A$Inner", Optional.of(a))
-          .containsEntry("example.B", Optional.of(a))
-          // A class the compiler could not resolve is no class of the input
-          .containsEntry("missing.Thing", Optional.empty());
-    }
+    assertThat(parsed).noneMatch(ParseError.class::isInstance);
+    assertThat(sources)
+      .containsEntry("example.A", Optional.of(a))
+      .containsEntry("example.A$Inner", Optional.of(a))
+      .containsEntry("example.B", Optional.of(a))
+      // A class the compiler could not resolve is no class of the input
+      .containsEntry("missing.Thing", Optional.empty());
+  }
 }

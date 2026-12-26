@@ -24,182 +24,182 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class ModuleContainsFileTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void marksFilesInModulesContainingMatchingFile() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleContainsFile("**/application.properties")),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  class A {}
-                  """,
-                """
-                  /*~~(Module contains file matching pattern: **/application.properties)~~>*/class A {}
-                  """
-              )
-            ),
-            srcMainResources(
-              text(
-                "app.name=test",
-                "~~(Module contains file matching pattern: **/application.properties)~~>app.name=test",
-                spec -> spec.path("application.properties")
-              )
-            )
-          ),
-          mavenProject("module-b",
-            srcMainJava(
-              java(
-                """
-                  class B {}
-                  """
-              )
-            )
+  @DocumentExample
+  @Test
+  void marksFilesInModulesContainingMatchingFile() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleContainsFile("**/application.properties")),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              class A {}
+              """,
+            """
+              /*~~(Module contains file matching pattern: **/application.properties)~~>*/class A {}
+              """
           )
-        );
-    }
+        ),
+        srcMainResources(
+          text(
+            "app.name=test",
+            "~~(Module contains file matching pattern: **/application.properties)~~>app.name=test",
+            spec -> spec.path("application.properties")
+          )
+        )
+      ),
+      mavenProject("module-b",
+        srcMainJava(
+          java(
+            """
+              class B {}
+              """
+          )
+        )
+      )
+    );
+  }
 
-    @Test
-    void noMatchingFile() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleContainsFile("**/nonexistent.txt")),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  class A {}
-                  """
-              )
-            )
+  @Test
+  void noMatchingFile() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleContainsFile("**/nonexistent.txt")),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              class A {}
+              """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void multipleModulesWithMatchingFile() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleContainsFile("**/config.yml")),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  class A {}
-                  """,
-                """
-                  /*~~(Module contains file matching pattern: **/config.yml)~~>*/class A {}
-                  """
-              )
-            ),
-            srcMainResources(
-              text(
-                "key: value",
-                "~~(Module contains file matching pattern: **/config.yml)~~>key: value",
-                spec -> spec.path("config.yml")
-              )
-            )
-          ),
-          mavenProject("module-b",
-            srcMainJava(
-              java(
-                """
-                  class B {}
-                  """,
-                """
-                  /*~~(Module contains file matching pattern: **/config.yml)~~>*/class B {}
-                  """
-              )
-            ),
-            srcMainResources(
-              text(
-                "other: value",
-                "~~(Module contains file matching pattern: **/config.yml)~~>other: value",
-                spec -> spec.path("config.yml")
-              )
-            )
-          ),
-          mavenProject("module-c",
-            srcMainJava(
-              java(
-                """
-                  class C {}
-                  """
-              )
-            )
+  @Test
+  void multipleModulesWithMatchingFile() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleContainsFile("**/config.yml")),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              class A {}
+              """,
+            """
+              /*~~(Module contains file matching pattern: **/config.yml)~~>*/class A {}
+              """
           )
-        );
-    }
+        ),
+        srcMainResources(
+          text(
+            "key: value",
+            "~~(Module contains file matching pattern: **/config.yml)~~>key: value",
+            spec -> spec.path("config.yml")
+          )
+        )
+      ),
+      mavenProject("module-b",
+        srcMainJava(
+          java(
+            """
+              class B {}
+              """,
+            """
+              /*~~(Module contains file matching pattern: **/config.yml)~~>*/class B {}
+              """
+          )
+        ),
+        srcMainResources(
+          text(
+            "other: value",
+            "~~(Module contains file matching pattern: **/config.yml)~~>other: value",
+            spec -> spec.path("config.yml")
+          )
+        )
+      ),
+      mavenProject("module-c",
+        srcMainJava(
+          java(
+            """
+              class C {}
+              """
+          )
+        )
+      )
+    );
+  }
 
-    @Test
-    void multipleFilePatterns() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleContainsFile("**/application.properties;**/application.yml")),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  class A {}
-                  """,
-                """
-                  /*~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>*/class A {}
-                  """
-              )
-            ),
-            srcMainResources(
-              text(
-                "app.name=test",
-                "~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>app.name=test",
-                spec -> spec.path("application.properties")
-              )
-            )
-          ),
-          mavenProject("module-b",
-            srcMainJava(
-              java(
-                """
-                  class B {}
-                  """,
-                """
-                  /*~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>*/class B {}
-                  """
-              )
-            ),
-            srcMainResources(
-              text(
-                "app:\n  name: test",
-                "~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>app:\n  name: test",
-                spec -> spec.path("application.yml")
-              )
-            )
-          ),
-          mavenProject("module-c",
-            srcMainJava(
-              java(
-                """
-                  class C {}
-                  """
-              )
-            )
+  @Test
+  void multipleFilePatterns() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleContainsFile("**/application.properties;**/application.yml")),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              class A {}
+              """,
+            """
+              /*~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>*/class A {}
+              """
           )
-        );
-    }
+        ),
+        srcMainResources(
+          text(
+            "app.name=test",
+            "~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>app.name=test",
+            spec -> spec.path("application.properties")
+          )
+        )
+      ),
+      mavenProject("module-b",
+        srcMainJava(
+          java(
+            """
+              class B {}
+              """,
+            """
+              /*~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>*/class B {}
+              """
+          )
+        ),
+        srcMainResources(
+          text(
+            "app:\n  name: test",
+            "~~(Module contains file matching pattern: **/application.properties;**/application.yml)~~>app:\n  name: test",
+            spec -> spec.path("application.yml")
+          )
+        )
+      ),
+      mavenProject("module-c",
+        srcMainJava(
+          java(
+            """
+              class C {}
+              """
+          )
+        )
+      )
+    );
+  }
 
-    @Test
-    void nullPatternMatchesAll() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleContainsFile(null)),
-          mavenProject("module-a",
-            srcMainJava(
-              java(
-                """
-                  class A {}
-                  """,
-                """
-                  /*~~(Module contains file matching pattern: null)~~>*/class A {}
-                  """
-              )
-            )
+  @Test
+  void nullPatternMatchesAll() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleContainsFile(null)),
+      mavenProject("module-a",
+        srcMainJava(
+          java(
+            """
+              class A {}
+              """,
+            """
+              /*~~(Module contains file matching pattern: null)~~>*/class A {}
+              """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 }

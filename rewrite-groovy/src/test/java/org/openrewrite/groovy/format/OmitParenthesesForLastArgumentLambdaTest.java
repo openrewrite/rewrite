@@ -23,28 +23,28 @@ import org.openrewrite.test.SourceSpecs;
 import static org.openrewrite.groovy.Assertions.groovy;
 
 class OmitParenthesesForLastArgumentLambdaTest implements RewriteTest {
-    final SourceSpecs closureApi = groovy(
-      """
-        class Test {
-          static void test(Closure closure) {
-          }
+  final SourceSpecs closureApi = groovy(
+    """
+      class Test {
+        static void test(Closure closure) {
         }
-        """
+      }
+      """
+  );
+
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new OmitParenthesesForLastArgumentLambda());
+  }
+
+  @Test
+  void lastClosureArgument() {
+    rewriteRun(
+      closureApi,
+      groovy(
+        "Test.test({ it })",
+        "Test.test { it }"
+      )
     );
-
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new OmitParenthesesForLastArgumentLambda());
-    }
-
-    @Test
-    void lastClosureArgument() {
-        rewriteRun(
-          closureApi,
-          groovy(
-            "Test.test({ it })",
-            "Test.test { it }"
-          )
-        );
-    }
+  }
 }

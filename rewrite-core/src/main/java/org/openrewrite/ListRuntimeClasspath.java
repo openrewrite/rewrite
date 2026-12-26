@@ -30,48 +30,48 @@ import java.util.jar.JarFile;
 import static java.util.Collections.emptyList;
 
 public class ListRuntimeClasspath extends ScanningRecipe<Integer> {
-    transient ClasspathReport report = new ClasspathReport(this);
+  transient ClasspathReport report = new ClasspathReport(this);
 
-    @Getter
-    final String displayName = "List runtime classpath";
+  @Getter
+  final String displayName = "List runtime classpath";
 
-    @Getter
-    final String description = "A diagnostic utility which emits the runtime classpath to a data table.";
+  @Getter
+  final String description = "A diagnostic utility which emits the runtime classpath to a data table.";
 
-    @Override
-    public Integer getInitialValue(ExecutionContext ctx) {
-        return 0;
-    }
+  @Override
+  public Integer getInitialValue(ExecutionContext ctx) {
+    return 0;
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Integer acc) {
-        return TreeVisitor.noop();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Integer acc) {
+    return TreeVisitor.noop();
+  }
 
-    @Override
-    public Collection<? extends SourceFile> generate(Integer acc, ExecutionContext ctx) {
-        String classpath = System.getProperty("java.class.path");
-        if (classpath != null) {
-            for (String entry : classpath.split(System.getProperty("path.separator"))) {
-                Path path = Paths.get(entry);
-                if (Files.isRegularFile(path) && entry.endsWith(".jar")) {
-                    try (JarFile jarFile = new JarFile(path.toFile())) {
-                        Enumeration<JarEntry> entries = jarFile.entries();
-                        while (entries.hasMoreElements()) {
-                            JarEntry jarEntry = entries.nextElement();
-                            if (!jarEntry.isDirectory() && jarEntry.getName().endsWith(".jar")) {
-                                report.insertRow(ctx, new ClasspathReport.Row(
-                                        path.toUri().toString(), jarEntry.getName()));
-                            }
-                        }
-                    } catch (IOException ignored) {
-                        report.insertRow(ctx, new ClasspathReport.Row(path.toUri().toString(), ""));
-                    }
-                } else {
-                    report.insertRow(ctx, new ClasspathReport.Row(path.toUri().toString(), ""));
-                }
+  @Override
+  public Collection<? extends SourceFile> generate(Integer acc, ExecutionContext ctx) {
+    String classpath = System.getProperty("java.class.path");
+    if (classpath != null) {
+      for (String entry : classpath.split(System.getProperty("path.separator"))) {
+        Path path = Paths.get(entry);
+        if (Files.isRegularFile(path) && entry.endsWith(".jar")) {
+          try (JarFile jarFile = new JarFile(path.toFile())) {
+            Enumeration<JarEntry> entries = jarFile.entries();
+            while (entries.hasMoreElements()) {
+              JarEntry jarEntry = entries.nextElement();
+              if (!jarEntry.isDirectory() && jarEntry.getName().endsWith(".jar")) {
+                report.insertRow(ctx, new ClasspathReport.Row(
+                  path.toUri().toString(), jarEntry.getName()));
+              }
             }
+          } catch (IOException ignored) {
+            report.insertRow(ctx, new ClasspathReport.Row(path.toUri().toString(), ""));
+          }
+        } else {
+          report.insertRow(ctx, new ClasspathReport.Row(path.toUri().toString(), ""));
         }
-        return emptyList();
+      }
     }
+    return emptyList();
+  }
 }

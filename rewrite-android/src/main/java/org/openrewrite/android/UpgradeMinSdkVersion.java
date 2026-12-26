@@ -34,36 +34,36 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class UpgradeMinSdkVersion extends AbstractUpgradeSdkVersion {
 
-    @Option(displayName = "To",
-            description = "The new `minSdk` value to set.",
-            example = "24")
-    Integer to;
+  @Option(displayName = "To",
+    description = "The new `minSdk` value to set.",
+    example = "24")
+  Integer to;
 
-    @Override
-    public String getDisplayName() {
-        return "Upgrade Android `minSdk` version";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Upgrade Android `minSdk` version";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Sets the `minSdk` (or legacy `minSdkVersion`) value in an Android module's " +
-                "`android { defaultConfig { } }` block. Handles literal int, string form (`'android-N'`), " +
-                "extra-property reference, version-catalog reference (`libs.versions.*.toml`), and " +
-                "`gradle.properties` reference. Will not downgrade an already-newer value.";
-    }
+  @Override
+  public String getDescription() {
+    return "Sets the `minSdk` (or legacy `minSdkVersion`) value in an Android module's " +
+      "`android { defaultConfig { } }` block. Handles literal int, string form (`'android-N'`), " +
+      "extra-property reference, version-catalog reference (`libs.versions.*.toml`), and " +
+      "`gradle.properties` reference. Will not downgrade an already-newer value.";
+  }
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.valueOf(to);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.valueOf(to);
+  }
 
-    @Override
-    protected Set<String> sdkAssignmentNames() {
-        return SdkVersionValueSourceResolver.MIN_SDK_NAMES;
-    }
+  @Override
+  protected Set<String> sdkAssignmentNames() {
+    return SdkVersionValueSourceResolver.MIN_SDK_NAMES;
+  }
 
-    @Override
-    protected int newValue() {
-        return to;
-    }
+  @Override
+  protected int newValue() {
+    return to;
+  }
 }

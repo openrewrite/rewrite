@@ -24,50 +24,50 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class SpacesStyle implements KotlinStyle {
-    BeforeParentheses beforeParentheses;
-    AroundOperators aroundOperators;
-    Other other;
+  BeforeParentheses beforeParentheses;
+  AroundOperators aroundOperators;
+  Other other;
 
-    @Value
-    @With
-    public static class BeforeParentheses {
-        Boolean ifParentheses;
-        Boolean forParentheses;
-        Boolean whileParentheses;
-        Boolean catchParentheses;
-        Boolean whenParentheses;
-    }
+  @Value
+  @With
+  public static class BeforeParentheses {
+    Boolean ifParentheses;
+    Boolean forParentheses;
+    Boolean whileParentheses;
+    Boolean catchParentheses;
+    Boolean whenParentheses;
+  }
 
-    @Value
-    @With
-    public static class AroundOperators {
-        Boolean assignment;
-        Boolean logical;
-        Boolean equality;
-        Boolean relational;
-        Boolean additive;
-        Boolean multiplicative;
-        Boolean unary;
-        Boolean range;
-    }
+  @Value
+  @With
+  public static class AroundOperators {
+    Boolean assignment;
+    Boolean logical;
+    Boolean equality;
+    Boolean relational;
+    Boolean additive;
+    Boolean multiplicative;
+    Boolean unary;
+    Boolean range;
+  }
 
-    @Value
-    @With
-    public static class Other {
-        Boolean beforeComma;
-        Boolean afterComma;
-        Boolean beforeColonAfterDeclarationName;
-        Boolean afterColonBeforeDeclarationType;
-        Boolean beforeColonInNewTypeDefinition;
-        Boolean afterColonInNewTypeDefinition;
-        Boolean inSimpleOneLineMethods;
-        Boolean aroundArrowInFunctionTypes;
-        Boolean aroundArrowInWhenClause;
-        Boolean beforeLambdaArrow;
-    }
+  @Value
+  @With
+  public static class Other {
+    Boolean beforeComma;
+    Boolean afterComma;
+    Boolean beforeColonAfterDeclarationName;
+    Boolean afterColonBeforeDeclarationType;
+    Boolean beforeColonInNewTypeDefinition;
+    Boolean afterColonInNewTypeDefinition;
+    Boolean inSimpleOneLineMethods;
+    Boolean aroundArrowInFunctionTypes;
+    Boolean aroundArrowInWhenClause;
+    Boolean beforeLambdaArrow;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.spaces(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.spaces(), this);
+  }
 }

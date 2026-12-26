@@ -28,83 +28,83 @@ import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class MavenParentTest implements RewriteTest {
-    private static final String POM = """
-      <project>
-        %s<parent>
-          <groupId>org.springframework.boot</groupId>
-          <artifactId>spring-boot-starter-parent</artifactId>
-          <version>%s</version>%s
-        </parent>
-        <artifactId>my-app</artifactId>
-      </project>
-      """;
+  private static final String POM = """
+    <project>
+      %s<parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>%s</version>%s
+      </parent>
+      <artifactId>my-app</artifactId>
+    </project>
+    """;
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new MavenParent.Matcher().asVisitor(parent -> SearchResult.found(parent.getTree(),
-          parent.getGroupId() + ":" + parent.getArtifactId() + ":" + parent.getVersion() +
-          " at '" + parent.getRelativePath() + "'"))));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new MavenParent.Matcher().asVisitor(parent -> SearchResult.found(parent.getTree(),
+      parent.getGroupId() + ":" + parent.getArtifactId() + ":" + parent.getVersion() +
+        " at '" + parent.getRelativePath() + "'"))));
+  }
 
-    @DocumentExample
-    @Test
-    void parentFromARepository() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>2.5.0</version>
-                  <relativePath/>
-                </parent>
-                <artifactId>my-app</artifactId>
-              </project>
-              """,
-            """
-              <project>
-                <!--~~(org.springframework.boot:spring-boot-starter-parent:2.5.0 at '')~~>--><parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>2.5.0</version>
-                  <relativePath/>
-                </parent>
-                <artifactId>my-app</artifactId>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void parentFromARepository() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>2.5.0</version>
+              <relativePath/>
+            </parent>
+            <artifactId>my-app</artifactId>
+          </project>
+          """,
+        """
+          <project>
+            <!--~~(org.springframework.boot:spring-boot-starter-parent:2.5.0 at '')~~>--><parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>2.5.0</version>
+              <relativePath/>
+            </parent>
+            <artifactId>my-app</artifactId>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void missingRelativePathIsMavensDefault() {
-        rewriteRun(
-          pomXml(
-            POM.formatted("", "2.5.0", ""),
-            POM.formatted("<!--~~(org.springframework.boot:spring-boot-starter-parent:2.5.0 at '../pom.xml')~~>-->", "2.5.0", "")
-          )
-        );
-    }
+  @Test
+  void missingRelativePathIsMavensDefault() {
+    rewriteRun(
+      pomXml(
+        POM.formatted("", "2.5.0", ""),
+        POM.formatted("<!--~~(org.springframework.boot:spring-boot-starter-parent:2.5.0 at '../pom.xml')~~>-->", "2.5.0", "")
+      )
+    );
+  }
 
-    @CsvSource({
-      ",'',<relativePath />",
-      ",../a/pom.xml,<relativePath>../a/pom.xml</relativePath>",
-      "<relativePath/>,../a/pom.xml,<relativePath>../a/pom.xml</relativePath>",
-      "<relativePath>../b/pom.xml</relativePath>,'',<relativePath />",
-      "<relativePath>../b/pom.xml</relativePath>,,",
-      "<relativePath/>,'',<relativePath/>"
-    })
-    @ParameterizedTest
-    void changeVersionAndRelativePath(String before, String relativePath, String after) {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new MavenParent.Matcher().groupId("org.springframework.*")
-            .<ExecutionContext>asVisitor((parent, ctx) -> parent.withDeclaredVersion("2.5.1")
-              .withDeclaredRelativePath(relativePath).getTree()))),
-          pomXml(
-            POM.formatted("", "2.5.0", before == null ? "" : "\n    " + before),
-            POM.formatted("", "2.5.1", after == null ? "" : "\n    " + after)
-          )
-        );
-    }
+  @CsvSource({
+    ",'',<relativePath />",
+    ",../a/pom.xml,<relativePath>../a/pom.xml</relativePath>",
+    "<relativePath/>,../a/pom.xml,<relativePath>../a/pom.xml</relativePath>",
+    "<relativePath>../b/pom.xml</relativePath>,'',<relativePath />",
+    "<relativePath>../b/pom.xml</relativePath>,,",
+    "<relativePath/>,'',<relativePath/>"
+  })
+  @ParameterizedTest
+  void changeVersionAndRelativePath(String before, String relativePath, String after) {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new MavenParent.Matcher().groupId("org.springframework.*")
+        .<ExecutionContext>asVisitor((parent, ctx) -> parent.withDeclaredVersion("2.5.1")
+          .withDeclaredRelativePath(relativePath).getTree()))),
+      pomXml(
+        POM.formatted("", "2.5.0", before == null ? "" : "\n    " + before),
+        POM.formatted("", "2.5.1", after == null ? "" : "\n    " + after)
+      )
+    );
+  }
 }

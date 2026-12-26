@@ -24,21 +24,21 @@ import java.util.Map;
 
 @RequiredArgsConstructor
 public class ThrowingRecipeBundleReader implements RecipeBundleReader {
-    private final @Getter RecipeBundle bundle;
-    private final RuntimeException t;
+  private final @Getter RecipeBundle bundle;
+  private final RuntimeException t;
 
-    @Override
-    public RecipeMarketplace read() {
-        throw t;
-    }
+  @Override
+  public RecipeMarketplace read() {
+    throw t;
+  }
 
-    @Override
-    public RecipeDescriptor describe(RecipeListing listing) {
-        throw t;
-    }
+  @Override
+  public RecipeDescriptor describe(RecipeListing listing) {
+    throw t;
+  }
 
-    @Override
-    public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
-        throw t;
-    }
+  @Override
+  public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
+    throw t;
+  }
 }

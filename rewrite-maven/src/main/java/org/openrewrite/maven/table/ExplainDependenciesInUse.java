@@ -26,55 +26,55 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class ExplainDependenciesInUse extends DataTable<ExplainDependenciesInUse.@NonNull Row> {
 
-    public ExplainDependenciesInUse(Recipe recipe) {
-        super(
-                recipe,
-                "Explain dependencies in use",
-                "A dependency graph explainer similar to that shown by " +
-                "`gradle dependencyInsight` for each matching dependency. " +
-                "This table will contain a row per matching dependency per configuration " +
-                "per (sub)project."
-        );
-    }
+  public ExplainDependenciesInUse(Recipe recipe) {
+    super(
+      recipe,
+      "Explain dependencies in use",
+      "A dependency graph explainer similar to that shown by " +
+        "`gradle dependencyInsight` for each matching dependency. " +
+        "This table will contain a row per matching dependency per configuration " +
+        "per (sub)project."
+    );
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Project name",
-                description = "The name of the project that contains the dependency.")
-        String projectName;
+  @Value
+  public static class Row {
+    @Column(displayName = "Project name",
+      description = "The name of the project that contains the dependency.")
+    String projectName;
 
-        @Column(displayName = "Source set",
-                description = "The source set that contains the dependency.")
-        String sourceSet;
+    @Column(displayName = "Source set",
+      description = "The source set that contains the dependency.")
+    String sourceSet;
 
-        @Column(displayName = "Group",
-                description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.")
-        String groupId;
+    @Column(displayName = "Group",
+      description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.")
+    String groupId;
 
-        @Column(displayName = "Artifact",
-                description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.")
-        String artifactId;
+    @Column(displayName = "Artifact",
+      description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.")
+    String artifactId;
 
-        @Column(displayName = "Version",
-                description = "The resolved version.")
-        String version;
+    @Column(displayName = "Version",
+      description = "The resolved version.")
+    String version;
 
-        @Column(displayName = "Dated snapshot version",
-                description = "The resolved dated snapshot version or `null` if this dependency is not a snapshot.")
-        @Nullable
-        String datedSnapshotVersion;
+    @Column(displayName = "Dated snapshot version",
+      description = "The resolved dated snapshot version or `null` if this dependency is not a snapshot.")
+    @Nullable
+    String datedSnapshotVersion;
 
-        @Column(displayName = "Scope",
-                description = "Dependency scope. This will be `compile` if the dependency is direct and a scope is not explicitly " +
-                              "specified in the POM.")
-        String scope;
+    @Column(displayName = "Scope",
+      description = "Dependency scope. This will be `compile` if the dependency is direct and a scope is not explicitly " +
+        "specified in the POM.")
+    String scope;
 
-        @Column(displayName = "Count",
-                description = "How many times does this dependency appear.")
-        Integer count;
+    @Column(displayName = "Count",
+      description = "How many times does this dependency appear.")
+    Integer count;
 
-        @Column(displayName = "Dependency graph",
-                description = "The dependency paths that requested the dependency.")
-        String dependencyGraph;
-    }
+    @Column(displayName = "Dependency graph",
+      description = "The dependency paths that requested the dependency.")
+    String dependencyGraph;
+  }
 }

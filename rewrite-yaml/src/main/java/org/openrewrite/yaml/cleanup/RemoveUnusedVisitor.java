@@ -23,54 +23,54 @@ import org.openrewrite.yaml.tree.Yaml;
 
 public class RemoveUnusedVisitor<P> extends YamlIsoVisitor<P> {
 
-    @Nullable
-    private final Cursor cursor;
+  @Nullable
+  private final Cursor cursor;
 
-    public RemoveUnusedVisitor(@Nullable Cursor cursor) {
-        this.cursor = cursor;
+  public RemoveUnusedVisitor(@Nullable Cursor cursor) {
+    this.cursor = cursor;
+  }
+
+  @Override
+  public Yaml.@Nullable Sequence visitSequence(Yaml.Sequence sequence, P p) {
+    Yaml.Sequence s = super.visitSequence(sequence, p);
+    if (cursor == null || cursor.isScopeInPath(s)) {
+      s = s.withEntries(ListUtils.filter(s.getEntries(), e ->
+        !(e.getBlock() == null || isEmptyScalar(e.getBlock()))));
+      if (s.getEntries().isEmpty()) {
+        //noinspection ConstantConditions
+        return null;
+      }
     }
+    return s;
+  }
 
-    @Override
-    public  Yaml.@Nullable Sequence visitSequence(Yaml.Sequence sequence, P p) {
-        Yaml.Sequence s = super.visitSequence(sequence, p);
-        if (cursor == null || cursor.isScopeInPath(s)) {
-            s = s.withEntries(ListUtils.filter(s.getEntries(), e ->
-              !(e.getBlock() == null || isEmptyScalar(e.getBlock()))));
-            if (s.getEntries().isEmpty()) {
-                //noinspection ConstantConditions
-                return null;
-            }
+  @Override
+  public Yaml.@Nullable Mapping visitMapping(Yaml.Mapping mapping, P p) {
+    Yaml.Mapping m = super.visitMapping(mapping, p);
+    if (cursor == null || cursor.isScopeInPath(m)) {
+      m = m.withEntries(ListUtils.map(m.getEntries(), e -> {
+        if (e.getValue() == null || isEmptyScalar(e.getValue())) {
+          return null;
         }
-        return s;
-    }
-
-    @Override
-    public  Yaml.@Nullable Mapping visitMapping(Yaml.Mapping mapping, P p) {
-        Yaml.Mapping m = super.visitMapping(mapping, p);
-        if (cursor == null || cursor.isScopeInPath(m)) {
-            m = m.withEntries(ListUtils.map(m.getEntries(), e -> {
-                if (e.getValue() == null || isEmptyScalar(e.getValue())) {
-                    return null;
-                }
-                if (e.getValue() instanceof Yaml.Mapping &&
-                        ((Yaml.Mapping) e.getValue()).getEntries().isEmpty()) {
-                    return null;
-                }
-                return e;
-            }));
-            if (m.getEntries().isEmpty()) {
-                //noinspection ConstantConditions
-                return null;
-            }
+        if (e.getValue() instanceof Yaml.Mapping &&
+          ((Yaml.Mapping) e.getValue()).getEntries().isEmpty()) {
+          return null;
         }
-        return m;
+        return e;
+      }));
+      if (m.getEntries().isEmpty()) {
+        //noinspection ConstantConditions
+        return null;
+      }
     }
+    return m;
+  }
 
-    private boolean isEmptyScalar(Yaml.Block y) {
-        if (y instanceof Yaml.Scalar) {
-            Yaml.Scalar scalar = (Yaml.Scalar) y;
-            return scalar.getValue().isEmpty() && Yaml.Scalar.Style.PLAIN == scalar.getStyle();
-        }
-        return false;
+  private boolean isEmptyScalar(Yaml.Block y) {
+    if (y instanceof Yaml.Scalar) {
+      Yaml.Scalar scalar = (Yaml.Scalar) y;
+      return scalar.getValue().isEmpty() && Yaml.Scalar.Style.PLAIN == scalar.getStyle();
     }
+    return false;
+  }
 }

@@ -28,65 +28,65 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class DependencyTreeWalkerTest {
 
-    private static ResolvedDependency dep(String artifactId, ResolvedDependency... children) {
-        return ResolvedDependency.builder()
-          .gav(new ResolvedGroupArtifactVersion(null, "org.example", artifactId, "1.0", null))
-          .dependencies(asList(children))
-          .build();
+  private static ResolvedDependency dep(String artifactId, ResolvedDependency... children) {
+    return ResolvedDependency.builder()
+      .gav(new ResolvedGroupArtifactVersion(null, "org.example", artifactId, "1.0", null))
+      .dependencies(asList(children))
+      .build();
+  }
+
+  /**
+   * A chain of {@code depth} diamonds: reaching the deepest node takes {@code 2^depth} distinct
+   * paths, but there are only {@code 3 * depth + 1} distinct nodes. Enumerating every path is what
+   * OOMs {@code DependencyInsight} on ubiquitous transitive dependencies like jackson.
+   */
+  @Test
+  void dedupsSharedSubtreesInsteadOfEnumeratingEveryPath() {
+    int depth = 20; // 2^20 == 1,048,576 root->leaf paths
+
+    ResolvedDependency junction = dep("junction-" + depth);
+    for (int i = depth - 1; i >= 0; i--) {
+      ResolvedDependency left = dep("left-" + i, junction);
+      ResolvedDependency right = dep("right-" + i, junction);
+      junction = dep("junction-" + i, left, right);
     }
 
-    /**
-     * A chain of {@code depth} diamonds: reaching the deepest node takes {@code 2^depth} distinct
-     * paths, but there are only {@code 3 * depth + 1} distinct nodes. Enumerating every path is what
-     * OOMs {@code DependencyInsight} on ubiquitous transitive dependencies like jackson.
-     */
-    @Test
-    void dedupsSharedSubtreesInsteadOfEnumeratingEveryPath() {
-        int depth = 20; // 2^20 == 1,048,576 root->leaf paths
+    int expectedNodes = 3 * depth + 1;
+    AtomicInteger visits = new AtomicInteger();
+    DependencyTreeWalker.walk(junction, null, (matched, path) -> {
+      if (visits.incrementAndGet() > 10_000) {
+        throw new AssertionError("walker enumerated paths instead of deduping shared subtrees");
+      }
+    });
 
-        ResolvedDependency junction = dep("junction-" + depth);
-        for (int i = depth - 1; i >= 0; i--) {
-            ResolvedDependency left = dep("left-" + i, junction);
-            ResolvedDependency right = dep("right-" + i, junction);
-            junction = dep("junction-" + i, left, right);
-        }
+    assertThat(visits.get()).isEqualTo(expectedNodes);
+  }
 
-        int expectedNodes = 3 * depth + 1;
-        AtomicInteger visits = new AtomicInteger();
-        DependencyTreeWalker.walk(junction, null, (matched, path) -> {
-            if (visits.incrementAndGet() > 10_000) {
-                throw new AssertionError("walker enumerated paths instead of deduping shared subtrees");
-            }
-        });
+  @Test
+  void terminatesOnCycles() {
+    List<ResolvedDependency> aChildren = new ArrayList<>();
+    ResolvedDependency a = ResolvedDependency.builder()
+      .gav(new ResolvedGroupArtifactVersion(null, "org.example", "a", "1.0", null))
+      .dependencies(aChildren)
+      .build();
+    aChildren.add(dep("b", a)); // a -> b -> a cycle
 
-        assertThat(visits.get()).isEqualTo(expectedNodes);
-    }
+    List<String> visited = new ArrayList<>();
+    DependencyTreeWalker.walk(a, null, (matched, path) -> visited.add(matched.getArtifactId()));
 
-    @Test
-    void terminatesOnCycles() {
-        List<ResolvedDependency> aChildren = new ArrayList<>();
-        ResolvedDependency a = ResolvedDependency.builder()
-          .gav(new ResolvedGroupArtifactVersion(null, "org.example", "a", "1.0", null))
-          .dependencies(aChildren)
-          .build();
-        aChildren.add(dep("b", a)); // a -> b -> a cycle
+    assertThat(visited).containsExactlyInAnyOrder("a", "b");
+  }
 
-        List<String> visited = new ArrayList<>();
-        DependencyTreeWalker.walk(a, null, (matched, path) -> visited.add(matched.getArtifactId()));
+  @Test
+  void reportsDirectDependencyAsLastPathElement() {
+    ResolvedDependency leaf = dep("leaf");
+    ResolvedDependency root = dep("root", dep("middle", leaf));
 
-        assertThat(visited).containsExactlyInAnyOrder("a", "b");
-    }
-
-    @Test
-    void reportsDirectDependencyAsLastPathElement() {
-        ResolvedDependency leaf = dep("leaf");
-        ResolvedDependency root = dep("root", dep("middle", leaf));
-
-        DependencyTreeWalker.walk(root, null, (matched, path) -> {
-            if ("leaf".equals(matched.getArtifactId())) {
-                assertThat(path.getFirst().getArtifactId()).isEqualTo("leaf");
-                assertThat(path.getLast().getArtifactId()).isEqualTo("root");
-            }
-        });
-    }
+    DependencyTreeWalker.walk(root, null, (matched, path) -> {
+      if ("leaf".equals(matched.getArtifactId())) {
+        assertThat(path.getFirst().getArtifactId()).isEqualTo("leaf");
+        assertThat(path.getLast().getArtifactId()).isEqualTo("root");
+      }
+    });
+  }
 }

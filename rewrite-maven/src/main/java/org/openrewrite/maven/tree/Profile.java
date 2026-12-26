@@ -30,22 +30,22 @@ import java.util.Map;
 @Value
 @With
 public class Profile {
-    @Nullable
-    String id;
+  @Nullable
+  String id;
 
-    @Nullable
-    ProfileActivation activation;
+  @Nullable
+  ProfileActivation activation;
 
-    Map<String, String> properties;
-    List<Dependency> dependencies;
-    List<ManagedDependency> dependencyManagement;
-    List<MavenRepository> repositories;
-    List<MavenRepository> pluginRepositories;
+  Map<String, String> properties;
+  List<Dependency> dependencies;
+  List<ManagedDependency> dependencyManagement;
+  List<MavenRepository> repositories;
+  List<MavenRepository> pluginRepositories;
 
-    List<Plugin> plugins;
-    List<Plugin> pluginManagement;
+  List<Plugin> plugins;
+  List<Plugin> pluginManagement;
 
-    public boolean isActive(Iterable<String> activeProfiles) {
-        return ProfileActivation.isActive(id, activeProfiles, activation);
-    }
+  public boolean isActive(Iterable<String> activeProfiles) {
+    return ProfileActivation.isActive(id, activeProfiles, activation);
+  }
 }

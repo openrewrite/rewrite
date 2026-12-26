@@ -38,49 +38,49 @@ import static org.openrewrite.java.Assertions.java;
 
 class ResultTest implements RewriteTest {
 
-    @Test
-    void noChangesNewList() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      System.out.println("Hello, world!");
-                  }
+  @Test
+  void noChangesNewList() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  System.out.println("Hello, world!");
               }
-              """,
-            spec -> spec.afterRecipe(before -> {
-                var after = (J.CompilationUnit) new JavaIsoVisitor<Integer>() {
-                    @Override
-                    public J.Block visitBlock(J.Block block, Integer p) {
-                        // intentional inappropriate creation of a new list
-                        List<Statement> statements = ListUtils.concat(block.getStatements(),
-                          new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY));
-                        return block
-                          .withStatements(statements)
-                          .withStatements(ListUtils.map(statements, (n, s) -> n == 0 ? s : null));
-                    }
-                }.visitNonNull(before, 0);
+          }
+          """,
+        spec -> spec.afterRecipe(before -> {
+          var after = (J.CompilationUnit) new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.Block visitBlock(J.Block block, Integer p) {
+              // intentional inappropriate creation of a new list
+              List<Statement> statements = ListUtils.concat(block.getStatements(),
+                new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY));
+              return block
+                .withStatements(statements)
+                .withStatements(ListUtils.map(statements, (n, s) -> n == 0 ? s : null));
+            }
+          }.visitNonNull(before, 0);
 
-                var unknownSourceFileChangeException = assertThrows(UnknownSourceFileChangeException.class, () -> new Result(before, after));
-                assertThat(unknownSourceFileChangeException.getDiff()).contains("+class Test /*~~>*/{");
-            })
-          )
-        );
-    }
+          var unknownSourceFileChangeException = assertThrows(UnknownSourceFileChangeException.class, () -> new Result(before, after));
+          assertThat(unknownSourceFileChangeException.getDiff()).contains("+class Test /*~~>*/{");
+        })
+      )
+    );
+  }
 
-    @Test
-    void deserializationError() {
-        PlainText before = PlainText.builder().sourcePath(Paths.get("foo.txt")).text("foo").build();
-        new Result(
-          before,
-          new Quark(
-            randomId(),
-            before.getSourcePath(),
-            Markers.build(singletonList(new DeserializationError(randomId(), "Foo", new RuntimeException()))),
-            before.getChecksum(),
-            before.getFileAttributes()
-          )
-        );
-    }
+  @Test
+  void deserializationError() {
+    PlainText before = PlainText.builder().sourcePath(Paths.get("foo.txt")).text("foo").build();
+    new Result(
+      before,
+      new Quark(
+        randomId(),
+        before.getSourcePath(),
+        Markers.build(singletonList(new DeserializationError(randomId(), "Foo", new RuntimeException()))),
+        before.getChecksum(),
+        before.getFileAttributes()
+      )
+    );
+  }
 }

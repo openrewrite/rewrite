@@ -24,244 +24,37 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class ChangePluginGroupIdAndArtifactIdTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void changePluginGroupIdAndArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-bootstrap-maven-plugin",
-            null,
-            "quarkus-extension-maven-plugin",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>io.quarkus</groupId>
-                              <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
-                              <version>3.0.0.Beta1</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <plugins>
-                                  <plugin>
-                                      <groupId>io.quarkus</groupId>
-                                      <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
-                                      <version>3.0.0.Beta1</version>
-                                  </plugin>
-                              </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>io.quarkus</groupId>
-                              <artifactId>quarkus-extension-maven-plugin</artifactId>
-                              <version>3.0.0.Beta1</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <plugins>
-                                  <plugin>
-                                      <groupId>io.quarkus</groupId>
-                                      <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                      <version>3.0.0.Beta1</version>
-                                  </plugin>
-                              </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changePluginGroupIdAndArtifactIdWithVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-bootstrap-maven-plugin",
-            null,
-            "quarkus-extension-maven-plugin",
-            "4.0.0"
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>io.quarkus</groupId>
-                              <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
-                              <version>3.0.0.Beta1</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>io.quarkus</groupId>
-                              <artifactId>quarkus-extension-maven-plugin</artifactId>
-                              <version>4.0.0</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changePluginGroupIdAndArtifactIdNoChange() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-bootstrap-maven-plugin",
-            null,
-            "quarkus-extension-maven-plugin",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>io.quarkus</groupId>
-                              <artifactId>quarkus-extension-maven-plugin</artifactId>
-                              <version>3.0.0.Beta1</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <plugins>
-                                  <plugin>
-                                      <groupId>io.quarkus</groupId>
-                                      <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                      <version>3.0.0.Beta1</version>
-                                  </plugin>
-                              </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changePluginGroupIdAndArtifactIdNoChangeWithVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-bootstrap-maven-plugin",
-            null,
-            "quarkus-extension-maven-plugin",
-            "4.0.0"
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>io.quarkus</groupId>
-                              <artifactId>quarkus-extension-maven-plugin</artifactId>
-                              <version>3.0.0.Beta1</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <plugins>
-                                  <plugin>
-                                      <groupId>io.quarkus</groupId>
-                                      <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                      <version>3.0.0.Beta1</version>
-                                  </plugin>
-                              </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeManagedPluginGroupIdAndArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-bootstrap-maven-plugin",
-            null,
-            "quarkus-extension-maven-plugin",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <pluginManagement>
+  @DocumentExample
+  @Test
+  void changePluginGroupIdAndArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-bootstrap-maven-plugin",
+        null,
+        "quarkus-extension-maven-plugin",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
                           <plugins>
                               <plugin>
                                   <groupId>io.quarkus</groupId>
@@ -269,47 +62,30 @@ class ChangePluginGroupIdAndArtifactIdTest implements RewriteTest {
                                   <version>3.0.0.Beta1</version>
                               </plugin>
                           </plugins>
-                      </pluginManagement>
-                      <plugins>
-                          <plugin>
-                              <groupId>io.quarkus</groupId>
-                              <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
-                              <version>3.0.0.Beta1</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <pluginManagement>
-                                  <plugins>
-                                      <plugin>
-                                          <groupId>io.quarkus</groupId>
-                                          <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
-                                          <version>3.0.0.Beta1</version>
-                                      </plugin>
-                                  </plugins>
-                              </pluginManagement>
-                              <plugins>
-                                  <plugin>
-                                      <groupId>io.quarkus</groupId>
-                                      <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
-                                  </plugin>
-                              </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <pluginManagement>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-extension-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
                           <plugins>
                               <plugin>
                                   <groupId>io.quarkus</groupId>
@@ -317,7 +93,223 @@ class ChangePluginGroupIdAndArtifactIdTest implements RewriteTest {
                                   <version>3.0.0.Beta1</version>
                               </plugin>
                           </plugins>
-                      </pluginManagement>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changePluginGroupIdAndArtifactIdWithVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-bootstrap-maven-plugin",
+        null,
+        "quarkus-extension-maven-plugin",
+        "4.0.0"
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-extension-maven-plugin</artifactId>
+                          <version>4.0.0</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changePluginGroupIdAndArtifactIdNoChange() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-bootstrap-maven-plugin",
+        null,
+        "quarkus-extension-maven-plugin",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-extension-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
+                          <plugins>
+                              <plugin>
+                                  <groupId>io.quarkus</groupId>
+                                  <artifactId>quarkus-extension-maven-plugin</artifactId>
+                                  <version>3.0.0.Beta1</version>
+                              </plugin>
+                          </plugins>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changePluginGroupIdAndArtifactIdNoChangeWithVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-bootstrap-maven-plugin",
+        null,
+        "quarkus-extension-maven-plugin",
+        "4.0.0"
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-extension-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
+                          <plugins>
+                              <plugin>
+                                  <groupId>io.quarkus</groupId>
+                                  <artifactId>quarkus-extension-maven-plugin</artifactId>
+                                  <version>3.0.0.Beta1</version>
+                              </plugin>
+                          </plugins>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeManagedPluginGroupIdAndArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-bootstrap-maven-plugin",
+        null,
+        "quarkus-extension-maven-plugin",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <pluginManagement>
+                      <plugins>
+                          <plugin>
+                              <groupId>io.quarkus</groupId>
+                              <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
+                              <version>3.0.0.Beta1</version>
+                          </plugin>
+                      </plugins>
+                  </pluginManagement>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
+                          <pluginManagement>
+                              <plugins>
+                                  <plugin>
+                                      <groupId>io.quarkus</groupId>
+                                      <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
+                                      <version>3.0.0.Beta1</version>
+                                  </plugin>
+                              </plugins>
+                          </pluginManagement>
+                          <plugins>
+                              <plugin>
+                                  <groupId>io.quarkus</groupId>
+                                  <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
+                              </plugin>
+                          </plugins>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <pluginManagement>
                       <plugins>
                           <plugin>
                               <groupId>io.quarkus</groupId>
@@ -325,62 +317,62 @@ class ChangePluginGroupIdAndArtifactIdTest implements RewriteTest {
                               <version>3.0.0.Beta1</version>
                           </plugin>
                       </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <pluginManagement>
-                                  <plugins>
-                                      <plugin>
-                                          <groupId>io.quarkus</groupId>
-                                          <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                          <version>3.0.0.Beta1</version>
-                                      </plugin>
-                                  </plugins>
-                              </pluginManagement>
+                  </pluginManagement>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-extension-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
+                          <pluginManagement>
                               <plugins>
                                   <plugin>
                                       <groupId>io.quarkus</groupId>
                                       <artifactId>quarkus-extension-maven-plugin</artifactId>
+                                      <version>3.0.0.Beta1</version>
                                   </plugin>
                               </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeManagedPluginGroupIdAndArtifactIdWithVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-bootstrap-maven-plugin",
-            null,
-            "quarkus-extension-maven-plugin",
-            "4.0.0"
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <pluginManagement>
+                          </pluginManagement>
                           <plugins>
                               <plugin>
                                   <groupId>io.quarkus</groupId>
-                                  <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
-                                  <version>3.0.0.Beta1</version>
+                                  <artifactId>quarkus-extension-maven-plugin</artifactId>
                               </plugin>
                           </plugins>
-                      </pluginManagement>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeManagedPluginGroupIdAndArtifactIdWithVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-bootstrap-maven-plugin",
+        null,
+        "quarkus-extension-maven-plugin",
+        "4.0.0"
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <pluginManagement>
                       <plugins>
                           <plugin>
                               <groupId>io.quarkus</groupId>
@@ -388,47 +380,47 @@ class ChangePluginGroupIdAndArtifactIdTest implements RewriteTest {
                               <version>3.0.0.Beta1</version>
                           </plugin>
                       </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <pluginManagement>
-                                  <plugins>
-                                      <plugin>
-                                          <groupId>io.quarkus</groupId>
-                                          <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
-                                          <version>3.0.0.Beta1</version>
-                                      </plugin>
-                                  </plugins>
-                              </pluginManagement>
+                  </pluginManagement>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
+                          <pluginManagement>
                               <plugins>
                                   <plugin>
                                       <groupId>io.quarkus</groupId>
                                       <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
+                                      <version>3.0.0.Beta1</version>
                                   </plugin>
                               </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <pluginManagement>
+                          </pluginManagement>
                           <plugins>
                               <plugin>
                                   <groupId>io.quarkus</groupId>
-                                  <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                  <version>4.0.0</version>
+                                  <artifactId>quarkus-bootstrap-maven-plugin</artifactId>
                               </plugin>
                           </plugins>
-                      </pluginManagement>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <pluginManagement>
                       <plugins>
                           <plugin>
                               <groupId>io.quarkus</groupId>
@@ -436,62 +428,62 @@ class ChangePluginGroupIdAndArtifactIdTest implements RewriteTest {
                               <version>4.0.0</version>
                           </plugin>
                       </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <pluginManagement>
-                                  <plugins>
-                                      <plugin>
-                                          <groupId>io.quarkus</groupId>
-                                          <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                          <version>4.0.0</version>
-                                      </plugin>
-                                  </plugins>
-                              </pluginManagement>
+                  </pluginManagement>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-extension-maven-plugin</artifactId>
+                          <version>4.0.0</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
+                          <pluginManagement>
                               <plugins>
                                   <plugin>
                                       <groupId>io.quarkus</groupId>
                                       <artifactId>quarkus-extension-maven-plugin</artifactId>
+                                      <version>4.0.0</version>
                                   </plugin>
                               </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeManagedPluginGroupIdAndArtifactIdNoChange() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-bootstrap-maven-plugin",
-            null,
-            "quarkus-extension-maven-plugin",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <pluginManagement>
+                          </pluginManagement>
                           <plugins>
                               <plugin>
                                   <groupId>io.quarkus</groupId>
                                   <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                  <version>3.0.0.Beta1</version>
                               </plugin>
                           </plugins>
-                      </pluginManagement>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeManagedPluginGroupIdAndArtifactIdNoChange() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-bootstrap-maven-plugin",
+        null,
+        "quarkus-extension-maven-plugin",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <pluginManagement>
                       <plugins>
                           <plugin>
                               <groupId>io.quarkus</groupId>
@@ -499,273 +491,273 @@ class ChangePluginGroupIdAndArtifactIdTest implements RewriteTest {
                               <version>3.0.0.Beta1</version>
                           </plugin>
                       </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <pluginManagement>
-                                  <plugins>
-                                      <plugin>
-                                          <groupId>io.quarkus</groupId>
-                                          <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                          <version>3.0.0.Beta1</version>
-                                      </plugin>
-                                  </plugins>
-                              </pluginManagement>
+                  </pluginManagement>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-extension-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
+                          <pluginManagement>
                               <plugins>
                                   <plugin>
                                       <groupId>io.quarkus</groupId>
                                       <artifactId>quarkus-extension-maven-plugin</artifactId>
+                                      <version>3.0.0.Beta1</version>
                                   </plugin>
                               </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void resolveVersionRangeAgainstNewPluginCoordinates() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "org.openrewrite.maven",
-            "rewrite-maven-plugin-old",
-            null,
-            "rewrite-maven-plugin",
-            "4.2.x"
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.openrewrite.maven</groupId>
-                              <artifactId>rewrite-maven-plugin-old</artifactId>
-                              <version>4.2.2</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.openrewrite.maven</groupId>
-                              <artifactId>rewrite-maven-plugin</artifactId>
-                              <version>4.2.3</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void resolveVersionRangeForImplicitApachePluginGroupId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "org.apache.maven.*",
-            "maven-jar-plugin",
-            null,
-            "maven-jar-plugin",
-            "3.2.x"
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <artifactId>maven-jar-plugin</artifactId>
-                              <version>3.2.0</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <artifactId>maven-jar-plugin</artifactId>
-                              <version>3.2.2</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void resolveVersionRangeIntoVersionProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "org.openrewrite.maven",
-            "rewrite-maven-plugin-old",
-            null,
-            "rewrite-maven-plugin",
-            "4.2.x"
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <rewrite.version>4.2.2</rewrite.version>
-                  </properties>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.openrewrite.maven</groupId>
-                              <artifactId>rewrite-maven-plugin-old</artifactId>
-                              <version>${rewrite.version}</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <rewrite.version>4.2.3</rewrite.version>
-                  </properties>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.openrewrite.maven</groupId>
-                              <artifactId>rewrite-maven-plugin</artifactId>
-                              <version>${rewrite.version}</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void leaveVersionAloneWhenRangeMatchesNothing() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "org.openrewrite.maven",
-            "rewrite-maven-plugin-old",
-            null,
-            "rewrite-maven-plugin",
-            "0.0.x"
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.openrewrite.maven</groupId>
-                              <artifactId>rewrite-maven-plugin-old</artifactId>
-                              <version>4.2.2</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.openrewrite.maven</groupId>
-                              <artifactId>rewrite-maven-plugin</artifactId>
-                              <version>4.2.2</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void invalidVersionSelectorFailsValidation() {
-        assertThat(new ChangePluginGroupIdAndArtifactId(
-          "io.quarkus",
-          "quarkus-bootstrap-maven-plugin",
-          null,
-          "quarkus-extension-maven-plugin",
-          "latest.bogus"
-        ).validate().isValid()).isFalse();
-    }
-
-    @Test
-    void changeManagedPluginGroupIdAndArtifactIdNoChangeWithVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-bootstrap-maven-plugin",
-            null,
-            "quarkus-extension-maven-plugin",
-            "4.0.0"
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <pluginManagement>
+                          </pluginManagement>
                           <plugins>
                               <plugin>
                                   <groupId>io.quarkus</groupId>
                                   <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                  <version>3.0.0.Beta1</version>
                               </plugin>
                           </plugins>
-                      </pluginManagement>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void resolveVersionRangeAgainstNewPluginCoordinates() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "org.openrewrite.maven",
+        "rewrite-maven-plugin-old",
+        null,
+        "rewrite-maven-plugin",
+        "4.2.x"
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.openrewrite.maven</groupId>
+                          <artifactId>rewrite-maven-plugin-old</artifactId>
+                          <version>4.2.2</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.openrewrite.maven</groupId>
+                          <artifactId>rewrite-maven-plugin</artifactId>
+                          <version>4.2.3</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void resolveVersionRangeForImplicitApachePluginGroupId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "org.apache.maven.*",
+        "maven-jar-plugin",
+        null,
+        "maven-jar-plugin",
+        "3.2.x"
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <artifactId>maven-jar-plugin</artifactId>
+                          <version>3.2.0</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <artifactId>maven-jar-plugin</artifactId>
+                          <version>3.2.2</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void resolveVersionRangeIntoVersionProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "org.openrewrite.maven",
+        "rewrite-maven-plugin-old",
+        null,
+        "rewrite-maven-plugin",
+        "4.2.x"
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <rewrite.version>4.2.2</rewrite.version>
+              </properties>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.openrewrite.maven</groupId>
+                          <artifactId>rewrite-maven-plugin-old</artifactId>
+                          <version>${rewrite.version}</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <rewrite.version>4.2.3</rewrite.version>
+              </properties>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.openrewrite.maven</groupId>
+                          <artifactId>rewrite-maven-plugin</artifactId>
+                          <version>${rewrite.version}</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void leaveVersionAloneWhenRangeMatchesNothing() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "org.openrewrite.maven",
+        "rewrite-maven-plugin-old",
+        null,
+        "rewrite-maven-plugin",
+        "0.0.x"
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.openrewrite.maven</groupId>
+                          <artifactId>rewrite-maven-plugin-old</artifactId>
+                          <version>4.2.2</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.openrewrite.maven</groupId>
+                          <artifactId>rewrite-maven-plugin</artifactId>
+                          <version>4.2.2</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void invalidVersionSelectorFailsValidation() {
+    assertThat(new ChangePluginGroupIdAndArtifactId(
+      "io.quarkus",
+      "quarkus-bootstrap-maven-plugin",
+      null,
+      "quarkus-extension-maven-plugin",
+      "latest.bogus"
+    ).validate().isValid()).isFalse();
+  }
+
+  @Test
+  void changeManagedPluginGroupIdAndArtifactIdNoChangeWithVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-bootstrap-maven-plugin",
+        null,
+        "quarkus-extension-maven-plugin",
+        "4.0.0"
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <pluginManagement>
                       <plugins>
                           <plugin>
                               <groupId>io.quarkus</groupId>
@@ -773,32 +765,40 @@ class ChangePluginGroupIdAndArtifactIdTest implements RewriteTest {
                               <version>3.0.0.Beta1</version>
                           </plugin>
                       </plugins>
-                  </build>
-                  <profiles>
-                      <profile>
-                          <id>profile</id>
-                          <build>
-                              <pluginManagement>
-                                  <plugins>
-                                      <plugin>
-                                          <groupId>io.quarkus</groupId>
-                                          <artifactId>quarkus-extension-maven-plugin</artifactId>
-                                          <version>3.0.0.Beta1</version>
-                                      </plugin>
-                                  </plugins>
-                              </pluginManagement>
+                  </pluginManagement>
+                  <plugins>
+                      <plugin>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-extension-maven-plugin</artifactId>
+                          <version>3.0.0.Beta1</version>
+                      </plugin>
+                  </plugins>
+              </build>
+              <profiles>
+                  <profile>
+                      <id>profile</id>
+                      <build>
+                          <pluginManagement>
                               <plugins>
                                   <plugin>
                                       <groupId>io.quarkus</groupId>
                                       <artifactId>quarkus-extension-maven-plugin</artifactId>
+                                      <version>3.0.0.Beta1</version>
                                   </plugin>
                               </plugins>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
+                          </pluginManagement>
+                          <plugins>
+                              <plugin>
+                                  <groupId>io.quarkus</groupId>
+                                  <artifactId>quarkus-extension-maven-plugin</artifactId>
+                              </plugin>
+                          </plugins>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
 }

@@ -26,49 +26,49 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class RemoveDevelocityConfigurationTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec
-          .beforeRecipe(withToolingApi())
-          .recipe(new RemoveDevelocityConfiguration());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec
+      .beforeRecipe(withToolingApi())
+      .recipe(new RemoveDevelocityConfiguration());
+  }
 
-    @DocumentExample
-    @Test
-    void removeExtensionAndRemoteBuildCache() {
-        rewriteRun(
-          settingsGradle(
-            """
-              plugins {
-                  id 'com.gradle.develocity' version '3.17.6'
-              }
+  @DocumentExample
+  @Test
+  void removeExtensionAndRemoteBuildCache() {
+    rewriteRun(
+      settingsGradle(
+        """
+          plugins {
+              id 'com.gradle.develocity' version '3.17.6'
+          }
 
-              develocity {
-                  server = 'https://ge.example.com'
-              }
+          develocity {
+              server = 'https://ge.example.com'
+          }
 
-              buildCache {
-                  local {
-                      enabled = true
-                  }
-                  remote(develocity.buildCache) {
-                      enabled = true
-                  }
+          buildCache {
+              local {
+                  enabled = true
               }
-              """,
-            """
-              plugins {
-                  id 'com.gradle.develocity' version '3.17.6'
+              remote(develocity.buildCache) {
+                  enabled = true
               }
+          }
+          """,
+        """
+          plugins {
+              id 'com.gradle.develocity' version '3.17.6'
+          }
 
-              buildCache {
-                  local {
-                      enabled = true
-                  }
+          buildCache {
+              local {
+                  enabled = true
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

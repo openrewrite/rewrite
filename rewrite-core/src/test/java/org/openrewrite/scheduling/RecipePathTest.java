@@ -26,64 +26,64 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RecipePathTest {
 
-    @Test
-    void rootPath() {
-        Recipe root = new ChangeText("a");
-        RecipePath path = new RecipePath(root);
+  @Test
+  void rootPath() {
+    Recipe root = new ChangeText("a");
+    RecipePath path = new RecipePath(root);
 
-        assertThat(path.size()).isEqualTo(1);
-        assertThat(path.leaf()).isSameAs(root);
-        assertThat(path.get(0)).isSameAs(root);
-        assertThat((List<Recipe>) path).containsExactly(root);
-    }
+    assertThat(path.size()).isEqualTo(1);
+    assertThat(path.leaf()).isSameAs(root);
+    assertThat(path.get(0)).isSameAs(root);
+    assertThat((List<Recipe>) path).containsExactly(root);
+  }
 
-    @Test
-    void childIsRootFirstLeafLast() {
-        Recipe root = new ChangeText("root");
-        Recipe a = new ChangeText("a");
-        Recipe b = new ChangeText("b");
+  @Test
+  void childIsRootFirstLeafLast() {
+    Recipe root = new ChangeText("root");
+    Recipe a = new ChangeText("a");
+    Recipe b = new ChangeText("b");
 
-        RecipePath path = new RecipePath(root).child(a).child(b);
+    RecipePath path = new RecipePath(root).child(a).child(b);
 
-        assertThat(path.size()).isEqualTo(3);
-        assertThat(path.leaf()).isSameAs(b);
-        // Ordered root-first, leaf-last, mirroring the previous Stack representation.
-        assertThat((List<Recipe>) path).containsExactly(root, a, b);
-        assertThat(path.get(0)).isSameAs(root);
-        assertThat(path.get(1)).isSameAs(a);
-        assertThat(path.get(2)).isSameAs(b);
-    }
+    assertThat(path.size()).isEqualTo(3);
+    assertThat(path.leaf()).isSameAs(b);
+    // Ordered root-first, leaf-last, mirroring the previous Stack representation.
+    assertThat((List<Recipe>) path).containsExactly(root, a, b);
+    assertThat(path.get(0)).isSameAs(root);
+    assertThat(path.get(1)).isSameAs(a);
+    assertThat(path.get(2)).isSameAs(b);
+  }
 
-    @Test
-    void childSharesParentWithoutMutatingIt() {
-        Recipe root = new ChangeText("root");
-        RecipePath parent = new RecipePath(root);
+  @Test
+  void childSharesParentWithoutMutatingIt() {
+    Recipe root = new ChangeText("root");
+    RecipePath parent = new RecipePath(root);
 
-        RecipePath childA = parent.child(new ChangeText("a"));
-        RecipePath childB = parent.child(new ChangeText("b"));
+    RecipePath childA = parent.child(new ChangeText("a"));
+    RecipePath childB = parent.child(new ChangeText("b"));
 
-        // Deriving children must not affect the parent or siblings.
-        assertThat(parent.size()).isEqualTo(1);
-        assertThat(childA.size()).isEqualTo(2);
-        assertThat(childB.size()).isEqualTo(2);
-        assertThat(childA.get(0)).isSameAs(root);
-        assertThat(childB.get(0)).isSameAs(root);
-    }
+    // Deriving children must not affect the parent or siblings.
+    assertThat(parent.size()).isEqualTo(1);
+    assertThat(childA.size()).isEqualTo(2);
+    assertThat(childB.size()).isEqualTo(2);
+    assertThat(childA.get(0)).isSameAs(root);
+    assertThat(childB.get(0)).isSameAs(root);
+  }
 
-    @Test
-    void subListYieldsParentPath() {
-        Recipe root = new ChangeText("root");
-        Recipe a = new ChangeText("a");
-        Recipe b = new ChangeText("b");
-        RecipePath path = new RecipePath(root).child(a).child(b);
+  @Test
+  void subListYieldsParentPath() {
+    Recipe root = new ChangeText("root");
+    Recipe a = new ChangeText("a");
+    Recipe b = new ChangeText("b");
+    RecipePath path = new RecipePath(root).child(a).child(b);
 
-        assertThat(path.subList(0, path.size() - 1)).containsExactly(root, a);
-    }
+    assertThat(path.subList(0, path.size() - 1)).containsExactly(root, a);
+  }
 
-    @Test
-    void getOutOfBounds() {
-        RecipePath path = new RecipePath(new ChangeText("a"));
-        assertThatThrownBy(() -> path.get(1)).isInstanceOf(IndexOutOfBoundsException.class);
-        assertThatThrownBy(() -> path.get(-1)).isInstanceOf(IndexOutOfBoundsException.class);
-    }
+  @Test
+  void getOutOfBounds() {
+    RecipePath path = new RecipePath(new ChangeText("a"));
+    assertThatThrownBy(() -> path.get(1)).isInstanceOf(IndexOutOfBoundsException.class);
+    assertThatThrownBy(() -> path.get(-1)).isInstanceOf(IndexOutOfBoundsException.class);
+  }
 }

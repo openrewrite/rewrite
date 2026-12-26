@@ -31,41 +31,41 @@ import org.openrewrite.python.PythonPackageIndex;
  */
 @Value
 public class UvIndex {
-    PythonPackageIndex index;
+  PythonPackageIndex index;
 
-    /**
-     * Whether the index name was declared in configuration (as opposed to synthesized
-     * from the URL). Only declared names participate in {@code [tool.uv.sources]} pinning.
-     */
-    boolean named;
+  /**
+   * Whether the index name was declared in configuration (as opposed to synthesized
+   * from the URL). Only declared names participate in {@code [tool.uv.sources]} pinning.
+   */
+  boolean named;
 
-    /**
-     * uv's default index: consulted last, replaces pypi.org when declared.
-     */
-    boolean defaultIndex;
+  /**
+   * uv's default index: consulted last, replaces pypi.org when declared.
+   */
+  boolean defaultIndex;
 
-    /**
-     * Only used for packages pinned to this index via {@code [tool.uv.sources]}.
-     */
-    boolean explicit;
+  /**
+   * Only used for packages pinned to this index via {@code [tool.uv.sources]}.
+   */
+  boolean explicit;
 
-    /**
-     * A {@code --find-links}-style flat listing (local directory or HTML page of
-     * artifact links) rather than a Simple Repository API index; query it with
-     * {@link FlatIndexClient} instead of {@link SimpleIndexClient}.
-     */
-    boolean flat;
+  /**
+   * A {@code --find-links}-style flat listing (local directory or HTML page of
+   * artifact links) rather than a Simple Repository API index; query it with
+   * {@link FlatIndexClient} instead of {@link SimpleIndexClient}.
+   */
+  boolean flat;
 
-    /**
-     * Whether this index may serve the given package, where {@code pinnedIndexName}
-     * is the index name the package selects via {@code [tool.uv.sources]}, or null
-     * when the package is unpinned. A pinned package resolves exclusively from its
-     * pinned index; an unpinned package never resolves from an explicit index.
-     */
-    public boolean usableFor(@Nullable String pinnedIndexName) {
-        if (pinnedIndexName != null) {
-            return named && pinnedIndexName.equals(index.getName());
-        }
-        return !explicit;
+  /**
+   * Whether this index may serve the given package, where {@code pinnedIndexName}
+   * is the index name the package selects via {@code [tool.uv.sources]}, or null
+   * when the package is unpinned. A pinned package resolves exclusively from its
+   * pinned index; an unpinned package never resolves from an explicit index.
+   */
+  public boolean usableFor(@Nullable String pinnedIndexName) {
+    if (pinnedIndexName != null) {
+      return named && pinnedIndexName.equals(index.getName());
     }
+    return !explicit;
+  }
 }

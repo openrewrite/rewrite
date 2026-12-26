@@ -19,11 +19,11 @@ package org.openrewrite.scala;
  * Exception thrown when parsing Scala source code fails.
  */
 public class ScalaParsingException extends RuntimeException {
-    public ScalaParsingException(String message) {
-        super(message);
-    }
+  public ScalaParsingException(String message) {
+    super(message);
+  }
 
-    public ScalaParsingException(String message, Throwable cause) {
-        super(message, cause);
-    }
+  public ScalaParsingException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

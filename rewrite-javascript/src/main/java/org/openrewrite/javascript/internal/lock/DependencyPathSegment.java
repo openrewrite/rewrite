@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Value
 public class DependencyPathSegment {
-    String name;
-    @Nullable String version;
+  String name;
+  @Nullable
+  String version;
 }

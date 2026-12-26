@@ -35,142 +35,142 @@ import static java.util.Collections.singletonList;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddRuntimeConfig extends ScanningRecipe<AddRuntimeConfig.Accumulator> {
-    static final String POM_FILENAME = "pom.xml";
-    static final String MVN_CONFIG_DIR = ".mvn";
-    static final String MAVEN_CONFIG_FILENAME = "maven.config";
-    static final String MAVEN_CONFIG_PATH = MVN_CONFIG_DIR + "/" + MAVEN_CONFIG_FILENAME;
-    static final String JVM_CONFIG_FILENAME = "jvm.config";
-    static final String JVM_CONFIG_PATH = MVN_CONFIG_DIR + "/" + JVM_CONFIG_FILENAME;
+  static final String POM_FILENAME = "pom.xml";
+  static final String MVN_CONFIG_DIR = ".mvn";
+  static final String MAVEN_CONFIG_FILENAME = "maven.config";
+  static final String MAVEN_CONFIG_PATH = MVN_CONFIG_DIR + "/" + MAVEN_CONFIG_FILENAME;
+  static final String JVM_CONFIG_FILENAME = "jvm.config";
+  static final String JVM_CONFIG_PATH = MVN_CONFIG_DIR + "/" + JVM_CONFIG_FILENAME;
 
-    @Option(displayName = "Config file",
-            description = "The file name for setting the runtime configuration.",
-            valid = {MAVEN_CONFIG_FILENAME, JVM_CONFIG_FILENAME},
-            example = "maven.config")
-    String relativeConfigFileName;
+  @Option(displayName = "Config file",
+    description = "The file name for setting the runtime configuration.",
+    valid = {MAVEN_CONFIG_FILENAME, JVM_CONFIG_FILENAME},
+    example = "maven.config")
+  String relativeConfigFileName;
 
-    @Option(displayName = "Runtime flag",
-            description = "The runtime flag name to be set.",
-            example = "-T")
-    String flag;
+  @Option(displayName = "Runtime flag",
+    description = "The runtime flag name to be set.",
+    example = "-T")
+  String flag;
 
-    @Option(displayName = "Runtime flag argument",
-            description = "The argument to set for the runtime flag. Some flags do not need to provide a value.",
-            required = false,
-            example = "3")
-    @Nullable
-    String argument;
+  @Option(displayName = "Runtime flag argument",
+    description = "The argument to set for the runtime flag. Some flags do not need to provide a value.",
+    required = false,
+    example = "3")
+  @Nullable
+  String argument;
 
-    @Option(displayName = "Separator between runtime flag and argument",
-            description = "The separator to use if flag and argument have been provided.",
-            valid = {"", " ", "="},
-            example = "=")
-    Separator separator;
+  @Option(displayName = "Separator between runtime flag and argument",
+    description = "The separator to use if flag and argument have been provided.",
+    valid = {"", " ", "="},
+    example = "=")
+  Separator separator;
 
-    @Getter
-    public enum Separator {
-        @SuppressWarnings("DefaultAnnotationParam")
+  @Getter
+  public enum Separator {
+    @SuppressWarnings("DefaultAnnotationParam")
         @JsonProperty("")
         NONE(""),
 
-        @JsonProperty(" ")
-        SPACE(" "),
+    @JsonProperty(" ")
+    SPACE(" "),
 
-        @JsonProperty("=")
-        EQUALS("=");
+    @JsonProperty("=")
+    EQUALS("=");
 
-        private final String notation;
+    private final String notation;
 
-        Separator(String notation) {
-            this.notation = notation;
+    Separator(String notation) {
+      this.notation = notation;
+    }
+  }
+
+  String displayName = "Add a configuration option for the Maven runtime";
+
+  String description = "Add a new configuration option for the Maven runtime if not already present.";
+
+  @Data
+  @RequiredArgsConstructor
+  public static class Accumulator {
+    final String targetRepresentation;
+    boolean mavenProject;
+
+    @Nullable
+    Path matchingRuntimeConfigFile;
+  }
+
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    String targetRepresentation = argument == null ? flag : flag + separator.getNotation() + argument;
+    return new Accumulator(targetRepresentation);
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree preVisit(Tree tree, ExecutionContext ctx) {
+        stopAfterPreVisit();
+        if (tree instanceof SourceFile) {
+          Path sourcePath = ((SourceFile) tree).getSourcePath();
+          switch(PathUtils.separatorsToUnix(sourcePath.toString())) {
+            case POM_FILENAME:
+              acc.setMavenProject(true);
+              break;
+            case MAVEN_CONFIG_PATH:
+            case JVM_CONFIG_PATH:
+              acc.setMatchingRuntimeConfigFile(sourcePath);
+              break;
+            default:
+              break;
+          }
         }
+        return tree;
+      }
+    };
+  }
+
+  @Override
+  public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
+    if (acc.mavenProject && acc.matchingRuntimeConfigFile == null) {
+      return singletonList(PlainText.builder()
+        .text(acc.targetRepresentation)
+        .sourcePath(Paths.get(MVN_CONFIG_DIR, relativeConfigFileName))
+        .build());
     }
+    return emptyList();
+  }
 
-    String displayName = "Add a configuration option for the Maven runtime";
-
-    String description = "Add a new configuration option for the Maven runtime if not already present.";
-
-    @Data
-    @RequiredArgsConstructor
-    public static class Accumulator {
-        final String targetRepresentation;
-        boolean mavenProject;
-
-        @Nullable
-        Path matchingRuntimeConfigFile;
-    }
-
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        String targetRepresentation = argument == null ? flag : flag + separator.getNotation() + argument;
-        return new Accumulator(targetRepresentation);
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                if (tree instanceof SourceFile) {
-                    Path sourcePath = ((SourceFile) tree).getSourcePath();
-                    switch (PathUtils.separatorsToUnix(sourcePath.toString())) {
-                        case POM_FILENAME:
-                            acc.setMavenProject(true);
-                            break;
-                        case MAVEN_CONFIG_PATH:
-                        case JVM_CONFIG_PATH:
-                            acc.setMatchingRuntimeConfigFile(sourcePath);
-                            break;
-                        default:
-                            break;
-                    }
-                }
-                return tree;
-            }
-        };
-    }
-
-    @Override
-    public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
-        if (acc.mavenProject && acc.matchingRuntimeConfigFile == null) {
-            return singletonList(PlainText.builder()
-                    .text(acc.targetRepresentation)
-                    .sourcePath(Paths.get(MVN_CONFIG_DIR, relativeConfigFileName))
-                    .build());
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    return Preconditions.check(acc.mavenProject && acc.matchingRuntimeConfigFile != null,
+      new PlainTextVisitor<ExecutionContext>() {
+        @Override
+        public PlainText visitText(PlainText plainText, ExecutionContext ctx) {
+          if (plainText.getSourcePath().equals(acc.matchingRuntimeConfigFile)) {
+            return addOrReplaceConfig(plainText, acc);
+          }
+          return plainText;
         }
-        return emptyList();
-    }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return Preconditions.check(acc.mavenProject && acc.matchingRuntimeConfigFile != null,
-                new PlainTextVisitor<ExecutionContext>() {
-                    @Override
-                    public PlainText visitText(PlainText plainText, ExecutionContext ctx) {
-                        if (plainText.getSourcePath().equals(acc.matchingRuntimeConfigFile)) {
-                            return addOrReplaceConfig(plainText, acc);
-                        }
-                        return plainText;
-                    }
+        private PlainText addOrReplaceConfig(PlainText plainText, Accumulator acc) {
+          String existingContent = plainText.getText();
+          Matcher matcher = Pattern.compile(Pattern.quote(flag) + "[=\\s]?[a-zA-Z0-9]*").matcher(existingContent);
+          if (matcher.find()) {
+            return plainText.withText(matcher.replaceAll(acc.targetRepresentation));
+          }
 
-                    private PlainText addOrReplaceConfig(PlainText plainText, Accumulator acc) {
-                        String existingContent = plainText.getText();
-                        Matcher matcher = Pattern.compile(Pattern.quote(flag) + "[=\\s]?[a-zA-Z0-9]*").matcher(existingContent);
-                        if (matcher.find()) {
-                            return plainText.withText(matcher.replaceAll(acc.targetRepresentation));
-                        }
+          String newText = StringUtils.isBlank(existingContent) ? existingContent : existingContent + determineConfigSeparator(plainText);
+          return plainText.withText(newText + acc.targetRepresentation);
+        }
 
-                        String newText = StringUtils.isBlank(existingContent) ? existingContent : existingContent + determineConfigSeparator(plainText);
-                        return plainText.withText(newText + acc.targetRepresentation);
-                    }
-
-                    private String determineConfigSeparator(PlainText plainText) {
-                        // Use new line for maven.config, space for jvm.config
-                        if (Paths.get(JVM_CONFIG_PATH).equals(plainText.getSourcePath())) {
-                            return " ";
-                        }
-                        return plainText.getText().contains("\r\n") ? "\r\n" : "\n";
-                    }
-                });
-    }
+        private String determineConfigSeparator(PlainText plainText) {
+          // Use new line for maven.config, space for jvm.config
+          if (Paths.get(JVM_CONFIG_PATH).equals(plainText.getSourcePath())) {
+            return " ";
+          }
+          return plainText.getText().contains("\r\n") ? "\r\n" : "\n";
+        }
+      });
+  }
 }

@@ -35,25 +35,25 @@ import java.util.UUID;
 @Value
 @With
 public class BuildConstraint implements Marker, RpcCodec<BuildConstraint> {
-    UUID id;
-    String constraint;
-    String goos;
-    String goarch;
+  UUID id;
+  String constraint;
+  String goos;
+  String goarch;
 
-    @Override
-    public void rpcSend(BuildConstraint after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, BuildConstraint::getConstraint);
-        q.getAndSend(after, BuildConstraint::getGoos);
-        q.getAndSend(after, BuildConstraint::getGoarch);
-    }
+  @Override
+  public void rpcSend(BuildConstraint after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, BuildConstraint::getConstraint);
+    q.getAndSend(after, BuildConstraint::getGoos);
+    q.getAndSend(after, BuildConstraint::getGoarch);
+  }
 
-    @Override
-    public BuildConstraint rpcReceive(BuildConstraint before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withConstraint(q.receive(before.getConstraint()))
-                .withGoos(q.receive(before.getGoos()))
-                .withGoarch(q.receive(before.getGoarch()));
-    }
+  @Override
+  public BuildConstraint rpcReceive(BuildConstraint before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withConstraint(q.receive(before.getConstraint()))
+      .withGoos(q.receive(before.getGoos()))
+      .withGoarch(q.receive(before.getGoarch()));
+  }
 }

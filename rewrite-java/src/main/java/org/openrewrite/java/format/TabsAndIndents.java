@@ -25,31 +25,31 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import static java.util.Objects.requireNonNull;
 
 public class TabsAndIndents extends Recipe {
-    @Getter
-    final String displayName = "Tabs and indents";
+  @Getter
+  final String displayName = "Tabs and indents";
 
-    @Getter
-    final String description = "Format tabs and indents in Java code.";
+  @Getter
+  final String description = "Format tabs and indents in Java code.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TabsAndIndentsFromCompilationUnitStyle();
+  }
+
+  private static class TabsAndIndentsFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TabsAndIndentsFromCompilationUnitStyle();
+    public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+        return new TabsAndIndentsVisitor<>(cu, null).visit(tree, ctx);
+      }
+      return (J) tree;
     }
+  }
 
-    private static class TabsAndIndentsFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
-        @Override
-        public J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                return new TabsAndIndentsVisitor<>(cu, null).visit(tree, ctx);
-            }
-            return (J) tree;
-        }
-    }
-
-    public static <J2 extends J> J2 formatTabsAndIndents(J j, Cursor cursor) {
-        SourceFile cu = cursor.firstEnclosingOrThrow(SourceFile.class);
-        //noinspection unchecked
-        return (J2) new TabsAndIndentsVisitor<>(cu, null).visitNonNull(j, 0, cursor);
-    }
+  public static <J2 extends J> J2 formatTabsAndIndents(J j, Cursor cursor) {
+    SourceFile cu = cursor.firstEnclosingOrThrow(SourceFile.class);
+    //noinspection unchecked
+    return (J2) new TabsAndIndentsVisitor<>(cu, null).visitNonNull(j, 0, cursor);
+  }
 }

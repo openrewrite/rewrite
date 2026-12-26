@@ -50,182 +50,182 @@ import static org.openrewrite.internal.ListUtils.concatAll;
 @AllArgsConstructor
 public class Pom {
 
-    private static final List<String> JAR_PACKAGING_TYPES = Arrays.asList("jar", "bundle");
+  private static final List<String> JAR_PACKAGING_TYPES = Arrays.asList("jar", "bundle");
 
-    /**
-     * The model version can be used to verify the structure of the serialized object, in cache, is compatible
-     * with the current model loaded by the JVM.
-     *
-     * @return Model version
-     */
-    public static int getModelVersion() {
-        //NOTE: This value should be incremented if there are any model changes to Pom (or one of its referenced types)
-        return 5;
-    }
+  /**
+   * The model version can be used to verify the structure of the serialized object, in cache, is compatible
+   * with the current model loaded by the JVM.
+   *
+   * @return Model version
+   */
+  public static int getModelVersion() {
+    //NOTE: This value should be incremented if there are any model changes to Pom (or one of its referenced types)
+    return 5;
+  }
 
-    @Nullable
-    Path sourcePath;
+  @Nullable
+  Path sourcePath;
 
-    @Nullable
-    MavenRepository repository;
+  @Nullable
+  MavenRepository repository;
 
-    @Nullable
-    Parent parent;
+  @Nullable
+  Parent parent;
 
-    ResolvedGroupArtifactVersion gav;
+  ResolvedGroupArtifactVersion gav;
 
-    /**
-     * Old Maven Poms had a "pomVersion" field which was replaced by "modelVersion" in newer versions of Maven.
-     * When Maven encounters a pom with this field, it refuses to resolve its dependencies.
-     * We keep track of this field so that we can match Maven's behavior.
-     */
-    @Nullable
-    String obsoletePomVersion;
+  /**
+   * Old Maven Poms had a "pomVersion" field which was replaced by "modelVersion" in newer versions of Maven.
+   * When Maven encounters a pom with this field, it refuses to resolve its dependencies.
+   * We keep track of this field so that we can match Maven's behavior.
+   */
+  @Nullable
+  String obsoletePomVersion;
 
-    @Nullable
-    String name;
+  @Nullable
+  String name;
 
-    @Nullable
-    Prerequisites prerequisites;
+  @Nullable
+  Prerequisites prerequisites;
 
-    @Nullable
-    String packaging;
+  @Nullable
+  String packaging;
 
-    @Builder.Default
-    Map<String, String> properties = emptyMap();
+  @Builder.Default
+  Map<String, String> properties = emptyMap();
 
-    @Builder.Default
-    List<ManagedDependency> dependencyManagement = emptyList();
+  @Builder.Default
+  List<ManagedDependency> dependencyManagement = emptyList();
 
-    @Builder.Default
-    List<Dependency> dependencies = emptyList();
+  @Builder.Default
+  List<Dependency> dependencies = emptyList();
 
-    @Builder.Default
-    List<MavenRepository> repositories = emptyList();
+  @Builder.Default
+  List<MavenRepository> repositories = emptyList();
 
-    @Builder.Default
-    List<MavenRepository> pluginRepositories = emptyList();
+  @Builder.Default
+  List<MavenRepository> pluginRepositories = emptyList();
 
-    @Builder.Default
-    List<License> licenses = emptyList();
+  @Builder.Default
+  List<License> licenses = emptyList();
 
-    @Builder.Default
-    List<Profile> profiles = emptyList();
+  @Builder.Default
+  List<Profile> profiles = emptyList();
 
-    @Builder.Default
-    List<Plugin> plugins = emptyList();
+  @Builder.Default
+  List<Plugin> plugins = emptyList();
 
-    @Builder.Default
-    List<Plugin> pluginManagement = emptyList();
+  @Builder.Default
+  List<Plugin> pluginManagement = emptyList();
 
-    @Builder.Default
-    @Nullable
-    List<String> subprojects = emptyList();
+  @Builder.Default
+  @Nullable
+  List<String> subprojects = emptyList();
 
-    public String getGroupId() {
-        return gav.getGroupId();
-    }
+  public String getGroupId() {
+    return gav.getGroupId();
+  }
 
-    public String getArtifactId() {
-        return gav.getArtifactId();
-    }
+  public String getArtifactId() {
+    return gav.getArtifactId();
+  }
 
-    public String getVersion() {
-        return gav.getVersion();
-    }
+  public String getVersion() {
+    return gav.getVersion();
+  }
 
-    public @Nullable String getDatedSnapshotVersion() {
-        return gav.getDatedSnapshotVersion();
-    }
+  public @Nullable String getDatedSnapshotVersion() {
+    return gav.getDatedSnapshotVersion();
+  }
 
-    /**
-     * @return the repositories with any property placeholders resolved.
-     */
-    public List<MavenRepository> getEffectiveRepositories() {
-        return Stream.concat(Stream.of(getRepository()), getRepositories().stream())
-                .filter(Objects::nonNull)
-                .map(r -> {
-                    if (r.getUri().startsWith("~")) {
-                        r = r.withUri(Paths.get(System.getProperty("user.home") + r.getUri().substring(1))
-                                .toUri()
-                                .toString());
-                    }
-                    if (r.getId() != null && ResolvedPom.placeholderHelper.hasPlaceholders(r.getUri())) {
-                        r = r.withId(ResolvedPom.placeholderHelper.replacePlaceholders(
-                                r.getId(),
-                                this.properties::get));
-                    }
-                    if (ResolvedPom.placeholderHelper.hasPlaceholders(r.getUri())) {
-                        r = r.withUri(ResolvedPom.placeholderHelper.replacePlaceholders(
-                                r.getUri(),
-                                this.properties::get));
-                    }
-                    return r;
-                })
-                .distinct()
-                .collect(toList());
-    }
-
-    /**
-     * @param downloader A POM downloader to download dependencies and parents.
-     * @param ctx        An execution context containing any maven-specific requirements.
-     * @return A new instance with dependencies resolved.
-     * @throws MavenDownloadingException When problems are encountered downloading dependencies or parents.
-     */
-    public ResolvedPom resolve(Iterable<String> activeProfiles,
-                               MavenPomDownloader downloader,
-                               ExecutionContext ctx) throws MavenDownloadingException {
-        return resolve(activeProfiles, downloader, emptyList(), ctx);
-    }
-
-    /**
-     * @param mavenVersion The Maven version that builds the project, which picks the super POM. Null when unknown.
-     * @see #resolve(Iterable, MavenPomDownloader, ExecutionContext)
-     */
-    public ResolvedPom resolve(Iterable<String> activeProfiles,
-                               @Nullable String mavenVersion,
-                               MavenPomDownloader downloader,
-                               ExecutionContext ctx) throws MavenDownloadingException {
-        return resolve(activeProfiles, mavenVersion, downloader, emptyList(), ctx);
-    }
-
-    public ResolvedPom resolve(Iterable<String> activeProfiles,
-                               MavenPomDownloader downloader,
-                               List<MavenRepository> initialRepositories,
-                               ExecutionContext ctx) throws MavenDownloadingException {
-        return resolve(activeProfiles, null, downloader, initialRepositories, ctx);
-    }
-
-    private ResolvedPom resolve(Iterable<String> activeProfiles,
-                                @Nullable String mavenVersion,
-                                MavenPomDownloader downloader,
-                                List<MavenRepository> initialRepositories,
-                                ExecutionContext ctx) throws MavenDownloadingException {
-        return new ResolvedPom(
-                this,
-                activeProfiles,
-                mavenVersion,
-                properties,
-                emptyList(),
-                true,
-                concatAll(initialRepositories, getEffectiveRepositories()),
-                repositories,
-                pluginRepositories,
-                dependencies,
-                plugins,
-                pluginManagement,
-                subprojects)
-                .resolve(ctx, downloader);
-    }
-
-    public @Nullable String getValue(@Nullable String value) {
-        if (value == null) {
-            return null;
+  /**
+   * @return the repositories with any property placeholders resolved.
+   */
+  public List<MavenRepository> getEffectiveRepositories() {
+    return Stream.concat(Stream.of(getRepository()), getRepositories().stream())
+      .filter(Objects::nonNull)
+      .map(r -> {
+        if (r.getUri().startsWith("~")) {
+          r = r.withUri(Paths.get(System.getProperty("user.home") + r.getUri().substring(1))
+            .toUri()
+            .toString());
         }
-        return ResolvedPom.placeholderHelper.replacePlaceholders(value, this.properties::get);
-    }
+        if (r.getId() != null && ResolvedPom.placeholderHelper.hasPlaceholders(r.getUri())) {
+          r = r.withId(ResolvedPom.placeholderHelper.replacePlaceholders(
+            r.getId(),
+            this.properties::get));
+        }
+        if (ResolvedPom.placeholderHelper.hasPlaceholders(r.getUri())) {
+          r = r.withUri(ResolvedPom.placeholderHelper.replacePlaceholders(
+            r.getUri(),
+            this.properties::get));
+        }
+        return r;
+      })
+      .distinct()
+      .collect(toList());
+  }
 
-    public boolean hasJarPackaging() {
-        return JAR_PACKAGING_TYPES.contains(packaging);
+  /**
+   * @param downloader A POM downloader to download dependencies and parents.
+   * @param ctx        An execution context containing any maven-specific requirements.
+   * @return A new instance with dependencies resolved.
+   * @throws MavenDownloadingException When problems are encountered downloading dependencies or parents.
+   */
+  public ResolvedPom resolve(Iterable<String> activeProfiles,
+    MavenPomDownloader downloader,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    return resolve(activeProfiles, downloader, emptyList(), ctx);
+  }
+
+  /**
+   * @param mavenVersion The Maven version that builds the project, which picks the super POM. Null when unknown.
+   * @see #resolve(Iterable, MavenPomDownloader, ExecutionContext)
+     */
+  public ResolvedPom resolve(Iterable<String> activeProfiles,
+    @Nullable String mavenVersion,
+    MavenPomDownloader downloader,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    return resolve(activeProfiles, mavenVersion, downloader, emptyList(), ctx);
+  }
+
+  public ResolvedPom resolve(Iterable<String> activeProfiles,
+    MavenPomDownloader downloader,
+    List<MavenRepository> initialRepositories,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    return resolve(activeProfiles, null, downloader, initialRepositories, ctx);
+  }
+
+  private ResolvedPom resolve(Iterable<String> activeProfiles,
+    @Nullable String mavenVersion,
+    MavenPomDownloader downloader,
+    List<MavenRepository> initialRepositories,
+    ExecutionContext ctx) throws MavenDownloadingException {
+    return new ResolvedPom(
+      this,
+      activeProfiles,
+      mavenVersion,
+      properties,
+      emptyList(),
+      true,
+      concatAll(initialRepositories, getEffectiveRepositories()),
+      repositories,
+      pluginRepositories,
+      dependencies,
+      plugins,
+      pluginManagement,
+      subprojects)
+      .resolve(ctx, downloader);
+  }
+
+  public @Nullable String getValue(@Nullable String value) {
+    if (value == null) {
+      return null;
     }
+    return ResolvedPom.placeholderHelper.replacePlaceholders(value, this.properties::get);
+  }
+
+  public boolean hasJarPackaging() {
+    return JAR_PACKAGING_TYPES.contains(packaging);
+  }
 }

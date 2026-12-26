@@ -33,22 +33,22 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class TrailingComma implements Marker, RpcCodec<TrailingComma> {
-    UUID id;
-    Space before;
-    Space after;
+  UUID id;
+  Space before;
+  Space after;
 
-    @Override
-    public void rpcSend(TrailingComma after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getBefore()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-        q.getAndSend(after, x -> spaceRef(x.getAfter()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(TrailingComma after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getBefore()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+    q.getAndSend(after, x -> spaceRef(x.getAfter()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public TrailingComma rpcReceive(TrailingComma before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withBefore(q.receive(before.getBefore(), space -> new JavaReceiver().visitSpace(space, q)))
-                .withAfter(q.receive(before.getAfter(), space -> new JavaReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public TrailingComma rpcReceive(TrailingComma before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withBefore(q.receive(before.getBefore(), space -> new JavaReceiver().visitSpace(space, q)))
+      .withAfter(q.receive(before.getAfter(), space -> new JavaReceiver().visitSpace(space, q)));
+  }
 }

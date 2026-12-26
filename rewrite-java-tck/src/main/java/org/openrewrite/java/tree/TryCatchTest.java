@@ -27,232 +27,232 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"EmptyTryBlock", "EmptyFinallyBlock"})
 class TryCatchTest implements RewriteTest {
 
-    @Test
-    void catchRightPadding() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void method() {
-                      try {
-                          String foo;
-                      } catch( Exception e ) {
-                      //
-                      }
+  @Test
+  void catchRightPadding() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void method() {
+                  try {
+                      String foo;
+                  } catch( Exception e ) {
+                  //
                   }
               }
-              """,
-            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<>() {
-                @Override
-                public J.Try.Catch visitCatch(J.Try.Catch c, Object o) {
-                    assertThat(c.getParameter().getPadding().getTree().getAfter().getWhitespace())
-                      .isEqualTo(" ");
-                    return c;
-                }
-            }.visit(cu, 0))
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<>() {
+          @Override
+          public J.Try.Catch visitCatch(J.Try.Catch c, Object o) {
+            assertThat(c.getParameter().getPadding().getTree().getAfter().getWhitespace())
+              .isEqualTo(" ");
+            return c;
+          }
+        }.visit(cu, 0))
+      )
+    );
+  }
 
-    @Test
-    void tryFinally() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      try {
-                      }
-                      finally {
-                      }
+  @Test
+  void tryFinally() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  try {
+                  }
+                  finally {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tryCatchNoFinally() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      try {
-                      }
-                      catch(Throwable ignored) {
-                      }
+  @Test
+  void tryCatchNoFinally() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  try {
+                  }
+                  catch(Throwable ignored) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tryWithResources() {
-        rewriteRun(
-          java(
-            """
-              import java.io.*;
-              class Test {
-                  void test() {
-                      File f = new File("file.txt");
-                      try (FileInputStream fis = new FileInputStream(f)) {
-                      }
-                      catch(IOException ignored) {
-                      }
+  @Test
+  void tryWithResources() {
+    rewriteRun(
+      java(
+        """
+          import java.io.*;
+          class Test {
+              void test() {
+                  File f = new File("file.txt");
+                  try (FileInputStream fis = new FileInputStream(f)) {
+                  }
+                  catch(IOException ignored) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("UnnecessarySemicolon")
-    @Test
-    void tryWithResourcesSemiTerminated() {
-        rewriteRun(
-          java(
-            """
-              import java.io.File;
-              import java.io.FileInputStream;
-              import java.io.IOException;
-              class Test {
-                  void test() {
-                      File f = new File("file.txt");
-                      try (FileInputStream fis = new FileInputStream(f) ; ) {
-                      }
-                      catch(IOException ignored) {
-                      }
+  @SuppressWarnings("UnnecessarySemicolon")
+  @Test
+  void tryWithResourcesSemiTerminated() {
+    rewriteRun(
+      java(
+        """
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.IOException;
+          class Test {
+              void test() {
+                  File f = new File("file.txt");
+                  try (FileInputStream fis = new FileInputStream(f) ; ) {
+                  }
+                  catch(IOException ignored) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiCatch() {
-        rewriteRun(
-          java(
-            """
-              import java.io.*;
-              class Test {
-                  void test() {
-                      File f = new File("file.txt");
-                      try(FileInputStream fis = new FileInputStream(f)) {}
-                      catch(FileNotFoundException | RuntimeException ignored) {}
+  @Test
+  void multiCatch() {
+    rewriteRun(
+      java(
+        """
+          import java.io.*;
+          class Test {
+              void test() {
+                  File f = new File("file.txt");
+                  try(FileInputStream fis = new FileInputStream(f)) {}
+                  catch(FileNotFoundException | RuntimeException ignored) {}
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void multipleResources() {
+    rewriteRun(
+      java(
+        """
+          import java.io.*;
+          class Test {
+              void test() {
+                  File f = new File("file.txt");
+                  try(FileInputStream fis = new FileInputStream(f); FileInputStream fis2 = new FileInputStream(f)) {}
+                  catch(RuntimeException | IOException ignored) {}
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @SuppressWarnings({"CatchMayIgnoreException", "TryWithIdenticalCatches"})
+  @Test
+  void tryCatchFinally() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  try {}
+                  catch(Exception e) {}
+                  catch(RuntimeException e) {}
+                  catch(Throwable t) {}
+                  finally {}
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/763")
+  @MinimumJava11
+  @Test
+  void tryWithResourcesIdentifier() {
+    rewriteRun(
+      java(
+        """
+          import java.io.InputStream;
+          class A {
+              void test() {
+                  InputStream in;
+                  try (in) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleResources() {
-        rewriteRun(
-          java(
-            """
-              import java.io.*;
-              class Test {
-                  void test() {
-                      File f = new File("file.txt");
-                      try(FileInputStream fis = new FileInputStream(f); FileInputStream fis2 = new FileInputStream(f)) {}
-                      catch(RuntimeException | IOException ignored) {}
+  @Issue("https://github.com/openrewrite/rewrite/issues/1027")
+  @MinimumJava11
+  @Test
+  void tryWithResourcesIdentifierAndVariables() {
+    rewriteRun(
+      java(
+        """
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.util.Scanner;
+
+          class A {
+              void a() throws Exception {
+                  FileInputStream fis = new FileInputStream("file.txt");
+                  try (fis; Scanner sc = new Scanner("")) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings({"CatchMayIgnoreException", "TryWithIdenticalCatches"})
-    @Test
-    void tryCatchFinally() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      try {}
-                      catch(Exception e) {}
-                      catch(RuntimeException e) {}
-                      catch(Throwable t) {}
-                      finally {}
+  @Issue("https://github.com/openrewrite/rewrite/issues/1027")
+  @MinimumJava11
+  @SuppressWarnings("UnnecessarySemicolon")
+  @Test
+  void tryWithResourcesIdentifierAndSemicolon() {
+    rewriteRun(
+      java(
+        """
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.util.Scanner;
+
+          class A {
+              void a() throws Exception {
+                  FileInputStream fis = new FileInputStream("file.txt");
+                  try (fis;) {
                   }
               }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/763")
-    @MinimumJava11
-    @Test
-    void tryWithResourcesIdentifier() {
-        rewriteRun(
-          java(
-            """
-              import java.io.InputStream;
-              class A {
-                  void test() {
-                      InputStream in;
-                      try (in) {
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1027")
-    @MinimumJava11
-    @Test
-    void tryWithResourcesIdentifierAndVariables() {
-        rewriteRun(
-          java(
-            """
-              import java.io.File;
-              import java.io.FileInputStream;
-              import java.util.Scanner;
-
-              class A {
-                  void a() throws Exception {
-                      FileInputStream fis = new FileInputStream("file.txt");
-                      try (fis; Scanner sc = new Scanner("")) {
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1027")
-    @MinimumJava11
-    @SuppressWarnings("UnnecessarySemicolon")
-    @Test
-    void tryWithResourcesIdentifierAndSemicolon() {
-        rewriteRun(
-          java(
-            """
-              import java.io.File;
-              import java.io.FileInputStream;
-              import java.util.Scanner;
-
-              class A {
-                  void a() throws Exception {
-                      FileInputStream fis = new FileInputStream("file.txt");
-                      try (fis;) {
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

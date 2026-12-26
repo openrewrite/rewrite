@@ -26,23 +26,23 @@ import java.util.List;
 
 @RequiredArgsConstructor
 class RpcVisitor extends TreeVisitor<Tree, ExecutionContext> {
-    private final RewriteRpc rpc;
-    private final String visitorName;
+  private final RewriteRpc rpc;
+  private final String visitorName;
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-        List<String> languages = rpc.getLanguages();
-        for (Class<?> c = sourceFile.getClass(); c != null; c = c.getSuperclass()) {
-            if (languages.contains(c.getName())) {
-                return true;
-            }
-        }
-        return false;
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+    List<String> languages = rpc.getLanguages();
+    for (Class<?> c = sourceFile.getClass(); c != null; c = c.getSuperclass()) {
+      if (languages.contains(c.getName())) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    @Override
-    public @Nullable Tree preVisit(Tree tree, ExecutionContext ctx) {
-        stopAfterPreVisit();
-        return rpc.visit((SourceFile) tree, visitorName, ctx);
-    }
+  @Override
+  public @Nullable Tree preVisit(Tree tree, ExecutionContext ctx) {
+    stopAfterPreVisit();
+    return rpc.visit((SourceFile) tree, visitorName, ctx);
+  }
 }

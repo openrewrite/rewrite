@@ -35,151 +35,151 @@ import static org.openrewrite.toml.SemanticallyEqual.areEqual;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class MergeTableRow extends Recipe {
-    @Option(displayName = "Table name",
-            description = "The name of the TOML array table to merge into (e.g., 'package.contributors').",
-            example = "package.contributors")
-    String tableName;
+  @Option(displayName = "Table name",
+    description = "The name of the TOML array table to merge into (e.g., 'package.contributors').",
+    example = "package.contributors")
+  String tableName;
 
-    @Option(displayName = "TOML row snippet",
-            description = "The TOML key-value pairs to merge. Should contain the objectIdentifyingProperty.",
-            example = "name = \"Alice Smith\"\\nemail = \"alice@example.com\"")
-    @Language("toml")
-    String row;
+  @Option(displayName = "TOML row snippet",
+    description = "The TOML key-value pairs to merge. Should contain the objectIdentifyingProperty.",
+    example = "name = \"Alice Smith\"\\nemail = \"alice@example.com\"")
+  @Language("toml")
+  String row;
 
-    @Option(displayName = "Object identifying property",
-            description = "The property name used to match existing rows. When a row with this property value exists, it will be merged; otherwise, a new row is inserted. When the original row has more properties than the incoming row, these original properties are preserved. Entries with null values in the incoming row will result in the removal of the property from the original row.",
-            example = "name")
-    String identifyingKey;
+  @Option(displayName = "Object identifying property",
+    description = "The property name used to match existing rows. When a row with this property value exists, it will be merged; otherwise, a new row is inserted. When the original row has more properties than the incoming row, these original properties are preserved. Entries with null values in the incoming row will result in the removal of the property from the original row.",
+    example = "name")
+  String identifyingKey;
 
-    String displayName = "Merge TOML table row";
+  String displayName = "Merge TOML table row";
 
-    String description = "Merge a TOML row into an array table. If a row with the same identifying property exists, merge the values. Otherwise, insert a new row.";
+  String description = "Merge a TOML row into an array table. If a row with the same identifying property exists, merge the values. Otherwise, insert a new row.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(Validated.test("row", "Could not parse as TOML key-values", row,
-                r -> r != null && TomlSnippets.keyValuesWithNulls(r) != null));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(Validated.test("row", "Could not parse as TOML key-values", row,
+      r -> r != null && TomlSnippets.keyValuesWithNulls(r) != null));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        // A row that is not TOML changes nothing, rather than what error recovery made of part of it
-        List<Toml.KeyValue> rowKeyValues = TomlSnippets.keyValuesWithNulls(row);
-        return new TomlVisitor<ExecutionContext>() {
-            @Override
-            public Toml visitDocument(Toml.Document document, ExecutionContext ctx) {
-                Toml.Document doc = (Toml.Document) super.visitDocument(document, ctx);
-                if (doc != document) {
-                    return TableRowMatcher.keepCommentsOnLastLines(doc);
-                }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    // A row that is not TOML changes nothing, rather than what error recovery made of part of it
+    List<Toml.KeyValue> rowKeyValues = TomlSnippets.keyValuesWithNulls(row);
+    return new TomlVisitor<ExecutionContext>() {
+      @Override
+      public Toml visitDocument(Toml.Document document, ExecutionContext ctx) {
+        Toml.Document doc = (Toml.Document) super.visitDocument(document, ctx);
+        if (doc != document) {
+          return TableRowMatcher.keepCommentsOnLastLines(doc);
+        }
 
-                // Parse the incoming row to get identifying value
-                List<Toml.KeyValue> keyValues = rowKeyValues;
-                if (keyValues == null || keyValues.isEmpty()) {
-                    return doc;
-                }
+        // Parse the incoming row to get identifying value
+        List<Toml.KeyValue> keyValues = rowKeyValues;
+        if (keyValues == null || keyValues.isEmpty()) {
+          return doc;
+        }
 
-                String identifyingValue = TableRowMatcher.getKeyValue(keyValues, identifyingKey);
-                if (identifyingValue == null) {
-                    return doc;
-                }
+        String identifyingValue = TableRowMatcher.getKeyValue(keyValues, identifyingKey);
+        if (identifyingValue == null) {
+          return doc;
+        }
 
-                // Check if a matching table row exists (table with same name AND identifying value)
-                for (TomlValue value : doc.getValues()) {
-                    if (!(value instanceof Toml.Table)) {
-                        continue;
-                    }
-                    Toml.Table table = (Toml.Table) value;
-                    if (TableRowMatcher.isNamed(table, tableName)) {
-                        String tableIdentifyingValue = TableRowMatcher.getKeyValue(table, identifyingKey);
-                        if (identifyingValue.equals(tableIdentifyingValue)) {
-                            return doc;
-                        }
-                    }
-                }
-
-                // If no matching row exists, we need to insert one
-                Toml.Identifier identifier = new Toml.Identifier(
-                        Tree.randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        MergeTableRow.this.tableName,
-                        MergeTableRow.this.tableName
-                );
-
-                List<TomlRightPadded<Toml>> values = new ArrayList<>();
-                for (Toml.KeyValue kv : ListUtils.filter(keyValues, kv -> !TomlSnippets.isNull(kv))) {
-                    Toml.KeyValue kvWithPrefix = kv.withPrefix(Space.format("\n"));
-                    values.add(new TomlRightPadded<>(kvWithPrefix, Space.EMPTY, Markers.EMPTY));
-                }
-
-                // Add ArrayTable marker to make it render as [[name]] instead of [name]
-                Markers markers = Markers.EMPTY.add(new ArrayTable(Tree.randomId()));
-
-                Toml.Table newTable = new Toml.Table(
-                        Tree.randomId(),
-                        Space.format("\n\n"),
-                        markers,
-                        new TomlRightPadded<>(identifier, Space.EMPTY, Markers.EMPTY),
-                        values
-                );
-
-                // Add the new table to the document
-                return doc.withValues(ListUtils.concat(doc.getValues(), newTable));
-
+        // Check if a matching table row exists (table with same name AND identifying value)
+        for (TomlValue value : doc.getValues()) {
+          if (!(value instanceof Toml.Table)) {
+            continue;
+          }
+          Toml.Table table = (Toml.Table) value;
+          if (TableRowMatcher.isNamed(table, tableName)) {
+            String tableIdentifyingValue = TableRowMatcher.getKeyValue(table, identifyingKey);
+            if (identifyingValue.equals(tableIdentifyingValue)) {
+              return doc;
             }
+          }
+        }
 
-            @Override
-            public Toml visitTable(Toml.Table table, ExecutionContext ctx) {
-                if (!TableRowMatcher.isNamed(table, tableName)) {
-                    return super.visitTable(table, ctx);
-                }
+        // If no matching row exists, we need to insert one
+        Toml.Identifier identifier = new Toml.Identifier(
+          Tree.randomId(),
+          Space.EMPTY,
+          Markers.EMPTY,
+          MergeTableRow.this.tableName,
+          MergeTableRow.this.tableName
+        );
 
-                // Parse the incoming row
-                if (rowKeyValues == null || rowKeyValues.isEmpty()) {
-                    return super.visitTable(table, ctx);
-                }
-                List<Toml.KeyValue> incomingKeyValues = new ArrayList<>(rowKeyValues);
+        List<TomlRightPadded<Toml>> values = new ArrayList<>();
+        for (Toml.KeyValue kv : ListUtils.filter(keyValues, kv -> !TomlSnippets.isNull(kv))) {
+          Toml.KeyValue kvWithPrefix = kv.withPrefix(Space.format("\n"));
+          values.add(new TomlRightPadded<>(kvWithPrefix, Space.EMPTY, Markers.EMPTY));
+        }
 
-                // Get the identifying property value from the incoming row
-                String identifyingValue = TableRowMatcher.getKeyValue(incomingKeyValues, identifyingKey);
-                if (identifyingValue == null) {
-                    return super.visitTable(table, ctx);
-                }
+        // Add ArrayTable marker to make it render as [[name]] instead of [name]
+        Markers markers = Markers.EMPTY.add(new ArrayTable(Tree.randomId()));
 
-                // Check if this table has the matching identifying property
-                String tableIdentifyingValue = TableRowMatcher.getKeyValue(table, identifyingKey);
+        Toml.Table newTable = new Toml.Table(
+          Tree.randomId(),
+          Space.format("\n\n"),
+          markers,
+          new TomlRightPadded<>(identifier, Space.EMPTY, Markers.EMPTY),
+          values
+        );
 
-                if (identifyingValue.equals(tableIdentifyingValue)) {
-                    // Merge the values
-                    List<Toml> merged = ListUtils.map(table.getValues(), value -> {
-                        if (!(value instanceof Toml.KeyValue)) {
-                            return value;
-                        }
-                        Toml.KeyValue existingKv = (Toml.KeyValue) value;
+        // Add the new table to the document
+        return doc.withValues(ListUtils.concat(doc.getValues(), newTable));
 
-                        // Check if any incoming key-value matches this one
-                        for (int i = 0; i < incomingKeyValues.size(); i++) {
-                            Toml.KeyValue incomingKv = incomingKeyValues.get(i);
-                            if (areEqual(existingKv.getKey(), incomingKv.getKey())) {
-                                incomingKeyValues.remove(i);
+      }
 
-                                if (TomlSnippets.isNull(incomingKv)) {
-                                    return null; // Remove the key-value pair
-                                } else if (!areEqual(existingKv.getValue(), incomingKv.getValue())) {
-                                    return existingKv.withValue(incomingKv.getValue());
-                                }
-                                return existingKv; // No change needed
-                            }
-                        }
-                        return existingKv;
-                    });
-                    return TableRowMatcher.append(table, merged,
-                            ListUtils.filter(incomingKeyValues, kv -> !TomlSnippets.isNull(kv)));
-                }
+      @Override
+      public Toml visitTable(Toml.Table table, ExecutionContext ctx) {
+        if (!TableRowMatcher.isNamed(table, tableName)) {
+          return super.visitTable(table, ctx);
+        }
 
-                return super.visitTable(table, ctx);
+        // Parse the incoming row
+        if (rowKeyValues == null || rowKeyValues.isEmpty()) {
+          return super.visitTable(table, ctx);
+        }
+        List<Toml.KeyValue> incomingKeyValues = new ArrayList<>(rowKeyValues);
+
+        // Get the identifying property value from the incoming row
+        String identifyingValue = TableRowMatcher.getKeyValue(incomingKeyValues, identifyingKey);
+        if (identifyingValue == null) {
+          return super.visitTable(table, ctx);
+        }
+
+        // Check if this table has the matching identifying property
+        String tableIdentifyingValue = TableRowMatcher.getKeyValue(table, identifyingKey);
+
+        if (identifyingValue.equals(tableIdentifyingValue)) {
+          // Merge the values
+          List<Toml> merged = ListUtils.map(table.getValues(), value -> {
+            if (!(value instanceof Toml.KeyValue)) {
+              return value;
             }
-        };
-    }
+            Toml.KeyValue existingKv = (Toml.KeyValue) value;
+
+            // Check if any incoming key-value matches this one
+            for (int i = 0; i < incomingKeyValues.size(); i++) {
+              Toml.KeyValue incomingKv = incomingKeyValues.get(i);
+              if (areEqual(existingKv.getKey(), incomingKv.getKey())) {
+                incomingKeyValues.remove(i);
+
+                if (TomlSnippets.isNull(incomingKv)) {
+                  return null; // Remove the key-value pair
+                } else if (!areEqual(existingKv.getValue(), incomingKv.getValue())) {
+                  return existingKv.withValue(incomingKv.getValue());
+                }
+                return existingKv; // No change needed
+              }
+            }
+            return existingKv;
+          });
+          return TableRowMatcher.append(table, merged,
+            ListUtils.filter(incomingKeyValues, kv -> !TomlSnippets.isNull(kv)));
+        }
+
+        return super.visitTable(table, ctx);
+      }
+    };
+  }
 }

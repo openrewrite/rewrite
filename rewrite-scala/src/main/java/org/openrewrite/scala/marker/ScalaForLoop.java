@@ -27,23 +27,23 @@ import java.util.UUID;
  * ({@code for (Type x : iterable) body}).
  */
 public class ScalaForLoop implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public ScalaForLoop(UUID id) {
-        this.id = id;
-    }
+  public ScalaForLoop(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public ScalaForLoop withId(UUID id) {
-        return new ScalaForLoop(id);
-    }
+  @Override
+  public ScalaForLoop withId(UUID id) {
+    return new ScalaForLoop(id);
+  }
 
-    public static ScalaForLoop create() {
-        return new ScalaForLoop(Tree.randomId());
-    }
+  public static ScalaForLoop create() {
+    return new ScalaForLoop(Tree.randomId());
+  }
 }

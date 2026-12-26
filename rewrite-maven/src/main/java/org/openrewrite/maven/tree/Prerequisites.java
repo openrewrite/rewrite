@@ -24,9 +24,9 @@ import org.jspecify.annotations.Nullable;
 @Value
 public class Prerequisites {
 
-    /**
-     * The minimum version of Maven required to build the project.
-     */
-    @Nullable
-    String maven;
+  /**
+   * The minimum version of Maven required to build the project.
+   */
+  @Nullable
+  String maven;
 }

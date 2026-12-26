@@ -26,86 +26,86 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class SelfTypeTest implements RewriteTest {
 
-    @Test
-    void namedAndTyped() {
-        rewriteRun(
-          scala(
-            """
-              trait A { self: Runnable =>
-                def f = self.run()
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                J.Block body = ((J.ClassDeclaration) cu.getStatements().getFirst()).getBody();
-                assertThat(body.getStatements()).hasSize(2);
-                J.VariableDeclarations declaration = ((S.SelfType) body.getStatements().getFirst()).getDeclaration();
-                assertThat(declaration.getTypeExpression()).isNotNull();
-                assertThat(TypeUtils.isOfClassType(declaration.getTypeExpression().getType(), "java.lang.Runnable")).isTrue();
-                JavaType.Variable self = declaration.getVariables().getFirst().getVariableType();
-                assertThat(self).isNotNull();
-                assertThat(self.getName()).isEqualTo("self");
-                assertThat(TypeUtils.isOfClassType(self.getOwner(), "A")).isTrue();
-            })
-          )
-        );
-    }
+  @Test
+  void namedAndTyped() {
+    rewriteRun(
+      scala(
+        """
+          trait A { self: Runnable =>
+            def f = self.run()
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          J.Block body = ((J.ClassDeclaration) cu.getStatements().getFirst()).getBody();
+          assertThat(body.getStatements()).hasSize(2);
+          J.VariableDeclarations declaration = ((S.SelfType) body.getStatements().getFirst()).getDeclaration();
+          assertThat(declaration.getTypeExpression()).isNotNull();
+          assertThat(TypeUtils.isOfClassType(declaration.getTypeExpression().getType(), "java.lang.Runnable")).isTrue();
+          JavaType.Variable self = declaration.getVariables().getFirst().getVariableType();
+          assertThat(self).isNotNull();
+          assertThat(self.getName()).isEqualTo("self");
+          assertThat(TypeUtils.isOfClassType(self.getOwner(), "A")).isTrue();
+        })
+      )
+    );
+  }
 
-    @Test
-    void namedOnly() {
-        rewriteRun(
-          scala(
-            """
-              class A { self => }
-              """
-          )
-        );
-    }
+  @Test
+  void namedOnly() {
+    rewriteRun(
+      scala(
+        """
+          class A { self => }
+          """
+      )
+    );
+  }
 
-    @Test
-    void quotedName() {
-        rewriteRun(
-          scala(
-            """
-              trait A { `my self`: Runnable => }
-              """
-          )
-        );
-    }
+  @Test
+  void quotedName() {
+    rewriteRun(
+      scala(
+        """
+          trait A { `my self`: Runnable => }
+          """
+      )
+    );
+  }
 
-    @Test
-    void thisTyped() {
-        rewriteRun(
-          scala(
-            """
-              class A { this: Runnable => }
-              """
-          )
-        );
-    }
+  @Test
+  void thisTyped() {
+    rewriteRun(
+      scala(
+        """
+          class A { this: Runnable => }
+          """
+      )
+    );
+  }
 
-    @Test
-    void objectBody() {
-        rewriteRun(
-          scala(
-            """
-              object O { self => }
-              """
-          )
-        );
-    }
+  @Test
+  void objectBody() {
+    rewriteRun(
+      scala(
+        """
+          object O { self => }
+          """
+      )
+    );
+  }
 
-    @Test
-    void anonymousClassBody() {
-        rewriteRun(
-          scala(
-            """
-              class B {
-                val r = new Runnable { outer =>
-                  def run() = ()
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void anonymousClassBody() {
+    rewriteRun(
+      scala(
+        """
+          class B {
+            val r = new Runnable { outer =>
+              def run() = ()
+            }
+          }
+          """
+      )
+    );
+  }
 }

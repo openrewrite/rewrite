@@ -27,23 +27,23 @@ import static java.util.Collections.emptyList;
  * A {@link DataTableStore} that silently drops all inserts and returns empty results.
  */
 final class NoOpDataTableStore implements DataTableStore {
-    static final NoOpDataTableStore INSTANCE = new NoOpDataTableStore();
+  static final NoOpDataTableStore INSTANCE = new NoOpDataTableStore();
 
-    private NoOpDataTableStore() {
-    }
+  private NoOpDataTableStore() {
+  }
 
-    @Override
-    public <Row> void insertRow(DataTable<Row> dataTable, ExecutionContext ctx, Row row) {
-    }
+  @Override
+  public <Row> void insertRow(DataTable<Row> dataTable, ExecutionContext ctx, Row row) {
+  }
 
-    @MustBeClosed
-    @Override
-    public Stream<?> getRows(String dataTableName, @Nullable String group) {
-        return Stream.empty();
-    }
+  @MustBeClosed
+  @Override
+  public Stream<?> getRows(String dataTableName, @Nullable String group) {
+    return Stream.empty();
+  }
 
-    @Override
-    public Collection<DataTable<?>> getDataTables() {
-        return emptyList();
-    }
+  @Override
+  public Collection<DataTable<?>> getDataTables() {
+    return emptyList();
+  }
 }

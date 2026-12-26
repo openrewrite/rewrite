@@ -21,15 +21,15 @@ import org.openrewrite.Recipe;
 
 public class AutoFormat extends Recipe {
 
-    @Getter
-    final String displayName = "Format XML";
+  @Getter
+  final String displayName = "Format XML";
 
-    @Getter
-    final String description = "Indents XML using the most common indentation size and tabs or space choice in use in the file.";
+  @Getter
+  final String description = "Indents XML using the most common indentation size and tabs or space choice in use in the file.";
 
-    @Override
-    public AutoFormatVisitor<ExecutionContext> getVisitor() {
-        return new AutoFormatVisitor<>();
-    }
+  @Override
+  public AutoFormatVisitor<ExecutionContext> getVisitor() {
+    return new AutoFormatVisitor<>();
+  }
 
 }

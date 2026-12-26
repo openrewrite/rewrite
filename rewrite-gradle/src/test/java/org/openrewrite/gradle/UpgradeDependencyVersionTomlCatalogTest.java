@@ -29,384 +29,384 @@ import static org.openrewrite.toml.Assertions.toml;
 
 class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+  }
 
-    @DocumentExample
-    @Test
-    void bumpsInlineVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = "1.0" }
-              widgetB = { group = "com.acme", name = "widget-b", version = "1.0" }
-              """,
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = "2.0" }
-              widgetB = { group = "com.acme", name = "widget-b", version = "1.0" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void bumpsInlineVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = "1.0" }
+          widgetB = { group = "com.acme", name = "widget-b", version = "1.0" }
+          """,
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = "2.0" }
+          widgetB = { group = "com.acme", name = "widget-b", version = "1.0" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void bumpsStringNotation() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [libraries]
-              widgetA = "com.acme:widget-a:1.0"
-              """,
-            """
-              [libraries]
-              widgetA = "com.acme:widget-a:2.0"
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+  @Test
+  void bumpsStringNotation() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [libraries]
+          widgetA = "com.acme:widget-a:1.0"
+          """,
+        """
+          [libraries]
+          widgetA = "com.acme:widget-a:2.0"
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void bumpsRequiredVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { require = "1.0" } }
-              """,
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { require = "2.0" } }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+  @Test
+  void bumpsRequiredVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { require = "1.0" } }
+          """,
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { require = "2.0" } }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void bumpsStrictVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [libraries]
-              widgetA = { group = "com.acme", name = "widget-a", version = { strictly = "1.0" } }
-              """,
-            """
-              [libraries]
-              widgetA = { group = "com.acme", name = "widget-a", version = { strictly = "2.0" } }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+  @Test
+  void bumpsStrictVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [libraries]
+          widgetA = { group = "com.acme", name = "widget-a", version = { strictly = "1.0" } }
+          """,
+        """
+          [libraries]
+          widgetA = { group = "com.acme", name = "widget-a", version = { strictly = "2.0" } }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void bumpsPreferredVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { prefer = "1.0" } }
-              """,
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { prefer = "2.0" } }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+  @Test
+  void bumpsPreferredVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { prefer = "1.0" } }
+          """,
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { prefer = "2.0" } }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void bumpsRequiredVersionLeavingRejectsAlone() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { require = "1.0", reject = ["1.1", "1.2"] } }
-              """,
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { require = "2.0", reject = ["1.1", "1.2"] } }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+  @Test
+  void bumpsRequiredVersionLeavingRejectsAlone() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { require = "1.0", reject = ["1.1", "1.2"] } }
+          """,
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { require = "2.0", reject = ["1.1", "1.2"] } }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void leavesAVersionConstraintAlreadyAtTheNewVersionAlone() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { require = "2.0", reject = ["1.1"] } }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+  @Test
+  void leavesAVersionConstraintAlreadyAtTheNewVersionAlone() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { require = "2.0", reject = ["1.1"] } }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void bumpsAVersionConstraintDeclaration() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-*", "2.0", null)),
-          toml(
-            """
-              [versions]
-              widget = { require = "1.0", reject = ["1.1"] }
+  @Test
+  void bumpsAVersionConstraintDeclaration() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-*", "2.0", null)),
+      toml(
+        """
+          [versions]
+          widget = { require = "1.0", reject = ["1.1"] }
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            """
-              [versions]
-              widget = { require = "2.0", reject = ["1.1"] }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        """
+          [versions]
+          widget = { require = "2.0", reject = ["1.1"] }
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void targetingOneSharerOfAVersionConstraintDeclarationDetachesIt() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [versions]
-              widget = { strictly = "1.0" }
+  @Test
+  void targetingOneSharerOfAVersionConstraintDeclarationDetachesIt() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [versions]
+          widget = { strictly = "1.0" }
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { ref = "widget" } }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            """
-              [versions]
-              widget = { strictly = "1.0" }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { ref = "widget" } }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        """
+          [versions]
+          widget = { strictly = "1.0" }
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = { require = "2.0" } }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = { require = "2.0" } }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void targetingOneSharerDetachesItFromTheSharedVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [versions]
-              widget = "1.0"
+  @Test
+  void targetingOneSharerDetachesItFromTheSharedVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [versions]
+          widget = "1.0"
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            """
-              [versions]
-              widget = "1.0"
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        """
+          [versions]
+          widget = "1.0"
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = "2.0" }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = "2.0" }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void targetingEverySharerBumpsTheSharedVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-*", "2.0", null)),
-          toml(
-            """
-              [versions]
-              widget = "1.0"
+  @Test
+  void targetingEverySharerBumpsTheSharedVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-*", "2.0", null)),
+      toml(
+        """
+          [versions]
+          widget = "1.0"
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            """
-              [versions]
-              widget = "2.0"
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        """
+          [versions]
+          widget = "2.0"
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void pluginReferrerKeepsTheSharedVersionFromMoving() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-*", "2.0", null)),
-          toml(
-            """
-              [versions]
-              widget = "1.0"
+  @Test
+  void pluginReferrerKeepsTheSharedVersionFromMoving() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-*", "2.0", null)),
+      toml(
+        """
+          [versions]
+          widget = "1.0"
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
 
-              [plugins]
-              widget = { id = "com.acme.widget", version.ref = "widget" }
-              """,
-            """
-              [versions]
-              widget = "1.0"
+          [plugins]
+          widget = { id = "com.acme.widget", version.ref = "widget" }
+          """,
+        """
+          [versions]
+          widget = "1.0"
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = "2.0" }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = "2.0" }
 
-              [plugins]
-              widget = { id = "com.acme.widget", version.ref = "widget" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+          [plugins]
+          widget = { id = "com.acme.widget", version.ref = "widget" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void sequentialRecipesDetachAllButTheLastReferrer() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null),
-            new UpgradeDependencyVersion("com.acme", "widget-b", "2.0", null)
-          ),
-          toml(
-            """
-              [versions]
-              widget = "1.0"
+  @Test
+  void sequentialRecipesDetachAllButTheLastReferrer() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null),
+        new UpgradeDependencyVersion("com.acme", "widget-b", "2.0", null)
+      ),
+      toml(
+        """
+          [versions]
+          widget = "1.0"
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            """
-              [versions]
-              widget = "2.0"
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version.ref = "widget" }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        """
+          [versions]
+          widget = "2.0"
 
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = "2.0" }
-              widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          )
-        );
-    }
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = "2.0" }
+          widgetB = { module = "com.acme:widget-b", version.ref = "widget" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      )
+    );
+  }
 
-    @Test
-    void symbolicVersionResolvedThroughTheBuildsRepositories() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
-          settingsGradle(
-            """
-              rootProject.name = 'catalog-file'
-              """
-          ),
-          toml(
-            """
-              [libraries]
-              caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version = "2.8.8" }
-              """,
-            """
-              [libraries]
-              caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version = "2.9.3" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void symbolicVersionResolvedThroughTheBuildsRepositories() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
+      settingsGradle(
+        """
+          rootProject.name = 'catalog-file'
+          """
+      ),
+      toml(
+        """
+          [libraries]
+          caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version = "2.8.8" }
+          """,
+        """
+          [libraries]
+          caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version = "2.9.3" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  implementation libs.caffeine
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              implementation libs.caffeine
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void warnsAboutALibraryWhoseMetadataCannotBeDownloaded() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.x", null)),
-          settingsGradle(
-            """
-              rootProject.name = 'catalog-file'
-              """
-          ),
-          toml(
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = "1.0" }
-              """,
-            // which repositories were tried, and so the rest of the warning, varies by environment
-            spec -> spec.path("gradle/libs.versions.toml").after(actual -> {
-                assertThat(actual).startsWith("~~(com.acme:widget-a failed. Unable to download metadata.");
-                return actual;
-            })
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Test
+  void warnsAboutALibraryWhoseMetadataCannotBeDownloaded() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.x", null)),
+      settingsGradle(
+        """
+          rootProject.name = 'catalog-file'
+          """
+      ),
+      toml(
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = "1.0" }
+          """,
+        // which repositories were tried, and so the rest of the warning, varies by environment
+        spec -> spec.path("gradle/libs.versions.toml").after(actual -> {
+          assertThat(actual).startsWith("~~(com.acme:widget-a failed. Unable to download metadata.");
+          return actual;
+        })
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void ignoresTomlThatIsNotACatalog() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
-          toml(
-            """
-              [libraries]
-              widgetA = { module = "com.acme:widget-a", version = "1.0" }
-              """,
-            spec -> spec.path("config.toml")
-          )
-        );
-    }
+  @Test
+  void ignoresTomlThatIsNotACatalog() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+      toml(
+        """
+          [libraries]
+          widgetA = { module = "com.acme:widget-a", version = "1.0" }
+          """,
+        spec -> spec.path("config.toml")
+      )
+    );
+  }
 }

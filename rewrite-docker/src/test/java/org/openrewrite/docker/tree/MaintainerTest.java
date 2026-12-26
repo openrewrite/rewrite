@@ -23,19 +23,19 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class MaintainerTest implements RewriteTest {
 
-    @Test
-    void maintainerInstruction() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              MAINTAINER John Doe <john@example.com>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var maintainer = (Docker.Maintainer) doc.getStages().getFirst().getInstructions().getFirst();
-                assertThat(((Docker.Literal) maintainer.getText().getContents().getFirst()).getText()).isEqualTo("John Doe <john@example.com>");
-            })
-          )
-        );
-    }
+  @Test
+  void maintainerInstruction() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          MAINTAINER John Doe <john@example.com>
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var maintainer = (Docker.Maintainer) doc.getStages().getFirst().getInstructions().getFirst();
+          assertThat(((Docker.Literal) maintainer.getText().getContents().getFirst()).getText()).isEqualTo("John Doe <john@example.com>");
+        })
+      )
+    );
+  }
 }

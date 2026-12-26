@@ -27,17 +27,17 @@ import org.openrewrite.ruby.RubyIsoVisitor;
  */
 public class RubyWhitespaceValidationService implements WhitespaceValidationService {
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new RubyIsoVisitor<ExecutionContext>() {
-            @Override
-            public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
-                space = super.visitSpace(space, loc, ctx);
-                if (!space.getWhitespace().replace("\\", "").trim().isEmpty()) {
-                    return space.withWhitespace("~~(non-whitespace)~~>" + space.getWhitespace() + "<~~");
-                }
-                return space;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new RubyIsoVisitor<ExecutionContext>() {
+      @Override
+      public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
+        space = super.visitSpace(space, loc, ctx);
+        if (!space.getWhitespace().replace("\\", "").trim().isEmpty()) {
+          return space.withWhitespace("~~(non-whitespace)~~>" + space.getWhitespace() + "<~~");
+        }
+        return space;
+      }
+    };
+  }
 }

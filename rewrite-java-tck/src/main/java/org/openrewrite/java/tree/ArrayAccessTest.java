@@ -22,17 +22,17 @@ import static org.openrewrite.java.Assertions.java;
 
 class ArrayAccessTest implements RewriteTest {
 
-    @Test
-    void arrayAccess() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int[] n = new int[] { 0 };
-                  int m = n [ 0 ];
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void arrayAccess() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int[] n = new int[] { 0 };
+              int m = n [ 0 ];
+          }
+          """
+      )
+    );
+  }
 }

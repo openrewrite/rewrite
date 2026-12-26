@@ -33,60 +33,60 @@ import java.util.Optional;
 @EqualsAndHashCode(callSuper = false)
 public class ChangeDependencyScope extends Recipe {
 
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.",
-            example = "com.google.guava")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.",
+    example = "com.google.guava")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.",
-            example = "guava")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.",
+    example = "guava")
+  String artifactId;
 
-    /**
-     * If null, strips the scope from an existing dependency.
-     */
-    @Option(displayName = "New scope",
-            description = "Scope to apply to specified Maven dependency. " +
-                    "May be omitted, which indicates that no scope should be added and any existing scope be removed from the dependency.",
-            valid = {"compile", "test", "runtime", "provided"},
-            example = "compile",
-            required = false)
-    @Nullable
-    String newScope;
+  /**
+   * If null, strips the scope from an existing dependency.
+   */
+  @Option(displayName = "New scope",
+    description = "Scope to apply to specified Maven dependency. " +
+      "May be omitted, which indicates that no scope should be added and any existing scope be removed from the dependency.",
+    valid = {"compile", "test", "runtime", "provided"},
+    example = "compile",
+    required = false)
+  @Nullable
+  String newScope;
 
-    String displayName = "Change Maven dependency scope";
+  String displayName = "Change Maven dependency scope";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("for `%s:%s` to `%s`", groupId, artifactId, newScope);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("for `%s:%s` to `%s`", groupId, artifactId, newScope);
+  }
 
-    String description = "Add or alter the scope of the specified dependency.";
+  String description = "Add or alter the scope of the specified dependency.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (isDependencyTag()) {
-                    if (groupId.equals(tag.getChildValue("groupId").orElse(getResolutionResult().getPom().getGroupId())) &&
-                            artifactId.equals(tag.getChildValue("artifactId").orElse(null))) {
-                        Optional<Xml.Tag> scope = tag.getChild("scope");
-                        if (scope.isPresent()) {
-                            if (newScope == null) {
-                                doAfterVisit(new RemoveContentVisitor<>(scope.get(), false, true));
-                            } else if (!newScope.equals(scope.get().getValue().orElse(null))) {
-                                doAfterVisit(new ChangeTagValueVisitor<>(scope.get(), newScope));
-                            }
-                        } else if (newScope != null) {
-                            doAfterVisit(new AddToTagVisitor<>(tag, Xml.Tag.build("<scope>" + newScope + "</scope>")));
-                        }
-                    }
-                }
-
-                return super.visitTag(tag, ctx);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if (isDependencyTag()) {
+          if (groupId.equals(tag.getChildValue("groupId").orElse(getResolutionResult().getPom().getGroupId())) &&
+            artifactId.equals(tag.getChildValue("artifactId").orElse(null))) {
+            Optional<Xml.Tag> scope = tag.getChild("scope");
+            if (scope.isPresent()) {
+              if (newScope == null) {
+                doAfterVisit(new RemoveContentVisitor<>(scope.get(), false, true));
+              } else if (!newScope.equals(scope.get().getValue().orElse(null))) {
+                doAfterVisit(new ChangeTagValueVisitor<>(scope.get(), newScope));
+              }
+            } else if (newScope != null) {
+              doAfterVisit(new AddToTagVisitor<>(tag, Xml.Tag.build("<scope>" + newScope + "</scope>")));
             }
-        };
-    }
+          }
+        }
+
+        return super.visitTag(tag, ctx);
+      }
+    };
+  }
 }

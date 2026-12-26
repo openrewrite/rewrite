@@ -23,121 +23,121 @@ import java.util.regex.Pattern;
  */
 public final class IsGlob {
 
-    public enum Release {
-        V2_0_1,
-        V4_0_3
+  public enum Release {
+    V2_0_1,
+    V4_0_3
+  }
+
+  private static final Pattern GLOB_CHARS_2_0_1 = V8RegExp.of("[*!?{}(|)[\\]]");
+
+  private IsGlob() {
+  }
+
+  public static boolean isGlob(String str, Release release) {
+    if (release == Release.V2_0_1) {
+      return GLOB_CHARS_2_0_1.matcher(str).find() || IsExtglob.isExtglob(str, IsExtglob.Release.V1_0_0);
     }
-
-    private static final Pattern GLOB_CHARS_2_0_1 = V8RegExp.of("[*!?{}(|)[\\]]");
-
-    private IsGlob() {
+    if (str.isEmpty()) {
+      return false;
     }
+    if (IsExtglob.isExtglob(str, IsExtglob.Release.V2_1_1)) {
+      return true;
+    }
+    return strictCheck(str);
+  }
 
-    public static boolean isGlob(String str, Release release) {
-        if (release == Release.V2_0_1) {
-            return GLOB_CHARS_2_0_1.matcher(str).find() || IsExtglob.isExtglob(str, IsExtglob.Release.V1_0_0);
+  private static boolean strictCheck(String str) {
+    if (str.charAt(0) == '!') {
+      return true;
+    }
+    int index = 0;
+    int pipeIndex = -2;
+    int closeSquareIndex = -2;
+    int closeCurlyIndex = -2;
+    int closeParenIndex = -2;
+    int backSlashIndex = -2;
+    while (index < str.length()) {
+      char c = str.charAt(index);
+      if (c == '*') {
+        return true;
+      }
+
+      if (at(str, index + 1) == '?' && "].+)".indexOf(c) >= 0) {
+        return true;
+      }
+
+      if (closeSquareIndex != -1 && c == '[' && at(str, index + 1) != ']') {
+        if (closeSquareIndex < index) {
+          closeSquareIndex = str.indexOf(']', index);
         }
-        if (str.isEmpty()) {
-            return false;
-        }
-        if (IsExtglob.isExtglob(str, IsExtglob.Release.V2_1_1)) {
+        if (closeSquareIndex > index) {
+          if (backSlashIndex == -1 || backSlashIndex > closeSquareIndex) {
             return true;
-        }
-        return strictCheck(str);
-    }
-
-    private static boolean strictCheck(String str) {
-        if (str.charAt(0) == '!') {
+          }
+          backSlashIndex = str.indexOf('\\', index);
+          if (backSlashIndex == -1 || backSlashIndex > closeSquareIndex) {
             return true;
+          }
         }
-        int index = 0;
-        int pipeIndex = -2;
-        int closeSquareIndex = -2;
-        int closeCurlyIndex = -2;
-        int closeParenIndex = -2;
-        int backSlashIndex = -2;
-        while (index < str.length()) {
-            char c = str.charAt(index);
-            if (c == '*') {
-                return true;
-            }
+      }
 
-            if (at(str, index + 1) == '?' && "].+)".indexOf(c) >= 0) {
-                return true;
-            }
-
-            if (closeSquareIndex != -1 && c == '[' && at(str, index + 1) != ']') {
-                if (closeSquareIndex < index) {
-                    closeSquareIndex = str.indexOf(']', index);
-                }
-                if (closeSquareIndex > index) {
-                    if (backSlashIndex == -1 || backSlashIndex > closeSquareIndex) {
-                        return true;
-                    }
-                    backSlashIndex = str.indexOf('\\', index);
-                    if (backSlashIndex == -1 || backSlashIndex > closeSquareIndex) {
-                        return true;
-                    }
-                }
-            }
-
-            if (closeCurlyIndex != -1 && c == '{' && at(str, index + 1) != '}') {
-                closeCurlyIndex = str.indexOf('}', index);
-                if (closeCurlyIndex > index) {
-                    backSlashIndex = str.indexOf('\\', index);
-                    if (backSlashIndex == -1 || backSlashIndex > closeCurlyIndex) {
-                        return true;
-                    }
-                }
-            }
-
-            if (closeParenIndex != -1 && c == '(' && at(str, index + 1) == '?' &&
-                ":!=".indexOf(at(str, index + 2)) >= 0 && at(str, index + 3) != ')') {
-                closeParenIndex = str.indexOf(')', index);
-                if (closeParenIndex > index) {
-                    backSlashIndex = str.indexOf('\\', index);
-                    if (backSlashIndex == -1 || backSlashIndex > closeParenIndex) {
-                        return true;
-                    }
-                }
-            }
-
-            if (pipeIndex != -1 && c == '(' && at(str, index + 1) != '|') {
-                if (pipeIndex < index) {
-                    pipeIndex = str.indexOf('|', index);
-                }
-                if (pipeIndex != -1 && at(str, pipeIndex + 1) != ')') {
-                    closeParenIndex = str.indexOf(')', pipeIndex);
-                    if (closeParenIndex > pipeIndex) {
-                        backSlashIndex = str.indexOf('\\', pipeIndex);
-                        if (backSlashIndex == -1 || backSlashIndex > closeParenIndex) {
-                            return true;
-                        }
-                    }
-                }
-            }
-
-            if (c == '\\') {
-                int open = at(str, index + 1);
-                index += 2;
-                int close = open == '{' ? '}' : open == '(' ? ')' : open == '[' ? ']' : -1;
-                if (close != -1) {
-                    int n = str.indexOf(close, index);
-                    if (n != -1) {
-                        index = n + 1;
-                    }
-                }
-                if (at(str, index) == '!') {
-                    return true;
-                }
-            } else {
-                index++;
-            }
+      if (closeCurlyIndex != -1 && c == '{' && at(str, index + 1) != '}') {
+        closeCurlyIndex = str.indexOf('}', index);
+        if (closeCurlyIndex > index) {
+          backSlashIndex = str.indexOf('\\', index);
+          if (backSlashIndex == -1 || backSlashIndex > closeCurlyIndex) {
+            return true;
+          }
         }
-        return false;
-    }
+      }
 
-    private static int at(String str, int index) {
-        return index < str.length() ? str.charAt(index) : -1;
+      if (closeParenIndex != -1 && c == '(' && at(str, index + 1) == '?' &&
+        ":!=".indexOf(at(str, index + 2)) >= 0 && at(str, index + 3) != ')') {
+        closeParenIndex = str.indexOf(')', index);
+        if (closeParenIndex > index) {
+          backSlashIndex = str.indexOf('\\', index);
+          if (backSlashIndex == -1 || backSlashIndex > closeParenIndex) {
+            return true;
+          }
+        }
+      }
+
+      if (pipeIndex != -1 && c == '(' && at(str, index + 1) != '|') {
+        if (pipeIndex < index) {
+          pipeIndex = str.indexOf('|', index);
+        }
+        if (pipeIndex != -1 && at(str, pipeIndex + 1) != ')') {
+          closeParenIndex = str.indexOf(')', pipeIndex);
+          if (closeParenIndex > pipeIndex) {
+            backSlashIndex = str.indexOf('\\', pipeIndex);
+            if (backSlashIndex == -1 || backSlashIndex > closeParenIndex) {
+              return true;
+            }
+          }
+        }
+      }
+
+      if (c == '\\') {
+        int open = at(str, index + 1);
+        index += 2;
+        int close = open == '{' ? '}' : open == '(' ? ')' : open == '[' ? ']' : -1;
+        if (close != -1) {
+          int n = str.indexOf(close, index);
+          if (n != -1) {
+            index = n + 1;
+          }
+        }
+        if (at(str, index) == '!') {
+          return true;
+        }
+      } else {
+        index++;
+      }
     }
+    return false;
+  }
+
+  private static int at(String str, int index) {
+    return index < str.length() ? str.charAt(index) : -1;
+  }
 }

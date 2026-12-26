@@ -32,51 +32,51 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class JsYamlTest {
 
-    static Stream<Arguments> documents() {
-        return Stream.of(
-                Arguments.of("'k': \n", "{\"k\":null}"),
-                Arguments.of("'k': !!int 5\n", "throws"),
-                Arguments.of("'k': [a, , b]\n", "{\"k\":[\"a\",null,\"b\"]}"),
-                Arguments.of("'k': !!binary aGk=\n", "throws"),
-                Arguments.of("'k':\n\t- a\n", "{\"k\":[\"a\"]}"),
-                Arguments.of("'k': {a: }\n", "{\"k\":{\"a\":null}}"),
-                Arguments.of("'k': !!null ''\n", "throws"),
-                Arguments.of("'k': !!bool true\n", "throws"),
-                Arguments.of("'k': !!str\n", "{\"k\":\"\"}"),
-                Arguments.of("'k': !!seq\n", "{\"k\":[]}"),
-                Arguments.of("'k': ! v\n", "{\"k\":\"v\"}"),
-                Arguments.of("'a': &x {version: '1'}\n'b': *x\n",
-                        "{\"a\":{\"version\":\"1\"},\"b\":{\"version\":\"1\"}}"),
-                Arguments.of("'__proto__': {version: '1'}\n'b': '2'\n", "{\"b\":\"2\"}"),
-                Arguments.of("'hasOwnProperty': &hasOwnProperty x\n'b': *hasOwnProperty\n", "throws"),
-                Arguments.of("'1': a\n'0': b\n'x': c\n", "{\"0\":\"b\",\"1\":\"a\",\"x\":\"c\"}"),
-                Arguments.of("'k': \"\\u0041\\x42\\U0001F600\"\n", "{\"k\":\"AB😀\"}"),
-                Arguments.of("'k': |-\n  line1\n  line2\n", "{\"k\":\"line1\\nline2\"}"),
-                Arguments.of("'k': >+\n  a\n\n", "{\"k\":\"a\\n\\n\"}"),
-                Arguments.of("? [a, b]\n: c\n", "{\"a,b\":\"c\"}"),
-                Arguments.of("? {a: b}\n: c\n", "{\"[object Object]\":\"c\"}"),
-                Arguments.of("%YAML 2.0\n---\n'k': v\n", "throws"),
-                Arguments.of("---\n'k': v\n---\n'j': w\n", "throws"),
-                Arguments.of("'k': v\n'k': w\n", "throws"),
-                Arguments.of("x: [a, b]\n", "{\"x\":[\"a\",\"b\"]}")
-        );
-    }
+  static Stream<Arguments> documents() {
+    return Stream.of(
+      Arguments.of("'k': \n", "{\"k\":null}"),
+      Arguments.of("'k': !!int 5\n", "throws"),
+      Arguments.of("'k': [a, , b]\n", "{\"k\":[\"a\",null,\"b\"]}"),
+      Arguments.of("'k': !!binary aGk=\n", "throws"),
+      Arguments.of("'k':\n\t- a\n", "{\"k\":[\"a\"]}"),
+      Arguments.of("'k': {a: }\n", "{\"k\":{\"a\":null}}"),
+      Arguments.of("'k': !!null ''\n", "throws"),
+      Arguments.of("'k': !!bool true\n", "throws"),
+      Arguments.of("'k': !!str\n", "{\"k\":\"\"}"),
+      Arguments.of("'k': !!seq\n", "{\"k\":[]}"),
+      Arguments.of("'k': ! v\n", "{\"k\":\"v\"}"),
+      Arguments.of("'a': &x {version: '1'}\n'b': *x\n",
+        "{\"a\":{\"version\":\"1\"},\"b\":{\"version\":\"1\"}}"),
+      Arguments.of("'__proto__': {version: '1'}\n'b': '2'\n", "{\"b\":\"2\"}"),
+      Arguments.of("'hasOwnProperty': &hasOwnProperty x\n'b': *hasOwnProperty\n", "throws"),
+      Arguments.of("'1': a\n'0': b\n'x': c\n", "{\"0\":\"b\",\"1\":\"a\",\"x\":\"c\"}"),
+      Arguments.of("'k': \"\\u0041\\x42\\U0001F600\"\n", "{\"k\":\"AB😀\"}"),
+      Arguments.of("'k': |-\n  line1\n  line2\n", "{\"k\":\"line1\\nline2\"}"),
+      Arguments.of("'k': >+\n  a\n\n", "{\"k\":\"a\\n\\n\"}"),
+      Arguments.of("? [a, b]\n: c\n", "{\"a,b\":\"c\"}"),
+      Arguments.of("? {a: b}\n: c\n", "{\"[object Object]\":\"c\"}"),
+      Arguments.of("%YAML 2.0\n---\n'k': v\n", "throws"),
+      Arguments.of("---\n'k': v\n---\n'j': w\n", "throws"),
+      Arguments.of("'k': v\n'k': w\n", "throws"),
+      Arguments.of("x: [a, b]\n", "{\"x\":[\"a\",\"b\"]}")
+    );
+  }
 
-    @ParameterizedTest
-    @MethodSource("documents")
-    void loadsAsYarnsJsYamlDoes(String text, String json) {
-        String answer;
-        try {
-            answer = Js.jsonStringify(LockfileParser.safeLoadFailsafe(text));
-        } catch (JsError e) {
-            answer = "throws";
-        }
-        assertThat(answer).isEqualTo(json);
+  @ParameterizedTest
+  @MethodSource("documents")
+  void loadsAsYarnsJsYamlDoes(String text, String json) {
+    String answer;
+    try {
+      answer = Js.jsonStringify(LockfileParser.safeLoadFailsafe(text));
+    } catch (JsError e) {
+      answer = "throws";
     }
+    assertThat(answer).isEqualTo(json);
+  }
 
-    @Test
-    void anAliasIsTheObjectItsAnchorNames() {
-        Map<?, ?> document = (Map<?, ?>) LockfileParser.safeLoadFailsafe("'a': &x {version: '1'}\n'b': *x\n");
-        assertThat(document.get("b")).isSameAs(document.get("a"));
-    }
+  @Test
+  void anAliasIsTheObjectItsAnchorNames() {
+    Map<?, ?> document = (Map<?, ?>) LockfileParser.safeLoadFailsafe("'a': &x {version: '1'}\n'b': *x\n");
+    assertThat(document.get("b")).isSameAs(document.get("a"));
+  }
 }

@@ -29,144 +29,144 @@ import static org.openrewrite.test.TypeValidation.all;
 
 class JavaVisitorTest implements RewriteTest {
 
-    @DocumentExample
-    @SuppressWarnings("RedundantThrows")
-    @Test
-    void javaVisitorHandlesPaddedWithNullElem() {
-        rewriteRun(
-          spec -> spec
-            .recipes(
-              toRecipe(() -> new JavaIsoVisitor<>() {
-                  @Override
-                  public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext p) {
-                      var mi = super.visitMethodInvocation(method, p);
-                      if ("removeMethod".equals(mi.getSimpleName())) {
-                          //noinspection ConstantConditions
-                          return null;
-                      }
-                      return mi;
-                  }
-              }),
-              toRecipe(() -> new JavaIsoVisitor<>() {
-                  @Override
-                  public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
-                      if ("allTheThings".equals(method.getSimpleName()) && method.getThrows() == null) {
-                          return JavaTemplate.builder("Exception").contextSensitive().build()
-                            .apply(getCursor(), method.getCoordinates().replaceThrows());
-                      }
-                      return method;
-                  }
-              })
-            ),
-          java(
-            """
-              class A {
-                  void allTheThings() {
-                      doSomething();
-                      removeMethod();
-                  }
-                  void doSomething() {}
-                  void removeMethod() {}
+  @DocumentExample
+  @SuppressWarnings("RedundantThrows")
+  @Test
+  void javaVisitorHandlesPaddedWithNullElem() {
+    rewriteRun(
+      spec -> spec
+        .recipes(
+          toRecipe(() -> new JavaIsoVisitor<>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext p) {
+              var mi = super.visitMethodInvocation(method, p);
+              if ("removeMethod".equals(mi.getSimpleName())) {
+                //noinspection ConstantConditions
+                return null;
               }
-              """,
-            """
-              class A {
-                  void allTheThings() throws Exception {
-                      doSomething();
-                  }
-                  void doSomething() {}
-                  void removeMethod() {}
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void topVisitor() {
-        final JavaIsoVisitor<ExecutionContext> afterVisitor = new JavaIsoVisitor<>() {
+              return mi;
+            }
+          }),
+          toRecipe(() -> new JavaIsoVisitor<>() {
             @Override
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
-                for (Cursor parent = getCursor().getParent(); parent != null; parent = parent.getParent()) {
-                    if (method == parent.getValue()) {
-                        fail("Duplicate cursor: %s".formatted(getCursor()));
-                    }
-                }
-                return super.visitMethodDeclaration(method, p);
+              if ("allTheThings".equals(method.getSimpleName()) && method.getThrows() == null) {
+                return JavaTemplate.builder("Exception").contextSensitive().build()
+                  .apply(getCursor(), method.getCoordinates().replaceThrows());
+              }
+              return method;
             }
-        };
-        rewriteRun(
-          spec -> spec.recipe(
-            toRecipe(() -> new JavaIsoVisitor<>() {
+          })
+        ),
+      java(
+        """
+          class A {
+              void allTheThings() {
+                  doSomething();
+                  removeMethod();
+              }
+              void doSomething() {}
+              void removeMethod() {}
+          }
+          """,
+        """
+          class A {
+              void allTheThings() throws Exception {
+                  doSomething();
+              }
+              void doSomething() {}
+              void removeMethod() {}
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void topVisitor() {
+    final JavaIsoVisitor<ExecutionContext> afterVisitor = new JavaIsoVisitor<>() {
+      @Override
+      public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
+        for (Cursor parent = getCursor().getParent(); parent != null; parent = parent.getParent()) {
+          if (method == parent.getValue()) {
+            fail("Duplicate cursor: %s".formatted(getCursor()));
+          }
+        }
+        return super.visitMethodDeclaration(method, p);
+      }
+    };
+    rewriteRun(
+      spec -> spec.recipe(
+        toRecipe(() -> new JavaIsoVisitor<>() {
+          @Override
+          public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
+            var md = super.visitMethodDeclaration(method, p);
+            if ("myMethod".equals(md.getSimpleName())) {
+              //noinspection ConstantConditions
+              return (J.MethodDeclaration) new JavaIsoVisitor<ExecutionContext>() {
                 @Override
                 public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
-                    var md = super.visitMethodDeclaration(method, p);
-                    if ("myMethod".equals(md.getSimpleName())) {
-                        //noinspection ConstantConditions
-                        return (J.MethodDeclaration) new JavaIsoVisitor<ExecutionContext>() {
-                            @Override
-                            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
-                                doAfterVisit(afterVisitor);
-                                return super.visitMethodDeclaration(method, p);
-                            }
-                        }.visit(md, p, getCursor().getParent());
-                    }
-                    return md;
+                  doAfterVisit(afterVisitor);
+                  return super.visitMethodDeclaration(method, p);
                 }
-            })
-          ),
-          java(
-            """
-              class A {
-                public void method1() {
-                }
+              }.visit(md, p, getCursor().getParent());
+            }
+            return md;
+          }
+        })
+      ),
+      java(
+        """
+          class A {
+            public void method1() {
+            }
 
-                @Deprecated
-                public String myMethod() {
-                  return "hello";
-                }
+            @Deprecated
+            public String myMethod() {
+              return "hello";
+            }
 
-                public void method2() {
-                }
-              }
-              """
-          )
-        );
-    }
+            public void method2() {
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void javaVisitorHandlesErroneousNodes() {
-        rewriteRun(
-          spec -> spec
-            .recipes(
-              toRecipe(() -> new JavaIsoVisitor<>() {
-                  @Override
-                  public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
-                      if ("test".equals(method.getSimpleName()) && method.getThrows() == null) {
-                          return JavaTemplate.builder("Exception").contextSensitive().build()
-                            .apply(getCursor(), method.getCoordinates().replaceThrows());
-                      }
-                      return method;
-                  }
-              })
-            )
-            .typeValidationOptions(all().erroneous(false)),
-          java(
-            """
-              class A {
-                  void test() {
-                      owner
-                  }
+  @Test
+  void javaVisitorHandlesErroneousNodes() {
+    rewriteRun(
+      spec -> spec
+        .recipes(
+          toRecipe(() -> new JavaIsoVisitor<>() {
+            @Override
+            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext p) {
+              if ("test".equals(method.getSimpleName()) && method.getThrows() == null) {
+                return JavaTemplate.builder("Exception").contextSensitive().build()
+                  .apply(getCursor(), method.getCoordinates().replaceThrows());
               }
-              """,
-            """
-              class A {
-                  void test() throws Exception {
-                      owner
-                  }
+              return method;
+            }
+          })
+        )
+        .typeValidationOptions(all().erroneous(false)),
+      java(
+        """
+          class A {
+              void test() {
+                  owner
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A {
+              void test() throws Exception {
+                  owner
+              }
+          }
+          """
+      )
+    );
+  }
 }

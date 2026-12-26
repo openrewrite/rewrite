@@ -24,181 +24,181 @@ import static org.openrewrite.python.Assertions.python;
 
 class PythonSpacesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new PythonSpaces());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new PythonSpaces());
+  }
 
-    @DocumentExample
-    @Test
-    void formatAfterWithNewLines() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo(
-                      a ,
-                      b ,
-                      c
-                  ):
-                      pass
-              """,
-            """
-              class Foo:
-                  def foo(
-                      a,
-                      b,
-                      c
-                  ):
-                      pass
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void formatAfterWithNewLines() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo(
+                  a ,
+                  b ,
+                  c
+              ):
+                  pass
+          """,
+        """
+          class Foo:
+              def foo(
+                  a,
+                  b,
+                  c
+              ):
+                  pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyParameters() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo() :
-                      pass
-              """
-          )
-        );
-    }
+  @Test
+  void emptyParameters() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo() :
+                  pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void singleParameter() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo(a):
-                      pass
-              """
-          )
-        );
-    }
+  @Test
+  void singleParameter() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo(a):
+                  pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleParameters() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo(a, b, c):
-                      pass
-              """
-          )
-        );
-    }
+  @Test
+  void multipleParameters() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo(a, b, c):
+                  pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void newLines() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo(
-                      a,
-                      b,
-                      c
-                  ):
-                      pass
-              """
-          )
-        );
-    }
+  @Test
+  void newLines() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo(
+                  a,
+                  b,
+                  c
+              ):
+                  pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatBeforeParameters() {
-        rewriteRun(
-          python(
-            """
-                class Foo:
-                    def foo ():
-                        pass
-              """,
-            """
-                class Foo:
-                    def foo():
-                        pass
-              """
-          )
-        );
-    }
+  @Test
+  void formatBeforeParameters() {
+    rewriteRun(
+      python(
+        """
+            class Foo:
+                def foo ():
+                    pass
+          """,
+        """
+            class Foo:
+                def foo():
+                    pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatEmptyParameters() {
-        rewriteRun(
-          python(
-            """
-                class Foo:
-                    def foo(    ):
-                        pass
-              """,
-            """
-                class Foo:
-                    def foo():
-                        pass
-              """
-          )
-        );
-    }
+  @Test
+  void formatEmptyParameters() {
+    rewriteRun(
+      python(
+        """
+            class Foo:
+                def foo(    ):
+                    pass
+          """,
+        """
+            class Foo:
+                def foo():
+                    pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatSingleParameter() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo( a ):
-                      pass
-              """,
-            """
-              class Foo:
-                  def foo(a):
-                      pass
-              """
-          )
-        );
-    }
+  @Test
+  void formatSingleParameter() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo( a ):
+                  pass
+          """,
+        """
+          class Foo:
+              def foo(a):
+                  pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatParameterPrefix() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo( a,b,c):
-                      pass
-              """,
-            """
-              class Foo:
-                  def foo(a, b, c):
-                      pass
-              """
-          )
-        );
-    }
+  @Test
+  void formatParameterPrefix() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo( a,b,c):
+                  pass
+          """,
+        """
+          class Foo:
+              def foo(a, b, c):
+                  pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatParameterSuffix() {
-        rewriteRun(
-          python(
-            """
-              class Foo:
-                  def foo(a ,b ,c ):
-                      pass
-              """,
-            """
-              class Foo:
-                  def foo(a, b, c):
-                      pass
-              """
-          )
-        );
-    }
+  @Test
+  void formatParameterSuffix() {
+    rewriteRun(
+      python(
+        """
+          class Foo:
+              def foo(a ,b ,c ):
+                  pass
+          """,
+        """
+          class Foo:
+              def foo(a, b, c):
+                  pass
+          """
+      )
+    );
+  }
 }

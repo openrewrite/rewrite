@@ -24,7 +24,7 @@ import lombok.javac.JavacNode;
 
 @HandlerPriority(1024)
 public class SneakyThrowsNoOpHandler extends JavacAnnotationHandler<SneakyThrows> {
-    @Override
-    public void handle(AnnotationValues<SneakyThrows> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<SneakyThrows> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+  }
 }

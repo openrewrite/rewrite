@@ -29,19 +29,19 @@ import java.util.UUID;
  * argument list and prints the argument (a block or lambda) directly.
  */
 public class BlockArgument implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public BlockArgument(UUID id) {
-        this.id = id;
-    }
+  public BlockArgument(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public BlockArgument withId(UUID id) {
-        return new BlockArgument(id);
-    }
+  @Override
+  public BlockArgument withId(UUID id) {
+    return new BlockArgument(id);
+  }
 }

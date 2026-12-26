@@ -24,19 +24,19 @@ import org.openrewrite.javascript.internal.lock.EventLoop.Promise;
  */
 final class TarballResolver {
 
-    private final PackageRequest request;
-    private final String url;
+  private final PackageRequest request;
+  private final String url;
 
-    TarballResolver(PackageRequest request, String fragment) {
-        this.request = request;
-        this.url = fragment.split("#", -1)[0];
-    }
+  TarballResolver(PackageRequest request, String fragment) {
+    this.request = request;
+    this.url = fragment.split("#", -1)[0];
+  }
 
-    Promise<Manifest> resolve() {
-        Manifest shrunk = request.getLocked("tarball");
-        if (shrunk != null) {
-            return Promise.resolved(request.resolver.loop, shrunk);
-        }
-        throw new CannotKnow("remote tarball " + url);
+  Promise<Manifest> resolve() {
+    Manifest shrunk = request.getLocked("tarball");
+    if (shrunk != null) {
+      return Promise.resolved(request.resolver.loop, shrunk);
     }
+    throw new CannotKnow("remote tarball " + url);
+  }
 }

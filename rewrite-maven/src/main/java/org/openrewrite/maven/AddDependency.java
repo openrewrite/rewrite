@@ -49,250 +49,250 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
-    @EqualsAndHashCode.Exclude
-    transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
+  @EqualsAndHashCode.Exclude
+  transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.",
-            example = "com.google.guava")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.",
+    example = "com.google.guava")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.",
-            example = "guava")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.",
+    example = "guava")
+  String artifactId;
 
-    @Option(displayName = "Version",
-            description = "An exact version number or node-style semver selector used to select the version number.",
-            example = "29.X")
-    String version;
+  @Option(displayName = "Version",
+    description = "An exact version number or node-style semver selector used to select the version number.",
+    example = "29.X")
+  String version;
 
-    @Option(displayName = "Version pattern",
-            description = "Allows version selection to be extended beyond the original Node Semver semantics. So for example," +
-                          "Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
-            example = "-jre",
-            required = false)
-    @Nullable
-    String versionPattern;
+  @Option(displayName = "Version pattern",
+    description = "Allows version selection to be extended beyond the original Node Semver semantics. So for example," +
+      "Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
+    example = "-jre",
+    required = false)
+  @Nullable
+  String versionPattern;
 
-    @Option(displayName = "Scope",
-            description = "A scope to use when it is not what can be inferred from usage. Most of the time this will be left empty, but " +
-                          "is used when adding a runtime, provided, or test dependency.",
-            example = "runtime",
-            valid = {"compile", "runtime", "provided", "test"},
-            required = false)
-    @Nullable
-    String scope;
+  @Option(displayName = "Scope",
+    description = "A scope to use when it is not what can be inferred from usage. Most of the time this will be left empty, but " +
+      "is used when adding a runtime, provided, or test dependency.",
+    example = "runtime",
+    valid = {"compile", "runtime", "provided", "test"},
+    required = false)
+  @Nullable
+  String scope;
 
-    @Option(displayName = "Releases only",
-            description = "Whether to exclude snapshots from consideration when using a semver selector",
-            required = false)
-    @Nullable
-    Boolean releasesOnly;
+  @Option(displayName = "Releases only",
+    description = "Whether to exclude snapshots from consideration when using a semver selector",
+    required = false)
+  @Nullable
+  Boolean releasesOnly;
 
-    @Option(displayName = "Only if using",
-            description = "Used to determine if the dependency will be added and in which scope it should be placed. " +
-                          "Required for multi-module projects to avoid adding dependencies unnecessarily.",
-            example = "org.junit.jupiter.api.*",
-            required = false)
-    @Nullable
-    String onlyIfUsing;
+  @Option(displayName = "Only if using",
+    description = "Used to determine if the dependency will be added and in which scope it should be placed. " +
+      "Required for multi-module projects to avoid adding dependencies unnecessarily.",
+    example = "org.junit.jupiter.api.*",
+    required = false)
+  @Nullable
+  String onlyIfUsing;
 
-    @Option(displayName = "Type",
-            description = "The type of dependency to add. If omitted Maven defaults to assuming the type is \"jar\".",
-            valid = {"jar", "pom", "war"},
-            example = "jar",
-            required = false)
-    @Nullable
-    String type;
+  @Option(displayName = "Type",
+    description = "The type of dependency to add. If omitted Maven defaults to assuming the type is \"jar\".",
+    valid = {"jar", "pom", "war"},
+    example = "jar",
+    required = false)
+  @Nullable
+  String type;
 
-    @Option(displayName = "Classifier",
-            description = "A Maven classifier to add. Most commonly used to select shaded or test variants of a library",
-            example = "test",
-            required = false)
-    @Nullable
-    String classifier;
+  @Option(displayName = "Classifier",
+    description = "A Maven classifier to add. Most commonly used to select shaded or test variants of a library",
+    example = "test",
+    required = false)
+  @Nullable
+  String classifier;
 
-    @Option(displayName = "Optional",
-            description = "Set the value of the `<optional>` tag. No `<optional>` tag will be added when this is `null`.",
-            required = false)
-    @Nullable
-    Boolean optional;
+  @Option(displayName = "Optional",
+    description = "Set the value of the `<optional>` tag. No `<optional>` tag will be added when this is `null`.",
+    required = false)
+  @Nullable
+  Boolean optional;
 
-    /**
-     * A glob expression used to identify other dependencies in the same family as the dependency to be added.
-     */
-    @Option(displayName = "Family pattern",
-            description = "A pattern, applied to groupIds, used to determine which other dependencies should have aligned version numbers. " +
-                          "Accepts '*' as a wildcard character.",
-            example = "com.fasterxml.jackson*",
-            required = false)
-    @Nullable
-    @With
-    String familyPattern;
+  /**
+   * A glob expression used to identify other dependencies in the same family as the dependency to be added.
+   */
+  @Option(displayName = "Family pattern",
+    description = "A pattern, applied to groupIds, used to determine which other dependencies should have aligned version numbers. " +
+      "Accepts '*' as a wildcard character.",
+    example = "com.fasterxml.jackson*",
+    required = false)
+  @Nullable
+  @With
+  String familyPattern;
 
-    @Option(displayName = "Accept transitive",
-            description = "Default false. If enabled, the dependency will not be added if it is already on the classpath as a transitive dependency.",
-            example = "true",
-            required = false)
-    @Nullable
-    Boolean acceptTransitive;
+  @Option(displayName = "Accept transitive",
+    description = "Default false. If enabled, the dependency will not be added if it is already on the classpath as a transitive dependency.",
+    example = "true",
+    required = false)
+  @Nullable
+  Boolean acceptTransitive;
 
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate();
-        //noinspection ConstantConditions
-        if (version != null) {
-            validated = validated.or(Semver.validate(version, versionPattern));
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate();
+    //noinspection ConstantConditions
+    if (version != null) {
+      validated = validated.or(Semver.validate(version, versionPattern));
+    }
+    return validated;
+  }
+
+  String displayName = "Add Maven dependency";
+
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s:%s`", groupId, artifactId, version);
+  }
+
+  String description = "Add a Maven dependency to a `pom.xml` file in the correct scope based on where it is used.";
+
+  public static class Scanned {
+    boolean usingType;
+    Map<JavaProject, String> scopeByProject = new HashMap<>();
+    Set<ResolvedGroupArtifactVersion> pomsDefinedInCurrentRepository = new HashSet<>();
+  }
+
+  @Override
+  public Scanned getInitialValue(ExecutionContext ctx) {
+    return new Scanned();
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Scanned acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      final TreeVisitor<?, ExecutionContext> hasTestSourceSet = new HasSourceSet("test").getVisitor();
+
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        if (tree instanceof JavaSourceFile) {
+          if ("test".equals(scope) && onlyIfUsing != null && sourceFile == hasTestSourceSet.visit(sourceFile, ctx)) {
+            return sourceFile;
+          }
+          JavaProject javaProject = sourceFile.getMarkers().findFirst(JavaProject.class).orElse(null);
+          String knownScope = javaProject == null ? null : acc.scopeByProject.get(javaProject);
+          // "compile" is the broadest scope; no further file in this project can change the answer
+          if ("compile".equals(knownScope)) {
+            return sourceFile;
+          }
+          JavaSourceSet javaSourceSet = sourceFile.getMarkers().findFirst(JavaSourceSet.class).orElse(null);
+          // If we already know "test" scope and this file is also in a test source set, no further info
+          if ("test".equals(knownScope) && javaSourceSet != null && "test".equals(javaSourceSet.getName())) {
+            return sourceFile;
+          }
+          if (onlyIfUsing == null || sourceFile != new UsesType<>(onlyIfUsing, true).visit(sourceFile, ctx)) {
+            acc.usingType = true;
+            if (javaProject != null && javaSourceSet != null) {
+              acc.scopeByProject.compute(javaProject, (jp, scope) -> "compile".equals(scope) ?
+                scope /* a `compile` scope dependency will also be available in test source set */ :
+                "test".equals(javaSourceSet.getName()) ? "test" : "compile"
+              );
+            }
+          }
+        } else if (tree instanceof Xml.Document) {
+          Xml.Document doc = (Xml.Document) tree;
+          MavenResolutionResult mrr = MavenExecutionContextView.view(ctx).getResolutionResult(doc).orElse(null);
+          if (mrr == null) {
+            return sourceFile;
+          }
+          acc.pomsDefinedInCurrentRepository.add(mrr.getPom().getGav());
         }
-        return validated;
-    }
+        return sourceFile;
+      }
+    };
+  }
 
-    String displayName = "Add Maven dependency";
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Scanned acc) {
+    return Preconditions.check(onlyIfUsing == null || acc.usingType && !acc.scopeByProject.isEmpty(), new MavenVisitor<ExecutionContext>() {
+      @Nullable
+      final Pattern familyPatternCompiled = familyPattern == null ? null : Pattern.compile(familyPattern.replace("*", ".*"));
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s:%s`", groupId, artifactId, version);
-    }
+      @Override
+      public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
+        Xml maven = super.visitDocument(document, ctx);
 
-    String description = "Add a Maven dependency to a `pom.xml` file in the correct scope based on where it is used.";
+        JavaProject javaProject = document.getMarkers().findFirst(JavaProject.class).orElse(null);
+        String maybeScope = javaProject == null ? null : acc.scopeByProject.get(javaProject);
+        if (onlyIfUsing != null && maybeScope == null && !acc.scopeByProject.isEmpty()) {
+          return maven;
+        }
 
-    public static class Scanned {
-        boolean usingType;
-        Map<JavaProject, String> scopeByProject = new HashMap<>();
-        Set<ResolvedGroupArtifactVersion> pomsDefinedInCurrentRepository = new HashSet<>();
-    }
-
-    @Override
-    public Scanned getInitialValue(ExecutionContext ctx) {
-        return new Scanned();
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Scanned acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            final TreeVisitor<?, ExecutionContext> hasTestSourceSet = new HasSourceSet("test").getVisitor();
-
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                if (tree instanceof JavaSourceFile) {
-                    if ("test".equals(scope) && onlyIfUsing != null && sourceFile == hasTestSourceSet.visit(sourceFile, ctx)) {
-                        return sourceFile;
-                    }
-                    JavaProject javaProject = sourceFile.getMarkers().findFirst(JavaProject.class).orElse(null);
-                    String knownScope = javaProject == null ? null : acc.scopeByProject.get(javaProject);
-                    // "compile" is the broadest scope; no further file in this project can change the answer
-                    if ("compile".equals(knownScope)) {
-                        return sourceFile;
-                    }
-                    JavaSourceSet javaSourceSet = sourceFile.getMarkers().findFirst(JavaSourceSet.class).orElse(null);
-                    // If we already know "test" scope and this file is also in a test source set, no further info
-                    if ("test".equals(knownScope) && javaSourceSet != null && "test".equals(javaSourceSet.getName())) {
-                        return sourceFile;
-                    }
-                    if (onlyIfUsing == null || sourceFile != new UsesType<>(onlyIfUsing, true).visit(sourceFile, ctx)) {
-                        acc.usingType = true;
-                        if (javaProject != null && javaSourceSet != null) {
-                            acc.scopeByProject.compute(javaProject, (jp, scope) -> "compile".equals(scope) ?
-                                    scope /* a `compile` scope dependency will also be available in test source set */ :
-                                    "test".equals(javaSourceSet.getName()) ? "test" : "compile"
-                            );
-                        }
-                    }
-                } else if (tree instanceof Xml.Document) {
-                    Xml.Document doc = (Xml.Document) tree;
-                    MavenResolutionResult mrr = MavenExecutionContextView.view(ctx).getResolutionResult(doc).orElse(null);
-                    if (mrr == null) {
-                        return sourceFile;
-                    }
-                    acc.pomsDefinedInCurrentRepository.add(mrr.getPom().getGav());
-                }
-                return sourceFile;
+        // If the dependency is already on the classpath as a transitive dependency (and the recipe accepts that),
+        // no direct declaration is needed. Direct duplicates are handled by AddDependencyVisitor below.
+        Map<Scope, List<ResolvedDependency>> dependencies = getResolutionResult().getDependencies();
+        if (dependencies.get(Scope.Compile) != null) {
+          for (ResolvedDependency d : dependencies.get(Scope.Compile)) {
+            if (d.isTransitive() &&
+              hasAcceptableTransitivity(d, acc) &&
+              groupId.equals(d.getGroupId()) &&
+              artifactId.equals(d.getArtifactId())) {
+              return maven;
             }
-        };
-    }
+          }
+        }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Scanned acc) {
-        return Preconditions.check(onlyIfUsing == null || acc.usingType && !acc.scopeByProject.isEmpty(), new MavenVisitor<ExecutionContext>() {
-            @Nullable
-            final Pattern familyPatternCompiled = familyPattern == null ? null : Pattern.compile(familyPattern.replace("*", ".*"));
-
-            @Override
-            public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
-                Xml maven = super.visitDocument(document, ctx);
-
-                JavaProject javaProject = document.getMarkers().findFirst(JavaProject.class).orElse(null);
-                String maybeScope = javaProject == null ? null : acc.scopeByProject.get(javaProject);
-                if (onlyIfUsing != null && maybeScope == null && !acc.scopeByProject.isEmpty()) {
-                    return maven;
-                }
-
-                // If the dependency is already on the classpath as a transitive dependency (and the recipe accepts that),
-                // no direct declaration is needed. Direct duplicates are handled by AddDependencyVisitor below.
-                Map<Scope, List<ResolvedDependency>> dependencies = getResolutionResult().getDependencies();
-                if (dependencies.get(Scope.Compile) != null) {
-                    for (ResolvedDependency d : dependencies.get(Scope.Compile)) {
-                        if (d.isTransitive() &&
-                            hasAcceptableTransitivity(d, acc) &&
-                            groupId.equals(d.getGroupId()) &&
-                            artifactId.equals(d.getArtifactId())) {
-                            return maven;
-                        }
-                    }
-                }
-
-                String resolvedScope = scope == null ? maybeScope : scope;
-                Scope resolvedScopeEnum = Scope.fromName(resolvedScope);
-                if ((resolvedScopeEnum == Scope.Provided || resolvedScopeEnum == Scope.Test) && dependencies.get(resolvedScopeEnum) != null) {
-                    for (ResolvedDependency d : dependencies.get(resolvedScopeEnum)) {
-                        if (d.isTransitive() &&
-                                hasAcceptableTransitivity(d, acc) &&
-                                groupId.equals(d.getGroupId()) && artifactId.equals(d.getArtifactId())) {
-                            return maven;
-                        }
-                    }
-                }
-
-                if (onlyIfUsing == null && isSubprojectOfParentInRepository(acc)) {
-                    return maven;
-                }
-                if (isAggregatorNotUsedAsParent()) {
-                    return maven;
-                }
-
-                return new AddDependencyVisitor(
-                        groupId, artifactId, version, versionPattern, resolvedScope, releasesOnly,
-                        type, classifier, optional, familyPatternCompiled, metadataFailures).visitNonNull(document, ctx);
+        String resolvedScope = scope == null ? maybeScope : scope;
+        Scope resolvedScopeEnum = Scope.fromName(resolvedScope);
+        if ((resolvedScopeEnum == Scope.Provided || resolvedScopeEnum == Scope.Test) && dependencies.get(resolvedScopeEnum) != null) {
+          for (ResolvedDependency d : dependencies.get(resolvedScopeEnum)) {
+            if (d.isTransitive() &&
+              hasAcceptableTransitivity(d, acc) &&
+              groupId.equals(d.getGroupId()) && artifactId.equals(d.getArtifactId())) {
+              return maven;
             }
+          }
+        }
 
-            private boolean isSubprojectOfParentInRepository(Scanned acc) {
-                return getResolutionResult().getParent() != null &&
-                       acc.pomsDefinedInCurrentRepository.contains(getResolutionResult().getParent().getPom().getGav());
-            }
+        if (onlyIfUsing == null && isSubprojectOfParentInRepository(acc)) {
+          return maven;
+        }
+        if (isAggregatorNotUsedAsParent()) {
+          return maven;
+        }
 
-            private boolean isAggregatorNotUsedAsParent() {
-                List<String> subprojects = getResolutionResult().getPom().getSubprojects();
-                if (subprojects == null || subprojects.isEmpty()) {
-                    return false;
-                }
-                List<MavenResolutionResult> modules = getResolutionResult().getModules();
-                if (modules.isEmpty()) {
-                    return true;
-                }
-                for (MavenResolutionResult child : modules) {
-                    if (subprojects.contains(child.getPom().getGav().getArtifactId())) {
-                        return false;
-                    }
-                }
-                return true;
-            }
+        return new AddDependencyVisitor(
+          groupId, artifactId, version, versionPattern, resolvedScope, releasesOnly,
+          type, classifier, optional, familyPatternCompiled, metadataFailures).visitNonNull(document, ctx);
+      }
 
-        });
-    }
+      private boolean isSubprojectOfParentInRepository(Scanned acc) {
+        return getResolutionResult().getParent() != null &&
+          acc.pomsDefinedInCurrentRepository.contains(getResolutionResult().getParent().getPom().getGav());
+      }
 
-    private boolean hasAcceptableTransitivity(ResolvedDependency d, Scanned acc) {
-        return d.isDirect() || Boolean.TRUE.equals(acceptTransitive) && (onlyIfUsing == null || !acc.scopeByProject.isEmpty());
-    }
+      private boolean isAggregatorNotUsedAsParent() {
+        List<String> subprojects = getResolutionResult().getPom().getSubprojects();
+        if (subprojects == null || subprojects.isEmpty()) {
+          return false;
+        }
+        List<MavenResolutionResult> modules = getResolutionResult().getModules();
+        if (modules.isEmpty()) {
+          return true;
+        }
+        for (MavenResolutionResult child : modules) {
+          if (subprojects.contains(child.getPom().getGav().getArtifactId())) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+    });
+  }
+
+  private boolean hasAcceptableTransitivity(ResolvedDependency d, Scanned acc) {
+    return d.isDirect() || Boolean.TRUE.equals(acceptTransitive) && (onlyIfUsing == null || !acc.scopeByProject.isEmpty());
+  }
 }

@@ -23,54 +23,54 @@ import org.jspecify.annotations.Nullable;
 @Value
 @With
 public class Parent {
-    public static final String DEFAULT_RELATIVE_PATH = "../pom.xml";
+  public static final String DEFAULT_RELATIVE_PATH = "../pom.xml";
 
-    private static final String ILLEGAL_RELATIVE_PATH_CHARS = ":\"<>|?*";
+  private static final String ILLEGAL_RELATIVE_PATH_CHARS = ":\"<>|?*";
 
-    GroupArtifactVersion gav;
+  GroupArtifactVersion gav;
 
-    @Nullable
-    String relativePath;
+  @Nullable
+  String relativePath;
 
-    /**
-     * Whether the pom leaves out some of these coordinates, so that they always follow the pom at the relative path.
-     */
-    boolean inferred;
+  /**
+   * Whether the pom leaves out some of these coordinates, so that they always follow the pom at the relative path.
+   */
+  boolean inferred;
 
-    @JsonCreator
-    public Parent(GroupArtifactVersion gav, @Nullable String relativePath, boolean inferred) {
-        this.gav = gav;
-        this.relativePath = relativePath;
-        this.inferred = inferred;
+  @JsonCreator
+  public Parent(GroupArtifactVersion gav, @Nullable String relativePath, boolean inferred) {
+    this.gav = gav;
+    this.relativePath = relativePath;
+    this.inferred = inferred;
+  }
+
+  public Parent(GroupArtifactVersion gav, @Nullable String relativePath) {
+    this(gav, relativePath, false);
+  }
+
+  public String getGroupId() {
+    return gav.getGroupId();
+  }
+
+  public String getArtifactId() {
+    return gav.getArtifactId();
+  }
+
+  public String getVersion() {
+    return gav.getVersion();
+  }
+
+  /**
+   * Whether a {@code <relativePath>} contains a character that Maven rejects there on every platform (MNG-8129),
+   * because it is not allowed in a Windows path. Such a value is usually a {@code groupId:artifactId} entered in place
+   * of a path, so it cannot point to a parent pom.
+   */
+  public static boolean hasIllegalRelativePathCharacter(String relativePath) {
+    for (int i = 0; i < relativePath.length(); i++) {
+      if (ILLEGAL_RELATIVE_PATH_CHARS.indexOf(relativePath.charAt(i)) >= 0) {
+        return true;
+      }
     }
-
-    public Parent(GroupArtifactVersion gav, @Nullable String relativePath) {
-        this(gav, relativePath, false);
-    }
-
-    public String getGroupId() {
-        return gav.getGroupId();
-    }
-
-    public String getArtifactId() {
-        return gav.getArtifactId();
-    }
-
-    public String getVersion() {
-        return gav.getVersion();
-    }
-
-    /**
-     * Whether a {@code <relativePath>} contains a character that Maven rejects there on every platform (MNG-8129),
-     * because it is not allowed in a Windows path. Such a value is usually a {@code groupId:artifactId} entered in place
-     * of a path, so it cannot point to a parent pom.
-     */
-    public static boolean hasIllegalRelativePathCharacter(String relativePath) {
-        for (int i = 0; i < relativePath.length(); i++) {
-            if (ILLEGAL_RELATIVE_PATH_CHARS.indexOf(relativePath.charAt(i)) >= 0) {
-                return true;
-            }
-        }
-        return false;
-    }
+    return false;
+  }
 }

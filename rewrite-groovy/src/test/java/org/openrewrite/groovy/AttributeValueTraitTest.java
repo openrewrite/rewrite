@@ -33,208 +33,208 @@ import static org.openrewrite.groovy.Assertions.groovy;
  */
 class AttributeValueTraitTest implements RewriteTest {
 
-    @Test
-    void implicitValueAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
-            .asVisitor(a -> SearchResult.found(a.getTree(),
-              a.getDefaultAttributeValue(null)
-                .map(v -> v.getKind() + ":" + v.getConstantValue() + ":" + v.getName())
-                .orElse("missing"))))),
-          groovy(
-            """
-              @interface Example {
-                  String value()
-              }
+  @Test
+  void implicitValueAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
+        .asVisitor(a -> SearchResult.found(a.getTree(),
+          a.getDefaultAttributeValue(null)
+            .map(v -> v.getKind() + ":" + v.getConstantValue() + ":" + v.getName())
+            .orElse("missing"))))),
+      groovy(
+        """
+          @interface Example {
+              String value()
+          }
 
-              @Example("x")
-              class Test {
-              }
-              """,
-            """
-              @interface Example {
-                  String value()
-              }
+          @Example("x")
+          class Test {
+          }
+          """,
+        """
+          @interface Example {
+              String value()
+          }
 
-              /*~~(LITERAL:x:value)~~>*/@Example("x")
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          /*~~(LITERAL:x:value)~~>*/@Example("x")
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void namedAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
-            .asVisitor(a -> SearchResult.found(a.getTree(),
-              a.getAttributeValue("name")
-                .map(v -> v.getKind() + ":" + v.getConstantValue())
-                .orElse("missing"))))),
-          groovy(
-            """
-              @interface Example {
-                  String name()
-              }
+  @Test
+  void namedAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
+        .asVisitor(a -> SearchResult.found(a.getTree(),
+          a.getAttributeValue("name")
+            .map(v -> v.getKind() + ":" + v.getConstantValue())
+            .orElse("missing"))))),
+      groovy(
+        """
+          @interface Example {
+              String name()
+          }
 
-              @Example(name = "x")
-              class Test {
-              }
-              """,
-            """
-              @interface Example {
-                  String name()
-              }
+          @Example(name = "x")
+          class Test {
+          }
+          """,
+        """
+          @interface Example {
+              String name()
+          }
 
-              /*~~(LITERAL:x)~~>*/@Example(name = "x")
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          /*~~(LITERAL:x)~~>*/@Example(name = "x")
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @ExpectedToFail("Groovy list literals are G.ListLiteral, not J.NewArray; getElements() cannot normalize them from rewrite-java — https://github.com/openrewrite/rewrite/issues/8170")
-    @Test
-    void listLiteralArray() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
-            .asVisitor(a -> SearchResult.found(a.getTree(),
-              a.getAttributeValue("tags")
-                .map(v -> v.getKind() + ":elements=" + v.getElements().size())
-                .orElse("missing"))))),
-          groovy(
-            """
-              @interface Example {
-                  String[] tags()
-              }
+  @ExpectedToFail("Groovy list literals are G.ListLiteral, not J.NewArray; getElements() cannot normalize them from rewrite-java — https://github.com/openrewrite/rewrite/issues/8170")
+  @Test
+  void listLiteralArray() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
+        .asVisitor(a -> SearchResult.found(a.getTree(),
+          a.getAttributeValue("tags")
+            .map(v -> v.getKind() + ":elements=" + v.getElements().size())
+            .orElse("missing"))))),
+      groovy(
+        """
+          @interface Example {
+              String[] tags()
+          }
 
-              @Example(tags = ["a", "b"])
-              class Test {
-              }
-              """,
-            """
-              @interface Example {
-                  String[] tags()
-              }
+          @Example(tags = ["a", "b"])
+          class Test {
+          }
+          """,
+        """
+          @interface Example {
+              String[] tags()
+          }
 
-              /*~~(ARRAY:elements=2)~~>*/@Example(tags = ["a", "b"])
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          /*~~(ARRAY:elements=2)~~>*/@Example(tags = ["a", "b"])
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @ExpectedToFail("GroovyParserVisitor#visitPropertyExpression attaches no type to the idiomatic bare class reference — https://github.com/openrewrite/rewrite/issues/8170")
-    @Test
-    void bareClassReference() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
-            .asVisitor(a -> SearchResult.found(a.getTree(),
-              a.getAttributeValue("type")
-                .map(v -> v.getKind() + ":field=" + (v.getReferencedField() != null) + ":class=" + (v.getClassValue() != null))
-                .orElse("missing"))))),
-          groovy(
-            """
-              @interface Example {
-                  Class type()
-              }
+  @ExpectedToFail("GroovyParserVisitor#visitPropertyExpression attaches no type to the idiomatic bare class reference — https://github.com/openrewrite/rewrite/issues/8170")
+  @Test
+  void bareClassReference() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
+        .asVisitor(a -> SearchResult.found(a.getTree(),
+          a.getAttributeValue("type")
+            .map(v -> v.getKind() + ":field=" + (v.getReferencedField() != null) + ":class=" + (v.getClassValue() != null))
+            .orElse("missing"))))),
+      groovy(
+        """
+          @interface Example {
+              Class type()
+          }
 
-              @Example(type = String)
-              class Test {
-              }
-              """,
-            """
-              @interface Example {
-                  Class type()
-              }
+          @Example(type = String)
+          class Test {
+          }
+          """,
+        """
+          @interface Example {
+              Class type()
+          }
 
-              /*~~(CLASS_LITERAL:field=false:class=true)~~>*/@Example(type = String)
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          /*~~(CLASS_LITERAL:field=false:class=true)~~>*/@Example(type = String)
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void enumConstant() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
-            .asVisitor(a -> SearchResult.found(a.getTree(),
-              a.getAttributeValue("e")
-                .map(v -> v.getKind() + ":isEnum=" + v.isEnumConstant("E", "ONE"))
-                .orElse("missing"))))),
-          groovy(
-            """
-              enum E {
-                  ONE, TWO
-              }
+  @Test
+  void enumConstant() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
+        .asVisitor(a -> SearchResult.found(a.getTree(),
+          a.getAttributeValue("e")
+            .map(v -> v.getKind() + ":isEnum=" + v.isEnumConstant("E", "ONE"))
+            .orElse("missing"))))),
+      groovy(
+        """
+          enum E {
+              ONE, TWO
+          }
 
-              @interface Example {
-                  E e()
-              }
+          @interface Example {
+              E e()
+          }
 
-              @Example(e = E.ONE)
-              class Test {
-              }
-              """,
-            """
-              enum E {
-                  ONE, TWO
-              }
+          @Example(e = E.ONE)
+          class Test {
+          }
+          """,
+        """
+          enum E {
+              ONE, TWO
+          }
 
-              @interface Example {
-                  E e()
-              }
+          @interface Example {
+              E e()
+          }
 
-              /*~~(ENUM_CONSTANT:isEnum=true)~~>*/@Example(e = E.ONE)
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          /*~~(ENUM_CONSTANT:isEnum=true)~~>*/@Example(e = E.ONE)
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @ExpectedToFail("GroovyTypeMapping builds no JavaType.Annotation element values, so the compiler's constant fold is unavailable — https://github.com/openrewrite/rewrite/issues/8170")
-    @Test
-    void constantReferenceFolds() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
-            .asVisitor(a -> SearchResult.found(a.getTree(),
-              a.getAttributeValue("name")
-                .map(v -> v.getKind() + ":" + v.getConstantValue())
-                .orElse("missing"))))),
-          groovy(
-            """
-              @interface Example {
-                  String name()
-              }
+  @ExpectedToFail("GroovyTypeMapping builds no JavaType.Annotation element values, so the compiler's constant fold is unavailable — https://github.com/openrewrite/rewrite/issues/8170")
+  @Test
+  void constantReferenceFolds() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new Annotated.Matcher("@Example")
+        .asVisitor(a -> SearchResult.found(a.getTree(),
+          a.getAttributeValue("name")
+            .map(v -> v.getKind() + ":" + v.getConstantValue())
+            .orElse("missing"))))),
+      groovy(
+        """
+          @interface Example {
+              String name()
+          }
 
-              class Constants {
-                  static final String NAME = "n"
-              }
+          class Constants {
+              static final String NAME = "n"
+          }
 
-              @Example(name = Constants.NAME)
-              class Test {
-              }
-              """,
-            """
-              @interface Example {
-                  String name()
-              }
+          @Example(name = Constants.NAME)
+          class Test {
+          }
+          """,
+        """
+          @interface Example {
+              String name()
+          }
 
-              class Constants {
-                  static final String NAME = "n"
-              }
+          class Constants {
+              static final String NAME = "n"
+          }
 
-              /*~~(CONSTANT_REFERENCE:n)~~>*/@Example(name = Constants.NAME)
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          /*~~(CONSTANT_REFERENCE:n)~~>*/@Example(name = Constants.NAME)
+          class Test {
+          }
+          """
+      )
+    );
+  }
 }

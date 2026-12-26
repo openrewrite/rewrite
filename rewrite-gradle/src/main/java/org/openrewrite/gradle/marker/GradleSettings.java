@@ -38,67 +38,67 @@ import static org.openrewrite.Tree.randomId;
 
 @Value
 @With
-@AllArgsConstructor(onConstructor_ = { @JsonCreator})
+@AllArgsConstructor(onConstructor_ = {@JsonCreator})
 @Builder
 public class GradleSettings implements Marker, Heavyweight, Serializable {
 
-    @Builder.Default
-    UUID id = randomId();
+  @Builder.Default
+  UUID id = randomId();
 
-    @Deprecated
-    @Nullable
-    @Builder.Default
-    List<MavenRepository> pluginRepositories = emptyList();
+  @Deprecated
+  @Nullable
+  @Builder.Default
+  List<MavenRepository> pluginRepositories = emptyList();
 
-    @Builder.Default
-    List<GradlePluginDescriptor> plugins = emptyList();
+  @Builder.Default
+  List<GradlePluginDescriptor> plugins = emptyList();
 
-    @Builder.Default
-    Map<String, FeaturePreview> featurePreviews = emptyMap();
+  @Builder.Default
+  Map<String, FeaturePreview> featurePreviews = emptyMap();
 
-    @Builder.Default
-    GradleBuildscript buildscript = GradleBuildscript.builder().build();
+  @Builder.Default
+  GradleBuildscript buildscript = GradleBuildscript.builder().build();
 
-    // Backwards compatibility to ease convoluted release process with rewrite-gradle-tooling-model
-    public GradleSettings(
-            UUID id,
-            List<MavenRepository> pluginRepositories,
-            List<GradlePluginDescriptor> plugins,
-            Map<String, FeaturePreview> featurePreviews
-    ) {
-        this(id, pluginRepositories, plugins, featurePreviews, null);
+  // Backwards compatibility to ease convoluted release process with rewrite-gradle-tooling-model
+  public GradleSettings(
+    UUID id,
+    List<MavenRepository> pluginRepositories,
+    List<GradlePluginDescriptor> plugins,
+    Map<String, FeaturePreview> featurePreviews
+  ) {
+    this(id, pluginRepositories, plugins, featurePreviews, null);
+  }
+
+  public GradleBuildscript getBuildscript() {
+    // Temporary workaround for better compatibility with old LSTs that don't have a buildscript field yet.
+    //noinspection ConstantValue
+    if (buildscript == null) {
+      return new GradleBuildscript(randomId(), emptyList(), emptyMap());
     }
+    return buildscript;
+  }
 
-    public GradleBuildscript getBuildscript() {
-        // Temporary workaround for better compatibility with old LSTs that don't have a buildscript field yet.
-        //noinspection ConstantValue
-        if (buildscript == null) {
-            return new GradleBuildscript(randomId(), emptyList(), emptyMap());
-        }
-        return buildscript;
-    }
+  public @Nullable Boolean isFeatureEnabled(String name) {
+    return featurePreviews.get(name).getEnabled();
+  }
 
-    public @Nullable Boolean isFeatureEnabled(String name) {
-        return featurePreviews.get(name).getEnabled();
-    }
+  public Set<FeaturePreview> getActiveFeatures() {
+    return featurePreviews.values().stream()
+      .filter(FeaturePreview::isActive)
+      .collect(toSet());
+  }
 
-    public Set<FeaturePreview> getActiveFeatures() {
-        return featurePreviews.values().stream()
-                .filter(FeaturePreview::isActive)
-                .collect(toSet());
+  /**
+   * Get a list of Maven plugin repositories.
+   *
+   * @return list of Maven plugin repositories
+   * @deprecated Use {@link GradleBuildscript#getMavenRepositories()} instead.
+   */
+  @Deprecated
+  public List<MavenRepository> getPluginRepositories() {
+    if (buildscript != null) {
+      return buildscript.getMavenRepositories();
     }
-
-    /**
-     * Get a list of Maven plugin repositories.
-     *
-     * @return list of Maven plugin repositories
-     * @deprecated Use {@link GradleBuildscript#getMavenRepositories()} instead.
-     */
-    @Deprecated
-    public List<MavenRepository> getPluginRepositories() {
-        if (buildscript != null) {
-            return buildscript.getMavenRepositories();
-        }
-        return pluginRepositories == null ? emptyList() : pluginRepositories;
-    }
+    return pluginRepositories == null ? emptyList() : pluginRepositories;
+  }
 }

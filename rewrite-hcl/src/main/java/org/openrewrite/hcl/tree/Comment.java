@@ -22,14 +22,14 @@ import org.openrewrite.marker.Markers;
 @Value
 @With
 public class Comment {
-    Style style;
-    String text;
-    String suffix;
-    Markers markers;
+  Style style;
+  String text;
+  String suffix;
+  Markers markers;
 
-    public enum Style {
-        LINE_SLASH,
-        LINE_HASH,
-        INLINE,
-    }
+  public enum Style {
+    LINE_SLASH,
+    LINE_HASH,
+    INLINE,
+  }
 }

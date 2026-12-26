@@ -31,64 +31,64 @@ import java.util.function.Supplier;
  * Only released POMs and {@code .module} files go through it, since they never change.
  */
 final class CachedMetadata {
-    private final MavenPomCache cache;
-    private final List<MavenRepository> repositories;
+  private final MavenPomCache cache;
+  private final List<MavenRepository> repositories;
 
-    CachedMetadata(MavenPomCache cache, List<MavenRepository> repositories) {
-        this.cache = cache;
-        this.repositories = repositories;
-    }
+  CachedMetadata(MavenPomCache cache, List<MavenRepository> repositories) {
+    this.cache = cache;
+    this.repositories = repositories;
+  }
 
-    boolean keeps(String uri) {
-        return released(uri) != null;
-    }
+  boolean keeps(String uri) {
+    return released(uri) != null;
+  }
 
-    /**
-     * @return the content at a URI, or null when the repository doesn't have it.
-     */
-    @SuppressWarnings("OptionalAssignedToNull")
-    byte @Nullable [] get(URI uri, Supplier<byte @Nullable []> download) {
-        ResolvedGroupArtifactVersion gav = released(uri.toString());
-        if (gav == null) {
-            return download.get();
-        }
-        boolean pom = uri.toString().endsWith(".pom");
-        try {
-            Optional<byte[]> cached = pom ? cache.getPomBytes(gav) : cache.getGradleModuleBytes(gav);
-            if (cached != null) {
-                return cached.orElse(null);
-            }
-        } catch (MavenDownloadingException ignored) {
-            // A failed cache read counts as a miss
-        }
-        byte[] content = download.get();
-        if (pom) {
-            cache.putPomBytes(gav, content);
-        } else {
-            cache.putGradleModuleBytes(gav, content);
-        }
-        return content;
+  /**
+   * @return the content at a URI, or null when the repository doesn't have it.
+   */
+  @SuppressWarnings("OptionalAssignedToNull")
+  byte @Nullable [] get(URI uri, Supplier<byte @Nullable []> download) {
+    ResolvedGroupArtifactVersion gav = released(uri.toString());
+    if (gav == null) {
+      return download.get();
     }
+    boolean pom = uri.toString().endsWith(".pom");
+    try {
+      Optional<byte[]> cached = pom ? cache.getPomBytes(gav) : cache.getGradleModuleBytes(gav);
+      if (cached != null) {
+        return cached.orElse(null);
+      }
+    } catch (MavenDownloadingException ignored) {
+      // A failed cache read counts as a miss
+    }
+    byte[] content = download.get();
+    if (pom) {
+      cache.putPomBytes(gav, content);
+    } else {
+      cache.putGradleModuleBytes(gav, content);
+    }
+    return content;
+  }
 
-    private @Nullable ResolvedGroupArtifactVersion released(String uri) {
-        String extension = uri.endsWith(".pom") ? ".pom" : ".module";
-        if (!uri.endsWith(extension) || uri.contains("-SNAPSHOT")) {
-            return null;
-        }
-        for (MavenRepository repository : repositories) {
-            String base = repository.getUri().endsWith("/") ? repository.getUri() : repository.getUri() + "/";
-            if (uri.startsWith(base)) {
-                String[] path = uri.substring(base.length()).split("/");
-                int file = path.length - 1;
-                if (file >= 3 && path[file].equals(path[file - 2] + "-" + path[file - 1] + extension)) {
-                    StringBuilder group = new StringBuilder(path[0]);
-                    for (int i = 1; i < file - 2; i++) {
-                        group.append('.').append(path[i]);
-                    }
-                    return new ResolvedGroupArtifactVersion(repository.getUri(), group.toString(), path[file - 2], path[file - 1], null);
-                }
-            }
-        }
-        return null;
+  private @Nullable ResolvedGroupArtifactVersion released(String uri) {
+    String extension = uri.endsWith(".pom") ? ".pom" : ".module";
+    if (!uri.endsWith(extension) || uri.contains("-SNAPSHOT")) {
+      return null;
     }
+    for (MavenRepository repository : repositories) {
+      String base = repository.getUri().endsWith("/") ? repository.getUri() : repository.getUri() + "/";
+      if (uri.startsWith(base)) {
+        String[] path = uri.substring(base.length()).split("/");
+        int file = path.length - 1;
+        if (file >= 3 && path[file].equals(path[file - 2] + "-" + path[file - 1] + extension)) {
+          StringBuilder group = new StringBuilder(path[0]);
+          for (int i = 1; i < file - 2; i++) {
+            group.append('.').append(path[i]);
+          }
+          return new ResolvedGroupArtifactVersion(repository.getUri(), group.toString(), path[file - 2], path[file - 1], null);
+        }
+      }
+    }
+    return null;
+  }
 }

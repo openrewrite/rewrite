@@ -39,33 +39,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CSharpFormatStyleTest {
 
-    @Test
-    @Issue("https://github.com/openrewrite/rewrite/issues/9417")
-    void flagsThatFitInAnIntRoundTripThroughJson() throws IOException {
-        // Clearing both wrapping bits (45, 46) leaves the Roslyn defaults below 2^31, so the
-        // flags arrive from JSON as an Integer rather than a Long.
-        long flags = CSharpFormatStyle.DEFAULT_FLAGS & ~(0b11L << 45);
-        assertThat(flags).isLessThanOrEqualTo(Integer.MAX_VALUE);
-        CSharpFormatStyle style = new CSharpFormatStyle(Tree.randomId(), flags, 4, 4, "\n", 1, 0);
+  @Test
+  @Issue("https://github.com/openrewrite/rewrite/issues/9417")
+  void flagsThatFitInAnIntRoundTripThroughJson() throws IOException {
+    // Clearing both wrapping bits (45, 46) leaves the Roslyn defaults below 2^31, so the
+    // flags arrive from JSON as an Integer rather than a Long.
+    long flags = CSharpFormatStyle.DEFAULT_FLAGS & ~(0b11L << 45);
+    assertThat(flags).isLessThanOrEqualTo(Integer.MAX_VALUE);
+    CSharpFormatStyle style = new CSharpFormatStyle(Tree.randomId(), flags, 4, 4, "\n", 1, 0);
 
-        List<RpcObjectData> sent = new ArrayList<>();
-        RpcSendQueue sq = new RpcSendQueue(1, sent::addAll, new IdentityHashMap<>(), null, false);
-        sq.send(style, null, null);
-        sq.flush();
+    List<RpcObjectData> sent = new ArrayList<>();
+    RpcSendQueue sq = new RpcSendQueue(1, sent::addAll, new IdentityHashMap<>(), null, false);
+    sq.send(style, null, null);
+    sq.flush();
 
-        GetObjectResponse decoded = throughJson(sent);
-        RpcReceiveQueue rq = new RpcReceiveQueue(new HashMap<>(), () -> decoded, null, null);
-        CSharpFormatStyle received = rq.receive(null);
+    GetObjectResponse decoded = throughJson(sent);
+    RpcReceiveQueue rq = new RpcReceiveQueue(new HashMap<>(), () -> decoded, null, null);
+    CSharpFormatStyle received = rq.receive(null);
 
-        assertThat(received).isEqualTo(style);
-        assertThat(received.isWrappingPreserveSingleLine()).isFalse();
-    }
+    assertThat(received).isEqualTo(style);
+    assertThat(received.isWrappingPreserveSingleLine()).isFalse();
+  }
 
-    private static GetObjectResponse throughJson(List<RpcObjectData> batch) throws IOException {
-        JsonMessageFormatter formatter = new JsonMessageFormatter(new ParameterNamesModule());
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        formatter.serialize(new JsonRpcSuccess(1, RawJson.of(batch)), out);
-        return ((JsonRpcSuccess) formatter.deserialize(new ByteArrayInputStream(out.toByteArray())))
-          .getResult(GetObjectResponse.class);
-    }
+  private static GetObjectResponse throughJson(List<RpcObjectData> batch) throws IOException {
+    JsonMessageFormatter formatter = new JsonMessageFormatter(new ParameterNamesModule());
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    formatter.serialize(new JsonRpcSuccess(1, RawJson.of(batch)), out);
+    return ((JsonRpcSuccess) formatter.deserialize(new ByteArrayInputStream(out.toByteArray())))
+      .getResult(GetObjectResponse.class);
+  }
 }

@@ -27,9 +27,13 @@ import org.jspecify.annotations.Nullable;
 @Value
 @With
 public class PoetryLockSource {
-    @Nullable String type;
-    String url;
-    @Nullable String reference;
-    @Nullable String resolvedReference;
-    @Nullable String subdirectory;
+  @Nullable
+  String type;
+  String url;
+  @Nullable
+  String reference;
+  @Nullable
+  String resolvedReference;
+  @Nullable
+  String subdirectory;
 }

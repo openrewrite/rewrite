@@ -28,28 +28,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MergeSpacesVisitorTest {
 
-    @Test
-    void ignoresMismatchedContextForParentheses() {
-        K.CompilationUnit cu = KotlinParser.builder().build()
-          .parse("class Test { val value = (true) }")
-          .map(K.CompilationUnit.class::cast)
-          .findFirst()
-          .orElseThrow();
-        J.Parentheses<?> parens = parentheses(cu);
+  @Test
+  void ignoresMismatchedContextForParentheses() {
+    K.CompilationUnit cu = KotlinParser.builder().build()
+      .parse("class Test { val value = (true) }")
+      .map(K.CompilationUnit.class::cast)
+      .findFirst()
+      .orElseThrow();
+    J.Parentheses<?> parens = parentheses(cu);
 
-        J merged = new MergeSpacesVisitor(IntelliJ.wrappingAndBraces()).visit(parens, cu);
+    J merged = new MergeSpacesVisitor(IntelliJ.wrappingAndBraces()).visit(parens, cu);
 
-        assertThat(merged).isSameAs(parens);
-    }
+    assertThat(merged).isSameAs(parens);
+  }
 
-    private static J.Parentheses<?> parentheses(K.CompilationUnit cu) {
-        return new KotlinIsoVisitor<AtomicReference<J.Parentheses<?>>>() {
-            @Override
-            public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens,
-                                                                    AtomicReference<J.Parentheses<?>> found) {
-                found.set(parens);
-                return super.visitParentheses(parens, found);
-            }
-        }.reduce(cu, new AtomicReference<>()).get();
-    }
+  private static J.Parentheses<?> parentheses(K.CompilationUnit cu) {
+    return new KotlinIsoVisitor<AtomicReference<J.Parentheses<?>>>() {
+      @Override
+      public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens,
+        AtomicReference<J.Parentheses<?>> found) {
+        found.set(parens);
+        return super.visitParentheses(parens, found);
+      }
+    }.reduce(cu, new AtomicReference<>()).get();
+  }
 }

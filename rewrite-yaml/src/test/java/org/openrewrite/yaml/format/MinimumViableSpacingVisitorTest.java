@@ -26,43 +26,43 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.yaml.Assertions.yaml;
 
 class MinimumViableSpacingVisitorTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(
-          toRecipe(() -> new YamlIsoVisitor<>() {
-                @Override
-                public Yaml.Documents visitDocuments(Yaml.Documents documents, ExecutionContext ctx) {
-                    return new MinimumViableSpacingVisitor<>(null).visitDocuments(documents, ctx);
-                }
-            }
-          )
-        );
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(
+      toRecipe(() -> new YamlIsoVisitor<>() {
+          @Override
+          public Yaml.Documents visitDocuments(Yaml.Documents documents, ExecutionContext ctx) {
+            return new MinimumViableSpacingVisitor<>(null).visitDocuments(documents, ctx);
+          }
+        }
+      )
+    );
+  }
 
-    @Test
-    void sameLineArrayNotChanged() {
-        rewriteRun(
-          yaml(
-            """
-              build:
-                existing: value
-                steps: [run: publish]
-              """
-          )
-        );
-    }
+  @Test
+  void sameLineArrayNotChanged() {
+    rewriteRun(
+      yaml(
+        """
+          build:
+            existing: value
+            steps: [run: publish]
+          """
+      )
+    );
+  }
 
-    @Test
-    void nextLineArrayNotChanged() {
-        rewriteRun(
-          yaml(
-            """
-              build:
-                existing: value
-                steps:
-                  - run: publish
-              """
-          )
-        );
-    }
+  @Test
+  void nextLineArrayNotChanged() {
+    rewriteRun(
+      yaml(
+        """
+          build:
+            existing: value
+            steps:
+              - run: publish
+          """
+      )
+    );
+  }
 }

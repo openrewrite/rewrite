@@ -33,50 +33,50 @@ import java.util.UUID;
 @Value
 @With
 public class ResolvedNames implements Marker, RpcCodec<ResolvedNames> {
-    UUID id;
+  UUID id;
 
-    /**
-     * Each canonical name once.
-     */
-    List<String> names;
+  /**
+   * Each canonical name once.
+   */
+  List<String> names;
 
-    /**
-     * Parallel to {@link #names}: the npm package that declares each, or null for the repository's own
-     * and for the default library.
-     */
-    List<@Nullable String> packages;
+  /**
+   * Parallel to {@link #names}: the npm package that declares each, or null for the repository's own
+   * and for the default library.
+   */
+  List<@Nullable String> packages;
 
-    /**
-     * Each symbol kind used once.
-     */
-    List<String> kinds;
+  /**
+   * Each symbol kind used once.
+   */
+  List<String> kinds;
 
-    /**
-     * Four numbers per row: its start and end offset into the text as it prints, in UTF-16 code units,
-     * an index into {@link #names} and an index into {@link #kinds}.
-     */
-    int[] spans;
+  /**
+   * Four numbers per row: its start and end offset into the text as it prints, in UTF-16 code units,
+   * an index into {@link #names} and an index into {@link #kinds}.
+   */
+  int[] spans;
 
-    @Override
-    public void rpcSend(ResolvedNames after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, ResolvedNames::getNames);
-        q.getAndSend(after, ResolvedNames::getPackages);
-        q.getAndSend(after, ResolvedNames::getKinds);
-        q.getAndSend(after, ResolvedNames::getSpans);
-    }
+  @Override
+  public void rpcSend(ResolvedNames after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, ResolvedNames::getNames);
+    q.getAndSend(after, ResolvedNames::getPackages);
+    q.getAndSend(after, ResolvedNames::getKinds);
+    q.getAndSend(after, ResolvedNames::getSpans);
+  }
 
-    @Override
-    public ResolvedNames rpcReceive(ResolvedNames before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.id, UUID::fromString))
-                .withNames(q.receive(before.names))
-                .withPackages(q.receive(before.packages))
-                .withKinds(q.receive(before.kinds))
-                .withSpans(q.receiveAndGet(before.spans, ResolvedNames::toArray));
-    }
+  @Override
+  public ResolvedNames rpcReceive(ResolvedNames before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.id, UUID::fromString))
+      .withNames(q.receive(before.names))
+      .withPackages(q.receive(before.packages))
+      .withKinds(q.receive(before.kinds))
+      .withSpans(q.receiveAndGet(before.spans, ResolvedNames::toArray));
+  }
 
-    private static int[] toArray(List<Integer> spans) {
-        return spans.stream().mapToInt(Integer::intValue).toArray();
-    }
+  private static int[] toArray(List<Integer> spans) {
+    return spans.stream().mapToInt(Integer::intValue).toArray();
+  }
 }

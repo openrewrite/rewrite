@@ -21,64 +21,64 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Space;
 
 public class UnwrapParentheses<P> extends JavaVisitor<P> {
-    private final J.Parentheses<?> scope;
+  private final J.Parentheses<?> scope;
 
-    public UnwrapParentheses(J.Parentheses<?> scope) {
-        this.scope = scope;
-    }
+  public UnwrapParentheses(J.Parentheses<?> scope) {
+    this.scope = scope;
+  }
 
-    @Override
-    public <T extends J> J visitParentheses(J.Parentheses<T> parens, P p) {
-        if (scope.isScope(parens) && isUnwrappable(getCursor()) && !(parens.getTree() instanceof J.SwitchExpression)) {
-            J tree = parens.getTree().withPrefix(parens.getPrefix());
-            if (tree.getPrefix().isEmpty()) {
-                Object parent = getCursor().getParentOrThrow().getValue();
-                if (parent instanceof J.Return || parent instanceof J.Throw) {
-                    tree = tree.withPrefix(Space.SINGLE_SPACE);
-                }
-            }
-            return tree;
+  @Override
+  public <T extends J> J visitParentheses(J.Parentheses<T> parens, P p) {
+    if (scope.isScope(parens) && isUnwrappable(getCursor()) && !(parens.getTree() instanceof J.SwitchExpression)) {
+      J tree = parens.getTree().withPrefix(parens.getPrefix());
+      if (tree.getPrefix().isEmpty()) {
+        Object parent = getCursor().getParentOrThrow().getValue();
+        if (parent instanceof J.Return || parent instanceof J.Throw) {
+          tree = tree.withPrefix(Space.SINGLE_SPACE);
         }
-        return super.visitParentheses(parens, p);
+      }
+      return tree;
     }
+    return super.visitParentheses(parens, p);
+  }
 
-    public static boolean isUnwrappable(Cursor parensScope) {
-        if (!(parensScope.getValue() instanceof J.Parentheses)) {
-            return false;
-        }
-        Tree parent = parensScope.getParentTreeCursor().getValue();
-        if (parent instanceof J.If ||
-            parent instanceof J.Switch ||
-            parent instanceof J.Synchronized ||
-            parent instanceof J.Try.Catch ||
-            parent instanceof J.TypeCast ||
-            parent instanceof J.WhileLoop) {
-            return false;
-        } else if (parent instanceof J.DoWhileLoop) {
-            return !(parensScope.getValue() == ((J.DoWhileLoop) parent).getWhileCondition());
-        } else if (parent instanceof J.Unary) {
-            J innerJ = ((J.Parentheses<?>) parensScope.getValue()).getTree();
-            J.Unary.Type operator = ((J.Unary) parent).getOperator();
-            if (innerJ instanceof J.Unary) {
-                J.Unary.Type innerOperator = ((J.Unary) innerJ).getOperator();
-                // Joining these tokens would produce ++ or -- instead of two unary operations.
-                if (operator == J.Unary.Type.Positive &&
-                        (innerOperator == J.Unary.Type.Positive || innerOperator == J.Unary.Type.PreIncrement) ||
-                    operator == J.Unary.Type.Negative &&
-                        (innerOperator == J.Unary.Type.Negative || innerOperator == J.Unary.Type.PreDecrement)) {
-                    return false;
-                }
-            } else if (operator == J.Unary.Type.Negative && innerJ instanceof J.Literal) {
-                String source = ((J.Literal) innerJ).getValueSource();
-                if (source != null && source.startsWith("-")) {
-                    return false;
-                }
-            }
-            return !(innerJ instanceof J.Assignment) &&
-                   !(innerJ instanceof J.Binary) &&
-                   !(innerJ instanceof J.Ternary) &&
-                   !(innerJ instanceof J.InstanceOf);
-        }
-        return true;
+  public static boolean isUnwrappable(Cursor parensScope) {
+    if (!(parensScope.getValue() instanceof J.Parentheses)) {
+      return false;
     }
+    Tree parent = parensScope.getParentTreeCursor().getValue();
+    if (parent instanceof J.If ||
+      parent instanceof J.Switch ||
+      parent instanceof J.Synchronized ||
+      parent instanceof J.Try.Catch ||
+      parent instanceof J.TypeCast ||
+      parent instanceof J.WhileLoop) {
+      return false;
+    } else if (parent instanceof J.DoWhileLoop) {
+      return !(parensScope.getValue() == ((J.DoWhileLoop) parent).getWhileCondition());
+    } else if (parent instanceof J.Unary) {
+      J innerJ = ((J.Parentheses<?>) parensScope.getValue()).getTree();
+      J.Unary.Type operator = ((J.Unary) parent).getOperator();
+      if (innerJ instanceof J.Unary) {
+        J.Unary.Type innerOperator = ((J.Unary) innerJ).getOperator();
+        // Joining these tokens would produce ++ or -- instead of two unary operations.
+        if (operator == J.Unary.Type.Positive &&
+          (innerOperator == J.Unary.Type.Positive || innerOperator == J.Unary.Type.PreIncrement) ||
+          operator == J.Unary.Type.Negative &&
+            (innerOperator == J.Unary.Type.Negative || innerOperator == J.Unary.Type.PreDecrement)) {
+          return false;
+        }
+      } else if (operator == J.Unary.Type.Negative && innerJ instanceof J.Literal) {
+        String source = ((J.Literal) innerJ).getValueSource();
+        if (source != null && source.startsWith("-")) {
+          return false;
+        }
+      }
+      return !(innerJ instanceof J.Assignment) &&
+        !(innerJ instanceof J.Binary) &&
+        !(innerJ instanceof J.Ternary) &&
+        !(innerJ instanceof J.InstanceOf);
+    }
+    return true;
+  }
 }

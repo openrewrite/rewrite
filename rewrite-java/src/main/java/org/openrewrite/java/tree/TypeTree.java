@@ -28,103 +28,103 @@ import static org.openrewrite.Tree.randomId;
  */
 public interface TypeTree extends NameTree {
 
-    static <T extends TypeTree & Expression> T build(String fullyQualifiedName) {
-        return TypeTree.build(fullyQualifiedName, null);
-    }
+  static <T extends TypeTree & Expression> T build(String fullyQualifiedName) {
+    return TypeTree.build(fullyQualifiedName, null);
+  }
 
-    /**
-     * Build a dotted-name {@link TypeTree}. Each Uppercased segment becomes a
-     * {@link J.FieldAccess} whose type is a fresh {@link JavaType.ShallowClass}
-     * for that segment's FQN. This produces a usable name tree without going
-     * through a parser's type factory &mdash; recipes that need richer
-     * attribution should construct the tree themselves and attach the
-     * resolved {@link JavaType} via {@code .withType(...)}.
-     */
-    static <T extends TypeTree & Expression> T build(String fullyQualifiedName, @Nullable Character escape) {
-        StringBuilder fullName = new StringBuilder();
-        Expression expr = null;
-        String nextLeftPad = "";
+  /**
+   * Build a dotted-name {@link TypeTree}. Each Uppercased segment becomes a
+   * {@link J.FieldAccess} whose type is a fresh {@link JavaType.ShallowClass}
+   * for that segment's FQN. This produces a usable name tree without going
+   * through a parser's type factory &mdash; recipes that need richer
+   * attribution should construct the tree themselves and attach the
+   * resolved {@link JavaType} via {@code .withType(...)}.
+   */
+  static <T extends TypeTree & Expression> T build(String fullyQualifiedName, @Nullable Character escape) {
+    StringBuilder fullName = new StringBuilder();
+    Expression expr = null;
+    String nextLeftPad = "";
 
-        StringBuilder segment = new StringBuilder();
-        StringBuilder whitespaceBefore = new StringBuilder();
-        StringBuilder partBuilder = new StringBuilder();
-        StringBuilder whitespaceBeforeNext = new StringBuilder();
+    StringBuilder segment = new StringBuilder();
+    StringBuilder whitespaceBefore = new StringBuilder();
+    StringBuilder partBuilder = new StringBuilder();
+    StringBuilder whitespaceBeforeNext = new StringBuilder();
 
-        char esc = escape != null ? escape : 0;
-        boolean inEscape = false;
+    char esc = escape != null ? escape : 0;
+    boolean inEscape = false;
 
-        for (int index = 0; index < fullyQualifiedName.length(); index++) {
-            char currentChar = fullyQualifiedName.charAt(index);
-            if (currentChar == esc) {
-                inEscape = !inEscape;
-            }
-            if (!inEscape && (currentChar == '.' || currentChar == '$') || index == fullyQualifiedName.length() - 1) {
-                if (index == fullyQualifiedName.length() - 1) {
-                    segment.append(currentChar);
-                }
-                // Process the segment
-                for (int j = 0; j < segment.length(); j++) {
-                    char c = segment.charAt(j);
-                    if (escape != null && c == escape) {
-                        inEscape = !inEscape;
-                    }
-                    if (!Character.isWhitespace(c) || inEscape) {
-                        partBuilder.append(c);
-                    } else {
-                        if (partBuilder.length() == 0) {
-                            whitespaceBefore.append(c);
-                        } else {
-                            whitespaceBeforeNext.append(c);
-                        }
-                    }
-                }
-                String part = partBuilder.toString();
-                Markers markers = Markers.EMPTY;
-                if (escape != null && part.charAt(0) == esc && part.charAt(part.length() - 1) == esc) {
-                    part = part.substring(1, part.length() - 1);
-                    markers = markers.addIfAbsent(new Quoted(randomId()));
-                }
-                Space whitespaceBeforeStr = Space.format(whitespaceBefore.toString());
-                if (fullName.length() == 0) {
-                    fullName.append(part);
-                    expr = new Identifier(randomId(), whitespaceBeforeStr, markers, emptyList(), part, null, null);
-                } else {
-                    fullName.append('.').append(part);
-                    expr = new J.FieldAccess(
-                            randomId(),
-                            Space.EMPTY,
-                            Markers.EMPTY,
-                            expr,
-                            new JLeftPadded<>(
-                                    Space.format(nextLeftPad),
-                                    new Identifier(
-                                            randomId(),
-                                            whitespaceBeforeStr,
-                                            markers,
-                                            emptyList(),
-                                            part,
-                                            null,
-                                            null
-                                    ),
-                                    Markers.EMPTY
-                            ),
-                            Character.isUpperCase(part.charAt(0)) ?
-                                    JavaType.ShallowClass.build(fullName.toString()) :
-                                    null
-                    );
-                }
-                nextLeftPad = whitespaceBeforeNext.toString();
-                // Reset the StringBuilders
-                segment.setLength(0);
-                whitespaceBefore.setLength(0);
-                partBuilder.setLength(0);
-                whitespaceBeforeNext.setLength(0);
-            } else {
-                segment.append(currentChar);
-            }
+    for (int index = 0; index < fullyQualifiedName.length(); index++) {
+      char currentChar = fullyQualifiedName.charAt(index);
+      if (currentChar == esc) {
+        inEscape = !inEscape;
+      }
+      if (!inEscape && (currentChar == '.' || currentChar == '$') || index == fullyQualifiedName.length() - 1) {
+        if (index == fullyQualifiedName.length() - 1) {
+          segment.append(currentChar);
         }
-        assert expr != null;
-        //noinspection unchecked
-        return (T) expr;
+        // Process the segment
+        for (int j = 0; j < segment.length(); j++) {
+          char c = segment.charAt(j);
+          if (escape != null && c == escape) {
+            inEscape = !inEscape;
+          }
+          if (!Character.isWhitespace(c) || inEscape) {
+            partBuilder.append(c);
+          } else {
+            if (partBuilder.length() == 0) {
+              whitespaceBefore.append(c);
+            } else {
+              whitespaceBeforeNext.append(c);
+            }
+          }
+        }
+        String part = partBuilder.toString();
+        Markers markers = Markers.EMPTY;
+        if (escape != null && part.charAt(0) == esc && part.charAt(part.length() - 1) == esc) {
+          part = part.substring(1, part.length() - 1);
+          markers = markers.addIfAbsent(new Quoted(randomId()));
+        }
+        Space whitespaceBeforeStr = Space.format(whitespaceBefore.toString());
+        if (fullName.length() == 0) {
+          fullName.append(part);
+          expr = new Identifier(randomId(), whitespaceBeforeStr, markers, emptyList(), part, null, null);
+        } else {
+          fullName.append('.').append(part);
+          expr = new J.FieldAccess(
+            randomId(),
+            Space.EMPTY,
+            Markers.EMPTY,
+            expr,
+            new JLeftPadded<>(
+              Space.format(nextLeftPad),
+              new Identifier(
+                randomId(),
+                whitespaceBeforeStr,
+                markers,
+                emptyList(),
+                part,
+                null,
+                null
+              ),
+              Markers.EMPTY
+            ),
+            Character.isUpperCase(part.charAt(0)) ?
+              JavaType.ShallowClass.build(fullName.toString()) :
+              null
+          );
+        }
+        nextLeftPad = whitespaceBeforeNext.toString();
+        // Reset the StringBuilders
+        segment.setLength(0);
+        whitespaceBefore.setLength(0);
+        partBuilder.setLength(0);
+        whitespaceBeforeNext.setLength(0);
+      } else {
+        segment.append(currentChar);
+      }
     }
+    assert expr != null;
+    //noinspection unchecked
+    return (T) expr;
+  }
 }

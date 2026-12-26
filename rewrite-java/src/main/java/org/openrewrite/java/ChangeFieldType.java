@@ -29,45 +29,45 @@ import static java.util.Collections.emptyList;
 @Data
 public class ChangeFieldType<P> extends JavaIsoVisitor<P> {
 
-    private final String oldFullyQualifiedTypeName;
-    private final JavaType.FullyQualified newFieldType;
+  private final String oldFullyQualifiedTypeName;
+  private final JavaType.FullyQualified newFieldType;
 
-    public ChangeFieldType(JavaType.FullyQualified oldFieldType, JavaType.FullyQualified newFieldType) {
-        this.oldFullyQualifiedTypeName = oldFieldType.getFullyQualifiedName();
-        this.newFieldType  = newFieldType;
-    }
+  public ChangeFieldType(JavaType.FullyQualified oldFieldType, JavaType.FullyQualified newFieldType) {
+    this.oldFullyQualifiedTypeName = oldFieldType.getFullyQualifiedName();
+    this.newFieldType = newFieldType;
+  }
 
-    @Override
-    public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, P p) {
-        JavaType.FullyQualified typeAsClass = multiVariable.getTypeAsFullyQualified();
-        J.VariableDeclarations mv = super.visitVariableDeclarations(multiVariable, p);
-        if (typeAsClass != null && oldFullyQualifiedTypeName.equals(typeAsClass.getFullyQualifiedName())) {
+  @Override
+  public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, P p) {
+    JavaType.FullyQualified typeAsClass = multiVariable.getTypeAsFullyQualified();
+    J.VariableDeclarations mv = super.visitVariableDeclarations(multiVariable, p);
+    if (typeAsClass != null && oldFullyQualifiedTypeName.equals(typeAsClass.getFullyQualifiedName())) {
 
-            maybeRemoveImport(typeAsClass);
-            maybeAddImport(newFieldType);
+      maybeRemoveImport(typeAsClass);
+      maybeAddImport(newFieldType);
 
-            mv = mv.withTypeExpression(mv.getTypeExpression() == null ?
-                    null :
-                    new J.Identifier(mv.getTypeExpression().getId(),
-                            mv.getTypeExpression().getPrefix(),
-                            Markers.EMPTY,
-                            emptyList(),
-                            newFieldType.getClassName(),
-                            newFieldType,
-                            null
-                    )
-            );
+      mv = mv.withTypeExpression(mv.getTypeExpression() == null ?
+        null :
+        new J.Identifier(mv.getTypeExpression().getId(),
+          mv.getTypeExpression().getPrefix(),
+          Markers.EMPTY,
+          emptyList(),
+          newFieldType.getClassName(),
+          newFieldType,
+          null
+        )
+      );
 
-            mv = mv.withVariables(ListUtils.map(mv.getVariables(), var -> {
-                JavaType.FullyQualified varType = TypeUtils.asFullyQualified(var.getType());
-                if (varType != null && !varType.equals(newFieldType)) {
-                    J.VariableDeclarations.NamedVariable v = var.withType(newFieldType);
-                    return v.withName(v.getName().withType(newFieldType).withFieldType(v.getVariableType()));
-                }
-                return var;
-            }));
+      mv = mv.withVariables(ListUtils.map(mv.getVariables(), var -> {
+        JavaType.FullyQualified varType = TypeUtils.asFullyQualified(var.getType());
+        if (varType != null && !varType.equals(newFieldType)) {
+          J.VariableDeclarations.NamedVariable v = var.withType(newFieldType);
+          return v.withName(v.getName().withType(newFieldType).withFieldType(v.getVariableType()));
         }
-
-        return mv;
+        return var;
+      }));
     }
+
+    return mv;
+  }
 }

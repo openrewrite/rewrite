@@ -67,157 +67,157 @@ import static org.openrewrite.Tree.randomId;
  */
 class ChangeDependencyConcurrencyTest {
 
-    private static final String BUILD_FILE = """
-      dependencies {
-          implementation "commons-lang:commons-lang"
+  private static final String BUILD_FILE = """
+    dependencies {
+        implementation "commons-lang:commons-lang"
+    }
+    """;
+
+  private static final String COMMONS_LANG3_METADATA = """
+    <metadata>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-lang3</artifactId>
+        <versioning>
+            <latest>3.14.0</latest>
+            <release>3.14.0</release>
+            <versions>
+                <version>3.14.0</version>
+            </versions>
+            <lastUpdated>20240101000000</lastUpdated>
+        </versioning>
+    </metadata>
+    """;
+
+  private static final String COMMONS_LANG3_POM = """
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-lang3</artifactId>
+        <version>3.14.0</version>
+    </project>
+    """;
+
+  @Timeout(60)
+  @Test
+  void concurrentVisitsSharingOneRecipeInstanceMustNotThrowConcurrentModificationException() throws Exception {
+    // One recipe instance for the whole run, exactly as RecipeRunCycle uses it
+    ChangeDependency recipe = new ChangeDependency(
+      "commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.x", null, true, false);
+
+    GroovyParser.Builder groovyParser = GroovyParser.builder();
+    // The two files resolve different versions of the old dependency so that their map keys differ:
+    // with a properly concurrent cache both threads may compute their entries independently.
+    SourceFile fileA = parseBuildGradle(groovyParser, "a/build.gradle", "2.5");
+    SourceFile fileB = parseBuildGradle(groovyParser, "b/build.gradle", "2.6");
+
+    Cursor rootCursor = new Cursor(null, Cursor.ROOT_VALUE);
+    CountDownLatch aInsideMappingFunction = new CountDownLatch(1);
+    CountDownLatch releaseA = new CountDownLatch(1);
+
+    // Thread A's metadata download parks inside updateGradleModel's computeIfAbsent mapping function,
+    // simulating a slow download while other files of the same run are being visited.
+    ExecutionContext ctxA = withMetadataOverHttp(request -> {
+      aInsideMappingFunction.countDown();
+      try {
+        if (!releaseA.await(30, TimeUnit.SECONDS)) {
+          throw new IllegalStateException("Thread A was never released");
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new RuntimeException(e);
       }
-      """;
+      return metadataResponse(request);
+    });
+    ExecutionContext ctxB = withMetadataOverHttp(ChangeDependencyConcurrencyTest::metadataResponse);
 
-    private static final String COMMONS_LANG3_METADATA = """
-      <metadata>
-          <groupId>org.apache.commons</groupId>
-          <artifactId>commons-lang3</artifactId>
-          <versioning>
-              <latest>3.14.0</latest>
-              <release>3.14.0</release>
-              <versions>
-                  <version>3.14.0</version>
-              </versions>
-              <lastUpdated>20240101000000</lastUpdated>
-          </versioning>
-      </metadata>
-      """;
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      Future<Object> visitA = executor.submit(() -> visit(recipe, fileA, ctxA, rootCursor));
+      assertThat(aInsideMappingFunction.await(30, TimeUnit.SECONDS))
+        .as("thread A should reach the metadata download inside updateGradleModel")
+        .isTrue();
 
-    private static final String COMMONS_LANG3_POM = """
-      <project>
-          <modelVersion>4.0.0</modelVersion>
-          <groupId>org.apache.commons</groupId>
-          <artifactId>commons-lang3</artifactId>
-          <version>3.14.0</version>
-      </project>
-      """;
+      // While thread A is still inside the mapping function, visit another file of the same
+      // run to completion; it inserts into the shared updatedRequested/updatedResolved caches.
+      Object resultB;
+      try {
+        resultB = visit(recipe, fileB, ctxB, rootCursor);
+      } finally {
+        releaseA.countDown();
+      }
 
-    @Timeout(60)
-    @Test
-    void concurrentVisitsSharingOneRecipeInstanceMustNotThrowConcurrentModificationException() throws Exception {
-        // One recipe instance for the whole run, exactly as RecipeRunCycle uses it
-        ChangeDependency recipe = new ChangeDependency(
-          "commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.x", null, true, false);
+      assertThatCode(visitA::get)
+        .as("concurrent per-file visits sharing one ChangeDependency instance")
+        .doesNotThrowAnyException();
 
-        GroovyParser.Builder groovyParser = GroovyParser.builder();
-        // The two files resolve different versions of the old dependency so that their map keys differ:
-        // with a properly concurrent cache both threads may compute their entries independently.
-        SourceFile fileA = parseBuildGradle(groovyParser, "a/build.gradle", "2.5");
-        SourceFile fileB = parseBuildGradle(groovyParser, "b/build.gradle", "2.6");
-
-        Cursor rootCursor = new Cursor(null, Cursor.ROOT_VALUE);
-        CountDownLatch aInsideMappingFunction = new CountDownLatch(1);
-        CountDownLatch releaseA = new CountDownLatch(1);
-
-        // Thread A's metadata download parks inside updateGradleModel's computeIfAbsent mapping function,
-        // simulating a slow download while other files of the same run are being visited.
-        ExecutionContext ctxA = withMetadataOverHttp(request -> {
-            aInsideMappingFunction.countDown();
-            try {
-                if (!releaseA.await(30, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("Thread A was never released");
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException(e);
-            }
-            return metadataResponse(request);
-        });
-        ExecutionContext ctxB = withMetadataOverHttp(ChangeDependencyConcurrencyTest::metadataResponse);
-
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        try {
-            Future<Object> visitA = executor.submit(() -> visit(recipe, fileA, ctxA, rootCursor));
-            assertThat(aInsideMappingFunction.await(30, TimeUnit.SECONDS))
-              .as("thread A should reach the metadata download inside updateGradleModel")
-              .isTrue();
-
-            // While thread A is still inside the mapping function, visit another file of the same
-            // run to completion; it inserts into the shared updatedRequested/updatedResolved caches.
-            Object resultB;
-            try {
-                resultB = visit(recipe, fileB, ctxB, rootCursor);
-            } finally {
-                releaseA.countDown();
-            }
-
-            assertThatCode(visitA::get)
-              .as("concurrent per-file visits sharing one ChangeDependency instance")
-              .doesNotThrowAnyException();
-
-            assertThat(((SourceFile) visitA.get()).printAll()).contains("org.apache.commons:commons-lang3");
-            assertThat(((SourceFile) resultB).printAll()).contains("org.apache.commons:commons-lang3");
-        } finally {
-            releaseA.countDown();
-            executor.shutdownNow();
-        }
+      assertThat(((SourceFile) visitA.get()).printAll()).contains("org.apache.commons:commons-lang3");
+      assertThat(((SourceFile) resultB).printAll()).contains("org.apache.commons:commons-lang3");
+    } finally {
+      releaseA.countDown();
+      executor.shutdownNow();
     }
+  }
 
-    private static Object visit(ChangeDependency recipe, SourceFile sourceFile, ExecutionContext ctx, Cursor rootCursor) {
-        // RecipeRunCycle obtains a fresh visitor per source file; the recipe instance and the root
-        // cursor (through which the ScanningRecipe accumulator is resolved) are what is shared
-        TreeVisitor<?, ExecutionContext> visitor = recipe.getVisitor();
-        visitor.setCursor(rootCursor);
-        return visitor.visit(sourceFile, ctx, rootCursor);
-    }
+  private static Object visit(ChangeDependency recipe, SourceFile sourceFile, ExecutionContext ctx, Cursor rootCursor) {
+    // RecipeRunCycle obtains a fresh visitor per source file; the recipe instance and the root
+    // cursor (through which the ScanningRecipe accumulator is resolved) are what is shared
+    TreeVisitor<?, ExecutionContext> visitor = recipe.getVisitor();
+    visitor.setCursor(rootCursor);
+    return visitor.visit(sourceFile, ctx, rootCursor);
+  }
 
-    private static SourceFile parseBuildGradle(GroovyParser.Builder groovyParser, String path, String resolvedVersion) {
-        Dependency requested = Dependency.builder()
-          .gav(new GroupArtifactVersion("commons-lang", "commons-lang", null))
-          .scope("implementation")
-          .build();
-        ResolvedDependency resolved = ResolvedDependency.builder()
-          .repository(MavenRepository.MAVEN_CENTRAL)
-          .gav(new ResolvedGroupArtifactVersion(null, "commons-lang", "commons-lang", resolvedVersion, null))
-          .requested(requested)
-          .depth(0)
-          .build();
-        GradleDependencyConfiguration implementation = GradleDependencyConfiguration.builder()
-          .name("implementation")
-          .isTransitive(true)
-          .isCanBeResolved(true)
-          .extendsFrom(emptyList())
-          .requested(singletonList(requested))
-          .directResolved(singletonList(resolved))
-          .build();
-        GradleProject gradleProject = GradleProject.builder()
-          .group("com.example")
-          .name("example")
-          .version("1.0")
-          .path(":")
-          .mavenRepositories(singletonList(MavenRepository.MAVEN_CENTRAL))
-          .nameToConfiguration(singletonMap("implementation", implementation))
-          .build();
-        return GradleParser.builder().groovyParser(groovyParser).build()
-          .parse(new InMemoryExecutionContext(), BUILD_FILE)
-          .findFirst()
-          .orElseThrow(() -> new IllegalStateException("Failed to parse build.gradle"))
-          .withSourcePath(Paths.get(path))
-          .withMarkers(new Markers(randomId(), singletonList(gradleProject)));
-    }
+  private static SourceFile parseBuildGradle(GroovyParser.Builder groovyParser, String path, String resolvedVersion) {
+    Dependency requested = Dependency.builder()
+      .gav(new GroupArtifactVersion("commons-lang", "commons-lang", null))
+      .scope("implementation")
+      .build();
+    ResolvedDependency resolved = ResolvedDependency.builder()
+      .repository(MavenRepository.MAVEN_CENTRAL)
+      .gav(new ResolvedGroupArtifactVersion(null, "commons-lang", "commons-lang", resolvedVersion, null))
+      .requested(requested)
+      .depth(0)
+      .build();
+    GradleDependencyConfiguration implementation = GradleDependencyConfiguration.builder()
+      .name("implementation")
+      .isTransitive(true)
+      .isCanBeResolved(true)
+      .extendsFrom(emptyList())
+      .requested(singletonList(requested))
+      .directResolved(singletonList(resolved))
+      .build();
+    GradleProject gradleProject = GradleProject.builder()
+      .group("com.example")
+      .name("example")
+      .version("1.0")
+      .path(":")
+      .mavenRepositories(singletonList(MavenRepository.MAVEN_CENTRAL))
+      .nameToConfiguration(singletonMap("implementation", implementation))
+      .build();
+    return GradleParser.builder().groovyParser(groovyParser).build()
+      .parse(new InMemoryExecutionContext(), BUILD_FILE)
+      .findFirst()
+      .orElseThrow(() -> new IllegalStateException("Failed to parse build.gradle"))
+      .withSourcePath(Paths.get(path))
+      .withMarkers(new Markers(randomId(), singletonList(gradleProject)));
+  }
 
-    private static ExecutionContext withMetadataOverHttp(HttpSender sender) {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(sender);
-        return ctx;
-    }
+  private static ExecutionContext withMetadataOverHttp(HttpSender sender) {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(sender);
+    return ctx;
+  }
 
-    private static HttpSender.Response metadataResponse(HttpSender.Request request) {
-        String url = request.getUrl().toString();
-        if (url.endsWith("maven-metadata.xml")) {
-            return new MockHttpSender(() -> new ByteArrayInputStream(COMMONS_LANG3_METADATA.getBytes(UTF_8))).send(request);
-        }
-        if (url.endsWith("commons-lang3-3.14.0.pom")) {
-            return new MockHttpSender(() -> new ByteArrayInputStream(COMMONS_LANG3_POM.getBytes(UTF_8))).send(request);
-        }
-        if (url.endsWith("commons-lang3-3.14.0.jar")) {
-            return new MockHttpSender(() -> new ByteArrayInputStream(new byte[0])).send(request);
-        }
-        throw new IllegalStateException("Unexpected request: " + request.getUrl());
+  private static HttpSender.Response metadataResponse(HttpSender.Request request) {
+    String url = request.getUrl().toString();
+    if (url.endsWith("maven-metadata.xml")) {
+      return new MockHttpSender(() -> new ByteArrayInputStream(COMMONS_LANG3_METADATA.getBytes(UTF_8))).send(request);
     }
+    if (url.endsWith("commons-lang3-3.14.0.pom")) {
+      return new MockHttpSender(() -> new ByteArrayInputStream(COMMONS_LANG3_POM.getBytes(UTF_8))).send(request);
+    }
+    if (url.endsWith("commons-lang3-3.14.0.jar")) {
+      return new MockHttpSender(() -> new ByteArrayInputStream(new byte[0])).send(request);
+    }
+    throw new IllegalStateException("Unexpected request: " + request.getUrl());
+  }
 }

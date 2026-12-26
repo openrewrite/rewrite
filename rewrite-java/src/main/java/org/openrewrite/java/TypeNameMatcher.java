@@ -22,224 +22,225 @@ import org.openrewrite.java.tree.TypeUtils;
 
 @Incubating(since = "8.63.0")
 public interface TypeNameMatcher {
-    boolean matches(String typeName);
-    boolean matchesSimpleName(String simpleName);
+  boolean matches(String typeName);
 
-    static TypeNameMatcher fromPattern(String pattern) {
-        if (pattern.contains("*") || pattern.contains("..")) {
-            return PatternTypeNameMatcher.fromPattern(pattern);
-        } else {
-            return new ExactTypeNameMatcher(pattern);
-        }
+  boolean matchesSimpleName(String simpleName);
+
+  static TypeNameMatcher fromPattern(String pattern) {
+    if (pattern.contains("*") || pattern.contains("..")) {
+      return PatternTypeNameMatcher.fromPattern(pattern);
+    } else {
+      return new ExactTypeNameMatcher(pattern);
     }
+  }
 }
 
 @RequiredArgsConstructor
 class ExactTypeNameMatcher implements TypeNameMatcher {
-    private final String pattern;
+  private final String pattern;
 
-    @Override
-    public boolean matches(String typeName) {
-        return TypeUtils.fullyQualifiedNamesAreEqual(pattern, typeName);
-    }
+  @Override
+  public boolean matches(String typeName) {
+    return TypeUtils.fullyQualifiedNamesAreEqual(pattern, typeName);
+  }
 
-    @Override
-    public boolean matchesSimpleName(String simpleName) {
-        return pattern.equals(simpleName) || pattern.endsWith('.' + simpleName);
-    }
+  @Override
+  public boolean matchesSimpleName(String simpleName) {
+    return pattern.equals(simpleName) || pattern.endsWith('.' + simpleName);
+  }
 
-    @Override
-    public String toString() {
-        return pattern;
-    }
+  @Override
+  public String toString() {
+    return pattern;
+  }
 }
 
 class PatternTypeNameMatcher implements TypeNameMatcher {
-    private enum PatternType {
-        FullWildcard,
-        Exact,
-        PackagePrefix,
-        Wildcard
+  private enum PatternType {
+    FullWildcard,
+    Exact,
+    PackagePrefix,
+    Wildcard
+  }
+
+  private final String pattern;
+  private final PatternType patternType;
+
+  private PatternTypeNameMatcher(String pattern, @Nullable PatternType explicitType) {
+    this.pattern = pattern;
+
+    if (explicitType != null) {
+      this.patternType = explicitType;
+    } else if ("*".equals(pattern) || "*..*".equals(pattern)) {
+      this.patternType = PatternType.FullWildcard;
+    } else if (!pattern.contains("*") && !pattern.contains("..")) {
+      this.patternType = PatternType.Exact;
+    } else {
+      this.patternType = PatternType.Wildcard;
     }
+  }
 
-    private final String pattern;
-    private final PatternType patternType;
+  static PatternTypeNameMatcher fromPattern(String pattern) {
+    return new PatternTypeNameMatcher(pattern, null);
+  }
 
-    private PatternTypeNameMatcher(String pattern, @Nullable PatternType explicitType) {
-        this.pattern = pattern;
+  static PatternTypeNameMatcher fullWildcard(String pattern) {
+    return new PatternTypeNameMatcher(pattern, PatternType.FullWildcard);
+  }
 
-        if (explicitType != null) {
-            this.patternType = explicitType;
-        } else if ("*".equals(pattern) || "*..*".equals(pattern)) {
-            this.patternType = PatternType.FullWildcard;
-        } else if (!pattern.contains("*") && !pattern.contains("..")) {
-            this.patternType = PatternType.Exact;
-        } else {
-            this.patternType = PatternType.Wildcard;
+  static PatternTypeNameMatcher packagePrefix(String pattern) {
+    return new PatternTypeNameMatcher(pattern, PatternType.PackagePrefix);
+  }
+
+  static PatternTypeNameMatcher wildcard(String pattern) {
+    return new PatternTypeNameMatcher(pattern, PatternType.Wildcard);
+  }
+
+  boolean isFullWildcard() {
+    return patternType == PatternType.FullWildcard;
+  }
+
+  @Override
+  public boolean matches(String text) {
+    switch(patternType) {
+      case FullWildcard:
+        return true;
+      case Exact:
+        return TypeUtils.fullyQualifiedNamesAreEqual(pattern, text);
+      case PackagePrefix:
+        int prefixLen = pattern.length();
+        return text.length() > prefixLen && text.startsWith(pattern) && text.charAt(prefixLen) == '.';
+      default:
+        return matchesPattern(pattern, text, 0, 0);
+    }
+  }
+
+  @Override
+  public boolean matchesSimpleName(String simpleName) {
+    // For patterns like com.*.Bar or com..Bar, we want to match just "Bar"
+    int lastDot = pattern.lastIndexOf('.');
+    if (lastDot > 0 && lastDot < pattern.length() - 1) {
+      int lastPartStart = lastDot + 1;
+      int lastPartLength = pattern.length() - lastPartStart;
+
+      // Check if last part is just "*"
+      if (lastPartLength == 1 && pattern.charAt(lastPartStart) == '*') {
+        return true;
+      }
+
+      // Check if last part contains wildcards
+      boolean hasWildcard = false;
+      for (int i = lastPartStart; i < pattern.length(); i++) {
+        if (pattern.charAt(i) == '*') {
+          hasWildcard = true;
+          break;
         }
-    }
+      }
 
-    static PatternTypeNameMatcher fromPattern(String pattern) {
-        return new PatternTypeNameMatcher(pattern, null);
+      if (!hasWildcard) {
+        // Simple exact match
+        return simpleName.length() == lastPartLength &&
+          pattern.regionMatches(lastPartStart, simpleName, 0, lastPartLength);
+      } else {
+        // Has wildcards - use pattern matching on the substring
+        return matchesPattern(pattern, simpleName, lastPartStart, 0);
+      }
     }
+    return false;
+  }
 
-    static PatternTypeNameMatcher fullWildcard(String pattern) {
-        return new PatternTypeNameMatcher(pattern, PatternType.FullWildcard);
-    }
+  private boolean matchesPattern(String pattern, String text, int pIdx, int tIdx) {
+    int pLength = pattern.length();
+    int tLength = text.length();
+    while (pIdx < pLength) {
+      char p = pattern.charAt(pIdx);
 
-    static PatternTypeNameMatcher packagePrefix(String pattern) {
-        return new PatternTypeNameMatcher(pattern, PatternType.PackagePrefix);
-    }
-
-    static PatternTypeNameMatcher wildcard(String pattern) {
-        return new PatternTypeNameMatcher(pattern, PatternType.Wildcard);
-    }
-
-    boolean isFullWildcard() {
-        return patternType == PatternType.FullWildcard;
-    }
-
-    @Override
-    public boolean matches(String text) {
-        switch (patternType) {
-            case FullWildcard:
-                return true;
-            case Exact:
-                return TypeUtils.fullyQualifiedNamesAreEqual(pattern, text);
-            case PackagePrefix:
-                int prefixLen = pattern.length();
-                return text.length() > prefixLen && text.startsWith(pattern) && text.charAt(prefixLen) == '.';
-            default:
-                return matchesPattern(pattern, text, 0, 0);
+      if (tIdx >= tLength) {
+        while (pIdx < pLength) {
+          char pc = pattern.charAt(pIdx);
+          if (pc == '*') {
+            pIdx++;
+          } else if (pc == '.' && pIdx + 1 < pLength && pattern.charAt(pIdx + 1) == '.') {
+            pIdx += 2;
+          } else {
+            return false;
+          }
         }
-    }
+        return true;
+      }
 
-    @Override
-    public boolean matchesSimpleName(String simpleName) {
-        // For patterns like com.*.Bar or com..Bar, we want to match just "Bar"
-        int lastDot = pattern.lastIndexOf('.');
-        if (lastDot > 0 && lastDot < pattern.length() - 1) {
-            int lastPartStart = lastDot + 1;
-            int lastPartLength = pattern.length() - lastPartStart;
+      if (p == '*') {
+        pIdx++;
+        if (pIdx >= pLength) {
+          while (tIdx < tLength) {
+            if (text.charAt(tIdx) == '.') return false;
+            tIdx++;
+          }
+          return true;
+        }
 
-            // Check if last part is just "*"
-            if (lastPartLength == 1 && pattern.charAt(lastPartStart) == '*') {
-                return true;
-            }
-
-            // Check if last part contains wildcards
-            boolean hasWildcard = false;
-            for (int i = lastPartStart; i < pattern.length(); i++) {
-                if (pattern.charAt(i) == '*') {
-                    hasWildcard = true;
-                    break;
-                }
-            }
-
-            if (!hasWildcard) {
-                // Simple exact match
-                return simpleName.length() == lastPartLength &&
-                        pattern.regionMatches(lastPartStart, simpleName, 0, lastPartLength);
-            } else {
-                // Has wildcards - use pattern matching on the substring
-                return matchesPattern(pattern, simpleName, lastPartStart, 0);
-            }
+        if (matchesPattern(pattern, text, pIdx, tIdx)) {
+          return true;
+        }
+        while (tIdx < tLength) {
+          if (text.charAt(tIdx) == '.') {
+            return false;
+          }
+          tIdx++;
+          if (matchesPattern(pattern, text, pIdx, tIdx)) {
+            return true;
+          }
         }
         return false;
-    }
 
-    private boolean matchesPattern(String pattern, String text, int pIdx, int tIdx) {
-        int pLength = pattern.length();
-        int tLength = text.length();
-        while (pIdx < pLength) {
-            char p = pattern.charAt(pIdx);
-
-            if (tIdx >= tLength) {
-                while (pIdx < pLength) {
-                    char pc = pattern.charAt(pIdx);
-                    if (pc == '*') {
-                        pIdx++;
-                    } else if (pc == '.' && pIdx + 1 < pLength && pattern.charAt(pIdx + 1) == '.') {
-                        pIdx += 2;
-                    } else {
-                        return false;
-                    }
-                }
-                return true;
-            }
-
-            if (p == '*') {
-                pIdx++;
-                if (pIdx >= pLength) {
-                    while (tIdx < tLength) {
-                        if (text.charAt(tIdx) == '.') return false;
-                        tIdx++;
-                    }
-                    return true;
-                }
-
-                if (matchesPattern(pattern, text, pIdx, tIdx)) {
-                    return true;
-                }
-                while (tIdx < tLength) {
-                    if (text.charAt(tIdx) == '.') {
-                        return false;
-                    }
-                    tIdx++;
-                    if (matchesPattern(pattern, text, pIdx, tIdx)) {
-                        return true;
-                    }
-                }
-                return false;
-
-            } else if (p == '.' && pIdx + 1 < pLength && pattern.charAt(pIdx + 1) == '.') {
-                // `..` spans whole segments, so it starts at a segment boundary and so does the rest of the pattern
-                if (tIdx > 0 && !isSegmentSeparator(text.charAt(tIdx))) {
-                    return false;
-                }
-                pIdx += 2;
-                if (pIdx >= pLength) {
-                    return true;
-                }
-
-                if (pattern.charAt(pIdx) == '*' && pIdx + 1 >= pLength) {
-                    return true;
-                }
-
-                while (tIdx <= tLength) {
-                    if ((tIdx == 0 || isSegmentSeparator(text.charAt(tIdx - 1))) &&
-                        matchesPattern(pattern, text, pIdx, tIdx)) {
-                        return true;
-                    }
-                    tIdx++;
-                }
-                return false;
-
-            } else if (p == '.') {
-                if (!isSegmentSeparator(text.charAt(tIdx))) {
-                    return false;
-                }
-                pIdx++;
-                tIdx++;
-
-            } else {
-                if (p != text.charAt(tIdx)) {
-                    return false;
-                }
-                pIdx++;
-                tIdx++;
-            }
+      } else if (p == '.' && pIdx + 1 < pLength && pattern.charAt(pIdx + 1) == '.') {
+        // `..` spans whole segments, so it starts at a segment boundary and so does the rest of the pattern
+        if (tIdx > 0 && !isSegmentSeparator(text.charAt(tIdx))) {
+          return false;
+        }
+        pIdx += 2;
+        if (pIdx >= pLength) {
+          return true;
         }
 
-        return tIdx >= tLength;
+        if (pattern.charAt(pIdx) == '*' && pIdx + 1 >= pLength) {
+          return true;
+        }
+
+        while (tIdx <= tLength) {
+          if ((tIdx == 0 || isSegmentSeparator(text.charAt(tIdx - 1))) &&
+            matchesPattern(pattern, text, pIdx, tIdx)) {
+            return true;
+          }
+          tIdx++;
+        }
+        return false;
+
+      } else if (p == '.') {
+        if (!isSegmentSeparator(text.charAt(tIdx))) {
+          return false;
+        }
+        pIdx++;
+        tIdx++;
+
+      } else {
+        if (p != text.charAt(tIdx)) {
+          return false;
+        }
+        pIdx++;
+        tIdx++;
+      }
     }
 
-    private static boolean isSegmentSeparator(char c) {
-        return c == '.' || c == '$';
-    }
+    return tIdx >= tLength;
+  }
 
-    @Override
-    public String toString() {
-        return pattern;
-    }
+  private static boolean isSegmentSeparator(char c) {
+    return c == '.' || c == '$';
+  }
+
+  @Override
+  public String toString() {
+    return pattern;
+  }
 }

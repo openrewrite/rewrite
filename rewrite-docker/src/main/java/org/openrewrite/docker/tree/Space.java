@@ -38,216 +38,216 @@ import static java.util.Collections.synchronizedMap;
 @EqualsAndHashCode
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
 public class Space {
-    public static final Space EMPTY = new Space("", emptyList());
-    public static final Space SINGLE_SPACE = new Space(" ", emptyList());
+  public static final Space EMPTY = new Space("", emptyList());
+  public static final Space SINGLE_SPACE = new Space(" ", emptyList());
 
-    @Getter
-    private final List<Comment> comments;
+  @Getter
+  private final List<Comment> comments;
 
-    @Nullable
-    private final String whitespace;
+  @Nullable
+  private final String whitespace;
 
-    /*
-     * Most occurrences of spaces will have no comments and will be repeated frequently throughout a source file.
-     * Use flyweights to avoid storing many instances of functionally identical spaces
-     */
-    private static final Map<String, Space> flyweights = synchronizedMap(new WeakHashMap<>());
+  /*
+   * Most occurrences of spaces will have no comments and will be repeated frequently throughout a source file.
+   * Use flyweights to avoid storing many instances of functionally identical spaces
+   */
+  private static final Map<String, Space> flyweights = synchronizedMap(new WeakHashMap<>());
 
-    private Space(@Nullable String whitespace, List<Comment> comments) {
-        this.comments = comments;
-        this.whitespace = whitespace == null || whitespace.isEmpty() ? null : whitespace;
+  private Space(@Nullable String whitespace, List<Comment> comments) {
+    this.comments = comments;
+    this.whitespace = whitespace == null || whitespace.isEmpty() ? null : whitespace;
+  }
+
+  @JsonCreator
+  public static Space build(@Nullable String whitespace, List<Comment> comments) {
+    if (comments.isEmpty()) {
+      if (whitespace == null || whitespace.isEmpty()) {
+        return Space.EMPTY;
+      }
+      if (whitespace.length() <= 100) {
+        //noinspection StringOperationCanBeSimplified
+        return flyweights.computeIfAbsent(whitespace, k -> new Space(new String(whitespace), comments));
+      }
     }
+    return new Space(whitespace, comments);
+  }
 
-    @JsonCreator
-    public static Space build(@Nullable String whitespace, List<Comment> comments) {
-        if (comments.isEmpty()) {
-            if (whitespace == null || whitespace.isEmpty()) {
-                return Space.EMPTY;
-            }
-            if (whitespace.length() <= 100) {
-                //noinspection StringOperationCanBeSimplified
-                return flyweights.computeIfAbsent(whitespace, k -> new Space(new String(whitespace), comments));
-            }
-        }
-        return new Space(whitespace, comments);
+  public String getIndent() {
+    if (!comments.isEmpty()) {
+      return getWhitespaceIndent(comments.get(comments.size() - 1).getPrefix());
     }
+    return getWhitespaceIndent(whitespace);
+  }
 
-    public String getIndent() {
-        if (!comments.isEmpty()) {
-            return getWhitespaceIndent(comments.get(comments.size() - 1).getPrefix());
-        }
-        return getWhitespaceIndent(whitespace);
+  public String getLastWhitespace() {
+    if (!comments.isEmpty()) {
+      return comments.get(comments.size() - 1).getPrefix();
     }
+    return whitespace == null ? "" : whitespace;
+  }
 
-    public String getLastWhitespace() {
-        if (!comments.isEmpty()) {
-            return comments.get(comments.size() - 1).getPrefix();
-        }
-        return whitespace == null ? "" : whitespace;
+  private String getWhitespaceIndent(@Nullable String whitespace) {
+    if (whitespace == null) {
+      return "";
     }
-
-    private String getWhitespaceIndent(@Nullable String whitespace) {
-        if (whitespace == null) {
-            return "";
-        }
-        int lastNewline = whitespace.lastIndexOf('\n');
-        if (lastNewline >= 0) {
-            return whitespace.substring(lastNewline + 1);
-        }
-        if (lastNewline == whitespace.length() - 1) {
-            return "";
-        }
-        return whitespace;
+    int lastNewline = whitespace.lastIndexOf('\n');
+    if (lastNewline >= 0) {
+      return whitespace.substring(lastNewline + 1);
     }
-
-    public String getWhitespace() {
-        return whitespace == null ? "" : whitespace;
+    if (lastNewline == whitespace.length() - 1) {
+      return "";
     }
+    return whitespace;
+  }
 
-    public boolean hasComment(String comment) {
-        for (Comment c : comments) {
-            if (c.getText().equals(comment)) {
-                return true;
-            }
-        }
-        return false;
+  public String getWhitespace() {
+    return whitespace == null ? "" : whitespace;
+  }
+
+  public boolean hasComment(String comment) {
+    for (Comment c : comments) {
+      if (c.getText().equals(comment)) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    public Space withComments(List<Comment> comments) {
-        if (comments == this.comments) {
-            return this;
-        }
-        if (comments.isEmpty() && (whitespace == null || whitespace.isEmpty())) {
-            return Space.EMPTY;
-        }
-        return build(whitespace, comments);
+  public Space withComments(List<Comment> comments) {
+    if (comments == this.comments) {
+      return this;
     }
-
-    public Space withWhitespace(String whitespace) {
-        if (comments.isEmpty() && whitespace.isEmpty()) {
-            return Space.EMPTY;
-        }
-        if ((whitespace.isEmpty() && this.whitespace == null) || whitespace.equals(this.whitespace)) {
-            return this;
-        }
-        return build(whitespace, comments);
+    if (comments.isEmpty() && (whitespace == null || whitespace.isEmpty())) {
+      return Space.EMPTY;
     }
+    return build(whitespace, comments);
+  }
 
-    public boolean isEmpty() {
-        return this == EMPTY;
+  public Space withWhitespace(String whitespace) {
+    if (comments.isEmpty() && whitespace.isEmpty()) {
+      return Space.EMPTY;
     }
-
-    public static Space firstPrefix(@Nullable List<? extends Docker> trees) {
-        return trees == null || trees.isEmpty() ? Space.EMPTY : trees.iterator().next().getPrefix();
+    if ((whitespace.isEmpty() && this.whitespace == null) || whitespace.equals(this.whitespace)) {
+      return this;
     }
+    return build(whitespace, comments);
+  }
 
-    public static Space format(String formatting) {
-        return format(formatting, 0, formatting.length());
+  public boolean isEmpty() {
+    return this == EMPTY;
+  }
+
+  public static Space firstPrefix(@Nullable List<? extends Docker> trees) {
+    return trees == null || trees.isEmpty() ? Space.EMPTY : trees.iterator().next().getPrefix();
+  }
+
+  public static Space format(String formatting) {
+    return format(formatting, 0, formatting.length());
+  }
+
+  public static Space format(String formatting, int beginIndex, int toIndex) {
+    if (beginIndex == toIndex) {
+      return Space.EMPTY;
     }
+    if (toIndex == beginIndex + 1 && ' ' == formatting.charAt(beginIndex)) {
+      return Space.SINGLE_SPACE;
+    }
+    rangeCheck(formatting.length(), beginIndex, toIndex);
 
-    public static Space format(String formatting, int beginIndex, int toIndex) {
-        if (beginIndex == toIndex) {
-            return Space.EMPTY;
-        }
-        if (toIndex == beginIndex + 1 && ' ' == formatting.charAt(beginIndex)) {
-            return Space.SINGLE_SPACE;
-        }
-        rangeCheck(formatting.length(), beginIndex, toIndex);
+    StringBuilder prefix = new StringBuilder();
+    StringBuilder comment = new StringBuilder();
+    List<Comment> comments = new ArrayList<>(1);
 
-        StringBuilder prefix = new StringBuilder();
-        StringBuilder comment = new StringBuilder();
-        List<Comment> comments = new ArrayList<>(1);
+    boolean inComment = false;
 
-        boolean inComment = false;
-
-        for (int i = beginIndex; i < toIndex; i++) {
-            char c = formatting.charAt(i);
-            switch (c) {
-                case '#':
-                    if (inComment) {
-                        comment.append(c);
-                    } else {
-                        inComment = true;
-                        comment.setLength(0);
-                        comment.append(c);
-                    }
-                    break;
-                case '\r':
-                case '\n':
-                    if (inComment) {
-                        inComment = false;
-                        comments.add(new Comment(comment.toString(), prefix.toString(), Markers.EMPTY));
-                        prefix.setLength(0);
-                        comment.setLength(0);
-                        prefix.append(c);
-                    } else {
-                        prefix.append(c);
-                    }
-                    break;
-                case '\\':
-                case '`':
-                    if (inComment) {
-                        comment.append(c);
-                    } else {
-                        // Check if this is a line continuation (\ or ` followed by optional spaces/tabs and newline)
-                        int j = i + 1;
-                        while (j < toIndex && (formatting.charAt(j) == ' ' || formatting.charAt(j) == '\t')) {
-                            j++;
-                        }
-                        if (j < toIndex && (formatting.charAt(j) == '\n' || formatting.charAt(j) == '\r')) {
-                            // Line continuation - append entire sequence as whitespace
-                            for (int k = i; k <= j; k++) {
-                                prefix.append(formatting.charAt(k));
-                            }
-                            // Handle \r\n
-                            if (formatting.charAt(j) == '\r' && j + 1 < toIndex && formatting.charAt(j + 1) == '\n') {
-                                prefix.append('\n');
-                                j++;
-                            }
-                            i = j; // loop will increment i
-                        } else {
-                            // Not a line continuation, just a regular character
-                            prefix.append(c);
-                        }
-                    }
-                    break;
-                default:
-                    if (inComment) {
-                        comment.append(c);
-                    } else {
-                        prefix.append(c);
-                    }
-            }
-        }
-        // If a file ends with a comment there may be no terminating newline
-        if (comment.length() > 0 || inComment) {
+    for (int i = beginIndex; i < toIndex; i++) {
+      char c = formatting.charAt(i);
+      switch(c) {
+        case '#':
+          if (inComment) {
+            comment.append(c);
+          } else {
+            inComment = true;
+            comment.setLength(0);
+            comment.append(c);
+          }
+          break;
+        case '\r':
+        case '\n':
+          if (inComment) {
+            inComment = false;
             comments.add(new Comment(comment.toString(), prefix.toString(), Markers.EMPTY));
             prefix.setLength(0);
-        }
-
-        return build(prefix.toString(), comments);
+            comment.setLength(0);
+            prefix.append(c);
+          } else {
+            prefix.append(c);
+          }
+          break;
+        case '\\':
+        case '`':
+          if (inComment) {
+            comment.append(c);
+          } else {
+            // Check if this is a line continuation (\ or ` followed by optional spaces/tabs and newline)
+            int j = i + 1;
+            while (j < toIndex && (formatting.charAt(j) == ' ' || formatting.charAt(j) == '\t')) {
+              j++;
+            }
+            if (j < toIndex && (formatting.charAt(j) == '\n' || formatting.charAt(j) == '\r')) {
+              // Line continuation - append entire sequence as whitespace
+              for (int k = i; k <= j; k++) {
+                prefix.append(formatting.charAt(k));
+              }
+              // Handle \r\n
+              if (formatting.charAt(j) == '\r' && j + 1 < toIndex && formatting.charAt(j + 1) == '\n') {
+                prefix.append('\n');
+                j++;
+              }
+              i = j; // loop will increment i
+            } else {
+              // Not a line continuation, just a regular character
+              prefix.append(c);
+            }
+          }
+          break;
+        default:
+          if (inComment) {
+            comment.append(c);
+          } else {
+            prefix.append(c);
+          }
+      }
+    }
+    // If a file ends with a comment there may be no terminating newline
+    if (comment.length() > 0 || inComment) {
+      comments.add(new Comment(comment.toString(), prefix.toString(), Markers.EMPTY));
+      prefix.setLength(0);
     }
 
-    private static void rangeCheck(int arrayLength, int fromIndex, int toIndex) {
-        if (fromIndex > toIndex) {
-            throw new IllegalArgumentException("fromIndex(" + fromIndex + ") > toIndex(" + toIndex + ")");
-        }
-        if (fromIndex < 0) {
-            throw new ArrayIndexOutOfBoundsException(fromIndex);
-        }
-        if (toIndex > arrayLength) {
-            throw new ArrayIndexOutOfBoundsException(toIndex);
-        }
-    }
+    return build(prefix.toString(), comments);
+  }
 
-    @Override
-    public String toString() {
-        StringBuilder sb = new StringBuilder();
-        for (Comment comment : comments) {
-            sb.append(comment.getPrefix());
-            sb.append(comment.getText());
-        }
-        sb.append(whitespace == null ? "" : whitespace);
-        return sb.toString();
+  private static void rangeCheck(int arrayLength, int fromIndex, int toIndex) {
+    if (fromIndex > toIndex) {
+      throw new IllegalArgumentException("fromIndex(" + fromIndex + ") > toIndex(" + toIndex + ")");
     }
+    if (fromIndex < 0) {
+      throw new ArrayIndexOutOfBoundsException(fromIndex);
+    }
+    if (toIndex > arrayLength) {
+      throw new ArrayIndexOutOfBoundsException(toIndex);
+    }
+  }
+
+  @Override
+  public String toString() {
+    StringBuilder sb = new StringBuilder();
+    for (Comment comment : comments) {
+      sb.append(comment.getPrefix());
+      sb.append(comment.getText());
+    }
+    sb.append(whitespace == null ? "" : whitespace);
+    return sb.toString();
+  }
 }

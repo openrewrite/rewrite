@@ -33,125 +33,125 @@ import static java.util.stream.Collectors.joining;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindDeprecatedMethods extends Recipe {
-    @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.util.List add(..)",
-            required = false)
-    @Nullable
-    String methodPattern;
+  @Option(displayName = "Method pattern",
+    description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.util.List add(..)",
+    required = false)
+  @Nullable
+  String methodPattern;
 
-    @Option(displayName = "Ignore deprecated scopes",
-            description = "When enabled, ignore deprecated methods used inside a deprecated class, method, " +
-                          "field or enum constant.",
-            required = false)
-    @Nullable
-    Boolean ignoreDeprecatedScopes;
+  @Option(displayName = "Ignore deprecated scopes",
+    description = "When enabled, ignore deprecated methods used inside a deprecated class, method, " +
+      "field or enum constant.",
+    required = false)
+  @Nullable
+  Boolean ignoreDeprecatedScopes;
 
-    transient MethodCalls deprecatedMethodCalls = new MethodCalls(this);
+  transient MethodCalls deprecatedMethodCalls = new MethodCalls(this);
 
-    String displayName = "Find uses of deprecated methods";
+  String displayName = "Find uses of deprecated methods";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        if (methodPattern != null) {
-            return "matching `" + methodPattern + "`";
+  @Override
+  public String getInstanceNameSuffix() {
+    if (methodPattern != null) {
+      return "matching `" + methodPattern + "`";
+    }
+    return super.getInstanceNameSuffix();
+  }
+
+  String description = "Find uses of deprecated methods in any API.";
+
+  @Override
+  public Validated<Object> validate() {
+    if (StringUtils.isBlank(methodPattern)) {
+      return super.validate();
+    }
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    MethodMatcher methodMatcher = methodPattern == null || methodPattern.isEmpty() ? null : new MethodMatcher(methodPattern, true);
+
+    TreeVisitor<?, ExecutionContext> precondition = new JavaIsoVisitor<ExecutionContext>() {
+      @SuppressWarnings("NullableProblems")
+      @Override
+      public J visit(Tree tree, ExecutionContext ctx) {
+        if (tree instanceof JavaSourceFile) {
+          JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+          for (JavaType.Method method : cu.getTypesInUse().getUsedMethods()) {
+            if ((methodMatcher == null || methodMatcher.matches(method)) &&
+              Deprecations.isDeprecated(method.getAnnotations())) {
+              return SearchResult.found(cu);
+            }
+          }
         }
-        return super.getInstanceNameSuffix();
+        return (J) tree;
+      }
+    };
+
+    // When a method pattern is provided, also require a matching method use so the recipe
+    // only runs on source files that reference it.
+    if (methodMatcher != null) {
+      precondition = Preconditions.and(new UsesMethod<>(methodMatcher), precondition);
     }
 
-    String description = "Find uses of deprecated methods in any API.";
-
-    @Override
-    public Validated<Object> validate() {
-        if (StringUtils.isBlank(methodPattern)) {
-            return super.validate();
+    return Preconditions.check(precondition, new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+        if (!isDeprecatedUse(method)) {
+          return m;
         }
-        return super.validate().and(MethodMatcher.validate(methodPattern));
-    }
+        insertRow(method, ctx);
+        return SearchResult.found(m);
+      }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        MethodMatcher methodMatcher = methodPattern == null || methodPattern.isEmpty() ? null : new MethodMatcher(methodPattern, true);
-
-        TreeVisitor<?, ExecutionContext> precondition = new JavaIsoVisitor<ExecutionContext>() {
-            @SuppressWarnings("NullableProblems")
-            @Override
-            public J visit(Tree tree, ExecutionContext ctx) {
-                if (tree instanceof JavaSourceFile) {
-                    JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                    for (JavaType.Method method : cu.getTypesInUse().getUsedMethods()) {
-                        if ((methodMatcher == null || methodMatcher.matches(method)) &&
-                            Deprecations.isDeprecated(method.getAnnotations())) {
-                            return SearchResult.found(cu);
-                        }
-                    }
-                }
-                return (J) tree;
-            }
-        };
-
-        // When a method pattern is provided, also require a matching method use so the recipe
-        // only runs on source files that reference it.
-        if (methodMatcher != null) {
-            precondition = Preconditions.and(new UsesMethod<>(methodMatcher), precondition);
+      @Override
+      public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
+        J.NewClass n = super.visitNewClass(newClass, ctx);
+        if (!isDeprecatedUse(newClass)) {
+          return n;
         }
+        insertRow(newClass, ctx);
+        return SearchResult.found(n);
+      }
 
-        return Preconditions.check(precondition, new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (!isDeprecatedUse(method)) {
-                    return m;
-                }
-                insertRow(method, ctx);
-                return SearchResult.found(m);
-            }
+      @Override
+      public J.MemberReference visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
+        J.MemberReference m = super.visitMemberReference(memberRef, ctx);
+        if (!isDeprecatedUse(memberRef)) {
+          return m;
+        }
+        insertRow(memberRef, ctx);
+        return m.withReference(SearchResult.found(m.getReference()));
+      }
 
-            @Override
-            public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
-                J.NewClass n = super.visitNewClass(newClass, ctx);
-                if (!isDeprecatedUse(newClass)) {
-                    return n;
-                }
-                insertRow(newClass, ctx);
-                return SearchResult.found(n);
-            }
+      private boolean isDeprecatedUse(MethodCall call) {
+        JavaType.Method methodType = call.getMethodType();
+        return methodType != null && getCursor().firstEnclosing(Javadoc.class) == null &&
+          (methodMatcher == null || methodMatcher.matches(methodType)) &&
+          Deprecations.isDeprecated(methodType.getAnnotations()) &&
+          !(Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
+            Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class)));
+      }
 
-            @Override
-            public J.MemberReference visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
-                J.MemberReference m = super.visitMemberReference(memberRef, ctx);
-                if (!isDeprecatedUse(memberRef)) {
-                    return m;
-                }
-                insertRow(memberRef, ctx);
-                return m.withReference(SearchResult.found(m.getReference()));
-            }
-
-            private boolean isDeprecatedUse(MethodCall call) {
-                JavaType.Method methodType = call.getMethodType();
-                return methodType != null && getCursor().firstEnclosing(Javadoc.class) == null &&
-                       (methodMatcher == null || methodMatcher.matches(methodType)) &&
-                       Deprecations.isDeprecated(methodType.getAnnotations()) &&
-                       !(Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
-                         Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class)));
-            }
-
-            private void insertRow(MethodCall call, ExecutionContext ctx) {
-                JavaType.Method methodType = requireNonNull(call.getMethodType());
-                JavaSourceFile javaSourceFile = getCursor().firstEnclosing(JavaSourceFile.class);
-                if (javaSourceFile != null) {
-                    deprecatedMethodCalls.insertRow(ctx, new MethodCalls.Row(
-                            javaSourceFile.getSourcePath().toString(),
-                            call.printTrimmed(getCursor().getParentTreeCursor()),
-                            methodType.getDeclaringType().getFullyQualifiedName(),
-                            methodType.getName(),
-                            call.getArguments().stream()
-                                    .map(Expression::getType)
-                                    .map(String::valueOf)
-                                    .collect(joining(", "))
-                    ));
-                }
-            }
-        });
-    }
+      private void insertRow(MethodCall call, ExecutionContext ctx) {
+        JavaType.Method methodType = requireNonNull(call.getMethodType());
+        JavaSourceFile javaSourceFile = getCursor().firstEnclosing(JavaSourceFile.class);
+        if (javaSourceFile != null) {
+          deprecatedMethodCalls.insertRow(ctx, new MethodCalls.Row(
+            javaSourceFile.getSourcePath().toString(),
+            call.printTrimmed(getCursor().getParentTreeCursor()),
+            methodType.getDeclaringType().getFullyQualifiedName(),
+            methodType.getName(),
+            call.getArguments().stream()
+              .map(Expression::getType)
+              .map(String::valueOf)
+              .collect(joining(", "))
+          ));
+        }
+      }
+    });
+  }
 }

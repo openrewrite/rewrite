@@ -26,5 +26,5 @@ import java.util.List;
  * There is no reason for an imperative recipe to implement this, it will not affect the behavior of the recipe in any way.
  */
 public interface RecipePreconditions {
-    List<Recipe> getPreconditions();
+  List<Recipe> getPreconditions();
 }

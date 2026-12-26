@@ -40,122 +40,122 @@ import static java.util.Collections.emptySet;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @AllArgsConstructor(onConstructor = @__(@JsonCreator))
 public class RecipeDescriptor {
-    @EqualsAndHashCode.Include
-    String name;
+  @EqualsAndHashCode.Include
+  String name;
 
-    @NlsRewrite.DisplayName
-    String displayName;
+  @NlsRewrite.DisplayName
+  String displayName;
 
-    @NlsRewrite.DisplayName
-    String instanceName;
+  @NlsRewrite.DisplayName
+  String instanceName;
 
-    @NlsRewrite.Description
-    String description;
+  @NlsRewrite.Description
+  String description;
 
-    Set<String> tags;
+  Set<String> tags;
 
-    @Nullable
-    Duration estimatedEffortPerOccurrence;
+  @Nullable
+  Duration estimatedEffortPerOccurrence;
 
-    @EqualsAndHashCode.Include
-    List<OptionDescriptor> options;
+  @EqualsAndHashCode.Include
+  List<OptionDescriptor> options;
 
-    @With
-    List<RecipeDescriptor> preconditions;
+  @With
+  List<RecipeDescriptor> preconditions;
 
-    @With
-    List<RecipeDescriptor> recipeList;
+  @With
+  List<RecipeDescriptor> recipeList;
 
-    @With
-    List<DataTableDescriptor> dataTables;
+  @With
+  List<DataTableDescriptor> dataTables;
 
-    @Deprecated(/* No longer populated */)
-    List<Maintainer> maintainers;
+  @Deprecated(/* No longer populated */)
+  List<Maintainer> maintainers;
 
-    @Deprecated(/* No longer populated */)
-    List<Contributor> contributors;
+  @Deprecated(/* No longer populated */)
+  List<Contributor> contributors;
 
-    @Deprecated(/* No longer populated */)
-    @With
-    List<RecipeExample> examples;
+  @Deprecated(/* No longer populated */)
+  @With
+  List<RecipeExample> examples;
 
-    @Deprecated
-    URI source;
+  @Deprecated
+  URI source;
 
-    @Deprecated
-    public RecipeDescriptor(String name, String displayName, String instanceName, String description,
-                            Set<String> tags, @Nullable Duration estimatedEffortPerOccurrence,
-                            List<OptionDescriptor> options, List<RecipeDescriptor> recipeList,
-                            List<DataTableDescriptor> dataTables, List<Maintainer> maintainers,
-                            List<Contributor> contributors, List<RecipeExample> examples, URI source) {
-        this(name, displayName, instanceName, description, tags, estimatedEffortPerOccurrence,
-                options, emptyList(), recipeList, dataTables, maintainers, contributors, examples, source);
-    }
+  @Deprecated
+  public RecipeDescriptor(String name, String displayName, String instanceName, String description,
+    Set<String> tags, @Nullable Duration estimatedEffortPerOccurrence,
+    List<OptionDescriptor> options, List<RecipeDescriptor> recipeList,
+    List<DataTableDescriptor> dataTables, List<Maintainer> maintainers,
+    List<Contributor> contributors, List<RecipeExample> examples, URI source) {
+    this(name, displayName, instanceName, description, tags, estimatedEffortPerOccurrence,
+      options, emptyList(), recipeList, dataTables, maintainers, contributors, examples, source);
+  }
 
-    /**
-     * @return This descriptor, with the values of secret options masked here and in every
+  /**
+   * @return This descriptor, with the values of secret options masked here and in every
      * precondition and recipe it contains. See {@link OptionDescriptor#redacted()}.
-     */
-    public RecipeDescriptor redacted() {
-        List<OptionDescriptor> redactedOptions = new ArrayList<>(options.size());
-        for (OptionDescriptor option : options) {
-            redactedOptions.add(option.redacted());
-        }
-        return new RecipeDescriptor(name, displayName, instanceName, description, tags, estimatedEffortPerOccurrence,
-                redactedOptions, redact(preconditions), redact(recipeList), dataTables, maintainers, contributors,
-                examples, source);
+   */
+  public RecipeDescriptor redacted() {
+    List<OptionDescriptor> redactedOptions = new ArrayList<>(options.size());
+    for (OptionDescriptor option : options) {
+      redactedOptions.add(option.redacted());
     }
+    return new RecipeDescriptor(name, displayName, instanceName, description, tags, estimatedEffortPerOccurrence,
+      redactedOptions, redact(preconditions), redact(recipeList), dataTables, maintainers, contributors,
+      examples, source);
+  }
 
-    private static List<RecipeDescriptor> redact(List<RecipeDescriptor> descriptors) {
-        List<RecipeDescriptor> redacted = new ArrayList<>(descriptors.size());
-        for (RecipeDescriptor descriptor : descriptors) {
-            redacted.add(descriptor.redacted());
-        }
-        return redacted;
+  private static List<RecipeDescriptor> redact(List<RecipeDescriptor> descriptors) {
+    List<RecipeDescriptor> redacted = new ArrayList<>(descriptors.size());
+    for (RecipeDescriptor descriptor : descriptors) {
+      redacted.add(descriptor.redacted());
     }
+    return redacted;
+  }
 
-    /**
-     * @param env Provides a source of category descriptors to build category names from more
+  /**
+   * @param env Provides a source of category descriptors to build category names from more
      *            than just the name segments.
-     * @return A list of category display names inferred from the structure of the recipe name,
+   * @return A list of category display names inferred from the structure of the recipe name,
      * replacing individual segments of the display name with category descriptor names when those
      * are defined to the provided environment.
-     */
-    public List<CategoryDescriptor> inferCategoriesFromName(Environment env) {
-        // Extract package from recipe name (everything before the last dot)
-        int lastDot = name.lastIndexOf('.');
-        if (lastDot == -1) {
-            return emptyList();
-        }
-
-        String packageName = name.substring(0, lastDot);
-
-        String[] parts = packageName.split("\\.");
-        List<CategoryDescriptor> categories = new ArrayList<>(parts.length);
-
-        nextPart:
-        for (int i = 0; i < parts.length; i++) {
-            String part = parts[i];
-
-            String partialPackage = String.join(".", Arrays.copyOfRange(parts, 0, i + 1));
-            for (CategoryDescriptor categoryDescriptor : env.listCategoryDescriptors()) {
-                String categoryPackageName = categoryDescriptor.getPackageName();
-                if (categoryPackageName.equals(partialPackage)) {
-                    if (categoryDescriptor.isRoot()) {
-                        continue nextPart;
-                    }
-                    categories.add(categoryDescriptor);
-                    continue nextPart;
-                }
-            }
-
-            if (!part.isEmpty()) {
-                @Language("markdown") String capitalized = Character.toUpperCase(part.charAt(0)) + part.substring(1);
-                categories.add(new CategoryDescriptor(capitalized, partialPackage, "", emptySet(),
-                        false, 0, false));
-            }
-        }
-
-        return categories;
+   */
+  public List<CategoryDescriptor> inferCategoriesFromName(Environment env) {
+    // Extract package from recipe name (everything before the last dot)
+    int lastDot = name.lastIndexOf('.');
+    if (lastDot == -1) {
+      return emptyList();
     }
+
+    String packageName = name.substring(0, lastDot);
+
+    String[] parts = packageName.split("\\.");
+    List<CategoryDescriptor> categories = new ArrayList<>(parts.length);
+
+    nextPart:
+    for (int i = 0; i < parts.length; i++) {
+      String part = parts[i];
+
+      String partialPackage = String.join(".", Arrays.copyOfRange(parts, 0, i + 1));
+      for (CategoryDescriptor categoryDescriptor : env.listCategoryDescriptors()) {
+        String categoryPackageName = categoryDescriptor.getPackageName();
+        if (categoryPackageName.equals(partialPackage)) {
+          if (categoryDescriptor.isRoot()) {
+            continue nextPart;
+          }
+          categories.add(categoryDescriptor);
+          continue nextPart;
+        }
+      }
+
+      if (!part.isEmpty()) {
+        @Language("markdown") String capitalized = Character.toUpperCase(part.charAt(0)) + part.substring(1);
+        categories.add(new CategoryDescriptor(capitalized, partialPackage, "", emptySet(),
+          false, 0, false));
+      }
+    }
+
+    return categories;
+  }
 }

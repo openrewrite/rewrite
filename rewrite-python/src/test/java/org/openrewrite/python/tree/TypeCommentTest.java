@@ -26,89 +26,89 @@ import static org.openrewrite.python.Assertions.python;
 @Python3Only
 class TypeCommentTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "->str",
-      "-> str",
-      " -> str",
-      "->  str",
-      "-> str ",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "->str",
+    "-> str",
+    " -> str",
+    "->  str",
+    "-> str ",
     })
-    void functionReturnType(String type) {
-        rewriteRun(
-          python(
-            """
-              def x()%s:
-                 pass
-              """.formatted(type)
-          )
-        );
-    }
+  void functionReturnType(String type) {
+    rewriteRun(
+      python(
+        """
+          def x()%s:
+             pass
+          """.formatted(type)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      ":str",
-      " :str",
-      ": str",
-      ":str ",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    ":str",
+    " :str",
+    ": str",
+    ":str ",
     })
-    void functionParamType(String type) {
-        rewriteRun(
-          python(
-            """
-              def x(a%s):
-                 pass
-              """.formatted(type)
-          )
-        );
-    }
+  void functionParamType(String type) {
+    rewriteRun(
+      python(
+        """
+          def x(a%s):
+             pass
+          """.formatted(type)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      ":str",
-      " :str",
-      ": str",
-      ":str ",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    ":str",
+    " :str",
+    ": str",
+    ":str ",
     })
-    void functionArgsParamType(String type) {
-        rewriteRun(
-          python(
-            """
-              def x(*a%s):
-                 pass
-              """.formatted(type)
-          )
-        );
-    }
+  void functionArgsParamType(String type) {
+    rewriteRun(
+      python(
+        """
+          def x(*a%s):
+             pass
+          """.formatted(type)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "a: None = None",
-      "a = None",
-      "a: str = \"hello\""
-    })
-    void variables(@Language("py") String stmt) {
-        rewriteRun(
-          python(stmt)
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "a: None = None",
+    "a = None",
+    "a: str = \"hello\""
+  })
+  void variables(@Language("py") String stmt) {
+    rewriteRun(
+      python(stmt)
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      ":str",
-      " :str",
-      ": str",
-      ":str ",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    ":str",
+    " :str",
+    ": str",
+    ":str ",
     })
-    void variablesWithoutAssignment(String type) {
-        rewriteRun(
-          python(
-            """
-              x%s
-              """.formatted(type)
-          )
-        );
-    }
+  void variablesWithoutAssignment(String type) {
+    rewriteRun(
+      python(
+        """
+          x%s
+          """.formatted(type)
+      )
+    );
+  }
 
 
 }

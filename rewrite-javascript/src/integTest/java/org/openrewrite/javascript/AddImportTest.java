@@ -28,26 +28,26 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @Timeout(60)
 class AddImportTest implements RewriteTest {
 
-    @AfterEach
-    void after() {
-        JavaScriptRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    JavaScriptRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void javaImportNotAddedToTypeScript() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new AddImport<>("org.jspecify.annotations.Nullable", null, false))),
-          typescript(
-            """
-              import {IToken} from "./token";
+  @Test
+  void javaImportNotAddedToTypeScript() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new AddImport<>("org.jspecify.annotations.Nullable", null, false))),
+      typescript(
+        """
+          import {IToken} from "./token";
 
-              export class A {
-                  public find(): IToken | null {
-                      return null;
-                  }
+          export class A {
+              public find(): IToken | null {
+                  return null;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

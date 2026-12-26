@@ -34,74 +34,74 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ClassLiteralTypeTest {
 
-    @Test
-    void typedWhenAnnotationElementBoundIsMissingFromClasspath(@TempDir Path classes) throws Exception {
-        Path factory = classes.resolve("Factory.java");
-        Files.write(factory, """
-          package fixture;
-          public interface Factory {}
-          """.getBytes(UTF_8));
-        Path options = classes.resolve("Options.java");
-        Files.write(options, """
-          package fixture;
-          public @interface Options {
-              Class<? extends Factory> factory();
-          }
-          """.getBytes(UTF_8));
-        int exit = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-          "-d", classes.toString(), factory.toString(), options.toString());
-        assertThat(exit).isZero();
-        Files.delete(classes.resolve("fixture/Factory.class"));
+  @Test
+  void typedWhenAnnotationElementBoundIsMissingFromClasspath(@TempDir Path classes) throws Exception {
+    Path factory = classes.resolve("Factory.java");
+    Files.write(factory, """
+      package fixture;
+      public interface Factory {}
+      """.getBytes(UTF_8));
+    Path options = classes.resolve("Options.java");
+    Files.write(options, """
+      package fixture;
+      public @interface Options {
+          Class<? extends Factory> factory();
+      }
+      """.getBytes(UTF_8));
+    int exit = ToolProvider.getSystemJavaCompiler().run(null, null, null,
+      "-d", classes.toString(), factory.toString(), options.toString());
+    assertThat(exit).isZero();
+    Files.delete(classes.resolve("fixture/Factory.class"));
 
-        Expression literal = annotationArgument(singletonList(classes), """
-          import fixture.Factory;
-          import fixture.Options;
+    Expression literal = annotationArgument(singletonList(classes), """
+      import fixture.Factory;
+      import fixture.Options;
 
-          @Options(factory = MyFactory.class)
-          class Runner {
-          }
+      @Options(factory = MyFactory.class)
+      class Runner {
+      }
 
-          class MyFactory implements Factory {
-          }
-          """);
+      class MyFactory implements Factory {
+      }
+      """);
 
-        assertThat(literal.getType()).hasToString("java.lang.Class<MyFactory>");
-    }
+    assertThat(literal.getType()).hasToString("java.lang.Class<MyFactory>");
+  }
 
-    @Test
-    void typedWhenAnnotationElementRejectsIt() {
-        Expression literal = annotationArgument(emptyList(), """
-          @Options(factory = String.class)
-          class Runner {
-          }
+  @Test
+  void typedWhenAnnotationElementRejectsIt() {
+    Expression literal = annotationArgument(emptyList(), """
+      @Options(factory = String.class)
+      class Runner {
+      }
 
-          @interface Options {
-              Class<? extends Number> factory();
-          }
-          """);
+      @interface Options {
+          Class<? extends Number> factory();
+      }
+      """);
 
-        assertThat(literal.getType()).hasToString("java.lang.Class<java.lang.String>");
-    }
+    assertThat(literal.getType()).hasToString("java.lang.Class<java.lang.String>");
+  }
 
-    @Test
-    void unknownWhenTargetIsUnresolved() {
-        Expression literal = annotationArgument(emptyList(), """
-          @Options(factory = Missing.class)
-          class Runner {
-          }
+  @Test
+  void unknownWhenTargetIsUnresolved() {
+    Expression literal = annotationArgument(emptyList(), """
+      @Options(factory = Missing.class)
+      class Runner {
+      }
 
-          @interface Options {
-              Class<?> factory();
-          }
-          """);
+      @interface Options {
+          Class<?> factory();
+      }
+      """);
 
-        assertThat(literal.getType()).hasToString("Unknown");
-    }
+    assertThat(literal.getType()).hasToString("Unknown");
+  }
 
-    private static Expression annotationArgument(List<Path> classpath, String source) {
-        J.CompilationUnit cu = (J.CompilationUnit) JavaParser.fromJavaVersion().classpath(classpath).build()
-          .parse(new InMemoryExecutionContext(), source).collect(toList()).get(0);
-        J.Annotation annotation = cu.getClasses().get(0).getLeadingAnnotations().get(0);
-        return ((J.Assignment) annotation.getArguments().get(0)).getAssignment();
-    }
+  private static Expression annotationArgument(List<Path> classpath, String source) {
+    J.CompilationUnit cu = (J.CompilationUnit) JavaParser.fromJavaVersion().classpath(classpath).build()
+      .parse(new InMemoryExecutionContext(), source).collect(toList()).get(0);
+    J.Annotation annotation = cu.getClasses().get(0).getLeadingAnnotations().get(0);
+    return ((J.Assignment) annotation.getArguments().get(0)).getAssignment();
+  }
 }

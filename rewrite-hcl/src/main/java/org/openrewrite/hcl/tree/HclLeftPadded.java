@@ -27,52 +27,52 @@ import java.util.function.UnaryOperator;
 @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
 @With
 public class HclLeftPadded<T> {
-    Space before;
-    T element;
-    Markers markers;
+  Space before;
+  T element;
+  Markers markers;
 
-    public HclLeftPadded<T> map(UnaryOperator<T> map) {
-        return withElement(map.apply(element));
+  public HclLeftPadded<T> map(UnaryOperator<T> map) {
+    return withElement(map.apply(element));
+  }
+
+  public enum Location {
+    ATTRIBUTE_ACCESS_NAME(Space.Location.ATTRIBUTE_ACCESS_NAME),
+    CONDITIONAL_TRUE(Space.Location.CONDITIONAL_TRUE_PREFIX),
+    CONDITIONAL_FALSE(Space.Location.CONDITIONAL_FALSE_PREFIX),
+    FOR_CONDITION(Space.Location.FOR_CONDITION),
+    FOR_UPDATE(Space.Location.FOR_UPDATE),
+    FOR_UPDATE_VALUE(Space.Location.FOR_UPDATE_VALUE);
+
+    private final Space.Location beforeLocation;
+
+    Location(Space.Location beforeLocation) {
+      this.beforeLocation = beforeLocation;
     }
 
-    public enum Location {
-        ATTRIBUTE_ACCESS_NAME(Space.Location.ATTRIBUTE_ACCESS_NAME),
-        CONDITIONAL_TRUE(Space.Location.CONDITIONAL_TRUE_PREFIX),
-        CONDITIONAL_FALSE(Space.Location.CONDITIONAL_FALSE_PREFIX),
-        FOR_CONDITION(Space.Location.FOR_CONDITION),
-        FOR_UPDATE(Space.Location.FOR_UPDATE),
-        FOR_UPDATE_VALUE(Space.Location.FOR_UPDATE_VALUE);
-
-        private final Space.Location beforeLocation;
-
-        Location(Space.Location beforeLocation) {
-            this.beforeLocation = beforeLocation;
-        }
-
-        public Space.Location getBeforeLocation() {
-            return beforeLocation;
-        }
+    public Space.Location getBeforeLocation() {
+      return beforeLocation;
     }
+  }
 
-    public static <T> @Nullable HclLeftPadded<T> withElement(@Nullable HclLeftPadded<T> before, @Nullable T elements) {
-        if (before == null) {
-            if (elements == null) {
-                return null;
-            }
-            return new HclLeftPadded<>(Space.EMPTY, elements, Markers.EMPTY);
-        }
-        if (elements == null) {
-            return null;
-        }
-        return before.withElement(elements);
+  public static <T> @Nullable HclLeftPadded<T> withElement(@Nullable HclLeftPadded<T> before, @Nullable T elements) {
+    if (before == null) {
+      if (elements == null) {
+        return null;
+      }
+      return new HclLeftPadded<>(Space.EMPTY, elements, Markers.EMPTY);
     }
+    if (elements == null) {
+      return null;
+    }
+    return before.withElement(elements);
+  }
 
-    @Override
-    public String toString() {
-        return "HclLeftPadded(before=" + before + ", element=" + element.getClass().getSimpleName() + ')';
-    }
+  @Override
+  public String toString() {
+    return "HclLeftPadded(before=" + before + ", element=" + element.getClass().getSimpleName() + ')';
+  }
 
-    public static <T> HclLeftPadded<T> build(T element) {
-        return new HclLeftPadded<>(Space.EMPTY, element, Markers.EMPTY);
-    }
+  public static <T> HclLeftPadded<T> build(T element) {
+    return new HclLeftPadded<>(Space.EMPTY, element, Markers.EMPTY);
+  }
 }

@@ -23,129 +23,129 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 @SuppressWarnings({"RedundantUnitReturnType", "CatchMayIgnoreException", "ConstantConditionIf"})
 class ReturnTest implements RewriteTest {
 
-    @Test
-    void returnValue() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) : String {
-                  return "42"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void returnValue() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) : String {
+              return "42"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void implicitReturn() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) : String {
-                  "42"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void implicitReturn() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) : String {
+              "42"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnUnit() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) : Unit {
-                  return
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void returnUnit() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) : Unit {
+              return
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void whenExpression() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( i : Int ) : String {
-                  return when {
-                      i . mod ( 2 ) == 0 -> "even"
-                      else -> "odd"
-                  }
+  @Test
+  void whenExpression() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( i : Int ) : String {
+              return when {
+                  i . mod ( 2 ) == 0 -> "even"
+                  else -> "odd"
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnStatement() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) : Unit {
-                  return try {
-                  } catch ( e : Exception ) {
-                  }
+  @Test
+  void returnStatement() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) : Unit {
+              return try {
+              } catch ( e : Exception ) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void conditionalReturnedValue() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) : String {
-                  return if ( true ) "42" else "24"
+  @Test
+  void conditionalReturnedValue() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) : String {
+              return if ( true ) "42" else "24"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void returnLabel() {
+    rewriteRun(
+      kotlin(
+        """
+          fun foo(ints: List<Int>) {
+              ints.forEach {
+                  if (it == 0) return@forEach
+                  print(it)
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnLabel() {
-        rewriteRun(
-          kotlin(
-            """
-              fun foo(ints: List<Int>) {
-                  ints.forEach {
-                      if (it == 0) return@forEach
-                      print(it)
-                  }
+  @Test
+  void returnLabel_2() {
+    rewriteRun(
+      kotlin(
+        """
+          val x = arrayOf(1)
+              .single {
+                  return@single false
               }
-              """
-          )
-        );
-    }
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnLabel_2() {
-        rewriteRun(
-          kotlin(
-            """
-              val x = arrayOf(1)
-                  .single {
-                      return@single false
-                  }
-              """
-          )
-        );
-    }
-
-    @Test
-    void trailingSemiColon() {
-        rewriteRun(
-          kotlin(
-            """
-              fun id(): Int {
-                  return 42   ;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void trailingSemiColon() {
+    rewriteRun(
+      kotlin(
+        """
+          fun id(): Int {
+              return 42   ;
+          }
+          """
+      )
+    );
+  }
 }

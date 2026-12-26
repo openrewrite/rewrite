@@ -24,31 +24,40 @@ import org.openrewrite.rpc.request.RpcRequest;
 @Value
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class RecipeBundle implements RpcRequest {
-    @EqualsAndHashCode.Include @Nullable String packageEcosystem;
-    @EqualsAndHashCode.Include @Nullable String packageName;
+  @EqualsAndHashCode.Include
+  @Nullable
+  String packageEcosystem;
+  @EqualsAndHashCode.Include
+  @Nullable
+  String packageName;
 
-    /**
-     * May be a dynamic constraint like LATEST or 0.2.0-SNAPSHOT, resolved in a way that is
-     * {@link RecipeBundleResolver} specific. Null when no constraint was requested.
-     */
-    @With @Nullable String requestedVersion;
+  /**
+   * May be a dynamic constraint like LATEST or 0.2.0-SNAPSHOT, resolved in a way that is
+   * {@link RecipeBundleResolver} specific. Null when no constraint was requested.
+   */
+  @With
+  @Nullable
+  String requestedVersion;
 
-    @With @Nullable String version;
-    @Nullable String team;
+  @With
+  @Nullable
+  String version;
+  @Nullable
+  String team;
 
-    /**
-     * The version to resolve with: an already-resolved version wins over the requested
-     * constraint, which is what makes a repeat install of the same bundle repeatable.
-     */
-    public @Nullable String getEffectiveVersion() {
-        return version == null ? requestedVersion : version;
-    }
+  /**
+   * The version to resolve with: an already-resolved version wins over the requested
+   * constraint, which is what makes a repeat install of the same bundle repeatable.
+   */
+  public @Nullable String getEffectiveVersion() {
+    return version == null ? requestedVersion : version;
+  }
 
-    /**
-     * @return Bundle that corresponds to {@link org.openrewrite.config.Environment.Builder#scanRuntimeClasspath(String...)}.
-     */
-    public static RecipeBundle runtimeClasspath() {
-        return new RecipeBundle("runtime", "",
-                null, null, null);
-    }
+  /**
+   * @return Bundle that corresponds to {@link org.openrewrite.config.Environment.Builder#scanRuntimeClasspath(String...)}.
+   */
+  public static RecipeBundle runtimeClasspath() {
+    return new RecipeBundle("runtime", "",
+      null, null, null);
+  }
 }

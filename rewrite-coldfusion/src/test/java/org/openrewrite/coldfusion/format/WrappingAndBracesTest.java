@@ -32,157 +32,157 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class WrappingAndBracesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new WrappingAndBracesVisitor<>(CFFormat.wrappingAndBraces())));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new WrappingAndBracesVisitor<>(CFFormat.wrappingAndBraces())));
+  }
 
-    private static RecipeSpec style(RecipeSpec spec, UnaryOperator<WrappingAndBracesStyle> style) {
-        return spec.recipe(toRecipe(() -> new WrappingAndBracesVisitor<>(style.apply(CFFormat.wrappingAndBraces()))));
-    }
+  private static RecipeSpec style(RecipeSpec spec, UnaryOperator<WrappingAndBracesStyle> style) {
+    return spec.recipe(toRecipe(() -> new WrappingAndBracesVisitor<>(style.apply(CFFormat.wrappingAndBraces()))));
+  }
 
-    @Test
-    void bracesOnTheLineBefore() {
-        rewriteRun(
-          cfc(
-            """
-              component
+  @Test
+  void bracesOnTheLineBefore() {
+    rewriteRun(
+      cfc(
+        """
+          component
+          {
+              function f()
               {
-                  function f()
+                  if (x)
                   {
-                      if (x)
-                      {
-                          y = 1;
-                      }
-                      else
-                      {
-                          y = 2;
-                      }
+                      y = 1;
+                  }
+                  else
+                  {
+                      y = 2;
                   }
               }
-              """,
-            """
-              component {
-                  function f() {
-                      if (x) {
-                          y = 1;
-                      } else {
-                          y = 2;
-                      }
+          }
+          """,
+        """
+          component {
+              function f() {
+                  if (x) {
+                      y = 1;
+                  } else {
+                      y = 2;
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void bracesAndKeywordsOnLinesOfTheirOwn() {
-        rewriteRun(
-          spec -> style(spec, s -> s
-            .withBraces(s.getBraces().withFunctionOnNewLine(true).withStatementOnNewLine(true))
-            .withKeywordsAfterBlock(s.getKeywordsAfterBlock().withElseOnNewLine(true).withCatchOnNewLine(true))),
-          cfc(
-            """
-              component {
-                  function f() {
-                      try {
-                          y = 1;
-                      } catch (any e) {
-                          y = 2;
-                      }
+  @Test
+  void bracesAndKeywordsOnLinesOfTheirOwn() {
+    rewriteRun(
+      spec -> style(spec, s -> s
+        .withBraces(s.getBraces().withFunctionOnNewLine(true).withStatementOnNewLine(true))
+        .withKeywordsAfterBlock(s.getKeywordsAfterBlock().withElseOnNewLine(true).withCatchOnNewLine(true))),
+      cfc(
+        """
+          component {
+              function f() {
+                  try {
+                      y = 1;
+                  } catch (any e) {
+                      y = 2;
                   }
               }
-              """,
-            """
-              component {
-                  function f()
-              {
-                      try
-              {
-                          y = 1;
-                      }
-              catch (any e)
-              {
-                          y = 2;
-                      }
+          }
+          """,
+        """
+          component {
+              function f()
+          {
+                  try
+          {
+                      y = 1;
+                  }
+          catch (any e)
+          {
+                      y = 2;
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void statementsARecipeBuiltOnOneLineGetLinesOfTheirOwn() {
-        rewriteRun(
-          cfc(
-            """
-              component {
-                  function f() {return 1;}
-              }
-              """,
-            """
-              component {
-                  function f() {
-              return 1;
-              }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void statementsARecipeBuiltOnOneLineGetLinesOfTheirOwn() {
+    rewriteRun(
+      cfc(
+        """
+          component {
+              function f() {return 1;}
+          }
+          """,
+        """
+          component {
+              function f() {
+          return 1;
+          }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void statementsAnAuthorPutOnOneLineStay() {
-        rewriteRun(
-          spec -> style(spec, s -> s.withKeepSimpleBlocksInOneLine(true)),
-          cfc(
-            """
-              component {
-                  function f() {
-                      var a = 1; var b = 2;
-                      if (a) { return b; }
-                  }
+  @Test
+  void statementsAnAuthorPutOnOneLineStay() {
+    rewriteRun(
+      spec -> style(spec, s -> s.withKeepSimpleBlocksInOneLine(true)),
+      cfc(
+        """
+          component {
+              function f() {
+                  var a = 1; var b = 2;
+                  if (a) { return b; }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void simpleBlockLaidOutWhenTheStyleDoesNotKeepIt() {
-        rewriteRun(
-          cfc(
-            """
-              component {
-                  function f() {
-                      if (a) { return b; }
-                  }
+  @Test
+  void simpleBlockLaidOutWhenTheStyleDoesNotKeepIt() {
+    rewriteRun(
+      cfc(
+        """
+          component {
+              function f() {
+                  if (a) { return b; }
               }
-              """,
-            """
-              component {
-                  function f() {
-                      if (a) {
-              return b;
+          }
+          """,
+        """
+          component {
+              function f() {
+                  if (a) {
+          return b;
+          }
               }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tagsKeepTheirLines() {
-        rewriteRun(
-          cfm(
-            """
-              <cfif x><cfset y = 1></cfif>
-              <cfsilent><cfset z = 2><cfset w = 3></cfsilent>
-              """
-          )
-        );
-    }
+  @Test
+  void tagsKeepTheirLines() {
+    rewriteRun(
+      cfm(
+        """
+          <cfif x><cfset y = 1></cfif>
+          <cfsilent><cfset z = 2><cfset w = 3></cfsilent>
+          """
+      )
+    );
+  }
 }

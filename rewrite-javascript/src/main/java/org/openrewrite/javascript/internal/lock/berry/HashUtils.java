@@ -26,32 +26,32 @@ import java.security.NoSuchAlgorithmException;
  */
 final class HashUtils {
 
-    private HashUtils() {
-    }
+  private HashUtils() {
+  }
 
-    /**
-     * The sha512 hex of the arguments concatenated, nulls skipped.
-     */
-    static String makeHash(@Nullable String... args) {
-        StringBuilder acc = new StringBuilder();
-        for (String arg : args) {
-            if (arg != null) {
-                acc.append(arg);
-            }
-        }
-        return sha512Hex(acc.toString().getBytes(StandardCharsets.UTF_8));
+  /**
+   * The sha512 hex of the arguments concatenated, nulls skipped.
+   */
+  static String makeHash(@Nullable String... args) {
+    StringBuilder acc = new StringBuilder();
+    for (String arg : args) {
+      if (arg != null) {
+        acc.append(arg);
+      }
     }
+    return sha512Hex(acc.toString().getBytes(StandardCharsets.UTF_8));
+  }
 
-    static String sha512Hex(byte[] bytes) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-512").digest(bytes);
-            StringBuilder hex = new StringBuilder(digest.length * 2);
-            for (byte b : digest) {
-                hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
-            }
-            return hex.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+  static String sha512Hex(byte[] bytes) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-512").digest(bytes);
+      StringBuilder hex = new StringBuilder(digest.length * 2);
+      for (byte b : digest) {
+        hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+      }
+      return hex.toString();
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
     }
+  }
 }

@@ -28,20 +28,20 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class MadeChangesInThisCycleTest implements RewriteTest {
 
-    @SuppressWarnings("deprecation")
-    @Test
-    void recipeCannotForceAnotherCycleThroughTheSchedulersState() {
-        assertThatThrownBy(() -> rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new PlainTextVisitor<>() {
-              @Override
-              public PlainText visitText(PlainText text, ExecutionContext ctx) {
-                  ctx.getCycleDetails().getMadeChangesInThisCycle().add(Recipe.noop());
-                  return text;
-              }
-          })),
-          text("hello")
-        ))
-          .isInstanceOf(AssertionError.class)
-          .hasStackTraceContaining("returns true from Recipe#causesAnotherCycle()");
-    }
+  @SuppressWarnings("deprecation")
+  @Test
+  void recipeCannotForceAnotherCycleThroughTheSchedulersState() {
+    assertThatThrownBy(() -> rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new PlainTextVisitor<>() {
+        @Override
+        public PlainText visitText(PlainText text, ExecutionContext ctx) {
+          ctx.getCycleDetails().getMadeChangesInThisCycle().add(Recipe.noop());
+          return text;
+        }
+      })),
+      text("hello")
+    ))
+      .isInstanceOf(AssertionError.class)
+      .hasStackTraceContaining("returns true from Recipe#causesAnotherCycle()");
+  }
 }

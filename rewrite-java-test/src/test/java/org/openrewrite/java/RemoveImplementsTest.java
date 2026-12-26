@@ -23,118 +23,118 @@ import static org.openrewrite.java.Assertions.java;
 
 class RemoveImplementsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void removeBasic() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveImplements("java.io.Serializable", null)),
-          java(
-            """
-              import java.io.Serializable;
+  @DocumentExample
+  @Test
+  void removeBasic() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveImplements("java.io.Serializable", null)),
+      java(
+        """
+          import java.io.Serializable;
 
-              class A implements Serializable {
+          class A implements Serializable {
+          }
+          """,
+        """
+          class A {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void preservesOtherInterfaces() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveImplements("java.io.Serializable", "")),
+      java(
+        """
+          import java.io.Closeable;
+          import java.io.Serializable;
+
+          class A implements Serializable, Closeable {
+          }
+          """,
+        """
+          import java.io.Closeable;
+
+          class A implements Closeable {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeFullyQualifiedInterface() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveImplements("java.io.Serializable", null)),
+      java(
+        """
+          class A implements java.io.Serializable {
+          }
+          """,
+        """
+          class A {
+          }
+          """
+      )
+    );
+  }
+
+
+  @Test
+  void innerClassOnly() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveImplements("java.io.Serializable", "com.yourorg.Outer$Inner")),
+      java(
+        """
+          package com.yourorg;
+
+          import java.io.Serializable;
+
+          class Outer implements Serializable {
+              class Inner implements Serializable {
               }
-              """,
-            """
-              class A {
+          }
+          """,
+        """
+          package com.yourorg;
+
+          import java.io.Serializable;
+
+          class Outer implements Serializable {
+              class Inner {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void preservesOtherInterfaces() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveImplements("java.io.Serializable", "")),
-          java(
-            """
-              import java.io.Closeable;
-              import java.io.Serializable;
+  @SuppressWarnings("RedundantThrows")
+  @Test
+  void removeOverrideFromMethods() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveImplements("java.io.Closeable", null)),
+      java(
+        """
+          import java.io.Closeable;
+          import java.io.IOException;
 
-              class A implements Serializable, Closeable {
-              }
-              """,
-            """
-              import java.io.Closeable;
+          class A implements Closeable {
+              @Override
+              public void close() throws IOException {}
+          }
+          """,
+        """
+          import java.io.IOException;
 
-              class A implements Closeable {
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeFullyQualifiedInterface() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveImplements("java.io.Serializable", null)),
-          java(
-            """
-              class A implements java.io.Serializable {
-              }
-              """,
-            """
-              class A {
-              }
-              """
-          )
-        );
-    }
-
-
-    @Test
-    void innerClassOnly() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveImplements("java.io.Serializable", "com.yourorg.Outer$Inner")),
-          java(
-            """
-              package com.yourorg;
-
-              import java.io.Serializable;
-
-              class Outer implements Serializable {
-                  class Inner implements Serializable {
-                  }
-              }
-              """,
-            """
-              package com.yourorg;
-
-              import java.io.Serializable;
-
-              class Outer implements Serializable {
-                  class Inner {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @SuppressWarnings("RedundantThrows")
-    @Test
-    void removeOverrideFromMethods() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveImplements("java.io.Closeable", null)),
-          java(
-            """
-              import java.io.Closeable;
-              import java.io.IOException;
-
-              class A implements Closeable {
-                  @Override
-                  public void close() throws IOException {}
-              }
-              """,
-            """
-              import java.io.IOException;
-
-              class A {
-                  public void close() throws IOException {}
-              }
-              """
-          )
-        );
-    }
+          class A {
+              public void close() throws IOException {}
+          }
+          """
+      )
+    );
+  }
 }

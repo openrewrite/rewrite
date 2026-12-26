@@ -23,81 +23,81 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class TypeAliasTest implements RewriteTest {
 
-    @Test
-    void typeAlias() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test
-              typealias TestAlias = Test
-              val a : TestAlias = Test ( )
-              """
-          )
-        );
-    }
+  @Test
+  void typeAlias() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test
+          typealias TestAlias = Test
+          val a : TestAlias = Test ( )
+          """
+      )
+    );
+  }
 
-    @Test
-    void parameterizedTypeAlias() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test < T >
+  @Test
+  void parameterizedTypeAlias() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test < T >
 
-              typealias OldAlias  <   T    >     = Test < T >
-              val a : OldAlias < String > = Test < String> ( )
-              """
-          )
-        );
-    }
+          typealias OldAlias  <   T    >     = Test < T >
+          val a : OldAlias < String > = Test < String> ( )
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/300")
-    @Test
-    void typeAliasForFunctionType() {
-        rewriteRun(
-          kotlin(
-            """
-              typealias Action = (String) -> Unit
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/300")
+  @Test
+  void typeAliasForFunctionType() {
+    rewriteRun(
+      kotlin(
+        """
+          typealias Action = (String) -> Unit
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/375")
-    @Test
-    void typeAliasWithModifier() {
-        rewriteRun(
-          kotlin(
-            """
-              internal  typealias   Action = (String) -> Unit
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/375")
+  @Test
+  void typeAliasWithModifier() {
+    rewriteRun(
+      kotlin(
+        """
+          internal  typealias   Action = (String) -> Unit
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/444")
-    @Test
-    void semiColonOnAlias() {
-        rewriteRun(
-          kotlin(
-            """
-              typealias A = Int ;
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/444")
+  @Test
+  void semiColonOnAlias() {
+    rewriteRun(
+      kotlin(
+        """
+          typealias A = Int ;
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedTypeAlias() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  typealias S = String
-                  val s: S = ""
-              }
-              val t: A.S = ""
-              """
-          )
-        );
-    }
+  @Test
+  void nestedTypeAlias() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
+              typealias S = String
+              val s: S = ""
+          }
+          val t: A.S = ""
+          """
+      )
+    );
+  }
 }

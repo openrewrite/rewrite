@@ -32,113 +32,113 @@ import static org.openrewrite.test.SourceSpecs.dir;
 @CheckReturnValue
 public class Assertions {
 
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    // ---- C# source files ----
+  // ---- C# source files ----
 
-    public static SourceSpecs csharp(@Nullable String before) {
-        return csharp(before, s -> {
-        });
-    }
+  public static SourceSpecs csharp(@Nullable String before) {
+    return csharp(before, s -> {
+    });
+  }
 
-    public static SourceSpecs csharp(@Nullable String before, Consumer<SourceSpec<Cs.CompilationUnit>> spec) {
-        SourceSpec<Cs.CompilationUnit> cs = new SourceSpec<>(
-                Cs.CompilationUnit.class, null, CSharpParser.builder(), before,
-                SourceSpec.ValidateSource.noop,
-                ctx -> {
-                }
-        );
-        cs.path(System.nanoTime() + ".cs");
-        spec.accept(cs);
-        Consumer<Cs.CompilationUnit> userAfterRecipe = cs.getAfterRecipe();
-        cs.afterRecipe(cu -> {
-            try {
-                userAfterRecipe.accept(cu);
-            } finally {
-                CSharpRewriteRpc.shutdownCurrent();
-            }
-        });
-        return cs;
-    }
+  public static SourceSpecs csharp(@Nullable String before, Consumer<SourceSpec<Cs.CompilationUnit>> spec) {
+    SourceSpec<Cs.CompilationUnit> cs = new SourceSpec<>(
+      Cs.CompilationUnit.class, null, CSharpParser.builder(), before,
+      SourceSpec.ValidateSource.noop,
+      ctx -> {
+      }
+    );
+    cs.path(System.nanoTime() + ".cs");
+    spec.accept(cs);
+    Consumer<Cs.CompilationUnit> userAfterRecipe = cs.getAfterRecipe();
+    cs.afterRecipe(cu -> {
+      try {
+        userAfterRecipe.accept(cu);
+      } finally {
+        CSharpRewriteRpc.shutdownCurrent();
+      }
+    });
+    return cs;
+  }
 
-    public static SourceSpecs csharp(@Nullable String before, @Nullable String after) {
-        return csharp(before, after, s -> {
-        });
-    }
+  public static SourceSpecs csharp(@Nullable String before, @Nullable String after) {
+    return csharp(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs csharp(@Nullable String before, @Nullable String after,
-                                     Consumer<SourceSpec<Cs.CompilationUnit>> spec) {
-        SourceSpec<Cs.CompilationUnit> cs = new SourceSpec<>(
-                Cs.CompilationUnit.class, null, CSharpParser.builder(), before,
-                SourceSpec.ValidateSource.noop,
-                ctx -> {
-                }
-        );
-        cs.path(System.nanoTime() + ".cs");
-        cs.after(s -> after);
-        spec.accept(cs);
-        Consumer<Cs.CompilationUnit> userAfterRecipe = cs.getAfterRecipe();
-        cs.afterRecipe(cu -> {
-            try {
-                userAfterRecipe.accept(cu);
-            } finally {
-                CSharpRewriteRpc.shutdownCurrent();
-            }
-        });
-        return cs;
-    }
+  public static SourceSpecs csharp(@Nullable String before, @Nullable String after,
+    Consumer<SourceSpec<Cs.CompilationUnit>> spec) {
+    SourceSpec<Cs.CompilationUnit> cs = new SourceSpec<>(
+      Cs.CompilationUnit.class, null, CSharpParser.builder(), before,
+      SourceSpec.ValidateSource.noop,
+      ctx -> {
+      }
+    );
+    cs.path(System.nanoTime() + ".cs");
+    cs.after(s -> after);
+    spec.accept(cs);
+    Consumer<Cs.CompilationUnit> userAfterRecipe = cs.getAfterRecipe();
+    cs.afterRecipe(cu -> {
+      try {
+        userAfterRecipe.accept(cu);
+      } finally {
+        CSharpRewriteRpc.shutdownCurrent();
+      }
+    });
+    return cs;
+  }
 
-    // ---- .csproj files (parsed as XML, MSBuildProject marker attached on C# side) ----
+  // ---- .csproj files (parsed as XML, MSBuildProject marker attached on C# side) ----
 
-    public static SourceSpecs csproj(@Nullable @Language("xml") String before) {
-        return csproj(before, s -> {
-        });
-    }
+  public static SourceSpecs csproj(@Nullable @Language("xml") String before) {
+    return csproj(before, s -> {
+    });
+  }
 
-    public static SourceSpecs csproj(@Nullable @Language("xml") String before, Consumer<SourceSpec<Xml.Document>> spec) {
-        SourceSpec<Xml.Document> xml = new SourceSpec<>(
-                Xml.Document.class, null, CsprojParser.builder(), before,
-                SourceSpec.ValidateSource.noop,
-                ctx -> {
-                }
-        );
-        xml.path("project.csproj");
-        spec.accept(xml);
-        return xml;
-    }
+  public static SourceSpecs csproj(@Nullable @Language("xml") String before, Consumer<SourceSpec<Xml.Document>> spec) {
+    SourceSpec<Xml.Document> xml = new SourceSpec<>(
+      Xml.Document.class, null, CsprojParser.builder(), before,
+      SourceSpec.ValidateSource.noop,
+      ctx -> {
+      }
+    );
+    xml.path("project.csproj");
+    spec.accept(xml);
+    return xml;
+  }
 
-    public static SourceSpecs csproj(@Nullable @Language("xml") String before, @Nullable @Language("xml") String after) {
-        return csproj(before, after, s -> {
-        });
-    }
+  public static SourceSpecs csproj(@Nullable @Language("xml") String before, @Nullable @Language("xml") String after) {
+    return csproj(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs csproj(@Nullable @Language("xml") String before, @Nullable @Language("xml") String after,
-                                     Consumer<SourceSpec<Xml.Document>> spec) {
-        SourceSpec<Xml.Document> xml = new SourceSpec<>(
-                Xml.Document.class, null, CsprojParser.builder(), before,
-                SourceSpec.ValidateSource.noop,
-                ctx -> {
-                }
-        );
-        xml.path("project.csproj");
-        xml.after(s -> after);
-        spec.accept(xml);
-        return xml;
-    }
+  public static SourceSpecs csproj(@Nullable @Language("xml") String before, @Nullable @Language("xml") String after,
+    Consumer<SourceSpec<Xml.Document>> spec) {
+    SourceSpec<Xml.Document> xml = new SourceSpec<>(
+      Xml.Document.class, null, CsprojParser.builder(), before,
+      SourceSpec.ValidateSource.noop,
+      ctx -> {
+      }
+    );
+    xml.path("project.csproj");
+    xml.after(s -> after);
+    spec.accept(xml);
+    return xml;
+  }
 
-    // ---- Project wrapper (analogous to mavenProject) ----
+  // ---- Project wrapper (analogous to mavenProject) ----
 
-    /**
-     * Wraps child source specs in a project directory, similar to
-     * {@code mavenProject()} in rewrite-java's Assertions.
-     */
-    public static SourceSpecs dotnetProject(String project, SourceSpecs... sources) {
-        return dir(project, spec -> {
-        }, sources);
-    }
+  /**
+   * Wraps child source specs in a project directory, similar to
+   * {@code mavenProject()} in rewrite-java's Assertions.
+   */
+  public static SourceSpecs dotnetProject(String project, SourceSpecs... sources) {
+    return dir(project, spec -> {
+    }, sources);
+  }
 
-    public static SourceSpecs dotnetProject(String project, Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... sources) {
-        return dir(project, spec, sources);
-    }
+  public static SourceSpecs dotnetProject(String project, Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... sources) {
+    return dir(project, spec, sources);
+  }
 }

@@ -33,19 +33,19 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class TrailingComma implements Marker, RpcCodec<TrailingComma> {
-    UUID id;
-    Space suffix;
+  UUID id;
+  Space suffix;
 
-    @Override
-    public void rpcSend(TrailingComma after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getSuffix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(TrailingComma after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getSuffix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public TrailingComma rpcReceive(TrailingComma before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withSuffix(q.receive(before.getSuffix(), space -> new JavaReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public TrailingComma rpcReceive(TrailingComma before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withSuffix(q.receive(before.getSuffix(), space -> new JavaReceiver().visitSpace(space, q)));
+  }
 }

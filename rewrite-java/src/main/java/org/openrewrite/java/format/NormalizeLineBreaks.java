@@ -30,26 +30,26 @@ import static java.util.Objects.requireNonNull;
 @SuppressWarnings("unused")
 public class NormalizeLineBreaks extends Recipe {
 
-    @Getter
-    final String displayName = "Normalize line breaks";
+  @Getter
+  final String displayName = "Normalize line breaks";
 
-    @Getter
-    final String description = "Consistently use either Windows style (CRLF) or Linux style (LF) line breaks. " +
-        "If no `GeneralFormatStyle` is specified this will use whichever style of line endings are more common.";
+  @Getter
+  final String description = "Consistently use either Windows style (CRLF) or Linux style (LF) line breaks. " +
+    "If no `GeneralFormatStyle` is specified this will use whichever style of line endings are more common.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new LineBreaksFromCompilationUnitStyle();
+  }
+
+  private static class LineBreaksFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new LineBreaksFromCompilationUnitStyle();
+    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+        doAfterVisit(new NormalizeLineBreaksVisitor<>(cu, null));
+      }
+      return (J) tree;
     }
-
-    private static class LineBreaksFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
-        @Override
-        public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                doAfterVisit(new NormalizeLineBreaksVisitor<>(cu, null));
-            }
-            return (J) tree;
-        }
-    }
+  }
 }

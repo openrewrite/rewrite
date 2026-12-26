@@ -24,148 +24,148 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 class ChangeKeyTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void changeNestedKey() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey("$.metadata.name", "name2")),
-          yaml(
-            """
-                  apiVersion: v1
-                  metadata:
-                    name: monitoring-tools
-                    namespace: monitoring-tools
-              """,
-            """
-                  apiVersion: v1
-                  metadata:
-                    name2: monitoring-tools
-                    namespace: monitoring-tools
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void changeNestedKey() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey("$.metadata.name", "name2")),
+      yaml(
+        """
+              apiVersion: v1
+              metadata:
+                name: monitoring-tools
+                namespace: monitoring-tools
+          """,
+        """
+              apiVersion: v1
+              metadata:
+                name2: monitoring-tools
+                namespace: monitoring-tools
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/434")
-    @Test
-    void simpleChangeRootKey() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey("$.description", "newDescription")),
-          yaml(
-            """
-              id: something
-              description: desc
-              other: whatever
-              """,
-            """
-              id: something
-              newDescription: desc
-              other: whatever
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/434")
+  @Test
+  void simpleChangeRootKey() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey("$.description", "newDescription")),
+      yaml(
+        """
+          id: something
+          description: desc
+          other: whatever
+          """,
+        """
+          id: something
+          newDescription: desc
+          other: whatever
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeRelativeKey() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey(".name", "name2")),
-          yaml(
-            """
-                  apiVersion: v1
-                  metadata:
-                    name: monitoring-tools
-                    namespace: monitoring-tools
-              """,
-            """
-                  apiVersion: v1
-                  metadata:
-                    name2: monitoring-tools
-                    namespace: monitoring-tools
-              """
-          )
-        );
-    }
+  @Test
+  void changeRelativeKey() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey(".name", "name2")),
+      yaml(
+        """
+              apiVersion: v1
+              metadata:
+                name: monitoring-tools
+                namespace: monitoring-tools
+          """,
+        """
+              apiVersion: v1
+              metadata:
+                name2: monitoring-tools
+                namespace: monitoring-tools
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeSequenceKeyByWildcard() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey("$.subjects[*].kind", "kind2")),
-          yaml(
-            """
-                  subjects:
-                    - kind: ServiceAccount
-                      name: monitoring-tools
-              """,
-            """
-                  subjects:
-                    - kind2: ServiceAccount
-                      name: monitoring-tools
-              """
-          )
-        );
-    }
+  @Test
+  void changeSequenceKeyByWildcard() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey("$.subjects[*].kind", "kind2")),
+      yaml(
+        """
+              subjects:
+                - kind: ServiceAccount
+                  name: monitoring-tools
+          """,
+        """
+              subjects:
+                - kind2: ServiceAccount
+                  name: monitoring-tools
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeSequenceKeyByExactMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey("$.subjects[?(@.kind == 'ServiceAccount')].kind", "kind2")),
-          yaml(
-            """
-                  subjects:
-                    - kind: User
-                      name: some-user
-                    - kind: ServiceAccount
-                      name: monitoring-tools
-              """,
-            """
-                  subjects:
-                    - kind: User
-                      name: some-user
-                    - kind2: ServiceAccount
-                      name: monitoring-tools
-              """
-          )
-        );
-    }
+  @Test
+  void changeSequenceKeyByExactMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey("$.subjects[?(@.kind == 'ServiceAccount')].kind", "kind2")),
+      yaml(
+        """
+              subjects:
+                - kind: User
+                  name: some-user
+                - kind: ServiceAccount
+                  name: monitoring-tools
+          """,
+        """
+              subjects:
+                - kind: User
+                  name: some-user
+                - kind2: ServiceAccount
+                  name: monitoring-tools
+          """
+      )
+    );
+  }
 
-    @Test
-    void relocatesPropertyWithVariableInfix() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey(
-            "$.spring.security.saml2.relyingparty.registration.*[?(@.identityprovider)]",
-            "assertingparty"
-          )),
-          yaml(
-            """
-                  spring:
-                    security:
-                      saml2:
-                        relyingparty:
-                          registration:
-                            idpone:
-                              identityprovider:
-                                entity-id: https://idpone.com
-                                sso-url: https://idpone.com
-                                verification:
-                                  credentials:
-                                    - certificate-location: "classpath:saml/idpone.crt"
-              """,
-            """
-                  spring:
-                    security:
-                      saml2:
-                        relyingparty:
-                          registration:
-                            idpone:
-                              assertingparty:
-                                entity-id: https://idpone.com
-                                sso-url: https://idpone.com
-                                verification:
-                                  credentials:
-                                    - certificate-location: "classpath:saml/idpone.crt"
-              """
-          )
-        );
-    }
+  @Test
+  void relocatesPropertyWithVariableInfix() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey(
+        "$.spring.security.saml2.relyingparty.registration.*[?(@.identityprovider)]",
+        "assertingparty"
+      )),
+      yaml(
+        """
+              spring:
+                security:
+                  saml2:
+                    relyingparty:
+                      registration:
+                        idpone:
+                          identityprovider:
+                            entity-id: https://idpone.com
+                            sso-url: https://idpone.com
+                            verification:
+                              credentials:
+                                - certificate-location: "classpath:saml/idpone.crt"
+          """,
+        """
+              spring:
+                security:
+                  saml2:
+                    relyingparty:
+                      registration:
+                        idpone:
+                          assertingparty:
+                            entity-id: https://idpone.com
+                            sso-url: https://idpone.com
+                            verification:
+                              credentials:
+                                - certificate-location: "classpath:saml/idpone.crt"
+          """
+      )
+    );
+  }
 }

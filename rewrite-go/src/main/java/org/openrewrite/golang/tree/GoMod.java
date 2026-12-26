@@ -54,134 +54,134 @@ import java.util.UUID;
 @With
 public class GoMod implements SourceFile, GoModTree {
 
+  UUID id;
+
+  Space prefix;
+
+  Markers markers;
+
+  Path sourcePath;
+
+  @Nullable
+  @With(AccessLevel.PRIVATE)
+  String charsetName;
+
+  boolean charsetBomMarked;
+
+  @Nullable
+  Checksum checksum;
+
+  @Nullable
+  FileAttributes fileAttributes;
+
+  /**
+   * Top-level statements: directives ({@link Directive}) and factored blocks
+   * ({@link Block}), each right-padded with its same-line trailing content.
+   */
+  List<JRightPadded<GoModStatement>> statements;
+
+  Space eof;
+
+  @Override
+  public Charset getCharset() {
+    return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
+  }
+
+  @SuppressWarnings("unchecked")
+  @Override
+  public SourceFile withCharset(Charset charset) {
+    return withCharsetName(charset.name());
+  }
+
+  @Override
+  public <P> GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
+    return v.visitGoMod(this, p);
+  }
+
+  @Override
+  public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+    return new GoModPrinter<>();
+  }
+
+  /**
+   * A top-level go.mod statement or a single entry line inside a {@link Block}.
+   */
+  public interface GoModStatement extends GoModTree {
+  }
+
+  /**
+   * One line of tokens, e.g. {@code module example.com/foo}, {@code go 1.21}, or a
+   * single-line {@code require example.com/x v1.2.3}. Used for block entry lines too,
+   * in which case {@link #keyword} is empty.
+   */
+  @lombok.Value
+  @With
+  public static class Directive implements GoModStatement {
     UUID id;
-
     Space prefix;
-
     Markers markers;
 
-    Path sourcePath;
-
-    @Nullable
-    @With(AccessLevel.PRIVATE)
-    String charsetName;
-
-    boolean charsetBomMarked;
-
-    @Nullable
-    Checksum checksum;
-
-    @Nullable
-    FileAttributes fileAttributes;
+    /**
+     * The directive verb (module, go, toolchain, require, replace, exclude,
+     * retract, godebug, tool, ignore, or any unknown future verb). Empty for
+     * block entry lines.
+     */
+    String keyword;
 
     /**
-     * Top-level statements: directives ({@link Directive}) and factored blocks
-     * ({@link Block}), each right-padded with its same-line trailing content.
+     * Tokens following the keyword, each carrying its own leading whitespace.
+     * Operators ({@code =>}) and bracketed retract ranges ({@code [v1, v2]}) are
+     * individual values.
      */
-    List<JRightPadded<GoModStatement>> statements;
-
-    Space eof;
-
-    @Override
-    public Charset getCharset() {
-        return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
-    }
-
-    @SuppressWarnings("unchecked")
-    @Override
-    public SourceFile withCharset(Charset charset) {
-        return withCharsetName(charset.name());
-    }
+    List<Value> values;
 
     @Override
     public <P> GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
-        return v.visitGoMod(this, p);
+      return v.visitDirective(this, p);
     }
+  }
+
+  /**
+   * A factored block, e.g.
+   * <pre>
+   * require (
+   *     example.com/a v1.0.0
+   *     example.com/b v2.0.0 // indirect
+   * )
+   * </pre>
+   */
+  @lombok.Value
+  @With
+  public static class Block implements GoModStatement {
+    UUID id;
+    Space prefix;
+    Markers markers;
+    String keyword;
+    Space beforeLParen;
+    List<JRightPadded<GoModStatement>> entries;
+    Space beforeRParen;
 
     @Override
-    public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
-        return new GoModPrinter<>();
+    public <P> GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
+      return v.visitBlock(this, p);
     }
+  }
 
-    /**
-     * A top-level go.mod statement or a single entry line inside a {@link Block}.
-     */
-    public interface GoModStatement extends GoModTree {
+  /**
+   * A single token within a directive line: a module path, version, local path,
+   * operator, or bracketed range. The raw text is preserved verbatim.
+   */
+  @lombok.Value
+  @With
+  public static class Value implements GoModTree {
+    UUID id;
+    Space prefix;
+    Markers markers;
+    String text;
+
+    @Override
+    public <P> GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
+      return v.visitValue(this, p);
     }
-
-    /**
-     * One line of tokens, e.g. {@code module example.com/foo}, {@code go 1.21}, or a
-     * single-line {@code require example.com/x v1.2.3}. Used for block entry lines too,
-     * in which case {@link #keyword} is empty.
-     */
-    @lombok.Value
-    @With
-    public static class Directive implements GoModStatement {
-        UUID id;
-        Space prefix;
-        Markers markers;
-
-        /**
-         * The directive verb (module, go, toolchain, require, replace, exclude,
-         * retract, godebug, tool, ignore, or any unknown future verb). Empty for
-         * block entry lines.
-         */
-        String keyword;
-
-        /**
-         * Tokens following the keyword, each carrying its own leading whitespace.
-         * Operators ({@code =>}) and bracketed retract ranges ({@code [v1, v2]}) are
-         * individual values.
-         */
-        List<Value> values;
-
-        @Override
-        public <P> GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
-            return v.visitDirective(this, p);
-        }
-    }
-
-    /**
-     * A factored block, e.g.
-     * <pre>
-     * require (
-     *     example.com/a v1.0.0
-     *     example.com/b v2.0.0 // indirect
-     * )
-     * </pre>
-     */
-    @lombok.Value
-    @With
-    public static class Block implements GoModStatement {
-        UUID id;
-        Space prefix;
-        Markers markers;
-        String keyword;
-        Space beforeLParen;
-        List<JRightPadded<GoModStatement>> entries;
-        Space beforeRParen;
-
-        @Override
-        public <P> GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
-            return v.visitBlock(this, p);
-        }
-    }
-
-    /**
-     * A single token within a directive line: a module path, version, local path,
-     * operator, or bracketed range. The raw text is preserved verbatim.
-     */
-    @lombok.Value
-    @With
-    public static class Value implements GoModTree {
-        UUID id;
-        Space prefix;
-        Markers markers;
-        String text;
-
-        @Override
-        public <P> GoModTree acceptGoMod(GoModVisitor<P> v, P p) {
-            return v.visitValue(this, p);
-        }
-    }
+  }
 }

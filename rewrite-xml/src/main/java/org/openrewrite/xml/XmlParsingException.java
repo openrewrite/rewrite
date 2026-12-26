@@ -18,14 +18,14 @@ package org.openrewrite.xml;
 import java.nio.file.Path;
 
 public class XmlParsingException extends Exception {
-    private final Path sourcePath;
+  private final Path sourcePath;
 
-    public XmlParsingException(Path sourcePath, String message, Throwable t) {
-        super(message, t);
-        this.sourcePath = sourcePath;
-    }
+  public XmlParsingException(Path sourcePath, String message, Throwable t) {
+    super(message, t);
+    this.sourcePath = sourcePath;
+  }
 
-    public Path getSourcePath() {
-        return sourcePath;
-    }
+  public Path getSourcePath() {
+    return sourcePath;
+  }
 }

@@ -23,8 +23,8 @@ import org.openrewrite.java.JavaStyle;
 @With
 public class UnusedImportsStyle implements JavaStyle {
 
-    /**
-     * Control whether to process Javadoc comments.
-     */
-    boolean processJavadoc;
+  /**
+   * Control whether to process Javadoc comments.
+   */
+  boolean processJavadoc;
 }

@@ -22,332 +22,332 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.gradle.Assertions.*;
 
 class FindRepositoryTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void repositoryByUrl() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", null)),
-          buildGradle(
-            """
-              buildscript {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                  maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
-                  maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
-                  maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
-                }
-              }
+  @DocumentExample
+  @Test
+  void repositoryByUrl() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", null)),
+      buildGradle(
+        """
+          buildscript {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+              maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
+              maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
+              maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
+            }
+          }
 
-              repositories {
-                maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
-                maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
-                maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
-              }
-              """,
-            """
-              buildscript {
-                repositories {
-                  /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                  /*~~>*/maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
-                  /*~~>*/maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
-                  /*~~>*/maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
-                }
-              }
+          repositories {
+            maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
+            maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
+            maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
+          }
+          """,
+        """
+          buildscript {
+            repositories {
+              /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+              /*~~>*/maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
+              /*~~>*/maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
+              /*~~>*/maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
+            }
+          }
 
-              repositories {
-                /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                /*~~>*/maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
-                /*~~>*/maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
-                /*~~>*/maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
-              }
-              """
-          ),
-          settingsGradle(
-            """
-              pluginManagement {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                  maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
-                  maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
-                  maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
-                }
-              }
-              """,
-            """
-              pluginManagement {
-                repositories {
-                  /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                  /*~~>*/maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
-                  /*~~>*/maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
-                  /*~~>*/maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
-                }
-              }
-              """
-          )
-        );
-    }
+          repositories {
+            /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            /*~~>*/maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
+            /*~~>*/maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
+            /*~~>*/maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
+          }
+          """
+      ),
+      settingsGradle(
+        """
+          pluginManagement {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+              maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
+              maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
+              maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
+            }
+          }
+          """,
+        """
+          pluginManagement {
+            repositories {
+              /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+              /*~~>*/maven { url = uri("https://central.sonatype.com/repository/maven-snapshots") }
+              /*~~>*/maven { setUrl("https://central.sonatype.com/repository/maven-snapshots") }
+              /*~~>*/maven { setUrl(uri("https://central.sonatype.com/repository/maven-snapshots")) }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void repositoryByUrlAndPurposeProject() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", FindRepository.Purpose.Project)),
-          buildGradle(
-            """
-              buildscript {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
+  @Test
+  void repositoryByUrlAndPurposeProject() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", FindRepository.Purpose.Project)),
+      buildGradle(
+        """
+          buildscript {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
 
-              repositories {
-                maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-              }
-              """,
-            """
-              buildscript {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
+          repositories {
+            maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+          }
+          """,
+        """
+          buildscript {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
 
-              repositories {
-                /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-              }
-              """
-          )
-        );
-    }
+          repositories {
+            /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void repositoryByUrlAndPurposePlugin() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", FindRepository.Purpose.Plugin)),
-          buildGradle(
-            """
-              buildscript {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
+  @Test
+  void repositoryByUrlAndPurposePlugin() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", FindRepository.Purpose.Plugin)),
+      buildGradle(
+        """
+          buildscript {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
 
-              repositories {
-                maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-              }
-              """,
-            """
-              buildscript {
-                repositories {
-                  /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
+          repositories {
+            maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+          }
+          """,
+        """
+          buildscript {
+            repositories {
+              /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
 
-              repositories {
-                maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-              }
-              """
-          ),
-          settingsGradle(
-            """
-              pluginManagement {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
-              """,
-            """
-              pluginManagement {
-                repositories {
-                  /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
-              """
-          )
-        );
-    }
+          repositories {
+            maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+          }
+          """
+      ),
+      settingsGradle(
+        """
+          pluginManagement {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
+          """,
+        """
+          pluginManagement {
+            repositories {
+              /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void groovyStringRepository() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository(null, "${NEXUS_URL}/content/repositories/snapshots", null)),
-          settingsGradle(
-            """
-              pluginManagement {
-                repositories {
-                  maven { url = "${NEXUS_URL}/content/repositories/snapshots" }
-                }
-              }
-              """,
-            """
-              pluginManagement {
-                repositories {
-                  /*~~>*/maven { url = "${NEXUS_URL}/content/repositories/snapshots" }
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void groovyStringRepository() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository(null, "${NEXUS_URL}/content/repositories/snapshots", null)),
+      settingsGradle(
+        """
+          pluginManagement {
+            repositories {
+              maven { url = "${NEXUS_URL}/content/repositories/snapshots" }
+            }
+          }
+          """,
+        """
+          pluginManagement {
+            repositories {
+              /*~~>*/maven { url = "${NEXUS_URL}/content/repositories/snapshots" }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void repositoryByType() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository("mavenCentral", null, null)),
-          buildGradle(
-            """
-              repositories {
-                mavenCentral()
-              }
-              """,
-            """
-              repositories {
-                /*~~>*/mavenCentral()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void repositoryByType() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository("mavenCentral", null, null)),
+      buildGradle(
+        """
+          repositories {
+            mavenCentral()
+          }
+          """,
+        """
+          repositories {
+            /*~~>*/mavenCentral()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void repositoryByUrlAndPurposeProjectKts() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", FindRepository.Purpose.Project)),
-          buildGradleKts(
-            """
-              buildscript {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
+  @Test
+  void repositoryByUrlAndPurposeProjectKts() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", FindRepository.Purpose.Project)),
+      buildGradleKts(
+        """
+          buildscript {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
 
-              repositories {
-                maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-              }
-              """,
-            """
-              buildscript {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
+          repositories {
+            maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+          }
+          """,
+        """
+          buildscript {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
 
-              repositories {
-                /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-              }
-              """
-          )
-        );
-    }
+          repositories {
+            /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void repositoryByUrlAndPurposePluginKts() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", FindRepository.Purpose.Plugin)),
-          buildGradleKts(
-            """
-              buildscript {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
+  @Test
+  void repositoryByUrlAndPurposePluginKts() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository(null, "https://central.sonatype.com/repository/maven-snapshots", FindRepository.Purpose.Plugin)),
+      buildGradleKts(
+        """
+          buildscript {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
 
-              repositories {
-                maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-              }
-              """,
-            """
-              buildscript {
-                repositories {
-                  /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
+          repositories {
+            maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+          }
+          """,
+        """
+          buildscript {
+            repositories {
+              /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
 
-              repositories {
-                maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-              }
-              """
-          ),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                repositories {
-                  maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
-              """,
-            """
-              pluginManagement {
-                repositories {
-                  /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
-                }
-              }
-              """
-          )
-        );
-    }
+          repositories {
+            maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+          }
+          """
+      ),
+      settingsGradleKts(
+        """
+          pluginManagement {
+            repositories {
+              maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
+          """,
+        """
+          pluginManagement {
+            repositories {
+              /*~~>*/maven { url = "https://central.sonatype.com/repository/maven-snapshots" }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void groovyStringRepositoryKts() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository(null, "${NEXUS_URL}/content/repositories/snapshots", null)),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                repositories {
-                  maven { url = uri("${NEXUS_URL}/content/repositories/snapshots") }
-                }
-              }
-              """,
-            """
-              pluginManagement {
-                repositories {
-                  /*~~>*/maven { url = uri("${NEXUS_URL}/content/repositories/snapshots") }
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void groovyStringRepositoryKts() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository(null, "${NEXUS_URL}/content/repositories/snapshots", null)),
+      settingsGradleKts(
+        """
+          pluginManagement {
+            repositories {
+              maven { url = uri("${NEXUS_URL}/content/repositories/snapshots") }
+            }
+          }
+          """,
+        """
+          pluginManagement {
+            repositories {
+              /*~~>*/maven { url = uri("${NEXUS_URL}/content/repositories/snapshots") }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void repositoryByTypeKts() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository("mavenCentral", null, null)),
-          buildGradleKts(
-            """
-              repositories {
-                mavenCentral()
-              }
-              """,
-            """
-              repositories {
-                /*~~>*/mavenCentral()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void repositoryByTypeKts() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository("mavenCentral", null, null)),
+      buildGradleKts(
+        """
+          repositories {
+            mavenCentral()
+          }
+          """,
+        """
+          repositories {
+            /*~~>*/mavenCentral()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void bothGStringFormsAgreeOnAnEscapedUrl() {
-        rewriteRun(
-          spec -> spec.recipe(new FindRepository(null, "https://repo.example.com\\u002F$name", null)),
-          buildGradle(
-            """
-              def name = 'releases'
-              repositories {
-                  maven { url = "https://repo.example.com\\u002F$name" }
-                  maven { url "https://repo.example.com\\u002F$name" }
-              }
-              """,
-            """
-              def name = 'releases'
-              repositories {
-                  /*~~>*/maven { url = "https://repo.example.com\\u002F$name" }
-                  /*~~>*/maven { url "https://repo.example.com\\u002F$name" }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void bothGStringFormsAgreeOnAnEscapedUrl() {
+    rewriteRun(
+      spec -> spec.recipe(new FindRepository(null, "https://repo.example.com\\u002F$name", null)),
+      buildGradle(
+        """
+          def name = 'releases'
+          repositories {
+              maven { url = "https://repo.example.com\\u002F$name" }
+              maven { url "https://repo.example.com\\u002F$name" }
+          }
+          """,
+        """
+          def name = 'releases'
+          repositories {
+              /*~~>*/maven { url = "https://repo.example.com\\u002F$name" }
+              /*~~>*/maven { url "https://repo.example.com\\u002F$name" }
+          }
+          """
+      )
+    );
+  }
 }

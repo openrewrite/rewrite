@@ -30,27 +30,27 @@ import java.util.UUID;
 @Value
 @With
 public class GitFileHistory implements Marker, Heavyweight {
-    UUID id;
+  UUID id;
 
-    GitHistory.Commit firstCommit;
+  GitHistory.Commit firstCommit;
 
-    GitHistory.Commit lastCommit;
+  GitHistory.Commit lastCommit;
 
-    int commitCount;
+  int commitCount;
 
-    int authorCount;
+  int authorCount;
 
-    /**
-     * The commit that last changed each line, as runs of consecutive lines in file order, or null
-     * when line history was not recorded.
-     */
-    @Nullable
-    List<Lines> blame;
+  /**
+   * The commit that last changed each line, as runs of consecutive lines in file order, or null
+   * when line history was not recorded.
+   */
+  @Nullable
+  List<Lines> blame;
 
-    @Value
-    public static class Lines {
-        int count;
+  @Value
+  public static class Lines {
+    int count;
 
-        GitHistory.Commit commit;
-    }
+    GitHistory.Commit commit;
+  }
 }

@@ -24,5 +24,5 @@ import java.util.UUID;
 @Value
 @With
 public class NullSafe implements Marker {
-    UUID id;
+  UUID id;
 }

@@ -24,39 +24,39 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class BlankLinesStyle implements JavaStyle {
-    KeepMaximum keepMaximum;
-    Minimum minimum;
+  KeepMaximum keepMaximum;
+  Minimum minimum;
 
-    @Value
-    @With
-    public static class KeepMaximum {
-        Integer inDeclarations;
-        Integer inCode;
-        Integer beforeEndOfBlock;
-        Integer betweenHeaderAndPackage;
-    }
+  @Value
+  @With
+  public static class KeepMaximum {
+    Integer inDeclarations;
+    Integer inCode;
+    Integer beforeEndOfBlock;
+    Integer betweenHeaderAndPackage;
+  }
 
-    @Value
-    @With
-    public static class Minimum {
-        Integer beforePackage;
-        Integer afterPackage;
-        Integer beforeImports;
-        Integer afterImports;
-        Integer aroundClass;
-        Integer afterClassHeader;
-        Integer beforeClassEnd;
-        Integer afterAnonymousClassHeader;
-        Integer aroundFieldInInterface;
-        Integer aroundField;
-        Integer aroundMethodInInterface;
-        Integer aroundMethod;
-        Integer beforeMethodBody;
-        Integer aroundInitializer;
-    }
+  @Value
+  @With
+  public static class Minimum {
+    Integer beforePackage;
+    Integer afterPackage;
+    Integer beforeImports;
+    Integer afterImports;
+    Integer aroundClass;
+    Integer afterClassHeader;
+    Integer beforeClassEnd;
+    Integer afterAnonymousClassHeader;
+    Integer aroundFieldInInterface;
+    Integer aroundField;
+    Integer aroundMethodInInterface;
+    Integer aroundMethod;
+    Integer beforeMethodBody;
+    Integer aroundInitializer;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.blankLines(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.blankLines(), this);
+  }
 }

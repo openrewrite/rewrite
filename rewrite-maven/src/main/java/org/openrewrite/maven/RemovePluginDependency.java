@@ -30,74 +30,74 @@ import static org.openrewrite.xml.FilterTagChildrenVisitor.filterTagChildren;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RemovePluginDependency extends Recipe {
-    private static final XPathMatcher PLUGIN_WITH_DEPENDENCIES_MATCHER = new XPathMatcher("/project/build/plugins/plugin[dependencies]");
+  private static final XPathMatcher PLUGIN_WITH_DEPENDENCIES_MATCHER = new XPathMatcher("/project/build/plugins/plugin[dependencies]");
 
-    @Option(displayName = "Plugin group ID",
-            description = "Group ID of the plugin from which the dependency will be removed. Supports glob." +
-                    "A Group ID is the first part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
-            example = "org.openrewrite.maven")
-    String pluginGroupId;
+  @Option(displayName = "Plugin group ID",
+    description = "Group ID of the plugin from which the dependency will be removed. Supports glob." +
+      "A Group ID is the first part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
+    example = "org.openrewrite.maven")
+  String pluginGroupId;
 
-    @Option(displayName = "Plugin artifact ID",
-            description = "Artifact ID of the plugin from which the dependency will be removed. Supports glob." +
-                    "The second part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
-            example = "rewrite-maven-plugin")
-    String pluginArtifactId;
+  @Option(displayName = "Plugin artifact ID",
+    description = "Artifact ID of the plugin from which the dependency will be removed. Supports glob." +
+      "The second part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
+    example = "rewrite-maven-plugin")
+  String pluginArtifactId;
 
-    @Option(displayName = "Group",
-            description = "The first part of a plugin dependency coordinate. Supports glob.",
-            example = "com.google.guava")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a plugin dependency coordinate. Supports glob.",
+    example = "com.google.guava")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a plugin dependency coordinate. Supports glob.",
-            example = "guava")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a plugin dependency coordinate. Supports glob.",
+    example = "guava")
+  String artifactId;
 
-    String displayName = "Remove Maven plugin dependency";
+  String displayName = "Remove Maven plugin dependency";
 
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("from `%s:%s`", pluginGroupId, pluginArtifactId);
+  }
+
+  String description = "Removes a dependency from the <dependencies> section of a plugin in the pom.xml.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new RemoveDependencyVisitor();
+  }
+
+  private class RemoveDependencyVisitor extends MavenIsoVisitor<ExecutionContext> {
     @Override
-    public String getInstanceNameSuffix() {
-        return String.format("from `%s:%s`", pluginGroupId, pluginArtifactId);
+    public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+      Xml.Tag plugin = super.visitTag(tag, ctx);
+      if (!PLUGIN_WITH_DEPENDENCIES_MATCHER.matches(getCursor())) {
+        return plugin;
+      }
+      // a plugin without a group ID is one of Maven's own
+      if (!matchesGlob(plugin.getChildValue("groupId").orElse("org.apache.maven.plugins"), pluginGroupId) ||
+        !childValueMatches(plugin, "artifactId", pluginArtifactId)) {
+        return plugin;
+      }
+      //noinspection OptionalGetWithoutIsPresent - XPath predicate [dependencies] guarantees this child exists
+      Xml.Tag dependencies = plugin.getChild("dependencies").get();
+      plugin = filterTagChildren(plugin, dependencies, dependencyTag ->
+        !(childValueMatches(dependencyTag, "groupId", groupId) &&
+          childValueMatches(dependencyTag, "artifactId", artifactId))
+      );
+      // Remove empty dependencies element
+      //noinspection OptionalGetWithoutIsPresent
+      Xml.Tag updatedDependencies = plugin.getChild("dependencies").get();
+      if (updatedDependencies.getChildren().isEmpty()) {
+        plugin = filterTagChildren(plugin, plugin, pluginChildTag ->
+          !"dependencies".equals(pluginChildTag.getName()));
+      }
+      return plugin;
     }
 
-    String description = "Removes a dependency from the <dependencies> section of a plugin in the pom.xml.";
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new RemoveDependencyVisitor();
+    private boolean childValueMatches(Xml.Tag tag, String childValueName, String globPattern) {
+      return tag.getChildValue(childValueName).map(it -> matchesGlob(it, globPattern)).orElse(false);
     }
-
-    private class RemoveDependencyVisitor extends MavenIsoVisitor<ExecutionContext> {
-        @Override
-        public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-            Xml.Tag plugin = super.visitTag(tag, ctx);
-            if (!PLUGIN_WITH_DEPENDENCIES_MATCHER.matches(getCursor())) {
-                return plugin;
-            }
-            // a plugin without a group ID is one of Maven's own
-            if (!matchesGlob(plugin.getChildValue("groupId").orElse("org.apache.maven.plugins"), pluginGroupId) ||
-                    !childValueMatches(plugin, "artifactId", pluginArtifactId)) {
-                return plugin;
-            }
-            //noinspection OptionalGetWithoutIsPresent - XPath predicate [dependencies] guarantees this child exists
-            Xml.Tag dependencies = plugin.getChild("dependencies").get();
-            plugin = filterTagChildren(plugin, dependencies, dependencyTag ->
-                    !(childValueMatches(dependencyTag, "groupId", groupId) &&
-                            childValueMatches(dependencyTag, "artifactId", artifactId))
-            );
-            // Remove empty dependencies element
-            //noinspection OptionalGetWithoutIsPresent
-            Xml.Tag updatedDependencies = plugin.getChild("dependencies").get();
-            if (updatedDependencies.getChildren().isEmpty()) {
-                plugin = filterTagChildren(plugin, plugin, pluginChildTag ->
-                        !"dependencies".equals(pluginChildTag.getName()));
-            }
-            return plugin;
-        }
-
-        private boolean childValueMatches(Xml.Tag tag, String childValueName, String globPattern) {
-            return tag.getChildValue(childValueName).map(it -> matchesGlob(it, globPattern)).orElse(false);
-        }
-    }
+  }
 }

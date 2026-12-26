@@ -29,169 +29,169 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class PreconditionsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void not() {
-        rewriteRun(
-          spec -> spec.recipe(recipe(Preconditions.not(contains("z")))),
-          text("hello", "goodbye")
-        );
-    }
+  @DocumentExample
+  @Test
+  void not() {
+    rewriteRun(
+      spec -> spec.recipe(recipe(Preconditions.not(contains("z")))),
+      text("hello", "goodbye")
+    );
+  }
 
-    @Test
-    void notNot() {
-        rewriteRun(
-          spec -> spec.recipe(recipe(Preconditions.not(contains("h")))),
-          text("hello")
-        );
-    }
+  @Test
+  void notNot() {
+    rewriteRun(
+      spec -> spec.recipe(recipe(Preconditions.not(contains("h")))),
+      text("hello")
+    );
+  }
 
 
-    @Test
-    void or() {
-        rewriteRun(
-          spec -> spec.recipe(recipe(Preconditions.or(contains("h"), contains("z")))),
-          text("hello", "goodbye")
-        );
-    }
+  @Test
+  void or() {
+    rewriteRun(
+      spec -> spec.recipe(recipe(Preconditions.or(contains("h"), contains("z")))),
+      text("hello", "goodbye")
+    );
+  }
 
-    @Test
-    void notOr() {
-        rewriteRun(
-          spec -> spec.recipe(recipe(Preconditions.or(contains("x"), contains("z")))),
-          text("hello")
-        );
-    }
+  @Test
+  void notOr() {
+    rewriteRun(
+      spec -> spec.recipe(recipe(Preconditions.or(contains("x"), contains("z")))),
+      text("hello")
+    );
+  }
 
-    @Test
-    void and() {
-        rewriteRun(
-          spec -> spec.recipe(recipe(Preconditions.and(contains("h"), contains("ello")))),
-          text("hello", "goodbye")
-        );
-    }
+  @Test
+  void and() {
+    rewriteRun(
+      spec -> spec.recipe(recipe(Preconditions.and(contains("h"), contains("ello")))),
+      text("hello", "goodbye")
+    );
+  }
 
-    @Test
-    void notAnd() {
-        rewriteRun(
-          spec -> spec.recipe(recipe(Preconditions.and(contains("h"), contains("z")))),
-          text("hello")
-        );
-    }
+  @Test
+  void notAnd() {
+    rewriteRun(
+      spec -> spec.recipe(recipe(Preconditions.and(contains("h"), contains("z")))),
+      text("hello")
+    );
+  }
 
-    @Test
-    void checkApplicabilityAgainstOtherSourceTypes() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> Preconditions.check(
-            new PlainTextVisitor<>(),
-            new PlainTextVisitor<>()
-          ))),
-          other("hello")
-        );
-    }
+  @Test
+  void checkApplicabilityAgainstOtherSourceTypes() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> Preconditions.check(
+        new PlainTextVisitor<>(),
+        new PlainTextVisitor<>()
+      ))),
+      other("hello")
+    );
+  }
 
-    @Test
-    void orOtherSourceType() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> Preconditions.check(Preconditions.or(
-              new PlainTextVisitor<>() {
+  @Test
+  void orOtherSourceType() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> Preconditions.check(Preconditions.or(
+            new PlainTextVisitor<>() {
 
-                  @Override
-                  public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                      return tree != null && ((PlainText) tree).getText().contains("foo") ? SearchResult.found(tree) : tree;
-                  }
-              }),
-            new TreeVisitor<>() {
-                @Override
-                public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                    return SearchResult.found(tree, "recipe");
-                }
-            })
-          )),
-          other("hello")
-        );
-    }
-
-    @Test
-    void andOtherSourceType() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> Preconditions.check(Preconditions.and(
-              new PlainTextVisitor<>() {
-
-                  @Override
-                  public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                      return tree != null && ((PlainText) tree).getText().contains("foo") ? SearchResult.found(tree) : tree;
-                  }
-              }),
-            new TreeVisitor<>() {
-                @Override
-                public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                    return SearchResult.found(tree, "recipe");
-                }
-            })
-          )),
-          other("hello")
-        );
-    }
-
-    @Test
-    void notOtherSourceType() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> Preconditions.check(Preconditions.not(
-              new PlainTextVisitor<>() {
-
-                  @Override
-                  public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                      return tree != null && ((PlainText) tree).getText().contains("foo") ? SearchResult.found(tree) : tree;
-                  }
-              }),
-            new TreeVisitor<>() {
-                @Override
-                public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                    return SearchResult.found(tree, "recipe");
-                }
-            })
-          )),
-          other("hello", "~~(recipe)~~>⚛⚛⚛ The contents of this file are not visible. ⚛⚛⚛")
-        );
-    }
-
-    @Test
-    void andOrNotExposeStructure() {
-        TreeVisitor<?, ExecutionContext> a = contains("a");
-        TreeVisitor<?, ExecutionContext> b = contains("b");
-
-        TreeVisitor<?, ExecutionContext> and = Preconditions.and(a, b);
-        assertThat(and).isInstanceOf(Preconditions.And.class);
-        assertThat(((Preconditions.And) and).getVisitors()).containsExactly(a, b);
-
-        TreeVisitor<?, ExecutionContext> or = Preconditions.or(a, b);
-        assertThat(or).isInstanceOf(Preconditions.Or.class);
-        assertThat(((Preconditions.Or) or).getVisitors()).containsExactly(a, b);
-
-        TreeVisitor<?, ExecutionContext> not = Preconditions.not(a);
-        assertThat(not).isInstanceOf(Preconditions.Not.class);
-        assertThat(((Preconditions.Not) not).getVisitor()).isSameAs(a);
-    }
-
-    Recipe recipe(TreeVisitor<?, ExecutionContext> applicability) {
-        return toRecipe(() -> Preconditions.check(applicability, new PlainTextVisitor<>() {
+              @Override
+              public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                return tree != null && ((PlainText) tree).getText().contains("foo") ? SearchResult.found(tree) : tree;
+              }
+            }),
+          new TreeVisitor<>() {
             @Override
-            public PlainText visitText(PlainText text, ExecutionContext ctx) {
-                return text.withText("goodbye");
+            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+              return SearchResult.found(tree, "recipe");
             }
-        }));
-    }
+          })
+      )),
+      other("hello")
+    );
+  }
 
-    PlainTextVisitor<ExecutionContext> contains(String s) {
-        return new PlainTextVisitor<>() {
+  @Test
+  void andOtherSourceType() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> Preconditions.check(Preconditions.and(
+            new PlainTextVisitor<>() {
+
+              @Override
+              public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                return tree != null && ((PlainText) tree).getText().contains("foo") ? SearchResult.found(tree) : tree;
+              }
+            }),
+          new TreeVisitor<>() {
             @Override
-            public PlainText visitText(PlainText text, ExecutionContext ctx) {
-                if (text.getText().contains(s)) {
-                    return SearchResult.found(text);
-                }
-                return text;
+            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+              return SearchResult.found(tree, "recipe");
             }
-        };
-    }
+          })
+      )),
+      other("hello")
+    );
+  }
+
+  @Test
+  void notOtherSourceType() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> Preconditions.check(Preconditions.not(
+            new PlainTextVisitor<>() {
+
+              @Override
+              public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                return tree != null && ((PlainText) tree).getText().contains("foo") ? SearchResult.found(tree) : tree;
+              }
+            }),
+          new TreeVisitor<>() {
+            @Override
+            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+              return SearchResult.found(tree, "recipe");
+            }
+          })
+      )),
+      other("hello", "~~(recipe)~~>⚛⚛⚛ The contents of this file are not visible. ⚛⚛⚛")
+    );
+  }
+
+  @Test
+  void andOrNotExposeStructure() {
+    TreeVisitor<?, ExecutionContext> a = contains("a");
+    TreeVisitor<?, ExecutionContext> b = contains("b");
+
+    TreeVisitor<?, ExecutionContext> and = Preconditions.and(a, b);
+    assertThat(and).isInstanceOf(Preconditions.And.class);
+    assertThat(((Preconditions.And) and).getVisitors()).containsExactly(a, b);
+
+    TreeVisitor<?, ExecutionContext> or = Preconditions.or(a, b);
+    assertThat(or).isInstanceOf(Preconditions.Or.class);
+    assertThat(((Preconditions.Or) or).getVisitors()).containsExactly(a, b);
+
+    TreeVisitor<?, ExecutionContext> not = Preconditions.not(a);
+    assertThat(not).isInstanceOf(Preconditions.Not.class);
+    assertThat(((Preconditions.Not) not).getVisitor()).isSameAs(a);
+  }
+
+  Recipe recipe(TreeVisitor<?, ExecutionContext> applicability) {
+    return toRecipe(() -> Preconditions.check(applicability, new PlainTextVisitor<>() {
+      @Override
+      public PlainText visitText(PlainText text, ExecutionContext ctx) {
+        return text.withText("goodbye");
+      }
+    }));
+  }
+
+  PlainTextVisitor<ExecutionContext> contains(String s) {
+    return new PlainTextVisitor<>() {
+      @Override
+      public PlainText visitText(PlainText text, ExecutionContext ctx) {
+        if (text.getText().contains(s)) {
+          return SearchResult.found(text);
+        }
+        return text;
+      }
+    };
+  }
 }

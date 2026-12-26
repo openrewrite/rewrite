@@ -26,38 +26,38 @@ import java.util.*;
 
 public class YamlTreeShapeValidationService implements TreeShapeValidationService {
 
-    @Override
-    public @Nullable Object value(Tree tree) {
-        if (tree instanceof Yaml.Scalar) {
-            Yaml.Scalar scalar = (Yaml.Scalar) tree;
-            String value = scalar.getValue();
-            // a block scalar's value holds the whitespace up to the next node, which the parser splits differently
-            if (scalar.getStyle() == Yaml.Scalar.Style.LITERAL || scalar.getStyle() == Yaml.Scalar.Style.FOLDED) {
-                value = value.replaceAll("\\s+$", "");
-            }
-            return "the " + scalar.getStyle() + " value `" + value + "`";
-        } else if (tree instanceof Yaml.Anchor) {
-            return "the anchor `" + ((Yaml.Anchor) tree).getKey() + "`";
-        } else if (tree instanceof Yaml.Alias) {
-            return "the alias of `" + ((Yaml.Alias) tree).getAnchor().getKey() + "`";
-        }
-        return null;
+  @Override
+  public @Nullable Object value(Tree tree) {
+    if (tree instanceof Yaml.Scalar) {
+      Yaml.Scalar scalar = (Yaml.Scalar) tree;
+      String value = scalar.getValue();
+      // a block scalar's value holds the whitespace up to the next node, which the parser splits differently
+      if (scalar.getStyle() == Yaml.Scalar.Style.LITERAL || scalar.getStyle() == Yaml.Scalar.Style.FOLDED) {
+        value = value.replaceAll("\\s+$", "");
+      }
+      return "the " + scalar.getStyle() + " value `" + value + "`";
+    } else if (tree instanceof Yaml.Anchor) {
+      return "the anchor `" + ((Yaml.Anchor) tree).getKey() + "`";
+    } else if (tree instanceof Yaml.Alias) {
+      return "the alias of `" + ((Yaml.Alias) tree).getAnchor().getKey() + "`";
     }
+    return null;
+  }
 
-    @Override
-    public List<String> invalid(SourceFile sourceFile) {
-        return new YamlIsoVisitor<List<String>>() {
-            @Override
-            public Yaml.Mapping visitMapping(Yaml.Mapping mapping, List<String> found) {
-                Set<String> keys = new HashSet<>();
-                for (Yaml.Mapping.Entry entry : mapping.getEntries()) {
-                    String key = entry.getKey().getValue();
-                    if (!keys.add(key)) {
-                        found.add("the key `" + key + "` appears twice in one mapping, which YAML doesn't allow");
-                    }
-                }
-                return super.visitMapping(mapping, found);
-            }
-        }.reduce(sourceFile, new ArrayList<>());
-    }
+  @Override
+  public List<String> invalid(SourceFile sourceFile) {
+    return new YamlIsoVisitor<List<String>>() {
+      @Override
+      public Yaml.Mapping visitMapping(Yaml.Mapping mapping, List<String> found) {
+        Set<String> keys = new HashSet<>();
+        for (Yaml.Mapping.Entry entry : mapping.getEntries()) {
+          String key = entry.getKey().getValue();
+          if (!keys.add(key)) {
+            found.add("the key `" + key + "` appears twice in one mapping, which YAML doesn't allow");
+          }
+        }
+        return super.visitMapping(mapping, found);
+      }
+    }.reduce(sourceFile, new ArrayList<>());
+  }
 }

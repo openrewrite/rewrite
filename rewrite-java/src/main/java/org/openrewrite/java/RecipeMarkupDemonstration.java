@@ -27,33 +27,33 @@ import static java.util.Objects.requireNonNull;
 @EqualsAndHashCode(callSuper = false)
 public class RecipeMarkupDemonstration extends Recipe {
 
-    @Option(displayName = "Level",
-            description = "The `Markup#Level` to add.",
-            valid = {"debug", "info", "warning", "error"})
-    String level;
+  @Option(displayName = "Level",
+    description = "The `Markup#Level` to add.",
+    valid = {"debug", "info", "warning", "error"})
+  String level;
 
-    String displayName = "Demonstrate rendering of `Markup` markers";
+  String displayName = "Demonstrate rendering of `Markup` markers";
 
-    String description = "Tooling may decide to elide or display differently markup of different levels.";
+  String description = "Tooling may decide to elide or display differently markup of different levels.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                switch (level) {
-                    case "info":
-                        return Markup.info(sourceFile, "This is an info message.");
-                    case "warning":
-                        return Markup.warn(sourceFile, new IllegalStateException("This is a warning message."));
-                    case "error":
-                        return Markup.error(sourceFile, new IllegalStateException("This is an error message."));
-                    case "debug":
-                    default:
-                        return Markup.debug(sourceFile, "This is a debug message.");
-                }
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        switch(level) {
+          case "info":
+            return Markup.info(sourceFile, "This is an info message.");
+          case "warning":
+            return Markup.warn(sourceFile, new IllegalStateException("This is a warning message."));
+          case "error":
+            return Markup.error(sourceFile, new IllegalStateException("This is an error message."));
+          case "debug":
+          default:
+            return Markup.debug(sourceFile, "This is a debug message.");
+        }
+      }
+    };
+  }
 }

@@ -30,16 +30,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class FileAttributesTest {
 
-    @Test
-    void fromPathAssignsTimestampsInConstructorOrder(@TempDir Path tempDir) throws IOException {
-        Path file = Files.writeString(tempDir.resolve("hello.txt"), "hello");
-        FileTime modified = FileTime.from(Instant.parse("2020-01-02T03:04:05Z"));
-        FileTime accessed = FileTime.from(Instant.parse("2021-06-07T08:09:10Z"));
-        requireNonNull(Files.getFileAttributeView(file, BasicFileAttributeView.class)).setTimes(modified, accessed, null);
+  @Test
+  void fromPathAssignsTimestampsInConstructorOrder(@TempDir Path tempDir) throws IOException {
+    Path file = Files.writeString(tempDir.resolve("hello.txt"), "hello");
+    FileTime modified = FileTime.from(Instant.parse("2020-01-02T03:04:05Z"));
+    FileTime accessed = FileTime.from(Instant.parse("2021-06-07T08:09:10Z"));
+    requireNonNull(Files.getFileAttributeView(file, BasicFileAttributeView.class)).setTimes(modified, accessed, null);
 
-        FileAttributes attributes = requireNonNull(FileAttributes.fromPath(file));
+    FileAttributes attributes = requireNonNull(FileAttributes.fromPath(file));
 
-        assertThat(requireNonNull(attributes.getLastModifiedTime()).toInstant()).isEqualTo(modified.toInstant());
-        assertThat(requireNonNull(attributes.getLastAccessTime()).toInstant()).isEqualTo(accessed.toInstant());
-    }
+    assertThat(requireNonNull(attributes.getLastModifiedTime()).toInstant()).isEqualTo(modified.toInstant());
+    assertThat(requireNonNull(attributes.getLastAccessTime()).toInstant()).isEqualTo(accessed.toInstant());
+  }
 }

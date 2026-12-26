@@ -24,83 +24,83 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class FindScmTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindScm());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindScm());
+  }
 
-    @DocumentExample
-    @Test
-    void findsScmTag() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.example</groupId>
-                <artifactId>demo</artifactId>
-                <version>1.0</version>
-                <scm>
-                  <url>https://github.com/example/demo</url>
-                </scm>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.example</groupId>
-                <artifactId>demo</artifactId>
-                <version>1.0</version>
-                <!--~~>--><scm>
-                  <url>https://github.com/example/demo</url>
-                </scm>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findsScmTag() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.example</groupId>
+            <artifactId>demo</artifactId>
+            <version>1.0</version>
+            <scm>
+              <url>https://github.com/example/demo</url>
+            </scm>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.example</groupId>
+            <artifactId>demo</artifactId>
+            <version>1.0</version>
+            <!--~~>--><scm>
+              <url>https://github.com/example/demo</url>
+            </scm>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotFindScmNotAtRoot() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.example</groupId>
-                <artifactId>demo</artifactId>
-                <version>1.0</version>
-                <build>
-                  <plugins>
-                    <plugin>
-                      <groupId>org.example</groupId>
-                      <artifactId>example-plugin</artifactId>
-                      <version>1.0</version>
-                      <configuration>
-                        <scm>github</scm>
-                      </configuration>
-                    </plugin>
-                  </plugins>
-                </build>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotFindScmNotAtRoot() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.example</groupId>
+            <artifactId>demo</artifactId>
+            <version>1.0</version>
+            <build>
+              <plugins>
+                <plugin>
+                  <groupId>org.example</groupId>
+                  <artifactId>example-plugin</artifactId>
+                  <version>1.0</version>
+                  <configuration>
+                    <scm>github</scm>
+                  </configuration>
+                </plugin>
+              </plugins>
+            </build>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotFindScmTag() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.example</groupId>
-                <artifactId>demo</artifactId>
-                <version>1.0</version>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotFindScmTag() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.example</groupId>
+            <artifactId>demo</artifactId>
+            <version>1.0</version>
+          </project>
+          """
+      )
+    );
+  }
 }

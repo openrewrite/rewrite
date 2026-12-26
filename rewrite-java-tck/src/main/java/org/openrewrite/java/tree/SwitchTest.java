@@ -23,107 +23,107 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"StatementWithEmptyBody", "EnhancedSwitchMigration"})
 class SwitchTest implements RewriteTest {
 
-    @SuppressWarnings("SwitchStatementWithTooFewBranches")
-    @Test
-    void singleCase() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                 void test() {
-                     int n;
-                     switch(n) {
-                        case 0: break;
+  @SuppressWarnings("SwitchStatementWithTooFewBranches")
+  @Test
+  void singleCase() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+             void test() {
+                 int n;
+                 switch(n) {
+                    case 0: break;
+                 }
+             }
+          }
+          """
+      )
+    );
+  }
+
+  /** @noinspection SwitchStatementWithTooFewBranches*/
+  @Test
+  void defaultCase() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+             void test() {
+                 int n;
+                 switch(n) {
+                     default: System.out.println("default!");
+                 }
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void noCases() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+             void test() {
+                 int n;
+                 switch(n) {}
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @SuppressWarnings("DuplicateBranchesInSwitch")
+  @Test
+  void multipleCases() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+             void test() {
+                 int n;
+                 switch(n) {
+                     case 0: {
+                        break;
+                     }
+                     case 1: {
+                        break;
                      }
                  }
-              }
-              """
-          )
-        );
-    }
+             }
+          }
+          """
+      )
+    );
+  }
 
-    /** @noinspection SwitchStatementWithTooFewBranches*/
-    @Test
-    void defaultCase() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                 void test() {
-                     int n;
-                     switch(n) {
-                         default: System.out.println("default!");
-                     }
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void noCases() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                 void test() {
-                     int n;
-                     switch(n) {}
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @SuppressWarnings("DuplicateBranchesInSwitch")
-    @Test
-    void multipleCases() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                 void test() {
-                     int n;
-                     switch(n) {
-                         case 0: {
-                            break;
-                         }
-                         case 1: {
-                            break;
-                         }
-                     }
-                 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void multipleSwitchStatements() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  void test(int i) {
-                      switch (i) {
-                          case 1:
-                              System.out.println("1");
-                          default:
-                              throw new IllegalStateException("Unexpected value: " + i);
-                      }
-                      switch (i) {
-                          case 1:
-                              System.out.println("1");
-                          default:
-                              throw new IllegalStateException("Unexpected value: " + i);
-                      }
+  @Test
+  void multipleSwitchStatements() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              void test(int i) {
+                  switch (i) {
+                      case 1:
+                          System.out.println("1");
+                      default:
+                          throw new IllegalStateException("Unexpected value: " + i);
+                  }
+                  switch (i) {
+                      case 1:
+                          System.out.println("1");
+                      default:
+                          throw new IllegalStateException("Unexpected value: " + i);
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

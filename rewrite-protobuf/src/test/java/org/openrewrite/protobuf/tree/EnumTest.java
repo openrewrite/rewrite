@@ -31,58 +31,58 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class EnumTest implements RewriteTest {
 
-    @Test
-    void one() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              enum MyEnum {
-                One = 1;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void one() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          enum MyEnum {
+            One = 1;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void negativeValues() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              enum MyEnum {
-                Negative = -1;
-                SpacedNegative = - 2;
-              }
-              """,
-            spec -> spec.beforeRecipe(protoDoc -> {
-                List<Object> values = TreeVisitor.collect(new ProtoVisitor<>() {
-                    @Override
-                    public Proto visitEnumField(Proto.EnumField enumField, ExecutionContext ctx) {
-                        return SearchResult.found(enumField);
-                    }
-                }, protoDoc, new ArrayList<>(), Proto.EnumField.class, f -> f.getNumber().getValue());
+  @Test
+  void negativeValues() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          enum MyEnum {
+            Negative = -1;
+            SpacedNegative = - 2;
+          }
+          """,
+        spec -> spec.beforeRecipe(protoDoc -> {
+          List<Object> values = TreeVisitor.collect(new ProtoVisitor<>() {
+            @Override
+            public Proto visitEnumField(Proto.EnumField enumField, ExecutionContext ctx) {
+              return SearchResult.found(enumField);
+            }
+          }, protoDoc, new ArrayList<>(), Proto.EnumField.class, f -> f.getNumber().getValue());
 
-                assertThat(values).containsExactly(-1, -2);
-            }))
-        );
-    }
+          assertThat(values).containsExactly(-1, -2);
+        }))
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1807")
-    @Test
-    void multipleValues() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              enum MyEnum {
-                One = 1;
-                Two = 2;
-                Three = 3;
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1807")
+  @Test
+  void multipleValues() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          enum MyEnum {
+            One = 1;
+            Two = 2;
+            Three = 3;
+          }
+          """
+      )
+    );
+  }
 }

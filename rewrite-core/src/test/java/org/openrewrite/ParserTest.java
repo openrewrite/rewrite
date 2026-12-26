@@ -29,63 +29,63 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class ParserTest implements RewriteTest {
 
-    @Test
-    void overrideCharset() {
-        rewriteRun(
-                spec -> spec.executionContext(ParsingExecutionContextView
-                        .view(new InMemoryExecutionContext())
-                        .setCharset(ISO_8859_1)),
-                text(
-                        "À1",
-                        spec -> spec.beforeRecipe(txt ->
-                                assertThat(txt.getCharset()).isEqualTo(ISO_8859_1))
-                )
-        );
-    }
+  @Test
+  void overrideCharset() {
+    rewriteRun(
+      spec -> spec.executionContext(ParsingExecutionContextView
+        .view(new InMemoryExecutionContext())
+        .setCharset(ISO_8859_1)),
+      text(
+        "À1",
+        spec -> spec.beforeRecipe(txt ->
+          assertThat(txt.getCharset()).isEqualTo(ISO_8859_1))
+      )
+    );
+  }
 
-    @Test
-    void canPrintParseError() {
-        ParseError pe = ParseError.build(new PlainTextParser(),
-          Parser.Input.fromString("bad file"),
-          null,
-          new InMemoryExecutionContext(),
-          new RuntimeException("bad file!!"));
+  @Test
+  void canPrintParseError() {
+    ParseError pe = ParseError.build(new PlainTextParser(),
+      Parser.Input.fromString("bad file"),
+      null,
+      new InMemoryExecutionContext(),
+      new RuntimeException("bad file!!"));
 
-        assertThat(pe.printAll()).isEqualTo("bad file");
-    }
+    assertThat(pe.printAll()).isEqualTo("bad file");
+  }
 
-    @Test
-    void printIdempotentDiffPrint() {
-        Parser parser = new PlainTextParser();
-        ExecutionContext ctx = new InMemoryExecutionContext();
+  @Test
+  void printIdempotentDiffPrint() {
+    Parser parser = new PlainTextParser();
+    ExecutionContext ctx = new InMemoryExecutionContext();
 
-        String before = """
-          line 1
-          line 2
-          """;
-        String after = """
-          line 1
-          DIFF HERE
-          line 2
-          """;
-        Path path = Path.of("1.txt");
-        String expectedDiff = """
-          --- a/1.txt
-          +++ b/1.txt
-          @@ -1,3 +1,2 @@\s
-           line 1
-          -DIFF HERE
-           line 2
-          """;
+    String before = """
+      line 1
+      line 2
+      """;
+    String after = """
+      line 1
+      DIFF HERE
+      line 2
+      """;
+    Path path = Path.of("1.txt");
+    String expectedDiff = """
+      --- a/1.txt
+      +++ b/1.txt
+      @@ -1,3 +1,2 @@\s
+       line 1
+      -DIFF HERE
+       line 2
+      """;
 
-        Parser.Input input1 = Parser.Input.fromString(path, before);
-        Parser.Input input2 = Parser.Input.fromString(path, after);
-        SourceFile s1 = parser.parse(input1.getSource(ctx).readFully()).toList().getFirst();
-        SourceFile out = parser.requirePrintEqualsInput(s1, input2, null, ctx);
-        assertThat(out).isInstanceOf(ParseError.class);
-        ParseExceptionResult parseExceptionResult = out.getMarkers().findFirst(ParseExceptionResult.class).get();
-        int startIndex = parseExceptionResult.getMessage().indexOf(expectedDiff);
-        int endIndex = startIndex + expectedDiff.length();
-        assertThat(parseExceptionResult.getMessage().substring(startIndex, endIndex)).isEqualTo(expectedDiff);
-    }
+    Parser.Input input1 = Parser.Input.fromString(path, before);
+    Parser.Input input2 = Parser.Input.fromString(path, after);
+    SourceFile s1 = parser.parse(input1.getSource(ctx).readFully()).toList().getFirst();
+    SourceFile out = parser.requirePrintEqualsInput(s1, input2, null, ctx);
+    assertThat(out).isInstanceOf(ParseError.class);
+    ParseExceptionResult parseExceptionResult = out.getMarkers().findFirst(ParseExceptionResult.class).get();
+    int startIndex = parseExceptionResult.getMessage().indexOf(expectedDiff);
+    int endIndex = startIndex + expectedDiff.length();
+    assertThat(parseExceptionResult.getMessage().substring(startIndex, endIndex)).isEqualTo(expectedDiff);
+  }
 }

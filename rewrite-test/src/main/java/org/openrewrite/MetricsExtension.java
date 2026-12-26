@@ -26,26 +26,26 @@ import static org.junit.jupiter.api.extension.ExtensionContext.Namespace;
 import static org.junit.jupiter.api.extension.ExtensionContext.Store;
 
 public class MetricsExtension implements BeforeTestExecutionCallback, AfterTestExecutionCallback {
-    private static final String METER_REGISTRY = "loggingMeterRegistry";
+  private static final String METER_REGISTRY = "loggingMeterRegistry";
 
-    @Override
-    public void beforeTestExecution(ExtensionContext context) {
-        LoggingMeterRegistry meterRegistry = LoggingMeterRegistry.builder().build();
-        meterRegistry.config().meterFilter(MeterFilter.ignoreTags("repo.id", "exception.line",
-                "exception.declaring.class", "exception", "step"));
+  @Override
+  public void beforeTestExecution(ExtensionContext context) {
+    LoggingMeterRegistry meterRegistry = LoggingMeterRegistry.builder().build();
+    meterRegistry.config().meterFilter(MeterFilter.ignoreTags("repo.id", "exception.line",
+      "exception.declaring.class", "exception", "step"));
 
-        Metrics.addRegistry(meterRegistry);
-        getStore(context).put(METER_REGISTRY, meterRegistry);
-    }
+    Metrics.addRegistry(meterRegistry);
+    getStore(context).put(METER_REGISTRY, meterRegistry);
+  }
 
-    @Override
-    public void afterTestExecution(ExtensionContext context) {
-        LoggingMeterRegistry meterRegistry = getStore(context).remove(METER_REGISTRY, LoggingMeterRegistry.class);
-        meterRegistry.print();
-        Metrics.removeRegistry(meterRegistry);
-    }
+  @Override
+  public void afterTestExecution(ExtensionContext context) {
+    LoggingMeterRegistry meterRegistry = getStore(context).remove(METER_REGISTRY, LoggingMeterRegistry.class);
+    meterRegistry.print();
+    Metrics.removeRegistry(meterRegistry);
+  }
 
-    private Store getStore(ExtensionContext context) {
-        return context.getStore(Namespace.create(getClass(), context.getRequiredTestMethod()));
-    }
+  private Store getStore(ExtensionContext context) {
+    return context.getStore(Namespace.create(getClass(), context.getRequiredTestMethod()));
+  }
 }

@@ -21,14 +21,14 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 
 public class AutoFormat extends Recipe {
-    @Getter
-    final String displayName = "Format Scala code";
+  @Getter
+  final String displayName = "Format Scala code";
 
-    @Getter
-    final String description = "Format Scala code using a standard comprehensive set of Scala formatting recipes.";
+  @Getter
+  final String description = "Format Scala code using a standard comprehensive set of Scala formatting recipes.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new AutoFormatVisitor<>(null);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new AutoFormatVisitor<>(null);
+  }
 }

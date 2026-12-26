@@ -38,65 +38,65 @@ import static org.openrewrite.rpc.RpcReceiveQueue.toEnum;
 @Value
 @With
 public class NodeRuntime implements Marker, RpcCodec<NodeRuntime> {
-    UUID id;
+  UUID id;
 
-    /**
-     * {@code process.version} of the parser, such as {@code v24.19.0}.
-     */
-    String nodeVersion;
+  /**
+   * {@code process.version} of the parser, such as {@code v24.19.0}.
+   */
+  String nodeVersion;
 
-    /**
-     * {@code process.platform} of the parser, such as {@code linux} or {@code darwin}.
-     */
-    String os;
+  /**
+   * {@code process.platform} of the parser, such as {@code linux} or {@code darwin}.
+   */
+  String os;
 
-    /**
-     * {@code process.arch} of the parser, such as {@code x64} or {@code arm64}.
-     */
-    String cpu;
+  /**
+   * {@code process.arch} of the parser, such as {@code x64} or {@code arm64}.
+   */
+  String cpu;
 
-    /**
-     * {@code glibc} or {@code musl} on Linux, as npm-install-checks 8.0.0's {@code lib/current-env.js} detects it;
-     * null on other platforms and where it cannot be told.
-     */
-    @Nullable
-    String libc;
+  /**
+   * {@code glibc} or {@code musl} on Linux, as npm-install-checks 8.0.0's {@code lib/current-env.js} detects it;
+   * null on other platforms and where it cannot be told.
+   */
+  @Nullable
+  String libc;
 
-    /**
-     * The package manager the parser found for the project by its lock file, as {@link NodeResolutionResult} names
-     * it; null when it found none.
-     */
-    @Nullable
-    PackageManager packageManager;
+  /**
+   * The package manager the parser found for the project by its lock file, as {@link NodeResolutionResult} names
+   * it; null when it found none.
+   */
+  @Nullable
+  PackageManager packageManager;
 
-    /**
-     * What that package manager's {@code --version} answered when run in the project's root directory, the release
-     * that installs the project on the parser's machine; null when it is not installed, fails, or answers something
-     * that is no version.
-     */
-    @Nullable
-    String packageManagerVersion;
+  /**
+   * What that package manager's {@code --version} answered when run in the project's root directory, the release
+   * that installs the project on the parser's machine; null when it is not installed, fails, or answers something
+   * that is no version.
+   */
+  @Nullable
+  String packageManagerVersion;
 
-    @Override
-    public void rpcSend(NodeRuntime after, RpcSendQueue q) {
-        q.getAndSend(after, NodeRuntime::getId);
-        q.getAndSend(after, NodeRuntime::getNodeVersion);
-        q.getAndSend(after, NodeRuntime::getOs);
-        q.getAndSend(after, NodeRuntime::getCpu);
-        q.getAndSend(after, NodeRuntime::getLibc);
-        q.getAndSend(after, NodeRuntime::getPackageManager);
-        q.getAndSend(after, NodeRuntime::getPackageManagerVersion);
-    }
+  @Override
+  public void rpcSend(NodeRuntime after, RpcSendQueue q) {
+    q.getAndSend(after, NodeRuntime::getId);
+    q.getAndSend(after, NodeRuntime::getNodeVersion);
+    q.getAndSend(after, NodeRuntime::getOs);
+    q.getAndSend(after, NodeRuntime::getCpu);
+    q.getAndSend(after, NodeRuntime::getLibc);
+    q.getAndSend(after, NodeRuntime::getPackageManager);
+    q.getAndSend(after, NodeRuntime::getPackageManagerVersion);
+  }
 
-    @Override
-    public NodeRuntime rpcReceive(NodeRuntime before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.id, UUID::fromString))
-                .withNodeVersion(q.receive(before.nodeVersion))
-                .withOs(q.receive(before.os))
-                .withCpu(q.receive(before.cpu))
-                .withLibc(q.receive(before.libc))
-                .withPackageManager(q.receiveAndGet(before.packageManager, toEnum(PackageManager.class)))
-                .withPackageManagerVersion(q.receive(before.packageManagerVersion));
-    }
+  @Override
+  public NodeRuntime rpcReceive(NodeRuntime before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.id, UUID::fromString))
+      .withNodeVersion(q.receive(before.nodeVersion))
+      .withOs(q.receive(before.os))
+      .withCpu(q.receive(before.cpu))
+      .withLibc(q.receive(before.libc))
+      .withPackageManager(q.receiveAndGet(before.packageManager, toEnum(PackageManager.class)))
+      .withPackageManagerVersion(q.receive(before.packageManagerVersion));
+  }
 }

@@ -23,19 +23,19 @@ import org.openrewrite.maven.attributes.Attribute;
  */
 @Value
 public class ProjectAttribute implements Attribute {
-    /**
-     * The path to the project within the gradle build.
-     * Note that this is not a filesystem path. Delimiters are ":"
-     * So the root project's path is ":"
-     * A subproject may have a path like ":someDir:projectName"
-     */
-    String path;
+  /**
+   * The path to the project within the gradle build.
+   * Note that this is not a filesystem path. Delimiters are ":"
+   * So the root project's path is ":"
+   * A subproject may have a path like ":someDir:projectName"
+   */
+  String path;
 
-    public static String key() {
-        return "org.gradle.api.artifacts.ProjectDependency";
-    }
+  public static String key() {
+    return "org.gradle.api.artifacts.ProjectDependency";
+  }
 
-    public static ProjectAttribute from(String path) {
-        return new ProjectAttribute(path);
-    }
+  public static ProjectAttribute from(String path) {
+    return new ProjectAttribute(path);
+  }
 }

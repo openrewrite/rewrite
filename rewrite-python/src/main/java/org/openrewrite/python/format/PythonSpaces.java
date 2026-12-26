@@ -26,12 +26,12 @@ import org.openrewrite.TreeVisitor;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class PythonSpaces extends Recipe {
-    String displayName = "Formats spaces in Python code";
+  String displayName = "Formats spaces in Python code";
 
-    String description = "Standardizes spaces in Python code. Currently limited to formatting method arguments.";
+  String description = "Standardizes spaces in Python code. Currently limited to formatting method arguments.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new PythonSpacesVisitor<>();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new PythonSpacesVisitor<>();
+  }
 }

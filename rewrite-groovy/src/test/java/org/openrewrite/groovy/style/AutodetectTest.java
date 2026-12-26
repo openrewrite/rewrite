@@ -30,68 +30,69 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SuppressWarnings({"ConstantConditions"})
 class AutodetectTest implements RewriteTest {
-    @Test
-    void groovyTabsAndIndents() {
-        Stream<SourceFile> parse = GroovyParser.builder().build()
-          .parse(
-            """
-              class Example {
-                  static void main(String[] args) {
-                     String name = "Joe"
-                     int ID = 1
-                     println(name + ID )
-                  }
-               }
-              """
-          );
-        var detector = Autodetect.detector();
-        parse.forEach(detector::sample);
-        var styles = detector.build();
-        assertThat(styles.getName()).isEqualTo("org.openrewrite.groovy.Autodetect");
+  @Test
+  void groovyTabsAndIndents() {
+    Stream<SourceFile> parse = GroovyParser.builder().build()
+      .parse(
+        """
+          class Example {
+              static void main(String[] args) {
+                 String name = "Joe"
+                 int ID = 1
+                 println(name + ID )
+              }
+           }
+          """
+      );
+    var detector = Autodetect.detector();
+    parse.forEach(detector::sample);
+    var styles = detector.build();
+    assertThat(styles.getName()).isEqualTo("org.openrewrite.groovy.Autodetect");
 
-        var tabsAndIndents = styles.getStyle(TabsAndIndentsStyle.class);
-        assertThat(tabsAndIndents.getUseTabCharacter()).isFalse();
-        assertThat(tabsAndIndents.getTabSize()).isEqualTo(4);
-        assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
-        assertThat(tabsAndIndents.getContinuationIndent()).isEqualTo(8);
-    }
-    @Test
-    void mergedAndSerializedDetectorsMatchOneDetectorThatSampledEverything() throws Exception {
-        List<SourceFile> sources = GroovyParser.builder().build().parse(
-          """
-            class A {
-            	def a() {
-            		if(true) {
-            			println "a"
-            		}
-            	}
-            }
-            """,
-          """
-            class B {
-                def b() {
-                    if (true) {
-                        println "b"
-                    }
+    var tabsAndIndents = styles.getStyle(TabsAndIndentsStyle.class);
+    assertThat(tabsAndIndents.getUseTabCharacter()).isFalse();
+    assertThat(tabsAndIndents.getTabSize()).isEqualTo(4);
+    assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
+    assertThat(tabsAndIndents.getContinuationIndent()).isEqualTo(8);
+  }
+
+  @Test
+  void mergedAndSerializedDetectorsMatchOneDetectorThatSampledEverything() throws Exception {
+    List<SourceFile> sources = GroovyParser.builder().build().parse(
+      """
+        class A {
+        	def a() {
+        		if(true) {
+        			println "a"
+        		}
+        	}
+        }
+        """,
+      """
+        class B {
+            def b() {
+                if (true) {
+                    println "b"
                 }
             }
-            """
-        ).toList();
+        }
+        """
+    ).toList();
 
-        Autodetect.Detector all = Autodetect.detector();
-        sources.forEach(all::sample);
-        Autodetect.Detector first = Autodetect.detector();
-        first.sample(sources.get(0));
-        Autodetect.Detector second = Autodetect.detector();
-        second.sample(sources.get(1));
+    Autodetect.Detector all = Autodetect.detector();
+    sources.forEach(all::sample);
+    Autodetect.Detector first = Autodetect.detector();
+    first.sample(sources.get(0));
+    Autodetect.Detector second = Autodetect.detector();
+    second.sample(sources.get(1));
 
-        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-        Autodetect.Detector merged = mapper.readValue(mapper.writeValueAsBytes(second), Autodetect.Detector.class)
-          .merge(mapper.readValue(mapper.writeValueAsBytes(first), Autodetect.Detector.class));
+    ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    Autodetect.Detector merged = mapper.readValue(mapper.writeValueAsBytes(second), Autodetect.Detector.class)
+      .merge(mapper.readValue(mapper.writeValueAsBytes(first), Autodetect.Detector.class));
 
-        assertThat(merged.build().getStyles())
-          .usingRecursiveComparison()
-          .withEqualsForType((a, b) -> a.pattern().equals(b.pattern()), Pattern.class)
-          .isEqualTo(all.build().getStyles());
-    }
+    assertThat(merged.build().getStyles())
+      .usingRecursiveComparison()
+      .withEqualsForType((a, b) -> a.pattern().equals(b.pattern()), Pattern.class)
+      .isEqualTo(all.build().getStyles());
+  }
 }

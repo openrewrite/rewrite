@@ -22,13 +22,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class CountLinesVisitor extends PropertiesVisitor<AtomicInteger> {
 
-    @Override
-    public Properties visitEntry(Properties.Entry entry, AtomicInteger count) {
-        count.incrementAndGet();
-        return super.visitEntry(entry, count);
-    }
+  @Override
+  public Properties visitEntry(Properties.Entry entry, AtomicInteger count) {
+    count.incrementAndGet();
+    return super.visitEntry(entry, count);
+  }
 
-    public static int countLines(Tree tree) {
-        return new CountLinesVisitor().reduce(tree, new AtomicInteger()).get();
-    }
+  public static int countLines(Tree tree) {
+    return new CountLinesVisitor().reduce(tree, new AtomicInteger()).get();
+  }
 }

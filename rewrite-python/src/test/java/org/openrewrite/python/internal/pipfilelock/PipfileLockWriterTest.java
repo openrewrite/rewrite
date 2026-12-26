@@ -35,72 +35,72 @@ import static org.openrewrite.python.internal.pipfilelock.PipfileLockWriter.writ
  */
 class PipfileLockWriterTest {
 
-    @Test
-    void roundTripRealPipenvLockByteIdentical() {
-        String lock = resource("locks/real-pipenv-2026.6.2.Pipfile.lock");
-        assertThat(write(read(lock), "\n")).isEqualTo(lock);
-    }
+  @Test
+  void roundTripRealPipenvLockByteIdentical() {
+    String lock = resource("locks/real-pipenv-2026.6.2.Pipfile.lock");
+    assertThat(write(read(lock), "\n")).isEqualTo(lock);
+  }
 
-    @Test
-    void roundTripFullLockByteIdentical() {
-        String lock = resource("locks/full.Pipfile.lock");
-        assertThat(write(read(lock), "\n")).isEqualTo(lock);
-    }
+  @Test
+  void roundTripFullLockByteIdentical() {
+    String lock = resource("locks/full.Pipfile.lock");
+    assertThat(write(read(lock), "\n")).isEqualTo(lock);
+  }
 
-    @Test
-    void roundTripEmptyCategories() {
-        String lock = resource("locks/empty.Pipfile.lock");
-        assertThat(write(read(lock), "\n")).isEqualTo(lock);
-        assertThat(lock).contains("\"default\": {}").contains("\"develop\": {}");
-    }
+  @Test
+  void roundTripEmptyCategories() {
+    String lock = resource("locks/empty.Pipfile.lock");
+    assertThat(write(read(lock), "\n")).isEqualTo(lock);
+    assertThat(lock).contains("\"default\": {}").contains("\"develop\": {}");
+  }
 
-    @Test
-    void crlfNewlineStylePreserved() {
-        String lock = resource("locks/full.Pipfile.lock");
-        assertThat(write(read(lock), "\r\n")).isEqualTo(lock.replace("\n", "\r\n"));
-    }
+  @Test
+  void crlfNewlineStylePreserved() {
+    String lock = resource("locks/full.Pipfile.lock");
+    assertThat(write(read(lock), "\r\n")).isEqualTo(lock.replace("\n", "\r\n"));
+  }
 
-    @Test
-    void tortureCorpusMatchesPythonJsonEncoder() {
-        assertThat(write(read(resource("torture.input")), "\n"))
-          .isEqualTo(resource("torture.expected.lock"));
-    }
+  @Test
+  void tortureCorpusMatchesPythonJsonEncoder() {
+    assertThat(write(read(resource("torture.input")), "\n"))
+      .isEqualTo(resource("torture.expected.lock"));
+  }
 
-    @Test
-    void emptyRootObject() {
-        assertThat(write(new LinkedHashMap<>(), "\n")).isEqualTo("{}\n");
-    }
+  @Test
+  void emptyRootObject() {
+    assertThat(write(new LinkedHashMap<>(), "\n")).isEqualTo("{}\n");
+  }
 
-    @Test
-    void readProducesLongsAndBigIntegersInDocumentOrder() {
-        Map<String, Object> root = read("""
-          {"z": 1, "a": {"pipfile-spec": 6}, "big": 12345678901234567890123456789, "flag": true, "nil": null}
-          """);
-        assertThat(root.keySet()).containsExactly("z", "a", "big", "flag", "nil");
-        assertThat(root.get("z")).isEqualTo(1L);
-        assertThat(((Map<?, ?>) root.get("a")).get("pipfile-spec")).isEqualTo(6L);
-        assertThat(root.get("big")).isEqualTo(new BigInteger("12345678901234567890123456789"));
-        assertThat(root.get("flag")).isEqualTo(true);
-        assertThat(root.get("nil")).isNull();
-    }
+  @Test
+  void readProducesLongsAndBigIntegersInDocumentOrder() {
+    Map<String, Object> root = read("""
+      {"z": 1, "a": {"pipfile-spec": 6}, "big": 12345678901234567890123456789, "flag": true, "nil": null}
+      """);
+    assertThat(root.keySet()).containsExactly("z", "a", "big", "flag", "nil");
+    assertThat(root.get("z")).isEqualTo(1L);
+    assertThat(((Map<?, ?>) root.get("a")).get("pipfile-spec")).isEqualTo(6L);
+    assertThat(root.get("big")).isEqualTo(new BigInteger("12345678901234567890123456789"));
+    assertThat(root.get("flag")).isEqualTo(true);
+    assertThat(root.get("nil")).isNull();
+  }
 
-    @Test
-    void rejectsUnsupportedNewline() {
-        assertThatThrownBy(() -> write(new LinkedHashMap<>(), "\r"))
-          .isInstanceOf(IllegalArgumentException.class);
-    }
+  @Test
+  void rejectsUnsupportedNewline() {
+    assertThatThrownBy(() -> write(new LinkedHashMap<>(), "\r"))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
 
-    @Test
-    void rejectsNonObjectRoot() {
-        assertThatThrownBy(() -> read("[1, 2]"))
-          .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> read("not json"))
-          .isInstanceOf(IllegalArgumentException.class);
-    }
+  @Test
+  void rejectsNonObjectRoot() {
+    assertThatThrownBy(() -> read("[1, 2]"))
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> read("not json"))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
 
-    @Test
-    void rejectsFloatValues() {
-        assertThatThrownBy(() -> read("{\"f\": 1.5}"))
-          .isInstanceOf(IllegalArgumentException.class);
-    }
+  @Test
+  void rejectsFloatValues() {
+    assertThatThrownBy(() -> read("{\"f\": 1.5}"))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
 }

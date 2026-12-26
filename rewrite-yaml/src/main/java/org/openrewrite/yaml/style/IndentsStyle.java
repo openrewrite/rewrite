@@ -26,18 +26,18 @@ import org.jspecify.annotations.Nullable;
 @Data
 @With
 public class IndentsStyle implements YamlStyle {
-    int indentSize;
+  int indentSize;
 
-    boolean indentedSequences;
+  boolean indentedSequences;
 
-    @JsonCreator
-    public IndentsStyle(int indentSize, @Nullable Boolean indentedSequences) {
-        this.indentSize = indentSize;
-        this.indentedSequences = indentedSequences == null || indentedSequences;
-    }
+  @JsonCreator
+  public IndentsStyle(int indentSize, @Nullable Boolean indentedSequences) {
+    this.indentSize = indentSize;
+    this.indentedSequences = indentedSequences == null || indentedSequences;
+  }
 
-    @Deprecated
-    public IndentsStyle(int indentSize) {
-        this(indentSize, null);
-    }
+  @Deprecated
+  public IndentsStyle(int indentSize) {
+    this(indentSize, null);
+  }
 }

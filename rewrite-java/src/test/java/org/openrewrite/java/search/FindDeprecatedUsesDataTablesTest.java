@@ -23,11 +23,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class FindDeprecatedUsesDataTablesTest {
 
-    @Test
-    void exposesMethodCallsTransitivelyFromFindDeprecatedMethods() {
-        FindDeprecatedUses recipe = new FindDeprecatedUses(null, null, null);
-        assertThat(recipe.getDataTableDescriptors())
-          .extracting(DataTableDescriptor::getName)
-          .contains(MethodCalls.class.getName());
-    }
+  @Test
+  void exposesMethodCallsTransitivelyFromFindDeprecatedMethods() {
+    FindDeprecatedUses recipe = new FindDeprecatedUses(null, null, null);
+    assertThat(recipe.getDataTableDescriptors())
+      .extracting(DataTableDescriptor::getName)
+      .contains(MethodCalls.class.getName());
+  }
 }

@@ -34,68 +34,68 @@ import static java.util.Objects.requireNonNull;
 @Incubating(since = "8.30.0")
 public class XsltTransformation extends Recipe {
 
-    @Nullable
-    @Language("xml")
-    @Option(displayName = "XSLT Configuration transformation",
-            description = "The transformation to be applied.",
-            example = "<xsl:stylesheet ...>...</xsl:stylesheet>",
-            required = false)
-    String xslt;
+  @Nullable
+  @Language("xml")
+  @Option(displayName = "XSLT Configuration transformation",
+    description = "The transformation to be applied.",
+    example = "<xsl:stylesheet ...>...</xsl:stylesheet>",
+    required = false)
+  String xslt;
 
-    @Nullable
-    @Option(displayName = "XSLT Configuration transformation classpath resource",
-            description = "Recipe transformation provided as a classpath resource.",
-            example = "/changePlugin.xslt",
-            required = false)
-    String xsltResource;
+  @Nullable
+  @Option(displayName = "XSLT Configuration transformation classpath resource",
+    description = "Recipe transformation provided as a classpath resource.",
+    example = "/changePlugin.xslt",
+    required = false)
+  String xsltResource;
 
-    @Option(displayName = "File pattern",
-            description = "A glob expression that can be used to constrain which directories or source files should be searched. " +
-                          "Multiple patterns may be specified, separated by a semicolon `;`. " +
-                          "If multiple patterns are supplied any of the patterns matching will be interpreted as a match.",
-            example = "**/*.xml")
-    String filePattern;
+  @Option(displayName = "File pattern",
+    description = "A glob expression that can be used to constrain which directories or source files should be searched. " +
+      "Multiple patterns may be specified, separated by a semicolon `;`. " +
+      "If multiple patterns are supplied any of the patterns matching will be interpreted as a match.",
+    example = "**/*.xml")
+  String filePattern;
 
-    String displayName = "XSLT transformation";
+  String displayName = "XSLT transformation";
 
-    String description = "Apply the specified XSLT transformation on matching files. " +
-               "Note that there are no format matching guarantees when running this recipe.";
+  String description = "Apply the specified XSLT transformation on matching files. " +
+    "Note that there are no format matching guarantees when running this recipe.";
 
-    @Override
-    public int maxCycles() {
-        return 1;
+  @Override
+  public int maxCycles() {
+    return 1;
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TreeVisitor<?, ExecutionContext> visitor = new XsltTransformationVisitor(loadResource(xslt, xsltResource));
+
+    @SuppressWarnings("unchecked")
+    TreeVisitor<?, ExecutionContext> check = Preconditions.or(Arrays.stream(filePattern.split(";"))
+      .map(FindSourceFiles::new)
+      .map(FindSourceFiles::getVisitor)
+      .toArray(TreeVisitor[]::new));
+
+    return Preconditions.check(check, visitor);
+  }
+
+  @Override
+  public Validated<Object> validate() {
+    return super.validate()
+      .and(Validated.test("xslt", "set either xslt or xsltResource, but not both",
+        xslt, s -> StringUtils.isBlank(s) != StringUtils.isBlank(xsltResource) &&
+          !StringUtils.isBlank(loadResource(xslt, xsltResource))));
+  }
+
+  private static String loadResource(@Nullable String xslt, @Nullable String xsltResource) {
+    if (StringUtils.isBlank(xsltResource)) {
+      return requireNonNull(xslt);
     }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TreeVisitor<?, ExecutionContext> visitor = new XsltTransformationVisitor(loadResource(xslt, xsltResource));
-
-        @SuppressWarnings("unchecked")
-        TreeVisitor<?, ExecutionContext> check = Preconditions.or(Arrays.stream(filePattern.split(";"))
-                .map(FindSourceFiles::new)
-                .map(FindSourceFiles::getVisitor)
-                .toArray(TreeVisitor[]::new));
-
-        return Preconditions.check(check, visitor);
+    try (InputStream is = XsltTransformation.class.getResourceAsStream(xsltResource)) {
+      assert is != null;
+      return StringUtils.readFully(is, Charset.defaultCharset());
+    } catch (IOException e) {
+      throw new RuntimeException(e);
     }
-
-    @Override
-    public Validated<Object> validate() {
-        return super.validate()
-                .and(Validated.test("xslt", "set either xslt or xsltResource, but not both",
-                        xslt, s -> StringUtils.isBlank(s) != StringUtils.isBlank(xsltResource) &&
-                                   !StringUtils.isBlank(loadResource(xslt, xsltResource))));
-    }
-
-    private static String loadResource(@Nullable String xslt, @Nullable String xsltResource) {
-        if (StringUtils.isBlank(xsltResource)) {
-            return requireNonNull(xslt);
-        }
-        try (InputStream is = XsltTransformation.class.getResourceAsStream(xsltResource)) {
-            assert is != null;
-            return StringUtils.readFully(is, Charset.defaultCharset());
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
+  }
 }

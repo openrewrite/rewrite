@@ -26,56 +26,56 @@ import org.openrewrite.yaml.tree.Yaml;
 
 @AllArgsConstructor
 public class YamlValue implements Trait<Yaml.Mapping.Entry> {
-    @Getter
-    Cursor cursor;
+  @Getter
+  Cursor cursor;
 
-    public String getKey() {
-        return getTree().getKey().getValue();
+  public String getKey() {
+    return getTree().getKey().getValue();
+  }
+
+  public Yaml.Scalar getKeyAsScalar() {
+    return (Yaml.Scalar) (getTree().getKey());
+  }
+
+  public YamlValue withKey(String newKey) {
+    Yaml.Scalar key = getKeyAsScalar().withValue(newKey);
+    cursor = new Cursor(cursor.getParent(), getTree().withKey(key));
+    return this;
+  }
+
+  public String getValue() {
+    return getValueAsScalar().getValue();
+  }
+
+  public Yaml.Scalar getValueAsScalar() {
+    return (Yaml.Scalar) (getTree().getValue());
+  }
+
+  public YamlValue withValue(String newValue) {
+    Yaml.Scalar scalar = getValueAsScalar();
+    Yaml.Scalar updated = new BlockScalar.Matcher()
+      .get(scalar, cursor)
+      .map(b -> b.withBody(newValue))
+      .orElseGet(() -> scalar.withValue(newValue));
+    cursor = new Cursor(cursor.getParent(), getTree().withValue(updated));
+    return this;
+  }
+
+  public static class Matcher extends SimpleTraitMatcher<YamlValue> {
+    private final JsonPathMatcher jsonPathMatcher;
+
+    public Matcher(String jsonPath) {
+      this.jsonPathMatcher = new JsonPathMatcher(jsonPath);
     }
 
-    public Yaml.Scalar getKeyAsScalar() {
-        return (Yaml.Scalar) (getTree().getKey());
+    @Override
+    protected @Nullable YamlValue test(Cursor cursor) {
+      if (jsonPathMatcher.matches(cursor) &&
+        cursor.getValue() instanceof Yaml.Mapping.Entry &&
+        ((Yaml.Mapping.Entry) cursor.getValue()).getValue() instanceof Yaml.Scalar) {
+        return new YamlValue(cursor);
+      }
+      return null;
     }
-
-    public YamlValue withKey(String newKey) {
-        Yaml.Scalar key = getKeyAsScalar().withValue(newKey);
-        cursor = new Cursor(cursor.getParent(), getTree().withKey(key));
-        return this;
-    }
-
-    public String getValue() {
-        return getValueAsScalar().getValue();
-    }
-
-    public Yaml.Scalar getValueAsScalar() {
-        return (Yaml.Scalar) (getTree().getValue());
-    }
-
-    public YamlValue withValue(String newValue) {
-        Yaml.Scalar scalar = getValueAsScalar();
-        Yaml.Scalar updated = new BlockScalar.Matcher()
-                .get(scalar, cursor)
-                .map(b -> b.withBody(newValue))
-                .orElseGet(() -> scalar.withValue(newValue));
-        cursor = new Cursor(cursor.getParent(), getTree().withValue(updated));
-        return this;
-    }
-
-    public static class Matcher extends SimpleTraitMatcher<YamlValue> {
-        private final JsonPathMatcher jsonPathMatcher;
-
-        public Matcher(String jsonPath) {
-            this.jsonPathMatcher = new JsonPathMatcher(jsonPath);
-        }
-
-        @Override
-        protected @Nullable YamlValue test(Cursor cursor) {
-            if (jsonPathMatcher.matches(cursor) &&
-                cursor.getValue() instanceof Yaml.Mapping.Entry &&
-                ((Yaml.Mapping.Entry) cursor.getValue()).getValue() instanceof Yaml.Scalar) {
-                return new YamlValue(cursor);
-            }
-            return null;
-        }
-    }
+  }
 }

@@ -16,19 +16,19 @@
 package org.openrewrite.format;
 
 public class LineBreaks {
-    public static String normalizeNewLines(String text, boolean useCrlf) {
-        if (!text.contains("\n")) {
-            return text;
-        }
-        StringBuilder normalized = new StringBuilder();
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (useCrlf && c == '\n' && (i == 0 || text.charAt(i - 1) != '\r')) {
-                normalized.append('\r').append('\n');
-            } else if (useCrlf || c != '\r') {
-                normalized.append(c);
-            }
-        }
-        return normalized.toString();
+  public static String normalizeNewLines(String text, boolean useCrlf) {
+    if (!text.contains("\n")) {
+      return text;
     }
+    StringBuilder normalized = new StringBuilder();
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (useCrlf && c == '\n' && (i == 0 || text.charAt(i - 1) != '\r')) {
+        normalized.append('\r').append('\n');
+      } else if (useCrlf || c != '\r') {
+        normalized.append(c);
+      }
+    }
+    return normalized.toString();
+  }
 }

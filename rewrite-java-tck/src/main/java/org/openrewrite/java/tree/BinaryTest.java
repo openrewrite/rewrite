@@ -22,58 +22,58 @@ import static org.openrewrite.java.Assertions.java;
 
 class BinaryTest implements RewriteTest {
 
-    @SuppressWarnings("PointlessArithmeticExpression")
-    @Test
-    void arithmetic() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                  int n = 0 + 1;
-                  }
+  @SuppressWarnings("PointlessArithmeticExpression")
+  @Test
+  void arithmetic() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+              int n = 0 + 1;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    /**
-     * String folding needs to be disabled in the parser to preserve the binary expression in the AST!
-     *
-     * @see "com.sun.tools.javac.parser.JavacParser.allowStringFolding"
-     */
-    @Test
-    void formatFoldableStrings() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      String n = "a" + "b";
-                  }
+  /**
+   * String folding needs to be disabled in the parser to preserve the binary expression in the AST!
+   *
+   * @see "com.sun.tools.javac.parser.JavacParser.allowStringFolding"
+   */
+  @Test
+  void formatFoldableStrings() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  String n = "a" + "b";
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void endOfLineBreaks() {
-        rewriteRun(
-          java(
-            """
-              import java.util.Objects;
+  @Test
+  void endOfLineBreaks() {
+    rewriteRun(
+      java(
+        """
+          import java.util.Objects;
 
-              class Test {
-                  void test() {
-                      boolean b = Objects.equals(1, 2) //
-                                  && Objects.equals(3, 4) //
-                                  && Objects.equals(4, 5);
-                  }
+          class Test {
+              void test() {
+                  boolean b = Objects.equals(1, 2) //
+                              && Objects.equals(3, 4) //
+                              && Objects.equals(4, 5);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

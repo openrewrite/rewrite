@@ -30,708 +30,708 @@ import java.util.UUID;
 
 public interface Linq extends Cs {
 
-    interface SelectOrGroupClause extends Linq {
+  interface SelectOrGroupClause extends Linq {
+  }
+
+  interface QueryClause extends Linq {
+  }
+
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @AllArgsConstructor(access = AccessLevel.PUBLIC)
+  final class QueryExpression implements Linq, Expression {
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
+
+    @With
+    @Getter
+    Space prefix;
+
+    @With
+    @Getter
+    Markers markers;
+
+    @With
+    @Getter
+    FromClause fromClause;
+
+    @With
+    @Getter
+    QueryBody body;
+
+    @Override
+    public @Nullable JavaType getType() {
+      return fromClause.getType();
     }
 
-    interface QueryClause extends Linq {
+    @Override
+    public QueryExpression withType(@Nullable JavaType type) {
+      return withFromClause(fromClause.withType(type));
     }
 
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @AllArgsConstructor(access = AccessLevel.PUBLIC)
-    final class QueryExpression implements Linq, Expression {
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
-
-        @With
-        @Getter
-        Space prefix;
-
-        @With
-        @Getter
-        Markers markers;
-
-        @With
-        @Getter
-        FromClause fromClause;
-
-        @With
-        @Getter
-        QueryBody body;
-
-        @Override
-        public @Nullable JavaType getType() {
-            return fromClause.getType();
-        }
-
-        @Override
-        public QueryExpression withType(@Nullable JavaType type) {
-            return withFromClause(fromClause.withType(type));
-        }
-
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitQueryExpression(this, p);
-        }
-
-        @Override
-        public CoordinateBuilder.Expression getCoordinates() {
-            return new CoordinateBuilder.Expression(this);
-        }
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitQueryExpression(this, p);
     }
 
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @AllArgsConstructor(access = AccessLevel.PUBLIC)
-    final class QueryBody implements Linq {
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
+    @Override
+    public CoordinateBuilder.Expression getCoordinates() {
+      return new CoordinateBuilder.Expression(this);
+    }
+  }
 
-        @With
-        @Getter
-        Space prefix;
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @AllArgsConstructor(access = AccessLevel.PUBLIC)
+  final class QueryBody implements Linq {
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-        @With
-        @Getter
-        Markers markers;
+    @With
+    @Getter
+    Space prefix;
 
-        @With
-        @Getter
-        List<QueryClause> clauses;
+    @With
+    @Getter
+    Markers markers;
 
-        @With
-        @Getter
-        @Nullable
-        SelectOrGroupClause selectOrGroup;
+    @With
+    @Getter
+    List<QueryClause> clauses;
 
-        @With
-        @Getter
-        @Nullable
-        QueryContinuation continuation;
+    @With
+    @Getter
+    @Nullable
+    SelectOrGroupClause selectOrGroup;
 
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitQueryBody(this, p);
-        }
+    @With
+    @Getter
+    @Nullable
+    QueryContinuation continuation;
+
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitQueryBody(this, p);
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class FromClause implements Linq, QueryClause, Expression {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
+
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
+
+    @With
+    @Getter
+    Space prefix;
+
+    @With
+    @Getter
+    Markers markers;
+
+    @With
+    @Getter
+    @Nullable
+    TypeTree typeIdentifier;
+
+    JRightPadded<J.Identifier> identifier;
+
+    @With
+    @Getter
+    Expression expression;
+
+    public Expression getIdentifier() {
+      return identifier.getElement();
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    public FromClause withIdentifier(J.Identifier identifier) {
+      return getPadding().withIdentifier(this.identifier.withElement(identifier));
+    }
+
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitFromClause(this, p);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
+    @Override
+    public @Nullable JavaType getType() {
+      return expression.getType();
+    }
+
+    @Override
+    public FromClause withType(@Nullable JavaType type) {
+      return this.withExpression(expression.withType(type));
+    }
+
+    @Override
+    public CoordinateBuilder.Expression getCoordinates() {
+      return new CoordinateBuilder.Expression(this);
+    }
+
     @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class FromClause implements Linq, QueryClause, Expression {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    public static class Padding {
+      private final FromClause t;
 
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
+      public JRightPadded<J.Identifier> getIdentifier() {
+        return t.identifier;
+      }
 
-        @With
-        @Getter
-        Space prefix;
+      public FromClause withIdentifier(JRightPadded<J.Identifier> identifier) {
+        return t.identifier == identifier ? t : new FromClause(t.id, t.prefix, t.markers, t.typeIdentifier, identifier, t.expression);
+      }
+    }
+  }
 
-        @With
-        @Getter
-        Markers markers;
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class LetClause implements Linq, QueryClause {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
 
-        @With
-        @Getter
-        @Nullable
-        TypeTree typeIdentifier;
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-        JRightPadded<J.Identifier> identifier;
+    @With
+    @Getter
+    Space prefix;
 
-        @With
-        @Getter
-        Expression expression;
+    @With
+    @Getter
+    Markers markers;
 
-        public Expression getIdentifier() {
-            return identifier.getElement();
-        }
+    JRightPadded<J.Identifier> identifier;
 
-        public FromClause withIdentifier(J.Identifier identifier) {
-            return getPadding().withIdentifier(this.identifier.withElement(identifier));
-        }
+    @With
+    @Getter
+    Expression expression;
 
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitFromClause(this, p);
-        }
-
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
-
-        @Override
-        public @Nullable JavaType getType() {
-            return expression.getType();
-        }
-
-        @Override
-        public FromClause withType(@Nullable JavaType type) {
-            return this.withExpression(expression.withType(type));
-        }
-
-        @Override
-        public CoordinateBuilder.Expression getCoordinates() {
-            return new CoordinateBuilder.Expression(this);
-        }
-
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final FromClause t;
-
-            public JRightPadded<J.Identifier> getIdentifier() {
-                return t.identifier;
-            }
-
-            public FromClause withIdentifier(JRightPadded<J.Identifier> identifier) {
-                return t.identifier == identifier ? t : new FromClause(t.id, t.prefix, t.markers, t.typeIdentifier, identifier, t.expression);
-            }
-        }
+    public J.Identifier getIdentifier() {
+      return identifier.getElement();
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    public LetClause withIdentifier(J.Identifier identifier) {
+      return getPadding().withIdentifier(JRightPadded.withElement(this.identifier, identifier));
+    }
+
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitLetClause(this, p);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
     @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class LetClause implements Linq, QueryClause {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    public static class Padding {
+      private final LetClause t;
 
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
+      public JRightPadded<J.Identifier> getIdentifier() {
+        return t.identifier;
+      }
 
-        @With
-        @Getter
-        Space prefix;
+      public LetClause withIdentifier(JRightPadded<J.Identifier> identifier) {
+        return t.identifier == identifier ? t : new LetClause(t.id, t.prefix, t.markers, identifier, t.expression);
+      }
+    }
+  }
 
-        @With
-        @Getter
-        Markers markers;
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class JoinClause implements Linq, QueryClause {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
 
-        JRightPadded<J.Identifier> identifier;
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-        @With
-        @Getter
-        Expression expression;
+    @With
+    @Getter
+    Space prefix;
 
-        public J.Identifier getIdentifier() {
-            return identifier.getElement();
-        }
+    @With
+    @Getter
+    Markers markers;
 
-        public LetClause withIdentifier(J.Identifier identifier) {
-            return getPadding().withIdentifier(JRightPadded.withElement(this.identifier, identifier));
-        }
+    JRightPadded<J.Identifier> identifier;
 
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitLetClause(this, p);
-        }
+    JRightPadded<Expression> inExpression;
 
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
+    JRightPadded<Expression> leftExpression;
 
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final LetClause t;
+    @With
+    @Getter
+    Expression rightExpression;
 
-            public JRightPadded<J.Identifier> getIdentifier() {
-                return t.identifier;
-            }
+    @Nullable
+    JLeftPadded<JoinIntoClause> into;
 
-            public LetClause withIdentifier(JRightPadded<J.Identifier> identifier) {
-                return t.identifier == identifier ? t : new LetClause(t.id, t.prefix, t.markers, identifier, t.expression);
-            }
-        }
+    public J.Identifier getIdentifier() {
+      return identifier.getElement();
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    public JoinClause withIdentifier(J.Identifier identifier) {
+      return getPadding().withIdentifier(this.identifier.withElement(identifier));
+    }
+
+    public Expression getInExpression() {
+      return inExpression.getElement();
+    }
+
+    public JoinClause withInExpression(Expression inExpression) {
+      return getPadding().withInExpression(this.inExpression.withElement(inExpression));
+    }
+
+    public Expression getLeftExpression() {
+      return leftExpression.getElement();
+    }
+
+    public JoinClause withLeftExpression(Expression leftExpression) {
+      return getPadding().withLeftExpression(this.leftExpression.withElement(leftExpression));
+    }
+
+    public @Nullable JoinIntoClause getInto() {
+      return into == null ? null : into.getElement();
+    }
+
+    public JoinClause withInto(@Nullable JoinIntoClause into) {
+      return getPadding().withInto(this.into.withElement(into));
+    }
+
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitJoinClause(this, p);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
     @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class JoinClause implements Linq, QueryClause {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    public static class Padding {
+      private final JoinClause t;
 
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
+      public JRightPadded<J.Identifier> getIdentifier() {
+        return t.identifier;
+      }
 
-        @With
-        @Getter
-        Space prefix;
+      public JoinClause withIdentifier(JRightPadded<J.Identifier> identifier) {
+        return t.identifier == identifier ? t :
+          new JoinClause(t.id, t.prefix, t.markers, identifier, t.inExpression,
+            t.leftExpression, t.rightExpression, t.into);
+      }
 
-        @With
-        @Getter
-        Markers markers;
+      public JRightPadded<Expression> getInExpression() {
+        return t.inExpression;
+      }
 
-        JRightPadded<J.Identifier> identifier;
+      public JoinClause withInExpression(JRightPadded<Expression> inExpression) {
+        return t.inExpression == inExpression ? t :
+          new JoinClause(t.id, t.prefix, t.markers, t.identifier, inExpression,
+            t.leftExpression, t.rightExpression, t.into);
+      }
 
-        JRightPadded<Expression> inExpression;
+      public JRightPadded<Expression> getLeftExpression() {
+        return t.leftExpression;
+      }
 
-        JRightPadded<Expression> leftExpression;
+      public JoinClause withLeftExpression(JRightPadded<Expression> leftExpression) {
+        return t.leftExpression == leftExpression ? t :
+          new JoinClause(t.id, t.prefix, t.markers, t.identifier, t.inExpression,
+            leftExpression, t.rightExpression, t.into);
+      }
 
-        @With
-        @Getter
-        Expression rightExpression;
+      public @Nullable JLeftPadded<JoinIntoClause> getInto() {
+        return t.into;
+      }
 
-        @Nullable
-        JLeftPadded<JoinIntoClause> into;
+      public JoinClause withInto(@Nullable JLeftPadded<JoinIntoClause> into) {
+        return t.into == into ? t :
+          new JoinClause(t.id, t.prefix, t.markers, t.identifier, t.inExpression,
+            t.leftExpression, t.rightExpression, into);
+      }
+    }
+  }
 
-        public J.Identifier getIdentifier() {
-            return identifier.getElement();
-        }
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @AllArgsConstructor(access = AccessLevel.PUBLIC)
+  final class JoinIntoClause implements Linq, QueryClause {
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-        public JoinClause withIdentifier(J.Identifier identifier) {
-            return getPadding().withIdentifier(this.identifier.withElement(identifier));
-        }
+    @With
+    @Getter
+    Space prefix;
 
-        public Expression getInExpression() {
-            return inExpression.getElement();
-        }
+    @With
+    @Getter
+    Markers markers;
 
-        public JoinClause withInExpression(Expression inExpression) {
-            return getPadding().withInExpression(this.inExpression.withElement(inExpression));
-        }
+    @With
+    @Getter
+    J.Identifier identifier;
 
-        public Expression getLeftExpression() {
-            return leftExpression.getElement();
-        }
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitJoinIntoClause(this, p);
+    }
+  }
 
-        public JoinClause withLeftExpression(Expression leftExpression) {
-            return getPadding().withLeftExpression(this.leftExpression.withElement(leftExpression));
-        }
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @AllArgsConstructor(access = AccessLevel.PUBLIC)
+  final class WhereClause implements Linq, QueryClause {
 
-        public @Nullable JoinIntoClause getInto() {
-            return into == null ? null : into.getElement();
-        }
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-        public JoinClause withInto(@Nullable JoinIntoClause into) {
-            return getPadding().withInto(this.into.withElement(into));
-        }
+    @With
+    @Getter
+    Space prefix;
 
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitJoinClause(this, p);
-        }
+    @With
+    @Getter
+    Markers markers;
 
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
+    @With
+    @Getter
+    Expression condition;
 
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final JoinClause t;
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitWhereClause(this, p);
+    }
+  }
 
-            public JRightPadded<J.Identifier> getIdentifier() {
-                return t.identifier;
-            }
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class OrderByClause implements Linq, QueryClause {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
 
-            public JoinClause withIdentifier(JRightPadded<J.Identifier> identifier) {
-                return t.identifier == identifier ? t :
-                        new JoinClause(t.id, t.prefix, t.markers, identifier, t.inExpression,
-                                t.leftExpression, t.rightExpression, t.into);
-            }
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-            public JRightPadded<Expression> getInExpression() {
-                return t.inExpression;
-            }
+    @With
+    @Getter
+    Space prefix;
 
-            public JoinClause withInExpression(JRightPadded<Expression> inExpression) {
-                return t.inExpression == inExpression ? t :
-                        new JoinClause(t.id, t.prefix, t.markers, t.identifier, inExpression,
-                                t.leftExpression, t.rightExpression, t.into);
-            }
+    @With
+    @Getter
+    Markers markers;
 
-            public JRightPadded<Expression> getLeftExpression() {
-                return t.leftExpression;
-            }
+    List<JRightPadded<Ordering>> orderings;
 
-            public JoinClause withLeftExpression(JRightPadded<Expression> leftExpression) {
-                return t.leftExpression == leftExpression ? t :
-                        new JoinClause(t.id, t.prefix, t.markers, t.identifier, t.inExpression,
-                                leftExpression, t.rightExpression, t.into);
-            }
-
-            public @Nullable JLeftPadded<JoinIntoClause> getInto() {
-                return t.into;
-            }
-
-            public JoinClause withInto(@Nullable JLeftPadded<JoinIntoClause> into) {
-                return t.into == into ? t :
-                        new JoinClause(t.id, t.prefix, t.markers, t.identifier, t.inExpression,
-                                t.leftExpression, t.rightExpression, into);
-            }
-        }
+    public List<Ordering> getOrderings() {
+      return JRightPadded.getElements(orderings);
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @AllArgsConstructor(access = AccessLevel.PUBLIC)
-    final class JoinIntoClause implements Linq, QueryClause {
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
-
-        @With
-        @Getter
-        Space prefix;
-
-        @With
-        @Getter
-        Markers markers;
-
-        @With
-        @Getter
-        J.Identifier identifier;
-
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitJoinIntoClause(this, p);
-        }
+    public OrderByClause withOrderings(List<Ordering> orderings) {
+      return getPadding().withOrderings(JRightPadded.withElements(this.orderings, orderings));
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @AllArgsConstructor(access = AccessLevel.PUBLIC)
-    final class WhereClause implements Linq, QueryClause {
-
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
-
-        @With
-        @Getter
-        Space prefix;
-
-        @With
-        @Getter
-        Markers markers;
-
-        @With
-        @Getter
-        Expression condition;
-
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitWhereClause(this, p);
-        }
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitOrderByClause(this, p);
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
     @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class OrderByClause implements Linq, QueryClause {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    public static class Padding {
+      private final OrderByClause t;
 
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
+      public List<JRightPadded<Ordering>> getOrderings() {
+        return t.orderings;
+      }
 
-        @With
-        @Getter
-        Space prefix;
+      public OrderByClause withOrderings(List<JRightPadded<Ordering>> orderings) {
+        return t.orderings == orderings ? t : new OrderByClause(t.id, t.prefix, t.markers, orderings);
+      }
+    }
+  }
 
-        @With
-        @Getter
-        Markers markers;
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @AllArgsConstructor(access = AccessLevel.PUBLIC)
+  final class QueryContinuation implements Linq {
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-        List<JRightPadded<Ordering>> orderings;
+    @With
+    @Getter
+    Space prefix;
 
-        public List<Ordering> getOrderings() {
-            return JRightPadded.getElements(orderings);
-        }
+    @With
+    @Getter
+    Markers markers;
 
-        public OrderByClause withOrderings(List<Ordering> orderings) {
-            return getPadding().withOrderings(JRightPadded.withElements(this.orderings, orderings));
-        }
+    @With
+    @Getter
+    J.Identifier identifier;
 
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitOrderByClause(this, p);
-        }
+    @With
+    @Getter
+    QueryBody body;
 
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitQueryContinuation(this, p);
+    }
+  }
 
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final OrderByClause t;
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class Ordering implements Linq {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
 
-            public List<JRightPadded<Ordering>> getOrderings() {
-                return t.orderings;
-            }
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-            public OrderByClause withOrderings(List<JRightPadded<Ordering>> orderings) {
-                return t.orderings == orderings ? t : new OrderByClause(t.id, t.prefix, t.markers, orderings);
-            }
-        }
+    @With
+    @Getter
+    Space prefix;
+
+    @With
+    @Getter
+    Markers markers;
+
+    JRightPadded<Expression> expression;
+
+    public Expression getExpression() {
+      return expression.getElement();
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @AllArgsConstructor(access = AccessLevel.PUBLIC)
-    final class QueryContinuation implements Linq {
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
-
-        @With
-        @Getter
-        Space prefix;
-
-        @With
-        @Getter
-        Markers markers;
-
-        @With
-        @Getter
-        J.Identifier identifier;
-
-        @With
-        @Getter
-        QueryBody body;
-
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitQueryContinuation(this, p);
-        }
+    public Ordering withExpression(Expression expression) {
+      return getPadding().withExpression(this.expression.withElement(expression));
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @With
+    @Getter
+    @Nullable
+    DirectionKind direction;
+
+    public enum DirectionKind {
+      Ascending,
+      Descending
+    }
+
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitOrdering(this, p);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
     @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class Ordering implements Linq {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    public static class Padding {
+      private final Ordering t;
 
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
+      public JRightPadded<Expression> getExpression() {
+        return t.expression;
+      }
 
-        @With
-        @Getter
-        Space prefix;
+      public Ordering withExpression(JRightPadded<Expression> expression) {
+        return t.expression == expression ? t : new Ordering(t.id, t.prefix, t.markers, expression, t.direction);
+      }
+    }
+  }
 
-        @With
-        @Getter
-        Markers markers;
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @AllArgsConstructor(access = AccessLevel.PUBLIC)
+  final class SelectClause implements Linq, SelectOrGroupClause {
 
-        JRightPadded<Expression> expression;
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-        public Expression getExpression() {
-            return expression.getElement();
-        }
+    @With
+    @Getter
+    Space prefix;
 
-        public Ordering withExpression(Expression expression) {
-            return getPadding().withExpression(this.expression.withElement(expression));
-        }
+    @With
+    @Getter
+    Markers markers;
 
-        @With
-        @Getter
-        @Nullable
-        DirectionKind direction;
+    @With
+    @Getter
+    Expression expression;
 
-        public enum DirectionKind {
-            Ascending,
-            Descending
-        }
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitSelectClause(this, p);
+    }
+  }
 
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitOrdering(this, p);
-        }
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @RequiredArgsConstructor
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  final class GroupClause implements Linq, SelectOrGroupClause {
+    @Nullable
+    @NonFinal
+    transient WeakReference<Padding> padding;
 
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
+    @With
+    @EqualsAndHashCode.Include
+    @Getter
+    UUID id;
 
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final Ordering t;
+    @With
+    @Getter
+    Space prefix;
 
-            public JRightPadded<Expression> getExpression() {
-                return t.expression;
-            }
+    @With
+    @Getter
+    Markers markers;
 
-            public Ordering withExpression(JRightPadded<Expression> expression) {
-                return t.expression == expression ? t : new Ordering(t.id, t.prefix, t.markers, expression, t.direction);
-            }
-        }
+    JRightPadded<Expression> groupExpression;
+
+    public Expression getGroupExpression() {
+      return groupExpression.getElement();
     }
 
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @AllArgsConstructor(access = AccessLevel.PUBLIC)
-    final class SelectClause implements Linq, SelectOrGroupClause {
-
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
-
-        @With
-        @Getter
-        Space prefix;
-
-        @With
-        @Getter
-        Markers markers;
-
-        @With
-        @Getter
-        Expression expression;
-
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitSelectClause(this, p);
-        }
+    public GroupClause withGroupExpression(Expression groupExpression) {
+      return getPadding().withGroupExpression(this.groupExpression.withElement(groupExpression));
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @With
+    @Getter
+    Expression key;
+
+    @Override
+    public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+      return v.visitGroupClause(this, p);
+    }
+
+    public Padding getPadding() {
+      Padding p;
+      if (this.padding == null) {
+        p = new Padding(this);
+        this.padding = new WeakReference<>(p);
+      } else {
+        p = this.padding.get();
+        if (p == null || p.t != this) {
+          p = new Padding(this);
+          this.padding = new WeakReference<>(p);
+        }
+      }
+      return p;
+    }
+
     @RequiredArgsConstructor
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    final class GroupClause implements Linq, SelectOrGroupClause {
-        @Nullable
-        @NonFinal
-        transient WeakReference<Padding> padding;
+    public static class Padding {
+      private final GroupClause t;
 
-        @With
-        @EqualsAndHashCode.Include
-        @Getter
-        UUID id;
+      public JRightPadded<Expression> getGroupExpression() {
+        return t.groupExpression;
+      }
 
-        @With
-        @Getter
-        Space prefix;
-
-        @With
-        @Getter
-        Markers markers;
-
-        JRightPadded<Expression> groupExpression;
-
-        public Expression getGroupExpression() {
-            return groupExpression.getElement();
-        }
-
-        public GroupClause withGroupExpression(Expression groupExpression) {
-            return getPadding().withGroupExpression(this.groupExpression.withElement(groupExpression));
-        }
-
-        @With
-        @Getter
-        Expression key;
-
-        @Override
-        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
-            return v.visitGroupClause(this, p);
-        }
-
-        public Padding getPadding() {
-            Padding p;
-            if (this.padding == null) {
-                p = new Padding(this);
-                this.padding = new WeakReference<>(p);
-            } else {
-                p = this.padding.get();
-                if (p == null || p.t != this) {
-                    p = new Padding(this);
-                    this.padding = new WeakReference<>(p);
-                }
-            }
-            return p;
-        }
-
-        @RequiredArgsConstructor
-        public static class Padding {
-            private final GroupClause t;
-
-            public JRightPadded<Expression> getGroupExpression() {
-                return t.groupExpression;
-            }
-
-            public GroupClause withGroupExpression(JRightPadded<Expression> groupExpression) {
-                return t.groupExpression == groupExpression ? t : new GroupClause(t.id, t.prefix, t.markers, groupExpression, t.key);
-            }
-        }
+      public GroupClause withGroupExpression(JRightPadded<Expression> groupExpression) {
+        return t.groupExpression == groupExpression ? t : new GroupClause(t.id, t.prefix, t.markers, groupExpression, t.key);
+      }
     }
+  }
 }

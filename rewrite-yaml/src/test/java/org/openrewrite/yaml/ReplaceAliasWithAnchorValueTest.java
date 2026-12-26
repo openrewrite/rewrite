@@ -23,113 +23,113 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.yaml.Assertions.yaml;
 
 class ReplaceAliasWithAnchorValueTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(RewriteTest.toRecipe(ReplaceAliasWithAnchorValueVisitor::new));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(RewriteTest.toRecipe(ReplaceAliasWithAnchorValueVisitor::new));
+  }
 
-    @DocumentExample
-    @Test
-    void simpleCase() {
-        rewriteRun(
-          yaml(
-                """
-              bar:
-                &abc yo: friend
-              baz:
-                *abc: friendly
-              """,
-            """
-              bar:
-                &abc yo: friend
-              baz:
-                yo: friendly
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void simpleCase() {
+    rewriteRun(
+      yaml(
+        """
+          bar:
+            &abc yo: friend
+          baz:
+            *abc: friendly
+          """,
+        """
+          bar:
+            &abc yo: friend
+          baz:
+            yo: friendly
+          """
+      )
+    );
+  }
 
-    @Test
-    void aliasRefersToLastKnownAnchorValue() {
-        rewriteRun(
-          yaml(
-                """
-              definitions:
-                steps:
-                  - step: &build-test
-                      name: Build and test
-                  - step2: &build-deploy
-                      name: Build and Deploy
-              pipelines:
-                branches:
-                  develop:
-                    - step: *build-test
-                  master:
-                    - step: *build-deploy
-              environments:
-                branches:
-                  test:
-                    - step: &build-test
-                        name: ReUsed Build and Test
-                  qa:
-                    - step: *build-test
-              """,
-            """
-              definitions:
-                steps:
-                  - step: &build-test
-                      name: Build and test
-                  - step2: &build-deploy
-                      name: Build and Deploy
-              pipelines:
-                branches:
-                  develop:
-                    - step:
-                        name: Build and test
-                  master:
-                    - step:
-                        name: Build and Deploy
-              environments:
-                branches:
-                  test:
-                    - step: &build-test
-                        name: ReUsed Build and Test
-                  qa:
-                    - step:
-                        name: ReUsed Build and Test
-              """
-          )
-        );
-    }
+  @Test
+  void aliasRefersToLastKnownAnchorValue() {
+    rewriteRun(
+      yaml(
+        """
+          definitions:
+            steps:
+              - step: &build-test
+                  name: Build and test
+              - step2: &build-deploy
+                  name: Build and Deploy
+          pipelines:
+            branches:
+              develop:
+                - step: *build-test
+              master:
+                - step: *build-deploy
+          environments:
+            branches:
+              test:
+                - step: &build-test
+                    name: ReUsed Build and Test
+              qa:
+                - step: *build-test
+          """,
+        """
+          definitions:
+            steps:
+              - step: &build-test
+                  name: Build and test
+              - step2: &build-deploy
+                  name: Build and Deploy
+          pipelines:
+            branches:
+              develop:
+                - step:
+                    name: Build and test
+              master:
+                - step:
+                    name: Build and Deploy
+          environments:
+            branches:
+              test:
+                - step: &build-test
+                    name: ReUsed Build and Test
+              qa:
+                - step:
+                    name: ReUsed Build and Test
+          """
+      )
+    );
+  }
 
-    @Test
-    void howAboutSequences() {
-        rewriteRun(
-          yaml(
-                """
-              stages:
-                - id: &id ping_api_endpoint
-                  name: *id
-                - id: &id get_token
-                  name: *id
-                - id: &id do_something
-                  name: *id
-                - id: &id revoke_token
-                  name: *id
-              """,
-            """
-              stages:
-                - id: &id ping_api_endpoint
-                  name: ping_api_endpoint
-                - id: &id get_token
-                  name: get_token
-                - id: &id do_something
-                  name: do_something
-                - id: &id revoke_token
-                  name: revoke_token
-              """
-          )
-        );
-    }
+  @Test
+  void howAboutSequences() {
+    rewriteRun(
+      yaml(
+        """
+          stages:
+            - id: &id ping_api_endpoint
+              name: *id
+            - id: &id get_token
+              name: *id
+            - id: &id do_something
+              name: *id
+            - id: &id revoke_token
+              name: *id
+          """,
+        """
+          stages:
+            - id: &id ping_api_endpoint
+              name: ping_api_endpoint
+            - id: &id get_token
+              name: get_token
+            - id: &id do_something
+              name: do_something
+            - id: &id revoke_token
+              name: revoke_token
+          """
+      )
+    );
+  }
 
 }

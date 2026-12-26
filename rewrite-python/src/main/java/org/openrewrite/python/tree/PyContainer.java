@@ -19,16 +19,16 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 public class PyContainer {
-    @Getter
-    @RequiredArgsConstructor
-    public enum Location {
-        COLLECTION_LITERAL_ELEMENTS(PySpace.Location.COLLECTION_LITERAL_PREFIX, PyRightPadded.Location.COLLECTION_LITERAL_ELEMENT),
-        DICT_LITERAL_ELEMENTS(PySpace.Location.DICT_LITERAL_PREFIX, PyRightPadded.Location.DICT_LITERAL_ELEMENT),
-        MATCH_CASE_PATTERN_CHILDREN(PySpace.Location.MATCH_CASE_PATTERN_CHILD_PREFIX, PyRightPadded.Location.MATCH_CASE_PATTERN_CHILD),
-        MULTI_IMPORT_NAMES(PySpace.Location.MULTI_IMPORT_NAME_PREFIX, PyRightPadded.Location.MULTI_IMPORT_NAME),
+  @Getter
+  @RequiredArgsConstructor
+  public enum Location {
+    COLLECTION_LITERAL_ELEMENTS(PySpace.Location.COLLECTION_LITERAL_PREFIX, PyRightPadded.Location.COLLECTION_LITERAL_ELEMENT),
+    DICT_LITERAL_ELEMENTS(PySpace.Location.DICT_LITERAL_PREFIX, PyRightPadded.Location.DICT_LITERAL_ELEMENT),
+    MATCH_CASE_PATTERN_CHILDREN(PySpace.Location.MATCH_CASE_PATTERN_CHILD_PREFIX, PyRightPadded.Location.MATCH_CASE_PATTERN_CHILD),
+    MULTI_IMPORT_NAMES(PySpace.Location.MULTI_IMPORT_NAME_PREFIX, PyRightPadded.Location.MULTI_IMPORT_NAME),
         ;
 
-        private final PySpace.Location beforeLocation;
-        private final PyRightPadded.Location elementLocation;
-    }
+    private final PySpace.Location beforeLocation;
+    private final PyRightPadded.Location elementLocation;
+  }
 }

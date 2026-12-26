@@ -26,30 +26,30 @@ import java.util.UUID;
 @EqualsAndHashCode(callSuper = false)
 @With
 public class GitTreeEntry implements Marker {
-    UUID id;
+  UUID id;
 
-    String objectId;
+  String objectId;
 
-    int fileMode;
+  int fileMode;
+
+  /**
+   * How the bytes the source file was parsed from compare to this blob, or null when not recorded.
+   */
+  @Nullable
+  WorkingTreeMatch workingTreeMatch;
+
+  public enum WorkingTreeMatch {
+    IDENTICAL,
 
     /**
-     * How the bytes the source file was parsed from compare to this blob, or null when not recorded.
+     * Identical once CRLF line endings are converted to LF, as git normalizes on the way in when
+     * {@code core.autocrlf} is {@code true} or {@code input}, or a {@code text} attribute says so.
      */
-    @Nullable
-    WorkingTreeMatch workingTreeMatch;
+    CRLF,
 
-    public enum WorkingTreeMatch {
-        IDENTICAL,
-
-        /**
-         * Identical once CRLF line endings are converted to LF, as git normalizes on the way in when
-         * {@code core.autocrlf} is {@code true} or {@code input}, or a {@code text} attribute says so.
-         */
-        CRLF,
-
-        /**
-         * An uncommitted change, or a symlink whose target was parsed in its place.
-         */
-        DIFFERENT
-    }
+    /**
+     * An uncommitted change, or a symlink whose target was parsed in its place.
+     */
+    DIFFERENT
+  }
 }

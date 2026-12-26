@@ -40,135 +40,135 @@ import java.util.function.Supplier;
  * imported class.
  */
 class StaticImportTypeCheckingExtension extends TypeCheckingExtension {
-    StaticImportTypeCheckingExtension(StaticTypeCheckingVisitor typeCheckingVisitor) {
-        super(typeCheckingVisitor);
-    }
+  StaticImportTypeCheckingExtension(StaticTypeCheckingVisitor typeCheckingVisitor) {
+    super(typeCheckingVisitor);
+  }
 
-    @Override
-    public boolean handleUnresolvedVariableExpression(VariableExpression vexp) {
-        AnnotatedNode member = staticallyImportedProperty(module(), vexp.getName());
-        if (member instanceof FieldNode) {
-            storeType(vexp, ((FieldNode) member).getType());
-            return true;
-        } else if (member instanceof MethodNode) {
-            storeType(vexp, ((MethodNode) member).getReturnType());
-            return true;
-        }
-        return false;
+  @Override
+  public boolean handleUnresolvedVariableExpression(VariableExpression vexp) {
+    AnnotatedNode member = staticallyImportedProperty(module(), vexp.getName());
+    if (member instanceof FieldNode) {
+      storeType(vexp, ((FieldNode) member).getType());
+      return true;
+    } else if (member instanceof MethodNode) {
+      storeType(vexp, ((MethodNode) member).getReturnType());
+      return true;
     }
+    return false;
+  }
 
-    @Override
-    public List<MethodNode> handleMissingMethod(ClassNode receiver, String name, @Nullable ArgumentListExpression argumentList,
-                                                ClassNode @Nullable [] argumentTypes, @Nullable MethodCall call) {
-        if (!(call instanceof MethodCallExpression) || !((MethodCallExpression) call).isImplicitThis() || argumentTypes == null) {
-            return Collections.emptyList();
-        }
-        ModuleNode module = module();
-        ImportNode importNode = module.getStaticImports().get(name);
-        if (importNode != null) {
-            List<MethodNode> chosen = bestStaticMethod(importNode.getType(), importNode.getFieldName(), argumentTypes);
-            if (!chosen.isEmpty()) {
-                return chosen;
-            }
-        }
-        for (ImportNode starImport : module.getStaticStarImports().values()) {
-            List<MethodNode> chosen = bestStaticMethod(starImport.getType(), name, argumentTypes);
-            if (!chosen.isEmpty()) {
-                return chosen;
-            }
-        }
-        return Collections.emptyList();
+  @Override
+  public List<MethodNode> handleMissingMethod(ClassNode receiver, String name, @Nullable ArgumentListExpression argumentList,
+    ClassNode @Nullable [] argumentTypes, @Nullable MethodCall call) {
+    if (!(call instanceof MethodCallExpression) || !((MethodCallExpression) call).isImplicitThis() || argumentTypes == null) {
+      return Collections.emptyList();
     }
+    ModuleNode module = module();
+    ImportNode importNode = module.getStaticImports().get(name);
+    if (importNode != null) {
+      List<MethodNode> chosen = bestStaticMethod(importNode.getType(), importNode.getFieldName(), argumentTypes);
+      if (!chosen.isEmpty()) {
+        return chosen;
+      }
+    }
+    for (ImportNode starImport : module.getStaticStarImports().values()) {
+      List<MethodNode> chosen = bestStaticMethod(starImport.getType(), name, argumentTypes);
+      if (!chosen.isEmpty()) {
+        return chosen;
+      }
+    }
+    return Collections.emptyList();
+  }
 
-    private ModuleNode module() {
-        return typeCheckingVisitor.getTypeCheckingContext().getSource().getAST();
-    }
+  private ModuleNode module() {
+    return typeCheckingVisitor.getTypeCheckingContext().getSource().getAST();
+  }
 
-    private static List<MethodNode> bestStaticMethod(ClassNode owner, String name, ClassNode[] argumentTypes) {
-        List<MethodNode> chosen = loadingMembers(() -> {
-            List<MethodNode> candidates = new ArrayList<>();
-            for (MethodNode method : owner.getMethods(name)) {
-                if (method.isStatic()) {
-                    candidates.add(method);
-                }
-            }
-            return candidates.isEmpty() ? candidates : StaticTypeCheckingSupport.chooseBestMethod(owner, candidates, argumentTypes);
-        });
-        return chosen == null ? Collections.emptyList() : chosen;
-    }
+  private static List<MethodNode> bestStaticMethod(ClassNode owner, String name, ClassNode[] argumentTypes) {
+    List<MethodNode> chosen = loadingMembers(() -> {
+      List<MethodNode> candidates = new ArrayList<>();
+      for (MethodNode method : owner.getMethods(name)) {
+        if (method.isStatic()) {
+          candidates.add(method);
+        }
+      }
+      return candidates.isEmpty() ? candidates : StaticTypeCheckingSupport.chooseBestMethod(owner, candidates, argumentTypes);
+    });
+    return chosen == null ? Collections.emptyList() : chosen;
+  }
 
-    /**
-     * The static field or static getter read by a name that only a static import declares.
-     */
-    static @Nullable AnnotatedNode staticallyImportedProperty(ModuleNode module, String name) {
-        Map<String, ImportNode> staticImports = module.getStaticImports();
-        if (staticImports.isEmpty() && module.getStaticStarImports().isEmpty()) {
-            return null;
-        }
-        String capitalized = MetaClassHelper.capitalize(name);
-        for (String accessor : new String[]{"is" + capitalized, "get" + capitalized}) {
-            ImportNode importNode = staticImports.get(accessor);
-            AnnotatedNode member = importNode == null ? null : loadingMembers(() -> importedAccessor(importNode));
-            if (member != null) {
-                return member;
-            }
-        }
-        ImportNode importNode = staticImports.get(name);
-        if (importNode != null) {
-            AnnotatedNode member = staticPropertyOrField(importNode.getType(), importNode.getFieldName());
-            if (member != null) {
-                return member;
-            }
-        }
-        for (ImportNode starImport : module.getStaticStarImports().values()) {
-            AnnotatedNode member = staticPropertyOrField(starImport.getType(), name);
-            if (member != null) {
-                return member;
-            }
-        }
-        return null;
+  /**
+   * The static field or static getter read by a name that only a static import declares.
+   */
+  static @Nullable AnnotatedNode staticallyImportedProperty(ModuleNode module, String name) {
+    Map<String, ImportNode> staticImports = module.getStaticImports();
+    if (staticImports.isEmpty() && module.getStaticStarImports().isEmpty()) {
+      return null;
     }
+    String capitalized = MetaClassHelper.capitalize(name);
+    for (String accessor : new String[]{"is" + capitalized, "get" + capitalized}) {
+      ImportNode importNode = staticImports.get(accessor);
+      AnnotatedNode member = importNode == null ? null : loadingMembers(() -> importedAccessor(importNode));
+      if (member != null) {
+        return member;
+      }
+    }
+    ImportNode importNode = staticImports.get(name);
+    if (importNode != null) {
+      AnnotatedNode member = staticPropertyOrField(importNode.getType(), importNode.getFieldName());
+      if (member != null) {
+        return member;
+      }
+    }
+    for (ImportNode starImport : module.getStaticStarImports().values()) {
+      AnnotatedNode member = staticPropertyOrField(starImport.getType(), name);
+      if (member != null) {
+        return member;
+      }
+    }
+    return null;
+  }
 
-    private static @Nullable AnnotatedNode importedAccessor(ImportNode importNode) {
-        MethodNode getter = staticGetter(importNode.getType(), importNode.getFieldName());
-        if (getter != null) {
-            return getter;
-        }
-        // A property of a class compiled from source has no getter until class generation
-        PropertyNode property = ClassNodeUtils.getStaticProperty(importNode.getType(),
-                ClassNodeUtils.getPropNameForAccessor(importNode.getFieldName()));
-        return property == null ? null : property.getField();
+  private static @Nullable AnnotatedNode importedAccessor(ImportNode importNode) {
+    MethodNode getter = staticGetter(importNode.getType(), importNode.getFieldName());
+    if (getter != null) {
+      return getter;
     }
+    // A property of a class compiled from source has no getter until class generation
+    PropertyNode property = ClassNodeUtils.getStaticProperty(importNode.getType(),
+      ClassNodeUtils.getPropNameForAccessor(importNode.getFieldName()));
+    return property == null ? null : property.getField();
+  }
 
-    private static @Nullable AnnotatedNode staticPropertyOrField(ClassNode owner, String name) {
-        return loadingMembers(() -> {
-            String capitalized = MetaClassHelper.capitalize(name);
-            MethodNode getter = staticGetter(owner, "is" + capitalized);
-            if (getter == null) {
-                getter = staticGetter(owner, "get" + capitalized);
-            }
-            if (getter != null) {
-                return getter;
-            }
-            FieldNode field = ClassNodeUtils.getField(owner, name);
-            return field != null && field.isStatic() ? field : null;
-        });
-    }
+  private static @Nullable AnnotatedNode staticPropertyOrField(ClassNode owner, String name) {
+    return loadingMembers(() -> {
+      String capitalized = MetaClassHelper.capitalize(name);
+      MethodNode getter = staticGetter(owner, "is" + capitalized);
+      if (getter == null) {
+        getter = staticGetter(owner, "get" + capitalized);
+      }
+      if (getter != null) {
+        return getter;
+      }
+      FieldNode field = ClassNodeUtils.getField(owner, name);
+      return field != null && field.isStatic() ? field : null;
+    });
+  }
 
-    private static @Nullable MethodNode staticGetter(ClassNode owner, String name) {
-        MethodNode method = owner.getMethod(name, Parameter.EMPTY_ARRAY);
-        return method != null && method.isStatic() ? method : null;
-    }
+  private static @Nullable MethodNode staticGetter(ClassNode owner, String name) {
+    MethodNode method = owner.getMethod(name, Parameter.EMPTY_ARRAY);
+    return method != null && method.isStatic() ? method : null;
+  }
 
-    /**
-     * A class whose member signatures name a type missing from the classpath cannot load its members, so a static
-     * import of it resolves nothing.
-     */
-    private static <T> @Nullable T loadingMembers(Supplier<@Nullable T> lookup) {
-        try {
-            return lookup.get();
-        } catch (NoClassDefFoundError e) {
-            return null;
-        }
+  /**
+   * A class whose member signatures name a type missing from the classpath cannot load its members, so a static
+   * import of it resolves nothing.
+   */
+  private static <T> @Nullable T loadingMembers(Supplier<@Nullable T> lookup) {
+    try {
+      return lookup.get();
+    } catch (NoClassDefFoundError e) {
+      return null;
     }
+  }
 }

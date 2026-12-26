@@ -28,155 +28,155 @@ import static org.openrewrite.xml.Assertions.xml;
 @SuppressWarnings("CheckTagEmptyBody")
 class SemanticallyEqualTest implements RewriteTest {
 
-    @Test
-    void attributeOrderDoesntAffectSemanticEquality() {
-        rewriteRun(
-          semanticallyEqual(true),
-          xml("<foo fizz='fizz' buzz=\"buzz\"></foo>"),
-          xml("<foo buzz=\"buzz\" fizz=\"fizz\"></foo>")
-        );
-    }
+  @Test
+  void attributeOrderDoesntAffectSemanticEquality() {
+    rewriteRun(
+      semanticallyEqual(true),
+      xml("<foo fizz='fizz' buzz=\"buzz\"></foo>"),
+      xml("<foo buzz=\"buzz\" fizz=\"fizz\"></foo>")
+    );
+  }
 
-    @Test
-    void tagContentsAreConsidered() {
-        rewriteRun(
-          semanticallyEqual(false),
-          xml("<foo>foo</foo>"),
-          xml("<foo>bar</foo>")
-        );
-    }
+  @Test
+  void tagContentsAreConsidered() {
+    rewriteRun(
+      semanticallyEqual(false),
+      xml("<foo>foo</foo>"),
+      xml("<foo>bar</foo>")
+    );
+  }
 
-    @Test
-    void attributesWithDifferentValuesAreNotEqual() {
-        rewriteRun(
-          semanticallyEqual(false),
-          xml("<foo fizz='fizz' buzz=\"bang\"></foo>"),
-          xml("<foo fizz=\"fizz\" buzz=\"buzz\" ></foo>")
-        );
-    }
+  @Test
+  void attributesWithDifferentValuesAreNotEqual() {
+    rewriteRun(
+      semanticallyEqual(false),
+      xml("<foo fizz='fizz' buzz=\"bang\"></foo>"),
+      xml("<foo fizz=\"fizz\" buzz=\"buzz\" ></foo>")
+    );
+  }
 
-    @Test
-    void selfClosingTagIsEquivalentToEmptyTag() {
-        rewriteRun(
-          semanticallyEqual(true),
-          xml("<foo></foo>"),
-          xml("<foo/>")
-        );
-    }
+  @Test
+  void selfClosingTagIsEquivalentToEmptyTag() {
+    rewriteRun(
+      semanticallyEqual(true),
+      xml("<foo></foo>"),
+      xml("<foo/>")
+    );
+  }
 
-    @Test
-    void nestedTagsAreConsideredForEqualityAndFormattingDoesntMatter() {
-        rewriteRun(
-          semanticallyEqual(true),
-          xml(
-            """
-              <foo>
-                  <bar>
-                      <baz>hello</baz>
-                      <bing/>
-                  </bar>
-              </foo>
-              """
-          ),
-          xml(
-            """
-              <foo><bar>
-                      <baz>hello</baz>
-                      <bing/>
-                  </bar></foo>
-              """
-          )
-        );
-    }
+  @Test
+  void nestedTagsAreConsideredForEqualityAndFormattingDoesntMatter() {
+    rewriteRun(
+      semanticallyEqual(true),
+      xml(
+        """
+          <foo>
+              <bar>
+                  <baz>hello</baz>
+                  <bing/>
+              </bar>
+          </foo>
+          """
+      ),
+      xml(
+        """
+          <foo><bar>
+                  <baz>hello</baz>
+                  <bing/>
+              </bar></foo>
+          """
+      )
+    );
+  }
 
-    @Test
-    void commentsInOrAroundTagsDontMatter() {
-        rewriteRun(
-          semanticallyEqual(true),
-          xml(
-            """
-              <foo>
-                  <bar>bing</bar>
-              </foo>
-              """
-          ),
-          xml(
-            """
-              <!-- foo -->
-              <foo>
-                  <!-- bar -->
-                  <bar><!-- bing -->bing<!-- bing --></bar>
-              </foo>
-              """
-          )
-        );
-    }
+  @Test
+  void commentsInOrAroundTagsDontMatter() {
+    rewriteRun(
+      semanticallyEqual(true),
+      xml(
+        """
+          <foo>
+              <bar>bing</bar>
+          </foo>
+          """
+      ),
+      xml(
+        """
+          <!-- foo -->
+          <foo>
+              <!-- bar -->
+              <bar><!-- bing -->bing<!-- bing --></bar>
+          </foo>
+          """
+      )
+    );
+  }
 
-    @Test
-    void differentTagsSameContent() {
-        rewriteRun(
-          semanticallyEqual(false),
-          xml(
-            """
-              <tasks>
-                <delete file="erewhon" />
-              </tasks>
-              """
-          ),
-          xml(
-            """
-              <target>
-                <delete file="erewhon" />
-              </target>
-              """
-          )
-        );
-    }
+  @Test
+  void differentTagsSameContent() {
+    rewriteRun(
+      semanticallyEqual(false),
+      xml(
+        """
+          <tasks>
+            <delete file="erewhon" />
+          </tasks>
+          """
+      ),
+      xml(
+        """
+          <target>
+            <delete file="erewhon" />
+          </target>
+          """
+      )
+    );
+  }
 
-    @Test
-    void differentChildTagSameContent() {
-        rewriteRun(
-          semanticallyEqual(false),
-          xml(
-            """
-              <configuration>
-                <tasks>
-                  <delete file="erewhon" />
-                </tasks>
-              </configuration>
-              """
-          ),
-          xml(
-            """
-              <configuration>
-                <target>
-                  <delete file="erewhon" />
-                </target>
-              </configuration>
-              """
-          )
-        );
-    }
+  @Test
+  void differentChildTagSameContent() {
+    rewriteRun(
+      semanticallyEqual(false),
+      xml(
+        """
+          <configuration>
+            <tasks>
+              <delete file="erewhon" />
+            </tasks>
+          </configuration>
+          """
+      ),
+      xml(
+        """
+          <configuration>
+            <target>
+              <delete file="erewhon" />
+            </target>
+          </configuration>
+          """
+      )
+    );
+  }
 
-    @Test
-    void nullIsNotEqualToNonNull() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(sources -> {
-              Xml xml = (Xml) sources.getFirst();
-              assertThat(SemanticallyEqual.areEqual(null, xml)).isFalse();
-              assertThat(SemanticallyEqual.areEqual(xml, null)).isFalse();
-          }),
-          xml("<foo></foo>")
-        );
-    }
+  @Test
+  void nullIsNotEqualToNonNull() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(sources -> {
+        Xml xml = (Xml) sources.getFirst();
+        assertThat(SemanticallyEqual.areEqual(null, xml)).isFalse();
+        assertThat(SemanticallyEqual.areEqual(xml, null)).isFalse();
+      }),
+      xml("<foo></foo>")
+    );
+  }
 
-    @Test
-    void nullIsEqualToNull() {
-        assertThat(SemanticallyEqual.areEqual(null, null)).isTrue();
-    }
+  @Test
+  void nullIsEqualToNull() {
+    assertThat(SemanticallyEqual.areEqual(null, null)).isTrue();
+  }
 
-    private static Consumer<RecipeSpec> semanticallyEqual(boolean isEqual) {
-        return spec -> spec.beforeRecipe(sources ->
-          assertThat(SemanticallyEqual.areEqual((Xml) sources.getFirst(), (Xml) sources.get(1))).isEqualTo(isEqual));
-    }
+  private static Consumer<RecipeSpec> semanticallyEqual(boolean isEqual) {
+    return spec -> spec.beforeRecipe(sources ->
+      assertThat(SemanticallyEqual.areEqual((Xml) sources.getFirst(), (Xml) sources.get(1))).isEqualTo(isEqual));
+  }
 }

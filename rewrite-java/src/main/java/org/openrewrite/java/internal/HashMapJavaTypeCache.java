@@ -25,61 +25,61 @@ import java.util.Map;
  * as suits a cache that lives for one test.
  */
 public class HashMapJavaTypeCache extends JavaTypeCache {
-    private static volatile boolean forParsers;
+  private static volatile boolean forParsers;
 
-    private Map<String, Object> types = new HashMap<>();
+  private Map<String, Object> types = new HashMap<>();
 
-    public HashMapJavaTypeCache() {
-    }
+  public HashMapJavaTypeCache() {
+  }
 
-    /**
-     * @param base A cache to look a type up in when this one doesn't hold it.
-     */
-    public HashMapJavaTypeCache(JavaTypeCache base) {
-        this.base = base;
-    }
+  /**
+   * @param base A cache to look a type up in when this one doesn't hold it.
+   */
+  public HashMapJavaTypeCache(JavaTypeCache base) {
+    this.base = base;
+  }
 
-    /**
-     * Makes parser builders build their parsers with this cache, as {@link #forParser} describes. Test support calls it.
-     */
-    public static void useForParsers() {
-        forParsers = true;
-    }
+  /**
+   * Makes parser builders build their parsers with this cache, as {@link #forParser} describes. Test support calls it.
+   */
+  public static void useForParsers() {
+    forParsers = true;
+  }
 
-    /**
-     * @param configured Whether the parser builder's caller gave it this cache or a type factory.
-     * @return The cache a parser builder builds its parsers with: once {@link #useForParsers()} has been called, one of
+  /**
+   * @param configured Whether the parser builder's caller gave it this cache or a type factory.
+   * @return The cache a parser builder builds its parsers with: once {@link #useForParsers()} has been called, one of
      * this kind that reads through to {@code cache}, unless the caller configured the builder's types.
-     */
-    public static JavaTypeCache forParser(JavaTypeCache cache, boolean configured) {
-        return forParsers && !configured && !(cache instanceof HashMapJavaTypeCache) ?
-                new HashMapJavaTypeCache(cache) : cache;
-    }
+   */
+  public static JavaTypeCache forParser(JavaTypeCache cache, boolean configured) {
+    return forParsers && !configured && !(cache instanceof HashMapJavaTypeCache) ?
+      new HashMapJavaTypeCache(cache) : cache;
+  }
 
-    @Override
-    public <T> @Nullable T get(String signature) {
-        //noinspection unchecked
-        T result = (T) types.get(signature);
-        if (result == null && base != null) {
-            return base.get(signature);
-        }
-        return result;
+  @Override
+  public <T> @Nullable T get(String signature) {
+    //noinspection unchecked
+    T result = (T) types.get(signature);
+    if (result == null && base != null) {
+      return base.get(signature);
     }
+    return result;
+  }
 
-    @Override
-    public void put(String signature, Object o) {
-        types.put(signature, o);
-    }
+  @Override
+  public void put(String signature, Object o) {
+    types.put(signature, o);
+  }
 
-    @Override
-    public void clear() {
-        types.clear();
-    }
+  @Override
+  public void clear() {
+    types.clear();
+  }
 
-    @Override
-    public HashMapJavaTypeCache clone() {
-        HashMapJavaTypeCache clone = (HashMapJavaTypeCache) super.clone();
-        clone.types = new HashMap<>();
-        return clone;
-    }
+  @Override
+  public HashMapJavaTypeCache clone() {
+    HashMapJavaTypeCache clone = (HashMapJavaTypeCache) super.clone();
+    clone.types = new HashMap<>();
+    return clone;
+  }
 }

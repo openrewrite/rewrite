@@ -32,919 +32,970 @@ import static org.openrewrite.test.SourceSpecs.text;
 import static org.openrewrite.xml.Assertions.xml;
 
 class RemoveUnusedPropertiesTest implements RewriteTest {
-    @Override
-    public void defaults(final RecipeSpec spec) {
-        spec.recipe(new RemoveUnusedProperties(null));
-    }
+  @Override
+  public void defaults(final RecipeSpec spec) {
+    spec.recipe(new RemoveUnusedProperties(null));
+  }
 
-    @DocumentExample
-    @Test
-    void removesWholePropertiesSection() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
+  @DocumentExample
+  @Test
+  void removesWholePropertiesSection() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
 
-                <properties>
-                  <foo>xyz</foo>
-                  <bar>xyz</bar>
-                </properties>
+            <properties>
+              <foo>xyz</foo>
+              <bar>xyz</bar>
+            </properties>
 
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
 
-              </project>
-              """
-          )
-        );
-    }
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void ignoresMavenDefaultProperties() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
+  @Test
+  void ignoresMavenDefaultProperties() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
 
-                <properties>
-                  <maven.build.timestamp.format>yyyy-MM-dd'T'HH:mm:ss'Z'</maven.build.timestamp.format>
-                </properties>
+            <properties>
+              <maven.build.timestamp.format>yyyy-MM-dd'T'HH:mm:ss'Z'</maven.build.timestamp.format>
+            </properties>
 
-              </project>
-              """
-          )
-        );
-    }
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void regexPropertyPattern() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveUnusedProperties(".+\\.version")),
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
+  @Test
+  void regexPropertyPattern() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveUnusedProperties(".+\\.version")),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
 
-                <properties>
-                  <spring.version>1.2.3</spring.version>
-                  <gson.version>1.2.3</gson.version>
-                  <bar>xyz</bar>
-                </properties>
+            <properties>
+              <spring.version>1.2.3</spring.version>
+              <gson.version>1.2.3</gson.version>
+              <bar>xyz</bar>
+            </properties>
 
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
 
-                <properties>
-                  <bar>xyz</bar>
-                </properties>
+            <properties>
+              <bar>xyz</bar>
+            </properties>
 
-              </project>
-              """
-          )
-        );
-    }
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void regexPropertyPatternNegativeLookahead() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveUnusedProperties("(?!java.|spring.).+")),
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
+  @Test
+  void regexPropertyPatternNegativeLookahead() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveUnusedProperties("(?!java.|spring.).+")),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
 
-                <properties>
-                  <java.version>21</java.version>
-                  <spring.version>1.2.3</spring.version>
-                  <gson.version>1.2.3</gson.version>
-                  <bar>xyz</bar>
-                </properties>
+            <properties>
+              <java.version>21</java.version>
+              <spring.version>1.2.3</spring.version>
+              <gson.version>1.2.3</gson.version>
+              <bar>xyz</bar>
+            </properties>
 
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
 
-                <properties>
-                  <java.version>21</java.version>
-                  <spring.version>1.2.3</spring.version>
-                </properties>
+            <properties>
+              <java.version>21</java.version>
+              <spring.version>1.2.3</spring.version>
+            </properties>
 
-              </project>
-              """
-          )
-        );
-    }
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void removesCascadingUnusedPropertiesInOneCycle() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
-                <description>${release}</description>
+  @Test
+  void removesCascadingUnusedPropertiesInOneCycle() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+            <description>${release}</description>
 
-                <properties>
-                  <a>xyz</a>
-                  <b>${a}</b>
-                  <c>${b}</c>
-                  <major>1</major>
-                  <release>${major}.0</release>
-                </properties>
+            <properties>
+              <a>xyz</a>
+              <b>${a}</b>
+              <c>${b}</c>
+              <major>1</major>
+              <release>${major}.0</release>
+            </properties>
 
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
-                <description>${release}</description>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+            <description>${release}</description>
 
-                <properties>
-                  <major>1</major>
-                  <release>${major}.0</release>
-                </properties>
+            <properties>
+              <major>1</major>
+              <release>${major}.0</release>
+            </properties>
 
-              </project>
-              """
-          )
-        );
-    }
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void removesCascadeAcrossParentAndChild() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
+  @Test
+  void removesCascadeAcrossParentAndChild() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>org.sample</groupId>
+            <artifactId>parent</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+            <modules>
+              <module>child</module>
+            </modules>
+            <properties>
+              <foo>x</foo>
+              <used>y</used>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>org.sample</groupId>
+            <artifactId>parent</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+            <modules>
+              <module>child</module>
+            </modules>
+            <properties>
+              <used>y</used>
+            </properties>
+          </project>
+          """
+      ),
+      mavenProject("child",
+        pomXml(
+          """
+            <project>
+              <parent>
                 <groupId>org.sample</groupId>
                 <artifactId>parent</artifactId>
                 <version>1.0.0</version>
-                <packaging>pom</packaging>
-                <modules>
-                  <module>child</module>
-                </modules>
-                <properties>
-                  <foo>x</foo>
-                  <used>y</used>
-                </properties>
-              </project>
-              """,
-            """
-              <project>
+              </parent>
+              <artifactId>child</artifactId>
+              <description>${baz}</description>
+              <properties>
+                <bar>${foo}</bar>
+                <baz>${used}</baz>
+              </properties>
+            </project>
+            """,
+          """
+            <project>
+              <parent>
                 <groupId>org.sample</groupId>
                 <artifactId>parent</artifactId>
                 <version>1.0.0</version>
-                <packaging>pom</packaging>
-                <modules>
-                  <module>child</module>
-                </modules>
+              </parent>
+              <artifactId>child</artifactId>
+              <description>${baz}</description>
+              <properties>
+                <baz>${used}</baz>
+              </properties>
+            </project>
+            """
+        )
+      )
+    );
+  }
+
+  @Test
+  void keepsUsedProperty() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+            <properties>
+              <spring.version>6.0.0</spring.version>
+              <bar>xyz</bar>
+            </properties>
+
+            <dependencies>
+              <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-beans</artifactId>
+                <version>${spring.version}</version>
+              </dependency>
+            </dependencies>
+
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+            <properties>
+              <spring.version>6.0.0</spring.version>
+            </properties>
+
+            <dependencies>
+              <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-beans</artifactId>
+                <version>${spring.version}</version>
+              </dependency>
+            </dependencies>
+
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void catchesMultiplePropertyUsagesInSameElement() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+            <properties>
+              <six>6</six>
+              <zero>0</zero>
+              <ten>10</ten>
+            </properties>
+
+            <dependencies>
+              <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-beans</artifactId>
+                <version>${six}.${zero}.${zero}</version>
+              </dependency>
+            </dependencies>
+
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+            <properties>
+              <six>6</six>
+              <zero>0</zero>
+            </properties>
+
+            <dependencies>
+              <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-beans</artifactId>
+                <version>${six}.${zero}.${zero}</version>
+              </dependency>
+            </dependencies>
+
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepsOverrideOfParentProperty() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>3.0.0</version>
+              <relativePath />
+            </parent>
+
+            <properties>
+              <gson.version>${gson.release}</gson.version>
+              <gson.release>2.11.0</gson.release>
+            </properties>
+
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepsPropertyUsedByChild() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+
+              <modules>
+                <module>module1</module>
+              </modules>
+
+              <properties>
+                <spring.version>6.0.0</spring.version>
+              </properties>
+
+            </project>
+            """
+        ),
+        mavenProject("module1",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.sample</groupId>
+                  <artifactId>sample</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>module1</artifactId>
+
+                <dependencies>
+                  <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-beans</artifactId>
+                    <version>${spring.version}</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          ))
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "Keep `<a>` because of `@a@`;  remove `<b>`",
+    "Keep `<a>` because of `${a}`; remove `<b>`",
+    "Keep `<a>` because of `${a}`; remove `<b>` despite `$${b}`",
+    "Keep `<a>` because of `${a}`; remove `<b>` despite `\\${b}`",
+    })
+  void keepsPropertyUsedByFilteredResource(String text) {
+    rewriteRun(
+      mavenProject("my-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+
+              <properties>
+                <a>a</a>
+                <b>b</b>
+              </properties>
+
+              <build>
+                <resources>
+                  <resource>
+                    <directory>src/main/resources</directory>
+                    <filtering>true</filtering>
+                  </resource>
+                </resources>
+              </build>
+
+            </project>
+            """,
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+
+              <properties>
+                <a>a</a>
+              </properties>
+
+              <build>
+                <resources>
+                  <resource>
+                    <directory>src/main/resources</directory>
+                    <filtering>true</filtering>
+                  </resource>
+                </resources>
+              </build>
+
+            </project>
+            """
+        ),
+        srcMainResources(
+          text(text)
+        )
+      )
+    );
+  }
+
+  @Test
+  void removesPropertyUsedByNonFilteredResource_filteringFalse() {
+    rewriteRun(
+      mavenProject("my-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+
+              <properties>
+                <a>a</a>
+                <b>b</b>
+              </properties>
+
+              <build>
+                <resources>
+                  <resource>
+                    <directory>src/main/resources</directory>
+                    <filtering>false</filtering>
+                  </resource>
+                </resources>
+              </build>
+
+            </project>
+            """, """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+            <build>
+              <resources>
+                <resource>
+                  <directory>src/main/resources</directory>
+                  <filtering>false</filtering>
+                </resource>
+              </resources>
+            </build>
+
+          </project>
+          """
+        ),
+        srcMainResources(
+          text("Hello ${a}")
+        )
+      )
+    );
+  }
+
+  @Test
+  void removesPropertyUsedByNonFilteredResource_noFiltering() {
+    rewriteRun(
+      mavenProject("my-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+
+              <properties>
+                <a>a</a>
+                <b>b</b>
+              </properties>
+
+            </project>
+            """, """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+          </project>
+          """
+        ),
+        srcMainResources(
+          text("Hello ${a}")
+        )
+      )
+    );
+  }
+
+  @Test
+  void removesPropertyUsedByNonFilteredResource_wrongDir() {
+    rewriteRun(
+      mavenProject("my-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+
+              <properties>
+                <a>a</a>
+                <b>b</b>
+              </properties>
+
+              <build>
+                <resources>
+                  <resource>
+                    <directory>src/main/resources-filtered</directory>
+                    <filtering>false</filtering>
+                  </resource>
+                </resources>
+              </build>
+
+            </project>
+            """, """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+            <build>
+              <resources>
+                <resource>
+                  <directory>src/main/resources-filtered</directory>
+                  <filtering>false</filtering>
+                </resource>
+              </resources>
+            </build>
+
+          </project>
+          """
+        ),
+        srcMainResources(
+          text("Hello ${a}")
+        )
+      )
+    );
+  }
+
+  @Test
+  void keepsMultiplePropertiesUsedBySameFilteredResource() {
+    rewriteRun(
+      mavenProject("my-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+
+              <properties>
+                <a>a</a>
+                <b>b</b>
+                <c>c</c>
+              </properties>
+
+              <build>
+                <resources>
+                  <resource>
+                    <directory>src/main/resources</directory>
+                    <filtering>true</filtering>
+                  </resource>
+                </resources>
+              </build>
+
+            </project>
+            """, """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+
+            <properties>
+              <a>a</a>
+              <c>c</c>
+            </properties>
+
+            <build>
+              <resources>
+                <resource>
+                  <directory>src/main/resources</directory>
+                  <filtering>true</filtering>
+                </resource>
+              </resources>
+            </build>
+
+          </project>
+          """
+        ),
+        srcMainResources(
+          text("Hello ${a} ${c}")
+        )
+      )
+    );
+  }
+
+  @Test
+  void keepsPropertyUsedByResourceFilter_Xml() {
+    rewriteRun(
+      mavenProject("my-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+
+              <properties>
+                <spring.version>6.0.0</spring.version>
+              </properties>
+
+              <build>
+                <resources>
+                  <resource>
+                    <directory>src/main/resources</directory>
+                    <filtering>true</filtering>
+                  </resource>
+                </resources>
+              </build>
+
+            </project>
+            """
+        ),
+        srcMainResources(
+          xml("""
+            <elements>
+              <element>${spring.version}</element>
+            </elements>
+            """)
+        )
+      )
+    );
+  }
+
+  @Test
+  void removesIrrelevantPropertyDeclaration() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+
+              <modules>
+                <module>module1</module>
+                <module>module2</module>
+              </modules>
+
+            </project>
+            """
+        ),
+        mavenProject("module1",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.sample</groupId>
+                  <artifactId>sample</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>module1</artifactId>
+
                 <properties>
-                  <used>y</used>
+                  <spring.version>6.0.0</spring.version>
                 </properties>
+
+                <dependencies>
+                  <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-beans</artifactId>
+                    <version>${spring.version}</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )),
+        mavenProject("module2",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.sample</groupId>
+                  <artifactId>sample</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>module2</artifactId>
+
+                <properties>
+                  <spring.version>6.0.0</spring.version>
+                </properties>
+              </project>
+              """, """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                <groupId>org.sample</groupId>
+                <artifactId>sample</artifactId>
+                <version>1.0.0</version>
+              </parent>
+              <artifactId>module2</artifactId>
+            </project>
+            """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void removesIrrelevantPropertyDeclarationForFilteredResourceUsage() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+
+              <modules>
+                <module>module1</module>
+                <module>module2</module>
+              </modules>
+
+            </project>
+            """
+        ),
+        mavenProject("module1",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.sample</groupId>
+                  <artifactId>sample</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>module1</artifactId>
+
+                <properties>
+                  <a>a</a>
+                </properties>
+
+                <build>
+                  <resources>
+                    <resource>
+                      <directory>src/main/resources</directory>
+                      <filtering>true</filtering>
+                    </resource>
+                  </resources>
+                </build>
+
               </project>
               """
           ),
-          mavenProject("child",
-            pomXml(
-              """
-                <project>
-                  <parent>
-                    <groupId>org.sample</groupId>
-                    <artifactId>parent</artifactId>
-                    <version>1.0.0</version>
-                  </parent>
-                  <artifactId>child</artifactId>
-                  <description>${baz}</description>
-                  <properties>
-                    <bar>${foo}</bar>
-                    <baz>${used}</baz>
-                  </properties>
-                </project>
-                """,
-              """
-                <project>
-                  <parent>
-                    <groupId>org.sample</groupId>
-                    <artifactId>parent</artifactId>
-                    <version>1.0.0</version>
-                  </parent>
-                  <artifactId>child</artifactId>
-                  <description>${baz}</description>
-                  <properties>
-                    <baz>${used}</baz>
-                  </properties>
-                </project>
-                """
-            )
+          srcMainResources(
+            text("Hello ${a}")
           )
-        );
-    }
-
-    @Test
-    void keepsUsedProperty() {
-        rewriteRun(
+        ),
+        mavenProject("module2",
           pomXml(
             """
               <project>
                 <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
-
-                <properties>
-                  <spring.version>6.0.0</spring.version>
-                  <bar>xyz</bar>
-                </properties>
-
-                <dependencies>
-                  <dependency>
-                    <groupId>org.springframework</groupId>
-                    <artifactId>spring-beans</artifactId>
-                    <version>${spring.version}</version>
-                  </dependency>
-                </dependencies>
-
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
-
-                <properties>
-                  <spring.version>6.0.0</spring.version>
-                </properties>
-
-                <dependencies>
-                  <dependency>
-                    <groupId>org.springframework</groupId>
-                    <artifactId>spring-beans</artifactId>
-                    <version>${spring.version}</version>
-                  </dependency>
-                </dependencies>
-
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void catchesMultiplePropertyUsagesInSameElement() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
-
-                <properties>
-                  <six>6</six>
-                  <zero>0</zero>
-                  <ten>10</ten>
-                </properties>
-
-                <dependencies>
-                  <dependency>
-                    <groupId>org.springframework</groupId>
-                    <artifactId>spring-beans</artifactId>
-                    <version>${six}.${zero}.${zero}</version>
-                  </dependency>
-                </dependencies>
-
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
-
-                <properties>
-                  <six>6</six>
-                  <zero>0</zero>
-                </properties>
-
-                <dependencies>
-                  <dependency>
-                    <groupId>org.springframework</groupId>
-                    <artifactId>spring-beans</artifactId>
-                    <version>${six}.${zero}.${zero}</version>
-                  </dependency>
-                </dependencies>
-
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepsOverrideOfParentProperty() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>org.sample</groupId>
-                <artifactId>sample</artifactId>
-                <version>1.0.0</version>
-
                 <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>3.0.0</version>
-                  <relativePath />
+                  <groupId>org.sample</groupId>
+                  <artifactId>sample</artifactId>
+                  <version>1.0.0</version>
                 </parent>
+                <artifactId>module2</artifactId>
 
                 <properties>
-                  <gson.version>${gson.release}</gson.version>
-                  <gson.release>2.11.0</gson.release>
+                  <a>a</a>
                 </properties>
-
               </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepsPropertyUsedByChild() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-
-                  <modules>
-                    <module>module1</module>
-                  </modules>
-
-                  <properties>
-                    <spring.version>6.0.0</spring.version>
-                  </properties>
-
-                </project>
-                """
-            ),
-            mavenProject("module1",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module1</artifactId>
-
-                    <dependencies>
-                      <dependency>
-                        <groupId>org.springframework</groupId>
-                        <artifactId>spring-beans</artifactId>
-                        <version>${spring.version}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """
-              ))
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "Keep `<a>` because of `@a@`;  remove `<b>`",
-      "Keep `<a>` because of `${a}`; remove `<b>`",
-      "Keep `<a>` because of `${a}`; remove `<b>` despite `$${b}`",
-      "Keep `<a>` because of `${a}`; remove `<b>` despite `\\${b}`",
-    })
-    void keepsPropertyUsedByFilteredResource(String text) {
-        rewriteRun(
-          mavenProject("my-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <a>a</a>
-                    <b>b</b>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>true</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """,
-                """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <a>a</a>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>true</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """
-            ),
-            srcMainResources(
-              text(text)
-            )
-          )
-        );
-    }
-
-    @Test
-    void removesPropertyUsedByNonFilteredResource_filteringFalse() {
-        rewriteRun(
-          mavenProject("my-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <a>a</a>
-                    <b>b</b>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>false</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """, """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>false</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """
-            ),
-            srcMainResources(
-              text("Hello ${a}")
-            )
-          )
-        );
-    }
-
-    @Test
-    void removesPropertyUsedByNonFilteredResource_noFiltering() {
-        rewriteRun(
-          mavenProject("my-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <a>a</a>
-                    <b>b</b>
-                  </properties>
-
-                </project>
-                """, """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                </project>
-                """
-            ),
-            srcMainResources(
-              text("Hello ${a}")
-            )
-          )
-        );
-    }
-
-    @Test
-    void removesPropertyUsedByNonFilteredResource_wrongDir() {
-        rewriteRun(
-          mavenProject("my-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <a>a</a>
-                    <b>b</b>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources-filtered</directory>
-                        <filtering>false</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """, """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources-filtered</directory>
-                        <filtering>false</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """
-            ),
-            srcMainResources(
-              text("Hello ${a}")
-            )
-          )
-        );
-    }
-
-    @Test
-    void keepsMultiplePropertiesUsedBySameFilteredResource() {
-        rewriteRun(
-          mavenProject("my-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <a>a</a>
-                    <b>b</b>
-                    <c>c</c>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>true</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """, """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <a>a</a>
-                    <c>c</c>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>true</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """
-            ),
-            srcMainResources(
-              text("Hello ${a} ${c}")
-            )
-          )
-        );
-    }
-
-    @Test
-    void keepsPropertyUsedByResourceFilter_Xml() {
-        rewriteRun(
-          mavenProject("my-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <spring.version>6.0.0</spring.version>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>true</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-
-                </project>
-                """
-            ),
-            srcMainResources(
-              xml("""
-              <elements>
-                <element>${spring.version}</element>
-              </elements>
-              """)
-            )
-          )
-        );
-    }
-
-    @Test
-    void removesIrrelevantPropertyDeclaration() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-
-                  <modules>
-                    <module>module1</module>
-                    <module>module2</module>
-                  </modules>
-
-                </project>
-                """
-            ),
-            mavenProject("module1",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module1</artifactId>
-
-                    <properties>
-                      <spring.version>6.0.0</spring.version>
-                    </properties>
-
-                    <dependencies>
-                      <dependency>
-                        <groupId>org.springframework</groupId>
-                        <artifactId>spring-beans</artifactId>
-                        <version>${spring.version}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """
-              )),
-            mavenProject("module2",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module2</artifactId>
-
-                    <properties>
-                      <spring.version>6.0.0</spring.version>
-                    </properties>
-                  </project>
-                  """, """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module2</artifactId>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void removesIrrelevantPropertyDeclarationForFilteredResourceUsage() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-
-                  <modules>
-                    <module>module1</module>
-                    <module>module2</module>
-                  </modules>
-
-                </project>
-                """
-            ),
-            mavenProject("module1",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module1</artifactId>
-
-                    <properties>
-                      <a>a</a>
-                    </properties>
-
-                    <build>
-                      <resources>
-                        <resource>
-                          <directory>src/main/resources</directory>
-                          <filtering>true</filtering>
-                        </resource>
-                      </resources>
-                    </build>
-
-                  </project>
-                  """
-              ),
-              srcMainResources(
-                text("Hello ${a}")
-              )
-            ),
-            mavenProject("module2",
-              pomXml(
-                """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module2</artifactId>
-
-                    <properties>
-                      <a>a</a>
-                    </properties>
-                  </project>
-                  """, """
-                  <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <parent>
-                      <groupId>org.sample</groupId>
-                      <artifactId>sample</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>module2</artifactId>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/pull/6687")
-    @Test
-    void removesUnusedPropertiesInSinglePomWithResourceFilteringEnabled() {
-        rewriteRun(
-          pomXml(
-            """
+              """, """
             <project>
               <modelVersion>4.0.0</modelVersion>
-              <groupId>com.sample</groupId>
-              <artifactId>test.application</artifactId>
+              <parent>
+                <groupId>org.sample</groupId>
+                <artifactId>sample</artifactId>
+                <version>1.0.0</version>
+              </parent>
+              <artifactId>module2</artifactId>
+            </project>
+            """
+          )
+        )
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/pull/6687")
+  @Test
+  void removesUnusedPropertiesInSinglePomWithResourceFilteringEnabled() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.sample</groupId>
+            <artifactId>test.application</artifactId>
+            <version>1.0.0</version>
+            <name>test-application</name>
+            <packaging>jar</packaging>
+
+            <properties>
+              <junk>junk</junk>
+            </properties>
+
+            <build>
+              <resources>
+                <resource>
+                  <directory>src/main/resources</directory>
+                  <filtering>true</filtering>
+                </resource>
+              </resources>
+            </build>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.sample</groupId>
+            <artifactId>test.application</artifactId>
+            <version>1.0.0</version>
+            <name>test-application</name>
+            <packaging>jar</packaging>
+
+            <build>
+              <resources>
+                <resource>
+                  <directory>src/main/resources</directory>
+                  <filtering>true</filtering>
+                </resource>
+              </resources>
+            </build>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  @Timeout(value = 20, threadMode = SEPARATE_THREAD)
+  void customPatternDoesNotBacktrackOverLongResourceLines() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveUnusedProperties(".*powermock.*")),
+      mavenProject("my-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
               <version>1.0.0</version>
-              <name>test-application</name>
-              <packaging>jar</packaging>
 
               <properties>
-                <junk>junk</junk>
+                <powermock.version>2.0.9</powermock.version>
               </properties>
 
               <build>
@@ -956,15 +1007,31 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
                 </resources>
               </build>
             </project>
-            """,
             """
+        ),
+        srcMainResources(
+          text("@x${x".repeat(50_000) + "\n${powermock.version}")
+        )
+      )
+    );
+  }
+
+  @Test
+  void customPatternKeepsPropertyPrecededByAnotherUsageOnSameLine() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveUnusedProperties(".*powermock.*")),
+      mavenProject("my-project",
+        pomXml(
+          """
             <project>
               <modelVersion>4.0.0</modelVersion>
-              <groupId>com.sample</groupId>
-              <artifactId>test.application</artifactId>
+              <groupId>org.sample</groupId>
+              <artifactId>sample</artifactId>
               <version>1.0.0</version>
-              <name>test-application</name>
-              <packaging>jar</packaging>
+
+              <properties>
+                <powermock.version>2.0.9</powermock.version>
+              </properties>
 
               <build>
                 <resources>
@@ -976,78 +1043,11 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
               </build>
             </project>
             """
-          )
-        );
-    }
-
-    @Test
-    @Timeout(value = 20, threadMode = SEPARATE_THREAD)
-    void customPatternDoesNotBacktrackOverLongResourceLines() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveUnusedProperties(".*powermock.*")),
-          mavenProject("my-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <powermock.version>2.0.9</powermock.version>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>true</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-                </project>
-                """
-            ),
-            srcMainResources(
-              text("@x${x".repeat(50_000) + "\n${powermock.version}")
-            )
-          )
-        );
-    }
-
-    @Test
-    void customPatternKeepsPropertyPrecededByAnotherUsageOnSameLine() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveUnusedProperties(".*powermock.*")),
-          mavenProject("my-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.sample</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1.0.0</version>
-
-                  <properties>
-                    <powermock.version>2.0.9</powermock.version>
-                  </properties>
-
-                  <build>
-                    <resources>
-                      <resource>
-                        <directory>src/main/resources</directory>
-                        <filtering>true</filtering>
-                      </resource>
-                    </resources>
-                  </build>
-                </project>
-                """
-            ),
-            srcMainResources(
-              text("${a} ${powermock.version} @b@ @powermock.version@")
-            )
-          )
-        );
-    }
+        ),
+        srcMainResources(
+          text("${a} ${powermock.version} @b@ @powermock.version@")
+        )
+      )
+    );
+  }
 }

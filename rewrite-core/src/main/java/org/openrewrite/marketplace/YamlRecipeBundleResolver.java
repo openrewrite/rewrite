@@ -31,40 +31,40 @@ import static java.util.Collections.emptyList;
 
 @RequiredArgsConstructor
 public class YamlRecipeBundleResolver implements RecipeBundleResolver {
-    private final Properties properties;
-    private final RecipeMarketplace marketplace;
-    private final Collection<RecipeBundleResolver> resolvers;
-    private final List<CategoryDescriptor> categoryOverride;
+  private final Properties properties;
+  private final RecipeMarketplace marketplace;
+  private final Collection<RecipeBundleResolver> resolvers;
+  private final List<CategoryDescriptor> categoryOverride;
 
-    public YamlRecipeBundleResolver(Properties properties, RecipeMarketplace marketplace,
-                                    Collection<RecipeBundleResolver> resolvers) {
-        this(properties, marketplace, resolvers, emptyList());
-    }
+  public YamlRecipeBundleResolver(Properties properties, RecipeMarketplace marketplace,
+    Collection<RecipeBundleResolver> resolvers) {
+    this(properties, marketplace, resolvers, emptyList());
+  }
 
-    @Override
-    public String getEcosystem() {
-        return "yaml";
-    }
+  @Override
+  public String getEcosystem() {
+    return "yaml";
+  }
 
-    @Override
-    public RecipeBundleReader resolve(RecipeBundle bundle) {
-        try {
-            Path path = Paths.get(bundle.getPackageName());
-            if (Files.exists(path)) {
-                try (InputStream is = Files.newInputStream(path)) {
-                    return new YamlRecipeBundleReader(bundle, is, path.toUri(), properties, marketplace, resolvers, categoryOverride);
-                }
-            }
-        } catch (Exception ignored) {
+  @Override
+  public RecipeBundleReader resolve(RecipeBundle bundle) {
+    try {
+      Path path = Paths.get(bundle.getPackageName());
+      if (Files.exists(path)) {
+        try (InputStream is = Files.newInputStream(path)) {
+          return new YamlRecipeBundleReader(bundle, is, path.toUri(), properties, marketplace, resolvers, categoryOverride);
         }
-
-        try {
-            URI resource = URI.create(bundle.getPackageName());
-            try (InputStream is = resource.toURL().openStream()) {
-                return new YamlRecipeBundleReader(bundle, is, resource, properties, marketplace, resolvers, categoryOverride);
-            }
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+      }
+    } catch (Exception ignored) {
     }
+
+    try {
+      URI resource = URI.create(bundle.getPackageName());
+      try (InputStream is = resource.toURL().openStream()) {
+        return new YamlRecipeBundleReader(bundle, is, resource, properties, marketplace, resolvers, categoryOverride);
+      }
+    } catch (Exception e) {
+      throw new RuntimeException(e);
+    }
+  }
 }

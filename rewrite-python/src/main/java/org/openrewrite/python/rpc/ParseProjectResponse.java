@@ -25,25 +25,25 @@ import java.util.ArrayList;
  */
 class ParseProjectResponse extends ArrayList<ParseProjectResponse.Item> {
 
+  /**
+   * A single parsed source file item.
+   */
+  @Value
+  static class Item {
     /**
-     * A single parsed source file item.
+     * The object ID that can be used to retrieve the parsed source file.
      */
-    @Value
-    static class Item {
-        /**
-         * The object ID that can be used to retrieve the parsed source file.
-         */
-        String id;
+    String id;
 
-        /**
-         * The fully qualified class name of the source file type.
-         * Example: org.openrewrite.python.tree.Py$CompilationUnit
-         */
-        String sourceFileType;
+    /**
+     * The fully qualified class name of the source file type.
+     * Example: org.openrewrite.python.tree.Py$CompilationUnit
+     */
+    String sourceFileType;
 
-        /**
-         * The relative source path of the file.
-         */
-        String sourcePath;
-    }
+    /**
+     * The relative source path of the file.
+     */
+    String sourcePath;
+  }
 }

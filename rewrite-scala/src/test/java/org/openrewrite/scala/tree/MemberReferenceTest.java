@@ -22,140 +22,140 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class MemberReferenceTest implements RewriteTest {
 
-    @Test
-    void simpleMemberReference() {
-        rewriteRun(
-            scala(
-                """
-                class Test {
-                  def greet(name: String): String = s"Hello, $name"
+  @Test
+  void simpleMemberReference() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            def greet(name: String): String = s"Hello, $name"
 
-                  val greeter = greet _
-                }
-                """
-            )
-        );
-    }
+            val greeter = greet _
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void memberReferenceOnObject() {
-        rewriteRun(
-            scala(
-                """
-                class Test {
-                  val str = "hello"
-                  val upperCaser = str.toUpperCase _
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void memberReferenceOnObject() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            val str = "hello"
+            val upperCaser = str.toUpperCase _
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void memberReferenceAfterMethodInvocationWithoutWhitespaceBeforeUnderscore() {
-        rewriteRun(
-            scala(
-                """
-                class Test {
-                  def events = find()_
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void memberReferenceAfterMethodInvocationWithoutWhitespaceBeforeUnderscore() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            def events = find()_
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void staticMemberReference() {
-        rewriteRun(
-            scala(
-                """
-                object Utils {
-                  def double(x: Int): Int = x * 2
-                }
+  @Test
+  void staticMemberReference() {
+    rewriteRun(
+      scala(
+        """
+          object Utils {
+            def double(x: Int): Int = x * 2
+          }
 
-                class Test {
-                  val doubler = Utils.double _
-                }
-                """
-            )
-        );
-    }
+          class Test {
+            val doubler = Utils.double _
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void memberReferenceAsArgument() {
-        rewriteRun(
-            scala(
-                """
-                class Test {
-                  def process(x: Int): String = x.toString
+  @Test
+  void memberReferenceAsArgument() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            def process(x: Int): String = x.toString
 
-                  val numbers = List(1, 2, 3)
-                  val strings = numbers.map(process _)
-                }
-                """
-            )
-        );
-    }
+            val numbers = List(1, 2, 3)
+            val strings = numbers.map(process _)
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void constructorReference() {
-        rewriteRun(
-            scala(
-                """
-                case class Person(name: String, age: Int)
+  @Test
+  void constructorReference() {
+    rewriteRun(
+      scala(
+        """
+          case class Person(name: String, age: Int)
 
-                class Test {
-                  val personConstructor = Person.apply _
-                }
-                """
-            )
-        );
-    }
+          class Test {
+            val personConstructor = Person.apply _
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void partiallyAppliedFunction() {
-        rewriteRun(
-            scala(
-                """
-                class Test {
-                  def add(x: Int, y: Int): Int = x + y
+  @Test
+  void partiallyAppliedFunction() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            def add(x: Int, y: Int): Int = x + y
 
-                  val addFive = add(5, _)
-                }
-                """
-            )
-        );
-    }
+            val addFive = add(5, _)
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void memberReferenceWithTypeParameters() {
-        rewriteRun(
-            scala(
-                """
-                class Test {
-                  def identity[A](x: A): A = x
+  @Test
+  void memberReferenceWithTypeParameters() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            def identity[A](x: A): A = x
 
-                  val identityRef = identity _
-                }
-                """
-            )
-        );
-    }
+            val identityRef = identity _
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void memberReferenceInHigherOrderFunction() {
-        rewriteRun(
-            scala(
-                """
-                class Test {
-                  def twice(x: Int): Int = x * 2
+  @Test
+  void memberReferenceInHigherOrderFunction() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            def twice(x: Int): Int = x * 2
 
-                  def applyFunction(f: Int => Int, x: Int): Int = f(x)
+            def applyFunction(f: Int => Int, x: Int): Int = f(x)
 
-                  val result = applyFunction(twice _, 5)
-                }
-                """
-            )
-        );
-    }
+            val result = applyFunction(twice _, 5)
+          }
+          """
+      )
+    );
+  }
 }

@@ -34,41 +34,41 @@ import java.util.List;
 @Value
 public class LibraryClasspath {
 
-    /**
-     * The files that were found, in classpath order. A module can have several, as when another asks for its classifiers,
-     * and one published without a file, such as a BOM, has none.
-     */
-    List<Artifact> artifacts;
+  /**
+   * The files that were found, in classpath order. A module can have several, as when another asks for its classifiers,
+   * and one published without a file, such as a BOM, has none.
+   */
+  List<Artifact> artifacts;
 
-    /**
-     * Why each module or file that is missing from {@link #getArtifacts()} could not be had. One that can't be had doesn't
-     * keep the others from resolving.
-     */
-    List<String> failures;
+  /**
+   * Why each module or file that is missing from {@link #getArtifacts()} could not be had. One that can't be had doesn't
+   * keep the others from resolving.
+   */
+  List<String> failures;
 
-    /**
-     * A file, and the module it belongs to. Its name doesn't always follow from the module's coordinates, since Gradle
-     * module metadata names files freely. Guava's {@code -android} version names its {@code -jre} jar for a standard JVM.
-     */
-    @Value
-    public static class Artifact {
-        GroupArtifactVersion module;
-        Path file;
-    }
+  /**
+   * A file, and the module it belongs to. Its name doesn't always follow from the module's coordinates, since Gradle
+   * module metadata names files freely. Guava's {@code -android} version names its {@code -jre} jar for a standard JVM.
+   */
+  @Value
+  public static class Artifact {
+    GroupArtifactVersion module;
+    Path file;
+  }
 
-    /**
-     * @param library        the library to depend on. Its version may be any that a Gradle build can declare.
-     * @param repositories   where to look for modules, in order.
-     * @param gradleUserHome the directory Gradle keeps downloads in, which later calls reuse. The files of the result are
+  /**
+   * @param library        the library to depend on. Its version may be any that a Gradle build can declare.
+   * @param repositories   where to look for modules, in order.
+   * @param gradleUserHome the directory Gradle keeps downloads in, which later calls reuse. The files of the result are
      *                       inside it.
-     * @param ctx            supplies the {@link org.openrewrite.ipc.http.HttpSender} that requests go through.
-     */
-    public static LibraryClasspath resolve(GroupArtifactVersion library, List<MavenRepository> repositories,
-                                           Path gradleUserHome, ExecutionContext ctx) {
-        GradleResolution resolution = GradleResolution.bundled();
-        if (resolution == null) {
-            throw new IllegalStateException("This build of rewrite-gradle lacks the bundled Gradle resolver");
-        }
-        return resolution.resolveLibrary(library, repositories, gradleUserHome, ctx);
+   * @param ctx            supplies the {@link org.openrewrite.ipc.http.HttpSender} that requests go through.
+   */
+  public static LibraryClasspath resolve(GroupArtifactVersion library, List<MavenRepository> repositories,
+    Path gradleUserHome, ExecutionContext ctx) {
+    GradleResolution resolution = GradleResolution.bundled();
+    if (resolution == null) {
+      throw new IllegalStateException("This build of rewrite-gradle lacks the bundled Gradle resolver");
     }
+    return resolution.resolveLibrary(library, repositories, gradleUserHome, ctx);
+  }
 }

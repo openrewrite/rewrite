@@ -27,13 +27,13 @@ import java.util.Map;
  */
 public class ReflectiveFeaturePreviewFetcher {
 
-    public static Map<String, FeaturePreview> getPreviews(DefaultSettings settings) {
-        Map<String, FeaturePreview> featurePreviews = new java.util.HashMap<>();
-        FeatureFlags featureFlags = settings.getServices().get(FeatureFlags.class);
-        FeaturePreviews.Feature[] gradleFeatures = FeaturePreviews.Feature.values();
-        for (FeaturePreviews.Feature feature : gradleFeatures) {
-            featurePreviews.put(feature.name(), new FeaturePreview(feature.name(), feature.isActive(), featureFlags.isEnabled(feature)));
-        }
-        return featurePreviews;
+  public static Map<String, FeaturePreview> getPreviews(DefaultSettings settings) {
+    Map<String, FeaturePreview> featurePreviews = new java.util.HashMap<>();
+    FeatureFlags featureFlags = settings.getServices().get(FeatureFlags.class);
+    FeaturePreviews.Feature[] gradleFeatures = FeaturePreviews.Feature.values();
+    for (FeaturePreviews.Feature feature : gradleFeatures) {
+      featurePreviews.put(feature.name(), new FeaturePreview(feature.name(), feature.isActive(), featureFlags.isEnabled(feature)));
     }
+    return featurePreviews;
+  }
 }

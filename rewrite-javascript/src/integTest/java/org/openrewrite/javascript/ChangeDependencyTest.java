@@ -35,63 +35,63 @@ import static org.openrewrite.javascript.Assertions.packageJson;
  */
 class ChangeDependencyTest implements RewriteTest {
 
-    @BeforeEach
-    void requirePackageManager() {
-        Assumptions.assumeTrue(PackageManagerExecutor.NPM.find() != null, "npm not installed");
-    }
+  @BeforeEach
+  void requirePackageManager() {
+    Assumptions.assumeTrue(PackageManagerExecutor.NPM.find() != null, "npm not installed");
+  }
 
-    @Test
-    void renamesPackageAndUpdatesVersion(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new ChangeDependency("lodash", "lodash-es", "^4.17.21", null)),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"lodash\": \"^4.17.20\"\n" +
-                                "  }\n" +
-                                "}\n",
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"lodash-es\": \"^4.17.21\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void renamesPackageAndUpdatesVersion(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("lodash", "lodash-es", "^4.17.21", null)),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"lodash\": \"^4.17.20\"\n" +
+            "  }\n" +
+            "}\n",
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"lodash-es\": \"^4.17.21\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 
-    @Test
-    void doesNotModifyWhenOldPackageAbsent(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new ChangeDependency("nonexistent", "newpkg", null, null)),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"uuid\": \"^9.0.0\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void doesNotModifyWhenOldPackageAbsent(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("nonexistent", "newpkg", null, null)),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"uuid\": \"^9.0.0\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 
-    @Test
-    void chainAddThenUpgradeAcrossRecipes(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new CompositeRecipe(Arrays.asList(
-                        new AddDependency("lodash", "^4.17.20", "dependencies"),
-                        new UpgradeDependencyVersion("lodash", null, "^4.17.21")
-                ))),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {}\n" +
-                                "}\n",
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"lodash\": \"^4.17.21\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void chainAddThenUpgradeAcrossRecipes(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new CompositeRecipe(Arrays.asList(
+        new AddDependency("lodash", "^4.17.20", "dependencies"),
+        new UpgradeDependencyVersion("lodash", null, "^4.17.21")
+      ))),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {}\n" +
+            "}\n",
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"lodash\": \"^4.17.21\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 }

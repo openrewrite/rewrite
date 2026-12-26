@@ -22,18 +22,18 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ContinueTest implements RewriteTest {
 
-    @Test
-    void continueFromWhileLoop() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun test ( ) {
-                      while ( true ) continue
-                  }
+  @Test
+  void continueFromWhileLoop() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun test ( ) {
+                  while ( true ) continue
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

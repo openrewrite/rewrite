@@ -30,34 +30,34 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class IsInRepositoryTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new IsInRepository(Set.of("rewrite")));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new IsInRepository(Set.of("rewrite")));
+  }
 
-    @DocumentExample
-    @Test
-    void markFileInAllowedRepository() {
-        rewriteRun(
-          text(
-            "hello",
-            "~~>hello",
-            spec -> spec.markers(gitProvenance("https://github.com/openrewrite/rewrite"))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void markFileInAllowedRepository() {
+    rewriteRun(
+      text(
+        "hello",
+        "~~>hello",
+        spec -> spec.markers(gitProvenance("https://github.com/openrewrite/rewrite"))
+      )
+    );
+  }
 
-    @Test
-    void ignoreFileInOtherRepository() {
-        rewriteRun(
-          text(
-            "hello",
-            spec -> spec.markers(gitProvenance("https://github.com/openrewrite/rewrite-spring"))
-          )
-        );
-    }
+  @Test
+  void ignoreFileInOtherRepository() {
+    rewriteRun(
+      text(
+        "hello",
+        spec -> spec.markers(gitProvenance("https://github.com/openrewrite/rewrite-spring"))
+      )
+    );
+  }
 
-    private static GitProvenance gitProvenance(String origin) {
-        return new GitProvenance(randomId(), origin, "main", "1234567", False, Native, emptyList());
-    }
+  private static GitProvenance gitProvenance(String origin) {
+    return new GitProvenance(randomId(), origin, "main", "1234567", False, Native, emptyList());
+  }
 }

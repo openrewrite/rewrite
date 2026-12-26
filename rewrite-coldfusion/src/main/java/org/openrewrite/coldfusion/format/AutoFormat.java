@@ -25,19 +25,19 @@ import org.openrewrite.TreeVisitor;
 @EqualsAndHashCode(callSuper = false)
 public class AutoFormat extends Recipe {
 
-    @Override
-    public String getDisplayName() {
-        return "Format ColdFusion code";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Format ColdFusion code";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Format CFML, in script and in tags, with the style detected for the repository or CFFormat's defaults. " +
-               "Whitespace that a template writes to its output stays as it is.";
-    }
+  @Override
+  public String getDescription() {
+    return "Format CFML, in script and in tags, with the style detected for the repository or CFFormat's defaults. " +
+      "Whitespace that a template writes to its output stays as it is.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new AutoFormatVisitor<>(null);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new AutoFormatVisitor<>(null);
+  }
 }

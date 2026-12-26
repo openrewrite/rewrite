@@ -31,81 +31,81 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SourceFileDeadlineTest {
-    PlainText a = PlainText.builder().sourcePath(Path.of("a.txt")).text("a").build();
-    PlainText b = PlainText.builder().sourcePath(Path.of("b.txt")).text("b").build();
+  PlainText a = PlainText.builder().sourcePath(Path.of("a.txt")).text("a").build();
+  PlainText b = PlainText.builder().sourcePath(Path.of("b.txt")).text("b").build();
 
-    @Test
-    void noDeadlineByDefault() {
+  @Test
+  void noDeadlineByDefault() {
+    assertThatCode(SourceFileDeadline::check).doesNotThrowAnyException();
+  }
+
+  @Test
+  void expiredDeadlineThrowsUntilClosed() throws InterruptedException {
+    try (SourceFileDeadline ignored = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
+      Thread.sleep(1);
+      assertThatThrownBy(SourceFileDeadline::check)
+        .isInstanceOfSatisfying(SourceFileTimeoutException.class,
+          e -> assertThat(e.getSourcePath()).isEqualTo(Path.of("a.txt")));
+    }
+    assertThatCode(SourceFileDeadline::check).doesNotThrowAnyException();
+  }
+
+  @Test
+  void closingRestoresEnclosingDeadline() throws InterruptedException {
+    try (SourceFileDeadline ignored = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
+      Thread.sleep(1);
+      try (SourceFileDeadline ignored2 = SourceFileDeadline.start(Recipe.noop(), b, Long.MAX_VALUE)) {
         assertThatCode(SourceFileDeadline::check).doesNotThrowAnyException();
+      }
+      assertThatThrownBy(SourceFileDeadline::check).isInstanceOf(SourceFileTimeoutException.class);
     }
+  }
 
-    @Test
-    void expiredDeadlineThrowsUntilClosed() throws InterruptedException {
-        try (SourceFileDeadline ignored = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
-            Thread.sleep(1);
-            assertThatThrownBy(SourceFileDeadline::check)
-              .isInstanceOfSatisfying(SourceFileTimeoutException.class,
-                e -> assertThat(e.getSourcePath()).isEqualTo(Path.of("a.txt")));
+  @Test
+  void onlyAppliesToTheThreadThatStartedIt() throws InterruptedException {
+    try (SourceFileDeadline ignored = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
+      Thread.sleep(1);
+      // A dedicated thread, as a ForkJoinPool join() may run the task on this thread
+      AtomicReference<Throwable> otherThreadError = new AtomicReference<>();
+      Thread other = new Thread(() -> {
+        try {
+          SourceFileDeadline.check();
+        } catch (Throwable t) {
+          otherThreadError.set(t);
         }
-        assertThatCode(SourceFileDeadline::check).doesNotThrowAnyException();
+      });
+      other.start();
+      other.join();
+      assertThat(otherThreadError).hasNullValue();
+      assertThatThrownBy(SourceFileDeadline::check).isInstanceOf(SourceFileTimeoutException.class);
     }
+  }
 
-    @Test
-    void closingRestoresEnclosingDeadline() throws InterruptedException {
-        try (SourceFileDeadline ignored = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
-            Thread.sleep(1);
-            try (SourceFileDeadline ignored2 = SourceFileDeadline.start(Recipe.noop(), b, Long.MAX_VALUE)) {
-                assertThatCode(SourceFileDeadline::check).doesNotThrowAnyException();
-            }
-            assertThatThrownBy(SourceFileDeadline::check).isInstanceOf(SourceFileTimeoutException.class);
-        }
+  @Test
+  void remembersBeingAbandonedAfterTheTimeoutIsCaught() throws InterruptedException {
+    try (SourceFileDeadline deadline = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
+      Thread.sleep(1);
+      // Passing the deadline without a failed check doesn't abandon the work
+      assertThat(deadline.isAbandoned()).isFalse();
+      assertThatCode(deadline::throwIfAbandoned).doesNotThrowAnyException();
+
+      try {
+        SourceFileDeadline.check();
+      } catch (SourceFileTimeoutException ignored) {
+      }
+      assertThat(deadline.isAbandoned()).isTrue();
+      assertThatThrownBy(deadline::throwIfAbandoned).isInstanceOf(SourceFileTimeoutException.class);
     }
+  }
 
-    @Test
-    void onlyAppliesToTheThreadThatStartedIt() throws InterruptedException {
-        try (SourceFileDeadline ignored = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
-            Thread.sleep(1);
-            // A dedicated thread, as a ForkJoinPool join() may run the task on this thread
-            AtomicReference<Throwable> otherThreadError = new AtomicReference<>();
-            Thread other = new Thread(() -> {
-                try {
-                    SourceFileDeadline.check();
-                } catch (Throwable t) {
-                    otherThreadError.set(t);
-                }
-            });
-            other.start();
-            other.join();
-            assertThat(otherThreadError).hasNullValue();
-            assertThatThrownBy(SourceFileDeadline::check).isInstanceOf(SourceFileTimeoutException.class);
-        }
+  @Test
+  void treeVisitorChecksDeadline() throws InterruptedException {
+    try (SourceFileDeadline ignored = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
+      Thread.sleep(1);
+      assertThatThrownBy(() -> new TreeVisitor<Tree, Integer>() {
+      }.visit(a, 0))
+        .isInstanceOf(RecipeRunException.class)
+        .hasCauseInstanceOf(SourceFileTimeoutException.class);
     }
-
-    @Test
-    void remembersBeingAbandonedAfterTheTimeoutIsCaught() throws InterruptedException {
-        try (SourceFileDeadline deadline = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
-            Thread.sleep(1);
-            // Passing the deadline without a failed check doesn't abandon the work
-            assertThat(deadline.isAbandoned()).isFalse();
-            assertThatCode(deadline::throwIfAbandoned).doesNotThrowAnyException();
-
-            try {
-                SourceFileDeadline.check();
-            } catch (SourceFileTimeoutException ignored) {
-            }
-            assertThat(deadline.isAbandoned()).isTrue();
-            assertThatThrownBy(deadline::throwIfAbandoned).isInstanceOf(SourceFileTimeoutException.class);
-        }
-    }
-
-    @Test
-    void treeVisitorChecksDeadline() throws InterruptedException {
-        try (SourceFileDeadline ignored = SourceFileDeadline.start(Recipe.noop(), a, 0)) {
-            Thread.sleep(1);
-            assertThatThrownBy(() -> new TreeVisitor<Tree, Integer>() {
-            }.visit(a, 0))
-              .isInstanceOf(RecipeRunException.class)
-              .hasCauseInstanceOf(SourceFileTimeoutException.class);
-        }
-    }
+  }
 }

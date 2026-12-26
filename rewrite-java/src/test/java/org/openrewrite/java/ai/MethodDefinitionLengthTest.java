@@ -26,32 +26,32 @@ import static org.openrewrite.java.Assertions.java;
 
 class MethodDefinitionLengthTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new MethodDefinitionLength());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new MethodDefinitionLength());
+  }
 
-    @DocumentExample
-    @Test
-    void countTokensOfEachMethod() {
-        rewriteRun(
-          spec -> spec.dataTable(TokenCount.Row.class, rows -> {
-              assertThat(rows).extracting(TokenCount.Row::getCodeSnippet).containsExactly("first", "second");
-              assertThat(rows.get(0).getTokens()).isGreaterThan(rows.get(1).getTokens()).isPositive();
-          }),
-          java(
-            """
-              class Test {
-                  void first() {
-                      System.out.println("first");
-                  }
-
-                  int second() {
-                      return 2;
-                  }
+  @DocumentExample
+  @Test
+  void countTokensOfEachMethod() {
+    rewriteRun(
+      spec -> spec.dataTable(TokenCount.Row.class, rows -> {
+        assertThat(rows).extracting(TokenCount.Row::getCodeSnippet).containsExactly("first", "second");
+        assertThat(rows.get(0).getTokens()).isGreaterThan(rows.get(1).getTokens()).isPositive();
+      }),
+      java(
+        """
+          class Test {
+              void first() {
+                  System.out.println("first");
               }
-              """
-          )
-        );
-    }
+
+              int second() {
+                  return 2;
+              }
+          }
+          """
+      )
+    );
+  }
 }

@@ -16,29 +16,29 @@
 package org.openrewrite.kotlin.tree;
 
 public class KContainer {
-    @SuppressWarnings("LombokGetterMayBeUsed")
-    public enum Location {
-        CONTEXT_PARAMETERS(KSpace.Location.CONTEXT_PARAMETERS, KRightPadded.Location.CONTEXT_PARAMETER_SUFFIX),
-        DESTRUCT_ASSIGNMENTS(KSpace.Location.DESTRUCT_ELEMENTS, KRightPadded.Location.DESTRUCT_SUFFIX),
-        DESTRUCTURING_PATTERN_NAMES(KSpace.Location.DESTRUCT_ELEMENTS, KRightPadded.Location.DESTRUCT_SUFFIX),
-        FUNCTION_TYPE_PARAMETERS(KSpace.Location.FUNCTION_TYPE_PARAMETERS, KRightPadded.Location.FUNCTION_TYPE_PARAMETER_SUFFIX),
-        LIST_LITERAL_ELEMENTS(KSpace.Location.LIST_LITERAL_ELEMENTS, KRightPadded.Location.LIST_LITERAL_ELEMENT_SUFFIX),
-        WHEN_BRANCH_EXPRESSION(KSpace.Location.WHEN_BRANCH_EXPRESSION, KRightPadded.Location.WHEN_BRANCH_EXPRESSION);
+  @SuppressWarnings("LombokGetterMayBeUsed")
+  public enum Location {
+    CONTEXT_PARAMETERS(KSpace.Location.CONTEXT_PARAMETERS, KRightPadded.Location.CONTEXT_PARAMETER_SUFFIX),
+    DESTRUCT_ASSIGNMENTS(KSpace.Location.DESTRUCT_ELEMENTS, KRightPadded.Location.DESTRUCT_SUFFIX),
+    DESTRUCTURING_PATTERN_NAMES(KSpace.Location.DESTRUCT_ELEMENTS, KRightPadded.Location.DESTRUCT_SUFFIX),
+    FUNCTION_TYPE_PARAMETERS(KSpace.Location.FUNCTION_TYPE_PARAMETERS, KRightPadded.Location.FUNCTION_TYPE_PARAMETER_SUFFIX),
+    LIST_LITERAL_ELEMENTS(KSpace.Location.LIST_LITERAL_ELEMENTS, KRightPadded.Location.LIST_LITERAL_ELEMENT_SUFFIX),
+    WHEN_BRANCH_EXPRESSION(KSpace.Location.WHEN_BRANCH_EXPRESSION, KRightPadded.Location.WHEN_BRANCH_EXPRESSION);
 
-        private final KSpace.Location beforeLocation;
-        private final KRightPadded.Location elementLocation;
+    private final KSpace.Location beforeLocation;
+    private final KRightPadded.Location elementLocation;
 
-        Location(KSpace.Location beforeLocation, KRightPadded.Location elementLocation) {
-            this.beforeLocation = beforeLocation;
-            this.elementLocation = elementLocation;
-        }
-
-        public KSpace.Location getBeforeLocation() {
-            return beforeLocation;
-        }
-
-        public KRightPadded.Location getElementLocation() {
-            return elementLocation;
-        }
+    Location(KSpace.Location beforeLocation, KRightPadded.Location elementLocation) {
+      this.beforeLocation = beforeLocation;
+      this.elementLocation = elementLocation;
     }
+
+    public KSpace.Location getBeforeLocation() {
+      return beforeLocation;
+    }
+
+    public KRightPadded.Location getElementLocation() {
+      return elementLocation;
+    }
+  }
 }

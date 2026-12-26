@@ -28,94 +28,94 @@ import static org.openrewrite.toml.Assertions.toml;
 @Issue("https://github.com/openrewrite/rewrite/issues/7548")
 class AddDependencyGradle9CatalogTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        // version=null avoids triggering MavenPomDownloader; the bug was about the
-        // recipe not making any change at all when libs.versions.toml is present on
-        // Gradle 9, so the version itself is incidental.
-        spec.recipe(new AddDependency(
-          "org.projectlombok", "lombok", null,
-          null, "compileOnly", null,
-          null, null, null, Boolean.TRUE
-        ));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    // version=null avoids triggering MavenPomDownloader; the bug was about the
+    // recipe not making any change at all when libs.versions.toml is present on
+    // Gradle 9, so the version itself is incidental.
+    spec.recipe(new AddDependency(
+      "org.projectlombok", "lombok", null,
+      null, "compileOnly", null,
+      null, null, null, Boolean.TRUE
+    ));
+  }
 
-    @Test
-    void gradle9_catalogPresent_addDependencyShouldEditBuildKts() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi("9.0.0")),
-          toml(
-            """
-              [versions]
-              lombok = "1.18.30"
+  @Test
+  void gradle9_catalogPresent_addDependencyShouldEditBuildKts() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi("9.0.0")),
+      toml(
+        """
+          [versions]
+          lombok = "1.18.30"
 
-              [libraries]
-              lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-              }
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            """
-              plugins {
-                  java
-              }
-              repositories {
-                  mavenCentral()
-              }
+          [libraries]
+          lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      ),
+      buildGradleKts(
+        """
+          plugins {
+              java
+          }
+          repositories {
+              mavenCentral()
+          }
+          """,
+        """
+          plugins {
+              java
+          }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  compileOnly("org.projectlombok:lombok")
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              compileOnly("org.projectlombok:lombok")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void gradle8_catalogPresent_addDependencyEditsBuildKts() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi("8.14.5")),
-          toml(
-            """
-              [versions]
-              lombok = "1.18.30"
+  @Test
+  void gradle8_catalogPresent_addDependencyEditsBuildKts() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi("8.14.5")),
+      toml(
+        """
+          [versions]
+          lombok = "1.18.30"
 
-              [libraries]
-              lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
-              """,
-            spec -> spec.path("gradle/libs.versions.toml")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-              }
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            """
-              plugins {
-                  java
-              }
-              repositories {
-                  mavenCentral()
-              }
+          [libraries]
+          lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
+          """,
+        spec -> spec.path("gradle/libs.versions.toml")
+      ),
+      buildGradleKts(
+        """
+          plugins {
+              java
+          }
+          repositories {
+              mavenCentral()
+          }
+          """,
+        """
+          plugins {
+              java
+          }
+          repositories {
+              mavenCentral()
+          }
 
-              dependencies {
-                  compileOnly("org.projectlombok:lombok")
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+              compileOnly("org.projectlombok:lombok")
+          }
+          """
+      )
+    );
+  }
 }

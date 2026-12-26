@@ -26,10 +26,10 @@ import org.openrewrite.rpc.request.RpcRequest;
  */
 @Value
 public class Dependency implements RpcRequest {
-    String id;
+  String id;
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 
-    String targetFramework;
+  String targetFramework;
 }

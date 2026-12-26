@@ -27,36 +27,36 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class KotlinTemplateMatchTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void matchBinary() {
-        rewriteRun(
-                spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
-                    @Override
-                    public J visitBinary(J.Binary binary, ExecutionContext ctx) {
-                        return KotlinTemplate.matches("1 == #{any(int)}", getCursor()) ?
-                                SearchResult.found(binary) : super.visitBinary(binary, ctx);
-                    }
-                })),
-                kotlin(
-                        """
-                          class Test {
-                              val b1 = 1 == 2
-                              val b2 = 1 == 3
+  @DocumentExample
+  @Test
+  void matchBinary() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+        @Override
+        public J visitBinary(J.Binary binary, ExecutionContext ctx) {
+          return KotlinTemplate.matches("1 == #{any(int)}", getCursor()) ?
+            SearchResult.found(binary) : super.visitBinary(binary, ctx);
+        }
+      })),
+      kotlin(
+        """
+          class Test {
+              val b1 = 1 == 2
+              val b2 = 1 == 3
 
-                              val b3 = 2 == 1
-                              val b4 = 2 == 2 + 3 /* no match because type is `kotlin.Int` */
-                          }
-                          """,
-                        """
-                          class Test {
-                              val b1 = /*~~>*/1 == 2
-                              val b2 = /*~~>*/1 == 3
+              val b3 = 2 == 1
+              val b4 = 2 == 2 + 3 /* no match because type is `kotlin.Int` */
+          }
+          """,
+        """
+          class Test {
+              val b1 = /*~~>*/1 == 2
+              val b2 = /*~~>*/1 == 3
 
-                              val b3 = 2 == 1
-                              val b4 = 2 == 2 + 3 /* no match because type is `kotlin.Int` */
-                          }
-                          """
-                ));
-    }
+              val b3 = 2 == 1
+              val b4 = 2 == 2 + 3 /* no match because type is `kotlin.Int` */
+          }
+          """
+      ));
+  }
 }

@@ -23,27 +23,27 @@ import org.openrewrite.Recipe;
 
 public class ClassHierarchy extends DataTable<ClassHierarchy.Row> {
 
-    public ClassHierarchy(Recipe recipe) {
-        super(recipe, "Class hierarchy", "Record the classes");
-    }
+  public ClassHierarchy(Recipe recipe) {
+    super(recipe, "Class hierarchy", "Record the classes");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source Path",
-                description = "The path to the source file which declares the subclass.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source Path",
+      description = "The path to the source file which declares the subclass.")
+    String sourcePath;
 
-        @Column(displayName = "Class name",
-                description = "The class or interface which extends or implements another class or interface.")
-        String className;
+    @Column(displayName = "Class name",
+      description = "The class or interface which extends or implements another class or interface.")
+    String className;
 
-        @Column(displayName = "Superclass",
-                description = "The class extended by the subclass.")
-        String superclass;
+    @Column(displayName = "Superclass",
+      description = "The class extended by the subclass.")
+    String superclass;
 
-        @Nullable
-        @Column(displayName = "Interfaces",
-                description = "Comma-separated list of interfaces implemented by the class.")
-        String interfaces;
-    }
+    @Nullable
+    @Column(displayName = "Interfaces",
+      description = "Comma-separated list of interfaces implemented by the class.")
+    String interfaces;
+  }
 }

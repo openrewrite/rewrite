@@ -22,17 +22,17 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclSplatTest implements RewriteTest {
 
-    @Test
-    void attributeSplat() {
-        rewriteRun(
-          hcl("a = tuple . *.foo.bar[0]")
-        );
-    }
+  @Test
+  void attributeSplat() {
+    rewriteRun(
+      hcl("a = tuple . *.foo.bar[0]")
+    );
+  }
 
-    @Test
-    void fullSplat() {
-        rewriteRun(
-          hcl("b = tuple [ * ].foo.bar[0]")
-        );
-    }
+  @Test
+  void fullSplat() {
+    rewriteRun(
+      hcl("b = tuple [ * ].foo.bar[0]")
+    );
+  }
 }

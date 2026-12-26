@@ -30,125 +30,125 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclToStringTest implements RewriteTest {
 
-    static Stream<Arguments> expressions() {
-        return Stream.of(
-          arguments("Literal", "42"),
-          arguments("Literal", "null"),
-          arguments("VariableExpression", "var"),
-          arguments("AttributeAccess", "var.name"),
-          arguments("LegacyIndexAttributeAccess", "var.items.0"),
-          arguments("Binary", "1 + 2"),
-          arguments("Conditional", "true ? 1 : 2"),
-          arguments("ForTuple", "[for v in var.items : v]"),
-          arguments("ForObject", "{for k, v in var.items : k => v}"),
-          arguments("FunctionCall", "join(\",\", [\"a\", \"b\"])"),
-          arguments("HeredocTemplate", "<<EOF\nhello ${var.name}\nEOF"),
-          arguments("Index", "var.items[0]"),
-          arguments("ObjectValue", "{ key = 1, other = 2 }"),
-          arguments("Parentheses", "(1 + 2)"),
-          arguments("QuotedTemplate", "\"hello ${var.name}\""),
-          arguments("Splat", "var.items[*]"),
-          arguments("Splat", "var.items.*"),
-          arguments("Tuple", "[1, 2]"),
-          arguments("Unary", "-1"),
-          arguments("Unary", "!true"),
-          arguments("Binary", "1 /* keep */ + 2")
-        );
-    }
+  static Stream<Arguments> expressions() {
+    return Stream.of(
+      arguments("Literal", "42"),
+      arguments("Literal", "null"),
+      arguments("VariableExpression", "var"),
+      arguments("AttributeAccess", "var.name"),
+      arguments("LegacyIndexAttributeAccess", "var.items.0"),
+      arguments("Binary", "1 + 2"),
+      arguments("Conditional", "true ? 1 : 2"),
+      arguments("ForTuple", "[for v in var.items : v]"),
+      arguments("ForObject", "{for k, v in var.items : k => v}"),
+      arguments("FunctionCall", "join(\",\", [\"a\", \"b\"])"),
+      arguments("HeredocTemplate", "<<EOF\nhello ${var.name}\nEOF"),
+      arguments("Index", "var.items[0]"),
+      arguments("ObjectValue", "{ key = 1, other = 2 }"),
+      arguments("Parentheses", "(1 + 2)"),
+      arguments("QuotedTemplate", "\"hello ${var.name}\""),
+      arguments("Splat", "var.items[*]"),
+      arguments("Splat", "var.items.*"),
+      arguments("Tuple", "[1, 2]"),
+      arguments("Unary", "-1"),
+      arguments("Unary", "!true"),
+      arguments("Binary", "1 /* keep */ + 2")
+    );
+  }
 
-    @ParameterizedTest
-    @MethodSource
-    void expressions(String type, String expression) {
-        rewriteRun(
-          hcl(
-            "# leading comment\nvalue = /* leading value comment */ " + expression + "\n",
-            spec -> spec.afterRecipe(config -> {
-                Hcl.Attribute attribute = (Hcl.Attribute) config.getBody().getFirst();
-                assertThat(attribute.getValue().toString()).isEqualTo(type + "{" + expression + "}");
-                assertThat(attribute.getName().toString()).isEqualTo("Identifier{value}");
-            })
-          )
-        );
-    }
+  @ParameterizedTest
+  @MethodSource
+  void expressions(String type, String expression) {
+    rewriteRun(
+      hcl(
+        "# leading comment\nvalue = /* leading value comment */ " + expression + "\n",
+        spec -> spec.afterRecipe(config -> {
+          Hcl.Attribute attribute = (Hcl.Attribute) config.getBody().getFirst();
+          assertThat(attribute.getValue().toString()).isEqualTo(type + "{" + expression + "}");
+          assertThat(attribute.getName().toString()).isEqualTo("Identifier{value}");
+        })
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"  hello  ", "   ", "\thello\t"})
-    void quotedTemplateLiteralWhitespace(String text) {
-        rewriteRun(
-          hcl(
-            "value = \"" + text + "\"",
-            spec -> spec.afterRecipe(config -> {
-                Hcl.QuotedTemplate template = (Hcl.QuotedTemplate) ((Hcl.Attribute) config.getBody().getFirst()).getValue();
-                assertThat(template.getExpressions().getFirst().toString()).isEqualTo("Literal{" + text + "}");
-            })
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"  hello  ", "   ", "\thello\t"})
+  void quotedTemplateLiteralWhitespace(String text) {
+    rewriteRun(
+      hcl(
+        "value = \"" + text + "\"",
+        spec -> spec.afterRecipe(config -> {
+          Hcl.QuotedTemplate template = (Hcl.QuotedTemplate) ((Hcl.Attribute) config.getBody().getFirst()).getValue();
+          assertThat(template.getExpressions().getFirst().toString()).isEqualTo("Literal{" + text + "}");
+        })
+      )
+    );
+  }
 
-    @Test
-    void heredocLiteralWhitespace() {
-        rewriteRun(
-          hcl(
-            "value = <<EOF\n  hello\nEOF\n",
-            spec -> spec.afterRecipe(config -> {
-                Hcl.HeredocTemplate template = (Hcl.HeredocTemplate) ((Hcl.Attribute) config.getBody().getFirst()).getValue();
-                assertThat(template.getExpressions().getFirst().toString()).isEqualTo("Literal{  hello}");
-            })
-          )
-        );
-    }
+  @Test
+  void heredocLiteralWhitespace() {
+    rewriteRun(
+      hcl(
+        "value = <<EOF\n  hello\nEOF\n",
+        spec -> spec.afterRecipe(config -> {
+          Hcl.HeredocTemplate template = (Hcl.HeredocTemplate) ((Hcl.Attribute) config.getBody().getFirst()).getValue();
+          assertThat(template.getExpressions().getFirst().toString()).isEqualTo("Literal{  hello}");
+        })
+      )
+    );
+  }
 
-    @Test
-    void configFileBlockAndAttribute() {
-        rewriteRun(
-          hcl(
-            """
-              # leading comment
-              resource "example" "name" {
-                # keep this comment
-                value = 42
-              }
-              """,
-            spec -> spec.afterRecipe(config -> {
-                String expected = """
-                  resource "example" "name" {
-                    # keep this comment
-                    value = 42
-                  }""";
-                assertThat(config.toString()).isEqualTo("ConfigFile{" + expected + "}");
-                Hcl.Block block = (Hcl.Block) config.getBody().getFirst();
-                assertThat(block.toString()).isEqualTo("Block{" + expected + "}");
-                assertThat(block.getBody().getFirst().toString()).isEqualTo("Attribute{value = 42}");
-            })
-          )
-        );
-    }
+  @Test
+  void configFileBlockAndAttribute() {
+    rewriteRun(
+      hcl(
+        """
+          # leading comment
+          resource "example" "name" {
+            # keep this comment
+            value = 42
+          }
+          """,
+        spec -> spec.afterRecipe(config -> {
+          String expected = """
+            resource "example" "name" {
+              # keep this comment
+              value = 42
+            }""";
+          assertThat(config.toString()).isEqualTo("ConfigFile{" + expected + "}");
+          Hcl.Block block = (Hcl.Block) config.getBody().getFirst();
+          assertThat(block.toString()).isEqualTo("Block{" + expected + "}");
+          assertThat(block.getBody().getFirst().toString()).isEqualTo("Attribute{value = 42}");
+        })
+      )
+    );
+  }
 
-    @Test
-    void nestedNodes() {
-        rewriteRun(
-          hcl(
-            """
-              tuple = [for v in var.items : v]
-              index = var.items[ 0 ]
-              full = var.items[ * ]
-              attr = var.items.*
-              template = "hello ${var.name}"
-              """,
-            spec -> spec.afterRecipe(config -> {
-                Hcl.ForTuple tuple = (Hcl.ForTuple) ((Hcl.Attribute) config.getBody().get(0)).getValue();
-                assertThat(tuple.getIntro().toString()).isEqualTo("ForIntro{for v in var.items}");
-                Hcl.Index index = (Hcl.Index) ((Hcl.Attribute) config.getBody().get(1)).getValue();
-                assertThat(index.getPosition().toString()).isEqualTo("IndexPosition{[ 0 ]}");
-                Hcl.Splat full = (Hcl.Splat) ((Hcl.Attribute) config.getBody().get(2)).getValue();
-                assertThat(full.getOperator().toString()).isEqualTo("SplatOperator{[ * ]}");
-                assertThat(full.getOperator().getSplat().getElement().toString()).isEqualTo("Empty{}");
-                Hcl.Splat attr = (Hcl.Splat) ((Hcl.Attribute) config.getBody().get(3)).getValue();
-                assertThat(attr.getOperator().toString()).isEqualTo("SplatOperator{.*}");
-                Hcl.QuotedTemplate template = (Hcl.QuotedTemplate) ((Hcl.Attribute) config.getBody().get(4)).getValue();
-                assertThat(template.getExpressions().get(1).toString()).isEqualTo("TemplateInterpolation{${var.name}}");
-            })
-          )
-        );
-    }
+  @Test
+  void nestedNodes() {
+    rewriteRun(
+      hcl(
+        """
+          tuple = [for v in var.items : v]
+          index = var.items[ 0 ]
+          full = var.items[ * ]
+          attr = var.items.*
+          template = "hello ${var.name}"
+          """,
+        spec -> spec.afterRecipe(config -> {
+          Hcl.ForTuple tuple = (Hcl.ForTuple) ((Hcl.Attribute) config.getBody().get(0)).getValue();
+          assertThat(tuple.getIntro().toString()).isEqualTo("ForIntro{for v in var.items}");
+          Hcl.Index index = (Hcl.Index) ((Hcl.Attribute) config.getBody().get(1)).getValue();
+          assertThat(index.getPosition().toString()).isEqualTo("IndexPosition{[ 0 ]}");
+          Hcl.Splat full = (Hcl.Splat) ((Hcl.Attribute) config.getBody().get(2)).getValue();
+          assertThat(full.getOperator().toString()).isEqualTo("SplatOperator{[ * ]}");
+          assertThat(full.getOperator().getSplat().getElement().toString()).isEqualTo("Empty{}");
+          Hcl.Splat attr = (Hcl.Splat) ((Hcl.Attribute) config.getBody().get(3)).getValue();
+          assertThat(attr.getOperator().toString()).isEqualTo("SplatOperator{.*}");
+          Hcl.QuotedTemplate template = (Hcl.QuotedTemplate) ((Hcl.Attribute) config.getBody().get(4)).getValue();
+          assertThat(template.getExpressions().get(1).toString()).isEqualTo("TemplateInterpolation{${var.name}}");
+        })
+      )
+    );
+  }
 }

@@ -31,77 +31,77 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class ModuleContainsFile extends ScanningRecipe<ModuleContainsFile.Accumulator> {
 
-    @Option(displayName = "File pattern",
-            description = "A glob expression representing a file path to search for (relative to the project root). Blank/null matches all. " +
-                          "Multiple patterns may be specified, separated by a semicolon `;`. " +
-                          "If multiple patterns are supplied any of the patterns matching will be interpreted as a match.",
-            required = false,
-            example = ".github/workflows/*.yml")
-    @Nullable
-    String filePattern;
+  @Option(displayName = "File pattern",
+    description = "A glob expression representing a file path to search for (relative to the project root). Blank/null matches all. " +
+      "Multiple patterns may be specified, separated by a semicolon `;`. " +
+      "If multiple patterns are supplied any of the patterns matching will be interpreted as a match.",
+    required = false,
+    example = ".github/workflows/*.yml")
+  @Nullable
+  String filePattern;
 
-    String displayName = "Module contains file";
+  String displayName = "Module contains file";
 
-    String description = "Intended to be used primarily as a precondition for other recipes, this recipe checks if a module " +
-               "contains a specific file or files matching a pattern. Only files belonging to modules containing the " +
-               "specified file are marked with a `SearchResult` marker. This is more specific than `RepositoryContainsFile` " +
-               "which marks all files in the repository if any file matches.";
+  String description = "Intended to be used primarily as a precondition for other recipes, this recipe checks if a module " +
+    "contains a specific file or files matching a pattern. Only files belonging to modules containing the " +
+    "specified file are marked with a `SearchResult` marker. This is more specific than `RepositoryContainsFile` " +
+    "which marks all files in the repository if any file matches.";
 
-    Duration estimatedEffortPerOccurrence = Duration.ZERO;
+  Duration estimatedEffortPerOccurrence = Duration.ZERO;
 
-    public static class Accumulator {
-        Set<JavaProject> modulesWithMatchingFile = new HashSet<>();
-    }
+  public static class Accumulator {
+    Set<JavaProject> modulesWithMatchingFile = new HashSet<>();
+  }
 
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator();
-    }
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    return new Accumulator();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (!(tree instanceof SourceFile)) {
-                    return tree;
-                }
-                SourceFile sourceFile = (SourceFile) tree;
-                // Skip if this module is already known to contain the file
-                if (sourceFile.getMarkers().findFirst(JavaProject.class)
-                        .filter(acc.modulesWithMatchingFile::contains)
-                        .isPresent()) {
-                    return tree;
-                }
-                Tree t = new FindSourceFiles(filePattern).getVisitor().visit(tree, ctx);
-                if (t != tree) {
-                    sourceFile.getMarkers().findFirst(JavaProject.class)
-                            .ifPresent(acc.modulesWithMatchingFile::add);
-                }
-                return tree;
-            }
-        };
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        if (acc.modulesWithMatchingFile.isEmpty()) {
-            return TreeVisitor.noop();
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (!(tree instanceof SourceFile)) {
+          return tree;
         }
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (!(tree instanceof SourceFile)) {
-                    return tree;
-                }
-                SourceFile sourceFile = (SourceFile) tree;
-                if (sourceFile.getMarkers().findFirst(JavaProject.class)
-                        .filter(acc.modulesWithMatchingFile::contains)
-                        .isPresent()) {
-                    return SearchResult.mergingFound(sourceFile, "Module contains file matching pattern: " + filePattern);
-                }
-                return sourceFile;
-            }
-        };
+        SourceFile sourceFile = (SourceFile) tree;
+        // Skip if this module is already known to contain the file
+        if (sourceFile.getMarkers().findFirst(JavaProject.class)
+          .filter(acc.modulesWithMatchingFile::contains)
+          .isPresent()) {
+          return tree;
+        }
+        Tree t = new FindSourceFiles(filePattern).getVisitor().visit(tree, ctx);
+        if (t != tree) {
+          sourceFile.getMarkers().findFirst(JavaProject.class)
+            .ifPresent(acc.modulesWithMatchingFile::add);
+        }
+        return tree;
+      }
+    };
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    if (acc.modulesWithMatchingFile.isEmpty()) {
+      return TreeVisitor.noop();
     }
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (!(tree instanceof SourceFile)) {
+          return tree;
+        }
+        SourceFile sourceFile = (SourceFile) tree;
+        if (sourceFile.getMarkers().findFirst(JavaProject.class)
+          .filter(acc.modulesWithMatchingFile::contains)
+          .isPresent()) {
+          return SearchResult.mergingFound(sourceFile, "Module contains file matching pattern: " + filePattern);
+        }
+        return sourceFile;
+      }
+    };
+  }
 }

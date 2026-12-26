@@ -27,12 +27,12 @@ import org.openrewrite.Cursor;
  * Developers should never see this exception propagated out of the recipe running lifecycle.
  */
 public class RecipeRunException extends RuntimeException {
-    @Getter
-    @Nullable
-    private final Cursor cursor;
+  @Getter
+  @Nullable
+  private final Cursor cursor;
 
-    public RecipeRunException(Throwable cause, @Nullable Cursor cursor) {
-        super(cause);
-        this.cursor = cursor;
-    }
+  public RecipeRunException(Throwable cause, @Nullable Cursor cursor) {
+    super(cause);
+    this.cursor = cursor;
+  }
 }

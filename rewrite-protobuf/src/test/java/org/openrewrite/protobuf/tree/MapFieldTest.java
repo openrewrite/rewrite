@@ -22,17 +22,17 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class MapFieldTest implements RewriteTest {
 
-    @Test
-    void mapField() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                map < string , Project > projects = 3 [packed=true];
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void mapField() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            map < string , Project > projects = 3 [packed=true];
+          }
+          """
+      )
+    );
+  }
 }

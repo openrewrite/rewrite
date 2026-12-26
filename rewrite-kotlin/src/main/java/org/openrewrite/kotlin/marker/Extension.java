@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class Extension implements Marker {
-    UUID id;
+  UUID id;
 
-    public Extension(UUID id) {
-        this.id = id;
-    }
+  public Extension(UUID id) {
+    this.id = id;
+  }
 }

@@ -31,33 +31,33 @@ import java.util.UUID;
 @Value
 @With
 public class GitHistory implements Marker, Heavyweight {
-    UUID id;
+  UUID id;
 
-    List<Author> authors;
+  List<Author> authors;
 
-    /**
-     * Newest first, in the order a walk from HEAD yields them.
-     */
-    List<Commit> commits;
+  /**
+   * Newest first, in the order a walk from HEAD yields them.
+   */
+  List<Commit> commits;
 
-    /**
-     * Written once per marker and referred to after that, since a file's line history names the
-     * same commits many times.
-     */
-    @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
-    @Value
-    public static class Commit {
-        String id;
+  /**
+   * Written once per marker and referred to after that, since a file's line history names the
+   * same commits many times.
+   */
+  @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
+  @Value
+  public static class Commit {
+    String id;
 
-        Author author;
+    Author author;
 
-        Instant authorTime;
-    }
+    Instant authorTime;
+  }
 
-    @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
-    @Value
-    public static class Author {
-        String name;
-        String email;
-    }
+  @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
+  @Value
+  public static class Author {
+    String name;
+    String email;
+  }
 }

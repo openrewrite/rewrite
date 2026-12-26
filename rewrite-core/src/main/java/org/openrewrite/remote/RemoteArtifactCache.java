@@ -25,24 +25,24 @@ import java.util.function.Consumer;
 
 public interface RemoteArtifactCache {
 
-    @Nullable
-    Path get(URI uri);
+  @Nullable
+  Path get(URI uri);
 
-    @Nullable
-    Path put(URI uri, InputStream is, Consumer<Throwable> onError);
+  @Nullable
+  Path put(URI uri, InputStream is, Consumer<Throwable> onError);
 
-    default @Nullable Path compute(URI uri, Callable<@Nullable InputStream> artifactStream, Consumer<Throwable> onError) {
-        Path artifact = get(uri);
-        if (artifact == null) {
-            try {
-                InputStream is = artifactStream.call();
-                if (is != null) {
-                    artifact = put(uri, is, onError);
-                }
-            } catch (Exception e) {
-                onError.accept(e);
-            }
+  default @Nullable Path compute(URI uri, Callable<@Nullable InputStream> artifactStream, Consumer<Throwable> onError) {
+    Path artifact = get(uri);
+    if (artifact == null) {
+      try {
+        InputStream is = artifactStream.call();
+        if (is != null) {
+          artifact = put(uri, is, onError);
         }
-        return artifact;
+      } catch (Exception e) {
+        onError.accept(e);
+      }
     }
+    return artifact;
+  }
 }

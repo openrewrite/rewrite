@@ -24,14 +24,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class StripBomTest {
 
-    @Test
-    void stripsBomFromString() {
-        assertThat(StripBom.stripBom("\uFEFFUnicorn\n")).isEqualTo("Unicorn\n");
-    }
+  @Test
+  void stripsBomFromString() {
+    assertThat(StripBom.stripBom("\uFEFFUnicorn\n")).isEqualTo("Unicorn\n");
+  }
 
-    @Test
-    void stripsBomFromTheBeginningOfAFile() {
-        String fixture = "Unicorn \uFEFFUnicorn\n";
-        assertThat(StripBom.stripBom(fixture)).isEqualTo(fixture);
-    }
+  @Test
+  void stripsBomFromTheBeginningOfAFile() {
+    String fixture = "Unicorn \uFEFFUnicorn\n";
+    assertThat(StripBom.stripBom(fixture)).isEqualTo(fixture);
+  }
 }

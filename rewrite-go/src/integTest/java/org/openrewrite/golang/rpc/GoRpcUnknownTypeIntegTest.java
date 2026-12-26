@@ -44,68 +44,68 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class GoRpcUnknownTypeIntegTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-          .goBinaryPath(binaryPath)
-          .log(tempDir.resolve("go-rpc.log"))
-          .traceRpcMessages());
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log"))
+      .traceRpcMessages());
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    private static final String SOURCE =
-      "package main\n" +
+  private static final String SOURCE =
+    "package main\n" +
       "\n" +
       "func f(x int) int {\n" +
       "\treturn x\n" +
       "}\n";
 
-    private static final String RENAMED =
-      "package main\n" +
+  private static final String RENAMED =
+    "package main\n" +
       "\n" +
       "func f(flag int) int {\n" +
       "\treturn flag\n" +
       "}\n";
 
-    private void assertRoundTrips(JavaType identifierType) {
-        SourceFile cu = GolangParser.builder().build().parse(SOURCE).findFirst().orElseThrow();
-        SourceFile mutated = (SourceFile) new GolangVisitor<ExecutionContext>() {
-            @Override
-            public J visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
-                return "x".equals(identifier.getSimpleName()) ?
-                  identifier.withType(identifierType) : identifier;
-            }
-        }.visitNonNull(cu, new InMemoryExecutionContext());
+  private void assertRoundTrips(JavaType identifierType) {
+    SourceFile cu = GolangParser.builder().build().parse(SOURCE).findFirst().orElseThrow();
+    SourceFile mutated = (SourceFile) new GolangVisitor<ExecutionContext>() {
+      @Override
+      public J visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+        return "x".equals(identifier.getSimpleName()) ?
+          identifier.withType(identifierType) : identifier;
+      }
+    }.visitNonNull(cu, new InMemoryExecutionContext());
 
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        rpc.reset();
-        // A Go-native recipe sends the visited tree back, the leg that reads
-        // the list the receive side built.
-        Tree visited = rpc.prepareRecipe("org.openrewrite.golang.test.RenameXToFlag")
-          .getVisitor().visit(mutated, new InMemoryExecutionContext());
-        assertThat(visited).isNotNull();
-        assertThat(rpc.print((SourceFile) visited)).isEqualTo(RENAMED);
-    }
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    rpc.reset();
+    // A Go-native recipe sends the visited tree back, the leg that reads
+    // the list the receive side built.
+    Tree visited = rpc.prepareRecipe("org.openrewrite.golang.test.RenameXToFlag")
+      .getVisitor().visit(mutated, new InMemoryExecutionContext());
+    assertThat(visited).isNotNull();
+    assertThat(rpc.print((SourceFile) visited)).isEqualTo(RENAMED);
+  }
 
-    @Test
-    void unknownAmongInterfaces() {
-        JavaType.Class type = (JavaType.Class) JavaType.ShallowClass.build("example.Foo");
-        assertRoundTrips(type.withInterfaces(singletonList(
-          (JavaType.FullyQualified) JavaType.Unknown.getInstance())));
-    }
+  @Test
+  void unknownAmongInterfaces() {
+    JavaType.Class type = (JavaType.Class) JavaType.ShallowClass.build("example.Foo");
+    assertRoundTrips(type.withInterfaces(singletonList(
+      (JavaType.FullyQualified) JavaType.Unknown.getInstance())));
+  }
 
-    @Test
-    void unknownAmongAnnotations() {
-        JavaType.Class type = (JavaType.Class) JavaType.ShallowClass.build("example.Foo");
-        assertRoundTrips(type.withAnnotations(singletonList(
-          (JavaType.FullyQualified) JavaType.Unknown.getInstance())));
-    }
+  @Test
+  void unknownAmongAnnotations() {
+    JavaType.Class type = (JavaType.Class) JavaType.ShallowClass.build("example.Foo");
+    assertRoundTrips(type.withAnnotations(singletonList(
+      (JavaType.FullyQualified) JavaType.Unknown.getInstance())));
+  }
 }

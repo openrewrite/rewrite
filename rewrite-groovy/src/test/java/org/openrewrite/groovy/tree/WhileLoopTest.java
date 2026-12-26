@@ -26,63 +26,63 @@ import static org.openrewrite.groovy.Assertions.groovy;
 @SuppressWarnings({"GroovyEmptyStatementBody", "GroovyInfiniteLoopStatement"})
 class WhileLoopTest implements RewriteTest {
 
-    @Test
-    void whileLoop() {
-        rewriteRun(
-          groovy(
-            """
-              while ( true ) { }
-              """
-          )
-        );
-    }
+  @Test
+  void whileLoop() {
+    rewriteRun(
+      groovy(
+        """
+          while ( true ) { }
+          """
+      )
+    );
+  }
 
-    @Test
-    void statementTerminatorForSingleLineWhileLoops() {
-        rewriteRun(
-          groovy(
-            """
-              while(true) test()
-              """
-          )
-        );
-    }
+  @Test
+  void statementTerminatorForSingleLineWhileLoops() {
+    rewriteRun(
+      groovy(
+        """
+          while(true) test()
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyBodyWhileLoop() {
-        rewriteRun(
-          groovy(
-            """
-              int i = 0
-              while (i++ < 10);
-              """,
-            spec -> spec.afterRecipe(cu -> new GroovyIsoVisitor<Integer>() {
-                @Override
-                public J.WhileLoop visitWhileLoop(J.WhileLoop whileLoop, Integer p) {
-                    assertThat(whileLoop.getBody()).isInstanceOf(J.Empty.class);
-                    return super.visitWhileLoop(whileLoop, p);
-                }
-            }.visit(cu, 0))
-          )
-        );
-    }
+  @Test
+  void emptyBodyWhileLoop() {
+    rewriteRun(
+      groovy(
+        """
+          int i = 0
+          while (i++ < 10);
+          """,
+        spec -> spec.afterRecipe(cu -> new GroovyIsoVisitor<Integer>() {
+          @Override
+          public J.WhileLoop visitWhileLoop(J.WhileLoop whileLoop, Integer p) {
+            assertThat(whileLoop.getBody()).isInstanceOf(J.Empty.class);
+            return super.visitWhileLoop(whileLoop, p);
+          }
+        }.visit(cu, 0))
+      )
+    );
+  }
 
-    @Test
-    void emptyBodyDoWhileLoop() {
-        rewriteRun(
-          groovy(
-            """
-              int i = 0
-              do; while (i++ < 10)
-              """,
-            spec -> spec.afterRecipe(cu -> new GroovyIsoVisitor<Integer>() {
-                @Override
-                public J.DoWhileLoop visitDoWhileLoop(J.DoWhileLoop doWhileLoop, Integer p) {
-                    assertThat(doWhileLoop.getBody()).isInstanceOf(J.Empty.class);
-                    return super.visitDoWhileLoop(doWhileLoop, p);
-                }
-            }.visit(cu, 0))
-          )
-        );
-    }
+  @Test
+  void emptyBodyDoWhileLoop() {
+    rewriteRun(
+      groovy(
+        """
+          int i = 0
+          do; while (i++ < 10)
+          """,
+        spec -> spec.afterRecipe(cu -> new GroovyIsoVisitor<Integer>() {
+          @Override
+          public J.DoWhileLoop visitDoWhileLoop(J.DoWhileLoop doWhileLoop, Integer p) {
+            assertThat(doWhileLoop.getBody()).isInstanceOf(J.Empty.class);
+            return super.visitDoWhileLoop(doWhileLoop, p);
+          }
+        }.visit(cu, 0))
+      )
+    );
+  }
 }

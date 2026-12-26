@@ -24,21 +24,21 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class TokenCount extends DataTable<TokenCount.Row> {
 
-    public TokenCount(Recipe recipe) {
-        super(recipe,
-                "Token count",
-                "The number of tokens from a code snippet");
-    }
+  public TokenCount(Recipe recipe) {
+    super(recipe,
+      "Token count",
+      "The number of tokens from a code snippet");
+  }
 
-    @Value
-    public static class Row {
+  @Value
+  public static class Row {
 
-        @Column(displayName = "Name of Class or Method",
-                description = "The name of the class or method.")
-        String codeSnippet;
+    @Column(displayName = "Name of Class or Method",
+      description = "The name of the class or method.")
+    String codeSnippet;
 
-        @Column(displayName = "Tokens",
-                description = "The number of tokens estimated in the code snippet.")
-        int tokens;
-    }
+    @Column(displayName = "Tokens",
+      description = "The number of tokens estimated in the code snippet.")
+    int tokens;
+  }
 }

@@ -25,31 +25,31 @@ import org.jspecify.annotations.Nullable;
 @Getter
 public class JsError extends RuntimeException {
 
-    public static final String ERROR = "Error";
-    public static final String TYPE_ERROR = "TypeError";
-    public static final String RANGE_ERROR = "RangeError";
-    public static final String SYNTAX_ERROR = "SyntaxError";
-    public static final String URI_ERROR = "URIError";
+  public static final String ERROR = "Error";
+  public static final String TYPE_ERROR = "TypeError";
+  public static final String RANGE_ERROR = "RangeError";
+  public static final String SYNTAX_ERROR = "SyntaxError";
+  public static final String URI_ERROR = "URIError";
 
-    private final String name;
-    private final @Nullable String code;
+  private final String name;
+  private final @Nullable String code;
 
-    public JsError(String name, String message) {
-        this(name, message, null);
-    }
+  public JsError(String name, String message) {
+    this(name, message, null);
+  }
 
-    public JsError(String name, String message, @Nullable String code) {
-        super(message);
-        this.name = name;
-        this.code = code;
-    }
+  public JsError(String name, String message, @Nullable String code) {
+    super(message);
+    this.name = name;
+    this.code = code;
+  }
 
-    public boolean isSyntaxError() {
-        return SYNTAX_ERROR.equals(name);
-    }
+  public boolean isSyntaxError() {
+    return SYNTAX_ERROR.equals(name);
+  }
 
-    @Override
-    public String toString() {
-        return name + ": " + getMessage();
-    }
+  @Override
+  public String toString() {
+    return name + ": " + getMessage();
+  }
 }

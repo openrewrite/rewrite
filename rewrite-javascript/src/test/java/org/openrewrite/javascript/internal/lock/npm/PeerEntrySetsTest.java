@@ -32,53 +32,53 @@ import static org.openrewrite.javascript.internal.lock.npm.NpmTreeSupport.opts;
  */
 class PeerEntrySetsTest {
 
-    @Test
-    void basicTest() {
-        String version = "1.0.0";
-        Node a = node(opts().path("/some/path")
-          .pkg(obj("name", "a", "version", version, "dependencies", obj("b", "", "c", "", "d", "")))
-          .child(opts().pkg(obj("name", "b", "version", version, "peerDependencies", obj("d", ""))).build())
-          .child(opts().pkg(obj("name", "c", "version", version, "peerDependencies", obj("f", "", "h", ""))).build())
-          .child(opts().pkg(obj("name", "d", "version", version, "peerDependencies", obj("e", ""))).build())
-          .child(opts().pkg(obj("name", "e", "version", version, "peerDependencies", obj("f", ""))).build())
-          .child(opts().pkg(obj("name", "f", "version", version, "peerDependencies", obj("g", ""))).build())
-          .child(opts().pkg(obj("name", "g", "version", version, "dependencies", obj("c", "2"),
-            "peerDependencies", obj("f", ""))).build())
-          .child(opts().pkg(obj("name", "h", "version", version, "peerDependencies", obj("g", "", "d", "2")))
-            .build()));
+  @Test
+  void basicTest() {
+    String version = "1.0.0";
+    Node a = node(opts().path("/some/path")
+      .pkg(obj("name", "a", "version", version, "dependencies", obj("b", "", "c", "", "d", "")))
+      .child(opts().pkg(obj("name", "b", "version", version, "peerDependencies", obj("d", ""))).build())
+      .child(opts().pkg(obj("name", "c", "version", version, "peerDependencies", obj("f", "", "h", ""))).build())
+      .child(opts().pkg(obj("name", "d", "version", version, "peerDependencies", obj("e", ""))).build())
+      .child(opts().pkg(obj("name", "e", "version", version, "peerDependencies", obj("f", ""))).build())
+      .child(opts().pkg(obj("name", "f", "version", version, "peerDependencies", obj("g", ""))).build())
+      .child(opts().pkg(obj("name", "g", "version", version, "dependencies", obj("c", "2"),
+        "peerDependencies", obj("f", ""))).build())
+      .child(opts().pkg(obj("name", "h", "version", version, "peerDependencies", obj("g", "", "d", "2")))
+        .build()));
 
-        String bSet = "b d e f g";
-        String cSet = "c f h g";
-        String dSet = "d e f g";
-        assertThat(format(a, "b")).containsExactly(entry("b", bSet));
-        assertThat(format(a, "c")).containsExactly(entry("c", cSet));
-        assertThat(format(a, "d")).containsExactly(entry("d", dSet), entry("b", bSet));
-        assertThat(format(a, "e")).containsExactly(entry("d", dSet), entry("b", bSet));
-        assertThat(format(a, "f")).containsExactly(entry("c", cSet), entry("d", dSet), entry("b", bSet));
-        assertThat(format(a, "g")).containsExactly(entry("c", cSet), entry("d", dSet), entry("b", bSet));
-        assertThat(format(a, "h")).containsExactly(entry("c", cSet));
-    }
+    String bSet = "b d e f g";
+    String cSet = "c f h g";
+    String dSet = "d e f g";
+    assertThat(format(a, "b")).containsExactly(entry("b", bSet));
+    assertThat(format(a, "c")).containsExactly(entry("c", cSet));
+    assertThat(format(a, "d")).containsExactly(entry("d", dSet), entry("b", bSet));
+    assertThat(format(a, "e")).containsExactly(entry("d", dSet), entry("b", bSet));
+    assertThat(format(a, "f")).containsExactly(entry("c", cSet), entry("d", dSet), entry("b", bSet));
+    assertThat(format(a, "g")).containsExactly(entry("c", cSet), entry("d", dSet), entry("b", bSet));
+    assertThat(format(a, "h")).containsExactly(entry("c", cSet));
+  }
 
-    // the test's formatSnapshot: each entry edge as [from, type, name, spec], with its nodes as [location, version]
-    private static List<String> format(Node root, String name) {
-        List<String> entries = new ArrayList<>();
-        for (Map.Entry<Edge, Set<Node>> entry : PeerEntrySets.peerEntrySets(root.getChildren().get(name)).entrySet()) {
-            Edge edge = entry.getKey();
-            List<String> nodes = new ArrayList<>();
-            for (Node n : entry.getValue()) {
-                nodes.add(n.getLocation() + " " + n.getVersion());
-            }
-            entries.add("[" + edge.getFrom().getLocation() + ", " + edge.getType() + ", " + edge.getName() + ", " +
-                        edge.getSpec() + "] => " + nodes);
-        }
-        return entries;
+  // the test's formatSnapshot: each entry edge as [from, type, name, spec], with its nodes as [location, version]
+  private static List<String> format(Node root, String name) {
+    List<String> entries = new ArrayList<>();
+    for (Map.Entry<Edge, Set<Node>> entry : PeerEntrySets.peerEntrySets(root.getChildren().get(name)).entrySet()) {
+      Edge edge = entry.getKey();
+      List<String> nodes = new ArrayList<>();
+      for (Node n : entry.getValue()) {
+        nodes.add(n.getLocation() + " " + n.getVersion());
+      }
+      entries.add("[" + edge.getFrom().getLocation() + ", " + edge.getType() + ", " + edge.getName() + ", " +
+        edge.getSpec() + "] => " + nodes);
     }
+    return entries;
+  }
 
-    private static String entry(String edgeName, String nodeNames) {
-        List<String> nodes = new ArrayList<>();
-        for (String n : nodeNames.split(" ")) {
-            nodes.add("node_modules/" + n + " 1.0.0");
-        }
-        return "[, prod, " + edgeName + ", ] => " + nodes;
+  private static String entry(String edgeName, String nodeNames) {
+    List<String> nodes = new ArrayList<>();
+    for (String n : nodeNames.split(" ")) {
+      nodes.add("node_modules/" + n + " 1.0.0");
     }
+    return "[, prod, " + edgeName + ", ] => " + nodes;
+  }
 }

@@ -22,8 +22,8 @@ import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.scala.format.AutoFormatVisitor;
 
 public class ScalaAutoFormatService extends AutoFormatService {
-    @Override
-    public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
-        return new AutoFormatVisitor<>(stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
+    return new AutoFormatVisitor<>(stopAfter);
+  }
 }

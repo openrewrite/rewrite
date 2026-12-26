@@ -25,53 +25,53 @@ import static org.openrewrite.kotlin.Assertions.kotlinScript;
 
 class AddLicenseHeaderTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AddLicenseHeader("My license header"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AddLicenseHeader("My license header"));
+  }
 
-    @Test
-    void addLicenseHeader() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test
-              """,
-            """
-              /*
-               * My license header
-               */
-              class Test
-              """
-          )
-        );
-    }
+  @Test
+  void addLicenseHeader() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test
+          """,
+        """
+          /*
+           * My license header
+           */
+          class Test
+          """
+      )
+    );
+  }
 
-    @Test
-    void dontChangeExistingHeader() {
-        rewriteRun(
-          kotlin(
-            """
-              /*
-               * My license header
-               */
-              class Test
-              """
-          )
-        );
-    }
+  @Test
+  void dontChangeExistingHeader() {
+    rewriteRun(
+      kotlin(
+        """
+          /*
+           * My license header
+           */
+          class Test
+          """
+      )
+    );
+  }
 
-    @Test
-    void dontChangeExistingHeaderInScript() {
-        rewriteRun(
-          kotlinScript(
-            """
-              /*
-               * My license header
-               */
-              println("Hello")
-              """
-          )
-        );
-    }
+  @Test
+  void dontChangeExistingHeaderInScript() {
+    rewriteRun(
+      kotlinScript(
+        """
+          /*
+           * My license header
+           */
+          println("Hello")
+          """
+      )
+    );
+  }
 }

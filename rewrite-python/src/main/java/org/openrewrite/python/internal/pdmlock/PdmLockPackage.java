@@ -30,32 +30,46 @@ import java.util.List;
 @Value
 @With
 public class PdmLockPackage {
-    String name;
-    String version;
+  String name;
+  String version;
 
-    @Nullable List<String> extras;
-    @Nullable String requiresPython;
-    @Nullable Boolean editable;
-    @Nullable String subdirectory;
+  @Nullable
+  List<String> extras;
+  @Nullable
+  String requiresPython;
+  @Nullable
+  Boolean editable;
+  @Nullable
+  String subdirectory;
 
-    /** VCS kind ({@code git}/{@code hg}/{@code bzr}/{@code svn}) and its repository URL. */
-    @Nullable String vcs;
-    @Nullable String vcsUrl;
-    @Nullable String ref;
-    @Nullable String revision;
+  /** VCS kind ({@code git}/{@code hg}/{@code bzr}/{@code svn}) and its repository URL. */
+  @Nullable
+  String vcs;
+  @Nullable
+  String vcsUrl;
+  @Nullable
+  String ref;
+  @Nullable
+  String revision;
 
-    @Nullable String path;
-    @Nullable String url;
+  @Nullable
+  String path;
+  @Nullable
+  String url;
 
-    String summary;
+  String summary;
 
-    /** Package-level group membership, present under the {@code inherit_metadata} strategy. */
-    @Nullable List<String> groups;
+  /** Package-level group membership, present under the {@code inherit_metadata} strategy. */
+  @Nullable
+  List<String> groups;
 
-    @Nullable String marker;
+  @Nullable
+  String marker;
 
-    /** Resolved dependency edges as normalized PEP 508 strings. */
-    @Nullable List<String> dependencies;
+  /** Resolved dependency edges as normalized PEP 508 strings. */
+  @Nullable
+  List<String> dependencies;
 
-    @Nullable List<PdmLockFile> files;
+  @Nullable
+  List<PdmLockFile> files;
 }

@@ -21,7 +21,7 @@ package org.openrewrite.python.internal.uvlock;
  */
 public class UvLockUnsupportedException extends UvLockFormatException {
 
-    public UvLockUnsupportedException(String message) {
-        super(message);
-    }
+  public UvLockUnsupportedException(String message) {
+    super(message);
+  }
 }

@@ -29,174 +29,174 @@ import static java.util.Collections.singleton;
 import static org.openrewrite.maven.MavenTagInsertionComparator.canonicalOrdering;
 
 public class OrderPomElements extends Recipe {
-    @Getter
-    final String displayName = "Order POM elements";
+  @Getter
+  final String displayName = "Order POM elements";
 
-    @Getter
-    final String description = "Order POM elements according to the [recommended](https://maven.apache.org/developers/conventions/code.html#pom-code-convention) order.";
+  @Getter
+  final String description = "Order POM elements according to the [recommended](https://maven.apache.org/developers/conventions/code.html#pom-code-convention) order.";
 
-    @Getter
-    final Set<String> tags = singleton("RSPEC-S3423");
+  @Getter
+  final Set<String> tags = singleton("RSPEC-S3423");
 
-    @Getter
-    final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(10);
+  @Getter
+  final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(10);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                Xml.Document mvn = super.visitDocument(document, ctx);
-                Xml.Tag root = mvn.getRoot();
-                if (root.getContent() != null) {
-                    Map<String, List<Content>> groupedContents = new HashMap<>(root.getContent().size());
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        Xml.Document mvn = super.visitDocument(document, ctx);
+        Xml.Tag root = mvn.getRoot();
+        if (root.getContent() != null) {
+          Map<String, List<Content>> groupedContents = new HashMap<>(root.getContent().size());
 
-                    // Group comments with the next non-comment content.
-                    List<Content> groupedContent = new ArrayList<>();
+          // Group comments with the next non-comment content.
+          List<Content> groupedContent = new ArrayList<>();
 
-                    // Collect content that does not exist in `REQUIRED_ORDER`.
-                    List<Content> otherContent = new ArrayList<>();
+          // Collect content that does not exist in `REQUIRED_ORDER`.
+          List<Content> otherContent = new ArrayList<>();
 
-                    // Save the first UUID of grouped content and the size of the grouped content.
-                    // The group sizes are used to preserve the original layout of new lines.
-                    Map<UUID, Integer> groupSizes = new HashMap<>();
+          // Save the first UUID of grouped content and the size of the grouped content.
+          // The group sizes are used to preserve the original layout of new lines.
+          Map<UUID, Integer> groupSizes = new HashMap<>();
 
-                    for (Content content : root.getContent()) {
-                        if (content instanceof Xml.Comment) {
-                            groupedContent.add(content);
-                        } else if (content instanceof Xml.Tag) {
-                            groupedContent.add(content);
-                            groupedContents.put(((Xml.Tag) content).getName(), groupedContent);
+          for (Content content : root.getContent()) {
+            if (content instanceof Xml.Comment) {
+              groupedContent.add(content);
+            } else if (content instanceof Xml.Tag) {
+              groupedContent.add(content);
+              groupedContents.put(((Xml.Tag) content).getName(), groupedContent);
 
-                            groupSizes.put(groupedContent.get(0).getId(), groupedContent.size());
-                            groupedContent = new ArrayList<>();
-                        } else {
-                            groupedContent.add((content));
-                            otherContent.addAll(groupedContent);
+              groupSizes.put(groupedContent.get(0).getId(), groupedContent.size());
+              groupedContent = new ArrayList<>();
+            } else {
+              groupedContent.add((content));
+              otherContent.addAll(groupedContent);
 
-                            groupSizes.put(groupedContent.get(0).getId(), groupedContent.size());
-                            groupedContent = new ArrayList<>();
-                        }
-                    }
-
-                    List<Content> updatedOrder = new ArrayList<>(root.getContent().size());
-                    // Apply required order.
-                    for (String order : canonicalOrdering) {
-                        if (groupedContents.containsKey(order)) {
-                            updatedOrder.addAll(groupedContents.get(order));
-                            groupedContents.remove(order);
-                        }
-                    }
-
-                    // Add remaining tags that may not have been in the `REQUIRED_ORDER` list.
-                    for (List<Content> value : groupedContents.values()) {
-                        updatedOrder.addAll(value);
-                    }
-
-                    // Add non-tag content.
-                    updatedOrder.addAll(otherContent);
-
-                    int beforeIndex = 0;
-                    int afterIndex = 0;
-                    for (int i = 0; i < root.getContent().size() &&
-                                    beforeIndex != root.getContent().size() &&
-                                    afterIndex != updatedOrder.size(); i++) {
-
-                        Content original = root.getContent().get(beforeIndex);
-                        Content updated = updatedOrder.get(afterIndex);
-
-                        updatedOrder.set(afterIndex, (Content) updated.withPrefix(original.getPrefix()));
-
-                        beforeIndex += groupSizes.get(original.getId());
-                        afterIndex += groupSizes.get(updated.getId());
-                    }
-
-                    boolean foundChange = false;
-                    for (int i = 0; i < root.getContent().size(); i++) {
-                        if (root.getContent().get(i) != updatedOrder.get(i)) {
-                            foundChange = true;
-                            break;
-                        }
-                    }
-
-                    if (foundChange) {
-                        // Each moved element took the prefix of the slot it moved into, so nothing needs reformatting
-                        root = root.withContent(updatedOrder);
-                        mvn = mvn.withRoot(root);
-                    }
-                }
-                return mvn;
+              groupSizes.put(groupedContent.get(0).getId(), groupedContent.size());
+              groupedContent = new ArrayList<>();
             }
+          }
 
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag tg = super.visitTag(tag, ctx);
-                if ("dependency".equals(tg.getName()) ||
-                        "parent".equals(tg.getName()) ||
-                        "plugin".equals(tg.getName())) {
-                    tg = orderGav(tg);
-                }
-                return tg;
+          List<Content> updatedOrder = new ArrayList<>(root.getContent().size());
+          // Apply required order.
+          for (String order : canonicalOrdering) {
+            if (groupedContents.containsKey(order)) {
+              updatedOrder.addAll(groupedContents.get(order));
+              groupedContents.remove(order);
             }
+          }
 
-            private Xml.Tag orderGav(Xml.Tag gavParent) {
-                if (gavParent.getContent() != null) {
-                    int groupPos = -1;
-                    int artifactPos = -1;
-                    int versionPos = -1;
-                    Map<String, List<Content>> gavGroups = new HashMap<>();
-                    List<Content> groupedContent = new ArrayList<>();
-                    List<Content> otherContent = new ArrayList<>();
-                    for (int i = 0; i < gavParent.getContent().size(); i++) {
-                        Content content = gavParent.getContent().get(i);
-                        if (content instanceof Xml.Comment) {
-                            groupedContent.add(content);
-                        } else if (content instanceof Xml.Tag) {
-                            Xml.Tag tag = (Xml.Tag) content;
-                            if ("groupId".equals(tag.getName())) {
-                                groupPos = i;
-                            } else if ("artifactId".equals(tag.getName())) {
-                                artifactPos = i;
-                            } else if ("version".equals(tag.getName())) {
-                                versionPos = i;
-                            }
+          // Add remaining tags that may not have been in the `REQUIRED_ORDER` list.
+          for (List<Content> value : groupedContents.values()) {
+            updatedOrder.addAll(value);
+          }
 
-                            switch (tag.getName()) {
-                                case "groupId":
-                                case "artifactId":
-                                case "version":
-                                    groupedContent.add(tag);
-                                    gavGroups.put(tag.getName(), groupedContent);
-                                    groupedContent = new ArrayList<>();
-                                    break;
-                                default:
-                                    otherContent.addAll(groupedContent);
-                                    otherContent.add(content);
-                                    groupedContent = new ArrayList<>();
-                                    break;
-                            }
-                        } else {
-                            otherContent.addAll(groupedContent);
-                            otherContent.add(content);
-                            groupedContent = new ArrayList<>();
-                        }
-                    }
+          // Add non-tag content.
+          updatedOrder.addAll(otherContent);
 
-                    if ((groupPos > artifactPos ||
-                         (versionPos > -1 && (artifactPos > versionPos)))) {
-                        List<Content> orderedContents = new ArrayList<>();
-                        for (String type : new String[]{"groupId", "artifactId", "version"}) {
-                            List<Content> gavContents = gavGroups.get(type);
-                            if (gavContents != null) {
-                                orderedContents.addAll(gavContents);
-                            }
-                        }
-                        orderedContents.addAll(otherContent);
-                        gavParent = gavParent.withContent(orderedContents);
-                    }
-                }
-                return gavParent;
+          int beforeIndex = 0;
+          int afterIndex = 0;
+          for (int i = 0; i < root.getContent().size() &&
+            beforeIndex != root.getContent().size() &&
+            afterIndex != updatedOrder.size(); i++) {
+
+            Content original = root.getContent().get(beforeIndex);
+            Content updated = updatedOrder.get(afterIndex);
+
+            updatedOrder.set(afterIndex, (Content) updated.withPrefix(original.getPrefix()));
+
+            beforeIndex += groupSizes.get(original.getId());
+            afterIndex += groupSizes.get(updated.getId());
+          }
+
+          boolean foundChange = false;
+          for (int i = 0; i < root.getContent().size(); i++) {
+            if (root.getContent().get(i) != updatedOrder.get(i)) {
+              foundChange = true;
+              break;
             }
-        };
-    }
+          }
+
+          if (foundChange) {
+            // Each moved element took the prefix of the slot it moved into, so nothing needs reformatting
+            root = root.withContent(updatedOrder);
+            mvn = mvn.withRoot(root);
+          }
+        }
+        return mvn;
+      }
+
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag tg = super.visitTag(tag, ctx);
+        if ("dependency".equals(tg.getName()) ||
+          "parent".equals(tg.getName()) ||
+          "plugin".equals(tg.getName())) {
+          tg = orderGav(tg);
+        }
+        return tg;
+      }
+
+      private Xml.Tag orderGav(Xml.Tag gavParent) {
+        if (gavParent.getContent() != null) {
+          int groupPos = -1;
+          int artifactPos = -1;
+          int versionPos = -1;
+          Map<String, List<Content>> gavGroups = new HashMap<>();
+          List<Content> groupedContent = new ArrayList<>();
+          List<Content> otherContent = new ArrayList<>();
+          for (int i = 0; i < gavParent.getContent().size(); i++) {
+            Content content = gavParent.getContent().get(i);
+            if (content instanceof Xml.Comment) {
+              groupedContent.add(content);
+            } else if (content instanceof Xml.Tag) {
+              Xml.Tag tag = (Xml.Tag) content;
+              if ("groupId".equals(tag.getName())) {
+                groupPos = i;
+              } else if ("artifactId".equals(tag.getName())) {
+                artifactPos = i;
+              } else if ("version".equals(tag.getName())) {
+                versionPos = i;
+              }
+
+              switch(tag.getName()) {
+                case "groupId":
+                case "artifactId":
+                case "version":
+                  groupedContent.add(tag);
+                  gavGroups.put(tag.getName(), groupedContent);
+                  groupedContent = new ArrayList<>();
+                  break;
+                default:
+                  otherContent.addAll(groupedContent);
+                  otherContent.add(content);
+                  groupedContent = new ArrayList<>();
+                  break;
+              }
+            } else {
+              otherContent.addAll(groupedContent);
+              otherContent.add(content);
+              groupedContent = new ArrayList<>();
+            }
+          }
+
+          if ((groupPos > artifactPos ||
+            (versionPos > -1 && (artifactPos > versionPos)))) {
+            List<Content> orderedContents = new ArrayList<>();
+            for (String type : new String[]{"groupId", "artifactId", "version"}) {
+              List<Content> gavContents = gavGroups.get(type);
+              if (gavContents != null) {
+                orderedContents.addAll(gavContents);
+              }
+            }
+            orderedContents.addAll(otherContent);
+            gavParent = gavParent.withContent(orderedContents);
+          }
+        }
+        return gavParent;
+      }
+    };
+  }
 }

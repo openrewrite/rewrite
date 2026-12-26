@@ -40,91 +40,91 @@ import java.util.*;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindStyles extends Recipe {
-    transient StylesInUse stylesInUse = new StylesInUse(this);
+  transient StylesInUse stylesInUse = new StylesInUse(this);
 
-    String displayName = "Find styles";
+  String displayName = "Find styles";
 
-    String description = "Find and report the styles attached to each source file. " +
-                         "Styles are output as valid OpenRewrite style YAML that can be used directly in rewrite.yml configuration.";
+  String description = "Find and report the styles attached to each source file. " +
+    "Styles are output as valid OpenRewrite style YAML that can be used directly in rewrite.yml configuration.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    SourceFile sourceFile = (SourceFile) tree;
-                    List<NamedStyles> namedStylesList = sourceFile.getMarkers().findAll(NamedStyles.class);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          SourceFile sourceFile = (SourceFile) tree;
+          List<NamedStyles> namedStylesList = sourceFile.getMarkers().findAll(NamedStyles.class);
 
-                    if (namedStylesList.isEmpty()) {
-                        return sourceFile;
-                    }
+          if (namedStylesList.isEmpty()) {
+            return sourceFile;
+          }
 
-                    String yaml = stylesToYaml(namedStylesList);
-                    String styleNames = getStyleNames(namedStylesList);
+          String yaml = stylesToYaml(namedStylesList);
+          String styleNames = getStyleNames(namedStylesList);
 
-                    stylesInUse.insertRow(ctx, new StylesInUse.Row(
-                            sourceFile.getSourcePath().toString(),
-                            styleNames,
-                            yaml
-                    ));
+          stylesInUse.insertRow(ctx, new StylesInUse.Row(
+            sourceFile.getSourcePath().toString(),
+            styleNames,
+            yaml
+          ));
 
-                    return SearchResult.found(sourceFile, yaml);
-                }
-                return tree;
-            }
-        };
-    }
-
-    private static final Yaml SNAKE_YAML;
-    private static final ObjectMapper MAPPER = ObjectMappers.propertyBasedMapper(FindStyles.class.getClassLoader());
-    private static final TypeReference<Map<String, Object>> STYLE_MAP = new TypeReference<Map<String, Object>>() {};
-
-    static {
-        DumperOptions options = new DumperOptions();
-        options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-        options.setIndent(2);
-        options.setPrettyFlow(true);
-        SNAKE_YAML = new Yaml(options);
-    }
-
-    private static String stylesToYaml(List<NamedStyles> namedStylesList) {
-        // Use NamedStyles.merge() to properly merge styles of the same class
-        NamedStyles mergedStyles = NamedStyles.merge(namedStylesList);
-        if (mergedStyles == null) {
-            return "";
+          return SearchResult.found(sourceFile, yaml);
         }
+        return tree;
+      }
+    };
+  }
 
-        // Build the document structure that matches the rewrite.yml style format
-        Map<String, Object> doc = new LinkedHashMap<>();
-        doc.put("type", "specs.openrewrite.org/v1beta/style");
-        doc.put("name", mergedStyles.getName());
-        doc.put("displayName", mergedStyles.getDisplayName());
+  private static final Yaml SNAKE_YAML;
+  private static final ObjectMapper MAPPER = ObjectMappers.propertyBasedMapper(FindStyles.class.getClassLoader());
+  private static final TypeReference<Map<String, Object>> STYLE_MAP = new TypeReference<Map<String, Object>>() {};
 
-        Collection<Style> styles = mergedStyles.getStyles();
-        if (styles != null && !styles.isEmpty()) {
-            List<Map<String, Object>> styleConfigs = new ArrayList<>();
-            for (Style style : styles) {
-                Map<String, Object> entry = new LinkedHashMap<>();
-                // Round-trip through Jackson so any custom @JsonSerialize on the Style
-                // (e.g. ImportLayoutStyle.Serializer) is honored before SnakeYAML sees it.
-                entry.put(style.getClass().getName(), MAPPER.convertValue(style, STYLE_MAP));
-                styleConfigs.add(entry);
-            }
-            doc.put("styleConfigs", styleConfigs);
-        }
+  static {
+    DumperOptions options = new DumperOptions();
+    options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
+    options.setIndent(2);
+    options.setPrettyFlow(true);
+    SNAKE_YAML = new Yaml(options);
+  }
 
-        return "---\n" + SNAKE_YAML.dump(doc);
+  private static String stylesToYaml(List<NamedStyles> namedStylesList) {
+    // Use NamedStyles.merge() to properly merge styles of the same class
+    NamedStyles mergedStyles = NamedStyles.merge(namedStylesList);
+    if (mergedStyles == null) {
+      return "";
     }
 
-    private static String getStyleNames(List<NamedStyles> namedStylesList) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < namedStylesList.size(); i++) {
-            if (i > 0) {
-                sb.append(", ");
-            }
-            sb.append(namedStylesList.get(i).getName());
-        }
-        return sb.toString();
+    // Build the document structure that matches the rewrite.yml style format
+    Map<String, Object> doc = new LinkedHashMap<>();
+    doc.put("type", "specs.openrewrite.org/v1beta/style");
+    doc.put("name", mergedStyles.getName());
+    doc.put("displayName", mergedStyles.getDisplayName());
+
+    Collection<Style> styles = mergedStyles.getStyles();
+    if (styles != null && !styles.isEmpty()) {
+      List<Map<String, Object>> styleConfigs = new ArrayList<>();
+      for (Style style : styles) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        // Round-trip through Jackson so any custom @JsonSerialize on the Style
+        // (e.g. ImportLayoutStyle.Serializer) is honored before SnakeYAML sees it.
+        entry.put(style.getClass().getName(), MAPPER.convertValue(style, STYLE_MAP));
+        styleConfigs.add(entry);
+      }
+      doc.put("styleConfigs", styleConfigs);
     }
+
+    return "---\n" + SNAKE_YAML.dump(doc);
+  }
+
+  private static String getStyleNames(List<NamedStyles> namedStylesList) {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < namedStylesList.size(); i++) {
+      if (i > 0) {
+        sb.append(", ");
+      }
+      sb.append(namedStylesList.get(i).getName());
+    }
+    return sb.toString();
+  }
 }

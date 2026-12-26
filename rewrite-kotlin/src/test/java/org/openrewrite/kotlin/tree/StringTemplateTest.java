@@ -28,97 +28,97 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 @SuppressWarnings({"KotlinConstantConditions", "ControlFlowWithEmptyBody"})
 class StringTemplateTest implements RewriteTest {
 
-    @Test
-    void interpolationWithLeadingWhitespace() {
-        rewriteRun(
-          kotlin(
-            """
-              val n_functions = ""
-              val s =
-                  ""\"
-                              ${n_functions}
-              ""\".trimIndent()
-              """
-          )
-        );
-    }
+  @Test
+  void interpolationWithLeadingWhitespace() {
+    rewriteRun(
+      kotlin(
+        """
+          val n_functions = ""
+          val s =
+              ""\"
+                          ${n_functions}
+          ""\".trimIndent()
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/260")
-    @Test
-    void stringTemplate() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.lang.annotation.RetentionPolicy
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/260")
+  @Test
+  void stringTemplate() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.lang.annotation.RetentionPolicy
 
-              fun addMember(format: String?, vararg args: Any?): String? {
-                  return ""
-              }
+          fun addMember(format: String?, vararg args: Any?): String? {
+              return ""
+          }
 
-              fun method(i : Int) {
-                  addMember("${'$'}T.${'$'}N", RetentionPolicy::class.java, "CLASS")
-              }
-              """
-          )
-        );
-    }
+          fun method(i : Int) {
+              addMember("${'$'}T.${'$'}N", RetentionPolicy::class.java, "CLASS")
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/293")
-    @Test
-    void templateWithConstDollarBeforeSubstitution() {
-        rewriteRun(
-          kotlin(
-            """
-              val s = "$<init>${null}"
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/293")
+  @Test
+  void templateWithConstDollarBeforeSubstitution() {
+    rewriteRun(
+      kotlin(
+        """
+          val s = "$<init>${null}"
+          """
+      )
+    );
+  }
 
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/306")
-    @Test
-    void dollarTemplateString() {
-        rewriteRun(
-          kotlin(
-            """
-              val customHandler = "${"$"}Handler"
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/306")
+  @Test
+  void dollarTemplateString() {
+    rewriteRun(
+      kotlin(
+        """
+          val customHandler = "${"$"}Handler"
+          """
+      )
+    );
+  }
 
-    @Test
-    void escapeStringTemplateEntry() {
-        rewriteRun(
-          kotlin(
-            """
-              fun addStatement(format: String, vararg args: Any) {
-              }
+  @Test
+  void escapeStringTemplateEntry() {
+    rewriteRun(
+      kotlin(
+        """
+          fun addStatement(format: String, vararg args: Any) {
+          }
 
-              fun method() {
-                  val fields = listOf(1,2,3)
-                  val field = "x"
-                  val it = "42"
-                  addStatement("return ${field}(\\n${fields.joinToString("\\n") { "  ${it} = ${it}," }}\\n)")
-              }
-              """
-          )
-        );
-    }
+          fun method() {
+              val fields = listOf(1,2,3)
+              val field = "x"
+              val it = "42"
+              addStatement("return ${field}(\\n${fields.joinToString("\\n") { "  ${it} = ${it}," }}\\n)")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void escapeFragmentValueIsUnescaped() {
-        rewriteRun(
-          kotlin("val id = 1\nval s = \"a\\nb\\u2605${id}\"", spec -> spec.afterRecipe(cu -> {
-              J.VariableDeclarations vd = (J.VariableDeclarations) cu.getStatements().get(1);
-              K.StringTemplate template = (K.StringTemplate) vd.getVariables().getFirst().getInitializer();
-              List<J> strings = template.getStrings();
-              J.Literal newline = (J.Literal) strings.get(1);
-              assertThat(newline.getValue()).isEqualTo("\n");
-              assertThat(newline.getValueSource()).isEqualTo("\\n");
-              assertThat(((J.Literal) strings.get(3)).getValue()).isEqualTo("★");
-          }))
-        );
-    }
+  @Test
+  void escapeFragmentValueIsUnescaped() {
+    rewriteRun(
+      kotlin("val id = 1\nval s = \"a\\nb\\u2605${id}\"", spec -> spec.afterRecipe(cu -> {
+        J.VariableDeclarations vd = (J.VariableDeclarations) cu.getStatements().get(1);
+        K.StringTemplate template = (K.StringTemplate) vd.getVariables().getFirst().getInitializer();
+        List<J> strings = template.getStrings();
+        J.Literal newline = (J.Literal) strings.get(1);
+        assertThat(newline.getValue()).isEqualTo("\n");
+        assertThat(newline.getValueSource()).isEqualTo("\\n");
+        assertThat(((J.Literal) strings.get(3)).getValue()).isEqualTo("★");
+      }))
+    );
+  }
 }

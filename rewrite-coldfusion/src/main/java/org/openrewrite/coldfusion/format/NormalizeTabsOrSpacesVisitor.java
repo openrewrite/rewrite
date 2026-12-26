@@ -28,72 +28,72 @@ import org.openrewrite.java.tree.Space;
  * characters, and the text of comments is left as it is.
  */
 public class NormalizeTabsOrSpacesVisitor<P> extends FormattingVisitor<P> {
-    private final TabsAndIndentsStyle style;
+  private final TabsAndIndentsStyle style;
 
-    public NormalizeTabsOrSpacesVisitor(TabsAndIndentsStyle style) {
-        this(style, null);
+  public NormalizeTabsOrSpacesVisitor(TabsAndIndentsStyle style) {
+    this(style, null);
+  }
+
+  public NormalizeTabsOrSpacesVisitor(TabsAndIndentsStyle style, @Nullable Tree stopAfter) {
+    super(stopAfter);
+    this.style = style;
+  }
+
+  @Override
+  protected Space whitespace(Space space, Object loc, boolean prefix, P p) {
+    if (!Layout.hasLineBreak(space) || isWritten(loc, prefix) || isInString()) {
+      return space;
     }
+    return space.withWhitespace(normalize(space.getWhitespace()))
+      .withComments(ListUtils.map(space.getComments(), comment -> comment.withSuffix(normalize(comment.getSuffix()))));
+  }
 
-    public NormalizeTabsOrSpacesVisitor(TabsAndIndentsStyle style, @Nullable Tree stopAfter) {
-        super(stopAfter);
-        this.style = style;
-    }
-
-    @Override
-    protected Space whitespace(Space space, Object loc, boolean prefix, P p) {
-        if (!Layout.hasLineBreak(space) || isWritten(loc, prefix) || isInString()) {
-            return space;
-        }
-        return space.withWhitespace(normalize(space.getWhitespace()))
-                .withComments(ListUtils.map(space.getComments(), comment -> comment.withSuffix(normalize(comment.getSuffix()))));
-    }
-
-    private String normalize(String s) {
-        StringBuilder out = null;
-        int copied = 0;
-        for (int i = 0; i < s.length(); i++) {
-            if (!Layout.isLineBreak(s.charAt(i))) {
-                continue;
-            }
-            int start = i + 1;
-            if (s.charAt(i) == '\r' && start < s.length() && s.charAt(start) == '\n') {
-                start++;
-            }
-            int end = start;
-            while (end < s.length() && (s.charAt(end) == ' ' || s.charAt(end) == '\t')) {
-                end++;
-            }
-            String indent = s.substring(start, end);
-            String normalized = normalizeIndent(indent);
-            if (!normalized.equals(indent)) {
-                if (out == null) {
-                    out = new StringBuilder(s.length());
-                }
-                out.append(s, copied, start).append(normalized);
-                copied = end;
-            }
-            i = end - 1;
-        }
+  private String normalize(String s) {
+    StringBuilder out = null;
+    int copied = 0;
+    for (int i = 0; i < s.length(); i++) {
+      if (!Layout.isLineBreak(s.charAt(i))) {
+        continue;
+      }
+      int start = i + 1;
+      if (s.charAt(i) == '\r' && start < s.length() && s.charAt(start) == '\n') {
+        start++;
+      }
+      int end = start;
+      while (end < s.length() && (s.charAt(end) == ' ' || s.charAt(end) == '\t')) {
+        end++;
+      }
+      String indent = s.substring(start, end);
+      String normalized = normalizeIndent(indent);
+      if (!normalized.equals(indent)) {
         if (out == null) {
-            return s;
+          out = new StringBuilder(s.length());
         }
-        return out.append(s, copied, s.length()).toString();
+        out.append(s, copied, start).append(normalized);
+        copied = end;
+      }
+      i = end - 1;
     }
+    if (out == null) {
+      return s;
+    }
+    return out.append(s, copied, s.length()).toString();
+  }
 
-    private String normalizeIndent(String indent) {
-        int tabSize = style.getTabSize();
-        if (style.getUseTabCharacter()) {
-            int tabs = 0;
-            while (tabs < indent.length() && indent.charAt(tabs) == '\t') {
-                tabs++;
-            }
-            boolean onlySpacesAfterTabs = indent.indexOf('\t', tabs) < 0;
-            int width = Layout.width(indent, tabSize);
-            if (onlySpacesAfterTabs && (tabs > 0 || width < tabSize)) {
-                return indent;
-            }
-            return Layout.indent(width, true, tabSize);
-        }
-        return indent.indexOf('\t') < 0 ? indent : Layout.indent(Layout.width(indent, tabSize), false, tabSize);
+  private String normalizeIndent(String indent) {
+    int tabSize = style.getTabSize();
+    if (style.getUseTabCharacter()) {
+      int tabs = 0;
+      while (tabs < indent.length() && indent.charAt(tabs) == '\t') {
+        tabs++;
+      }
+      boolean onlySpacesAfterTabs = indent.indexOf('\t', tabs) < 0;
+      int width = Layout.width(indent, tabSize);
+      if (onlySpacesAfterTabs && (tabs > 0 || width < tabSize)) {
+        return indent;
+      }
+      return Layout.indent(width, true, tabSize);
     }
+    return indent.indexOf('\t') < 0 ? indent : Layout.indent(Layout.width(indent, tabSize), false, tabSize);
+  }
 }

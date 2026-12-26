@@ -25,23 +25,23 @@ import static java.util.Collections.singletonList;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RemoveMethodInvocations extends Recipe {
-    @Option(displayName = "Method pattern",
-            description = "A pattern to match method invocations for removal. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.lang.StringBuilder append(java.lang.String)")
-    String methodPattern;
+  @Option(displayName = "Method pattern",
+    description = "A pattern to match method invocations for removal. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.lang.StringBuilder append(java.lang.String)")
+  String methodPattern;
 
-    String displayName = "Remove method invocations";
+  String displayName = "Remove method invocations";
 
-    String description = "Remove method invocations if syntactically safe.";
+  String description = "Remove method invocations if syntactically safe.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(MethodMatcher.validate(methodPattern));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new UsesMethod<>(methodPattern),
-                new RemoveMethodInvocationsVisitor(singletonList(methodPattern)));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new UsesMethod<>(methodPattern),
+      new RemoveMethodInvocationsVisitor(singletonList(methodPattern)));
+  }
 }

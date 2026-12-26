@@ -28,13 +28,13 @@ import java.util.UUID;
 @Value
 @With
 public class EmptyArgumentListPrecedesArgument implements Marker {
-    UUID id;
-    /**
-     * Whitespace proceeding the opening "("
-     */
-    Space prefix;
-    /**
-     * Whitespace between "(" and ")"
-     */
-    Space infix;
+  UUID id;
+  /**
+   * Whitespace proceeding the opening "("
+   */
+  Space prefix;
+  /**
+   * Whitespace between "(" and ")"
+   */
+  Space infix;
 }

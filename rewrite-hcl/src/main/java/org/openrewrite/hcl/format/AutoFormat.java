@@ -21,14 +21,14 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 
 public class AutoFormat extends Recipe {
-    @Getter
-    final String displayName = "Format HCL code";
+  @Getter
+  final String displayName = "Format HCL code";
 
-    @Getter
-    final String description = "Format HCL code using a standard comprehensive set of HCL formatting recipes.";
+  @Getter
+  final String description = "Format HCL code using a standard comprehensive set of HCL formatting recipes.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new AutoFormatVisitor<>();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new AutoFormatVisitor<>();
+  }
 }

@@ -30,79 +30,79 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 public class Trace {
-    private static final Trace.StackElementSourceLookup sourceLookup = new Trace.StackElementSourceLookup();
+  private static final Trace.StackElementSourceLookup sourceLookup = new Trace.StackElementSourceLookup();
 
-    public static void traceReceiver(RpcObjectData message, @Nullable PrintStream logFile) {
-        if (logFile != null && message.getTrace() != null) {
-            logFile.println(message.withoutTrace());
-            logFile.println("  " + message.getTrace());
-            logFile.println("  " + trace("Receiver"));
-            logFile.flush();
-        }
+  public static void traceReceiver(RpcObjectData message, @Nullable PrintStream logFile) {
+    if (logFile != null && message.getTrace() != null) {
+      logFile.println(message.withoutTrace());
+      logFile.println("  " + message.getTrace());
+      logFile.println("  " + trace("Receiver"));
+      logFile.flush();
+    }
+  }
+
+  public static String traceSender() {
+    return trace("Sender");
+  }
+
+  private static String trace(String type) {
+    for (StackTraceElement stackElement : Thread.currentThread().getStackTrace()) {
+      if (stackElement.getClassName().endsWith(type)) {
+        return stackElement.getClassName().substring(stackElement.getClassName().lastIndexOf('.') + 1) +
+          ":" + stackElement.getLineNumber() + " => " +
+          sourceLookup.getSource(stackElement).trim();
+      }
     }
 
-    public static String traceSender() {
-        return trace("Sender");
+    return "Unknown";
+  }
+
+  /**
+   * A utility class to look up the source code of a given class based on its stack trace element.
+   */
+  public static class StackElementSourceLookup {
+    private final Map<String, Path> sourceByClassName = new HashMap<>();
+    private @Nullable Path repositoryRoot = Paths.get(".").toAbsolutePath();
+
+    public StackElementSourceLookup() {
+      while (repositoryRoot != null && !repositoryRoot.resolve(".git").toFile().exists()) {
+        repositoryRoot = repositoryRoot.getParent();
+      }
     }
 
-    private static String trace(String type) {
-        for (StackTraceElement stackElement : Thread.currentThread().getStackTrace()) {
-            if (stackElement.getClassName().endsWith(type)) {
-                return stackElement.getClassName().substring(stackElement.getClassName().lastIndexOf('.') + 1) +
-                       ":" + stackElement.getLineNumber() + " => " +
-                       sourceLookup.getSource(stackElement).trim();
-            }
+    public String getSource(StackTraceElement element) {
+      String className = element.getClassName();
+      Path sourcePath = sourceByClassName.computeIfAbsent(className, k -> lookupSourcePath(className));
+      if (sourcePath == null) {
+        return "Source code unavailable";
+      }
+      try {
+        List<String> lines = Files.readAllLines(sourcePath, StandardCharsets.UTF_8);
+        int lineNum = element.getLineNumber();
+        if (lineNum <= lines.size()) {
+          return lines.get(lineNum - 1);
+        } else {
+          return "Line number " + lineNum + " is out of bounds for " + sourcePath;
         }
-
-        return "Unknown";
+      } catch (IOException ignored) {
+        return "Source code unavailable";
+      }
     }
 
-    /**
-     * A utility class to look up the source code of a given class based on its stack trace element.
-     */
-    public static class StackElementSourceLookup {
-        private final Map<String, Path> sourceByClassName = new HashMap<>();
-        private @Nullable Path repositoryRoot = Paths.get(".").toAbsolutePath();
-
-        public StackElementSourceLookup() {
-            while (repositoryRoot != null && !repositoryRoot.resolve(".git").toFile().exists()) {
-                repositoryRoot = repositoryRoot.getParent();
-            }
-        }
-
-        public String getSource(StackTraceElement element) {
-            String className = element.getClassName();
-            Path sourcePath = sourceByClassName.computeIfAbsent(className, k -> lookupSourcePath(className));
-            if (sourcePath == null) {
-                return "Source code unavailable";
-            }
-            try {
-                List<String> lines = Files.readAllLines(sourcePath, StandardCharsets.UTF_8);
-                int lineNum = element.getLineNumber();
-                if (lineNum <= lines.size()) {
-                    return lines.get(lineNum - 1);
-                } else {
-                    return "Line number " + lineNum + " is out of bounds for " + sourcePath;
-                }
-            } catch (IOException ignored) {
-                return "Source code unavailable";
-            }
-        }
-
-        private @Nullable Path lookupSourcePath(String className) {
-            if (repositoryRoot == null) {
-                // In case the current working directory was not inside a Git repository
-                return null;
-            }
-            String relativePath = className.replace('.', File.separatorChar) + ".java";
-            try (Stream<Path> paths = Files.walk(repositoryRoot)) {
-                return paths
-                        .filter(p -> p.toString().endsWith(relativePath))
-                        .findFirst()
-                        .orElse(null);
-            } catch (IOException ignored) {
-                return null;
-            }
-        }
+    private @Nullable Path lookupSourcePath(String className) {
+      if (repositoryRoot == null) {
+        // In case the current working directory was not inside a Git repository
+        return null;
+      }
+      String relativePath = className.replace('.', File.separatorChar) + ".java";
+      try (Stream<Path> paths = Files.walk(repositoryRoot)) {
+        return paths
+          .filter(p -> p.toString().endsWith(relativePath))
+          .findFirst()
+          .orElse(null);
+      } catch (IOException ignored) {
+        return null;
+      }
     }
+  }
 }

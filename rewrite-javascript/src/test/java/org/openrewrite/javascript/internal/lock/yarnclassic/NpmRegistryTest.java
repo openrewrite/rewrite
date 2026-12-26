@@ -26,34 +26,34 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class NpmRegistryTest {
 
-    @Test
-    void returnsPathnameWhenItIsAFullUrl() {
-        String fullUrl = "HTTP://xn--xample-hva.com:80/foo/bar/baz";
-        assertThat(NpmRegistry.getRequestUrl("https://my.registry.co", fullUrl)).isEqualTo(fullUrl);
-    }
+  @Test
+  void returnsPathnameWhenItIsAFullUrl() {
+    String fullUrl = "HTTP://xn--xample-hva.com:80/foo/bar/baz";
+    assertThat(NpmRegistry.getRequestUrl("https://my.registry.co", fullUrl)).isEqualTo(fullUrl);
+  }
 
-    @Test
-    void correctlyHandlesRegistriesLackingATrailingSlash() {
-        assertThat(NpmRegistry.getRequestUrl("https://my.registry.co/registry", "foo/bar/baz"))
-                .isEqualTo("https://my.registry.co/registry/foo/bar/baz");
-    }
+  @Test
+  void correctlyHandlesRegistriesLackingATrailingSlash() {
+    assertThat(NpmRegistry.getRequestUrl("https://my.registry.co/registry", "foo/bar/baz"))
+      .isEqualTo("https://my.registry.co/registry/foo/bar/baz");
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"registry.yarnpkg.com", "registry.npmjs.org", "registry.npmjs.com"})
-    void enforcesLoadingPackagesThroughHttps(String host) {
-        assertThat(NpmRegistry.getRequestUrl("http://" + host + "/registry", "foo/bar/baz"))
-                .isEqualTo("https://" + host + "/registry/foo/bar/baz");
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"registry.yarnpkg.com", "registry.npmjs.org", "registry.npmjs.com"})
+  void enforcesLoadingPackagesThroughHttps(String host) {
+    assertThat(NpmRegistry.getRequestUrl("http://" + host + "/registry", "foo/bar/baz"))
+      .isEqualTo("https://" + host + "/registry/foo/bar/baz");
+  }
 
-    @Test
-    void doesNotChangeTheProtocolForPackagesFromOtherRegistries() {
-        assertThat(NpmRegistry.getRequestUrl("http://registry.mylittlepony.org/registry", "foo/bar/baz"))
-                .isEqualTo("http://registry.mylittlepony.org/registry/foo/bar/baz");
-    }
+  @Test
+  void doesNotChangeTheProtocolForPackagesFromOtherRegistries() {
+    assertThat(NpmRegistry.getRequestUrl("http://registry.mylittlepony.org/registry", "foo/bar/baz"))
+      .isEqualTo("http://registry.mylittlepony.org/registry/foo/bar/baz");
+  }
 
-    @Test
-    void escapesTheScopeSeparatorOnce() {
-        assertThat(NpmRegistry.escapeName("@scope/name")).isEqualTo("@scope%2fname");
-        assertThat(NpmRegistry.escapeName("name")).isEqualTo("name");
-    }
+  @Test
+  void escapesTheScopeSeparatorOnce() {
+    assertThat(NpmRegistry.escapeName("@scope/name")).isEqualTo("@scope%2fname");
+    assertThat(NpmRegistry.escapeName("name")).isEqualTo("name");
+  }
 }

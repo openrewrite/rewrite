@@ -29,10 +29,10 @@ import java.util.UUID;
 @Value
 @With
 public class DirectFieldAccess implements Marker {
-    UUID id;
+  UUID id;
 
-    /**
-     * The whitespace between the dot and the {@code @}.
-     */
-    Space beforeAt;
+  /**
+   * The whitespace between the dot and the {@code @}.
+   */
+  Space beforeAt;
 }

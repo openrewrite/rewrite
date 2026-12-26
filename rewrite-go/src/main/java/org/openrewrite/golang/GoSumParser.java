@@ -27,40 +27,40 @@ import java.util.stream.Stream;
 
 public class GoSumParser implements Parser {
 
-    @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        return rpc.parse(sources, relativeTo, this, GoSum.class.getName(), ctx);
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    return rpc.parse(sources, relativeTo, this, GoSum.class.getName(), ctx);
+  }
+
+  @Override
+  public boolean accept(Path path) {
+    Path fileName = path.getFileName();
+    return fileName != null && "go.sum".equals(fileName.toString());
+  }
+
+  @Override
+  public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+    return prefix.resolve("go.sum");
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static class Builder extends Parser.Builder {
+    public Builder() {
+      super(GoSum.class);
     }
 
     @Override
-    public boolean accept(Path path) {
-        Path fileName = path.getFileName();
-        return fileName != null && "go.sum".equals(fileName.toString());
+    public GoSumParser build() {
+      return new GoSumParser();
     }
 
     @Override
-    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-        return prefix.resolve("go.sum");
+    public String getDslName() {
+      return "gosum";
     }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends Parser.Builder {
-        public Builder() {
-            super(GoSum.class);
-        }
-
-        @Override
-        public GoSumParser build() {
-            return new GoSumParser();
-        }
-
-        @Override
-        public String getDslName() {
-            return "gosum";
-        }
-    }
+  }
 }

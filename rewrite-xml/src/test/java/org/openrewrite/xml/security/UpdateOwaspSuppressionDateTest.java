@@ -30,111 +30,111 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class UpdateOwaspSuppressionDateTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void updatesUntilIfCveExists() {
-        rewriteRun(
-                spec -> spec.recipe(new UpdateOwaspSuppressionDate(singletonList("CVE-2022-1234"), "2020-02-01")),
-                xml("""
-                    <?xml version="1.0" encoding="UTF-8" ?>
-                    <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                        <suppress until="2020-01-01Z">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-5678</cve>
-                            <cve>CVE-2022-1234</cve>
-                        </suppress>
-                    </suppressions>""", """
-                    <?xml version="1.0" encoding="UTF-8" ?>
-                    <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                        <suppress until="2020-02-01Z">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-5678</cve>
-                            <cve>CVE-2022-1234</cve>
-                        </suppress>
-                    </suppressions>""",
-                spec -> spec.path("suppressions.xml"))
-        );
-    }
+  @DocumentExample
+  @Test
+  void updatesUntilIfCveExists() {
+    rewriteRun(
+      spec -> spec.recipe(new UpdateOwaspSuppressionDate(singletonList("CVE-2022-1234"), "2020-02-01")),
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="2020-01-01Z">
+                <notes>
+                </notes>
+                <cve>CVE-2019-5678</cve>
+                <cve>CVE-2022-1234</cve>
+            </suppress>
+        </suppressions>""", """
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="2020-02-01Z">
+                <notes>
+                </notes>
+                <cve>CVE-2019-5678</cve>
+                <cve>CVE-2022-1234</cve>
+            </suppress>
+        </suppressions>""",
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 
-    @Test
-    void noUpdateIfCveDoesNotExist() {
-        rewriteRun(
-                spec -> spec.recipe(new UpdateOwaspSuppressionDate(singletonList("CVE-2022-5678"), "2020-02-01")),
-                xml("""
-                    <?xml version="1.0" encoding="UTF-8" ?>
-                    <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                        <suppress until="2020-01-01Z">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-10321</cve>
-                            <cve>CVE-2022-1234</cve>
-                        </suppress>
-                    </suppressions>""",
-                spec -> spec.path("suppressions.xml"))
-        );
-    }
+  @Test
+  void noUpdateIfCveDoesNotExist() {
+    rewriteRun(
+      spec -> spec.recipe(new UpdateOwaspSuppressionDate(singletonList("CVE-2022-5678"), "2020-02-01")),
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="2020-01-01Z">
+                <notes>
+                </notes>
+                <cve>CVE-2019-10321</cve>
+                <cve>CVE-2022-1234</cve>
+            </suppress>
+        </suppressions>""",
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 
-    @Test
-    void defaultIs30DaysInFuture() {
-        LocalDate today = LocalDate.now();
-        LocalDate thirtyDaysFromNow = today.plusDays(30);
-        String thirtyDaysFromNowString = thirtyDaysFromNow + "Z";
-        rewriteRun(
-                spec -> spec.recipe(new UpdateOwaspSuppressionDate(List.of("CVE-2022-1234","CVE-2022-5678"), null)),
-                xml("""
-                    <?xml version="1.0" encoding="UTF-8" ?>
-                    <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                        <suppress until="2020-01-01Z">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-10321</cve>
-                            <cve>CVE-2022-1234</cve>
-                        </suppress>
-                        <suppress until="2020-01-01Z">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-10321</cve>
-                            <cve>CVE-2022-5678</cve>
-                        </suppress>
-                        <suppress until="2020-01-01Z">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-10321</cve>
-                            <cve>CVE-2022-00011</cve>
-                        </suppress>
-                    </suppressions>""", """
-                    <?xml version="1.0" encoding="UTF-8" ?>
-                    <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                        <suppress until="%s">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-10321</cve>
-                            <cve>CVE-2022-1234</cve>
-                        </suppress>
-                        <suppress until="%s">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-10321</cve>
-                            <cve>CVE-2022-5678</cve>
-                        </suppress>
-                        <suppress until="2020-01-01Z">
-                            <notes>
-                            </notes>
-                            <cve>CVE-2019-10321</cve>
-                            <cve>CVE-2022-00011</cve>
-                        </suppress>
-                    </suppressions>""".formatted(thirtyDaysFromNowString, thirtyDaysFromNowString),
-                spec -> spec.path("suppressions.xml"))
-        );
-    }
+  @Test
+  void defaultIs30DaysInFuture() {
+    LocalDate today = LocalDate.now();
+    LocalDate thirtyDaysFromNow = today.plusDays(30);
+    String thirtyDaysFromNowString = thirtyDaysFromNow + "Z";
+    rewriteRun(
+      spec -> spec.recipe(new UpdateOwaspSuppressionDate(List.of("CVE-2022-1234", "CVE-2022-5678"), null)),
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="2020-01-01Z">
+                <notes>
+                </notes>
+                <cve>CVE-2019-10321</cve>
+                <cve>CVE-2022-1234</cve>
+            </suppress>
+            <suppress until="2020-01-01Z">
+                <notes>
+                </notes>
+                <cve>CVE-2019-10321</cve>
+                <cve>CVE-2022-5678</cve>
+            </suppress>
+            <suppress until="2020-01-01Z">
+                <notes>
+                </notes>
+                <cve>CVE-2019-10321</cve>
+                <cve>CVE-2022-00011</cve>
+            </suppress>
+        </suppressions>""", """
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress until="%s">
+                <notes>
+                </notes>
+                <cve>CVE-2019-10321</cve>
+                <cve>CVE-2022-1234</cve>
+            </suppress>
+            <suppress until="%s">
+                <notes>
+                </notes>
+                <cve>CVE-2019-10321</cve>
+                <cve>CVE-2022-5678</cve>
+            </suppress>
+            <suppress until="2020-01-01Z">
+                <notes>
+                </notes>
+                <cve>CVE-2019-10321</cve>
+                <cve>CVE-2022-00011</cve>
+            </suppress>
+        </suppressions>""".formatted(thirtyDaysFromNowString, thirtyDaysFromNowString),
+        spec -> spec.path("suppressions.xml"))
+    );
+  }
 
-    @CsvSource({"abcd,false",
-            "2022,false",
-            "2022-01-01,true"})
-    @ParameterizedTest
-    void valid(String untilDate, boolean valid) {
-        assertThat(new UpdateOwaspSuppressionDate(singletonList(""), untilDate).validate().isValid()).isEqualTo(valid);
-    }
+  @CsvSource({"abcd,false",
+    "2022,false",
+    "2022-01-01,true"})
+  @ParameterizedTest
+  void valid(String untilDate, boolean valid) {
+    assertThat(new UpdateOwaspSuppressionDate(singletonList(""), untilDate).validate().isValid()).isEqualTo(valid);
+  }
 }

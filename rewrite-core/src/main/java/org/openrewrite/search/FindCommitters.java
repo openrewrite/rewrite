@@ -37,87 +37,87 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindCommitters extends ScanningRecipe<AtomicReference<GitProvenance>> {
-    transient DistinctCommitters committers = new DistinctCommitters(this);
-    transient CommitsByDay commitsByDay = new CommitsByDay(this);
+  transient DistinctCommitters committers = new DistinctCommitters(this);
+  transient CommitsByDay commitsByDay = new CommitsByDay(this);
 
-    @Option(displayName = "From date",
-            required = false,
-            description = "Optional. Take into account only commits since this date (inclusive). Default will be the entire history.",
-            example = "2023-01-01")
-    @Nullable
-    String fromDate;
+  @Option(displayName = "From date",
+    required = false,
+    description = "Optional. Take into account only commits since this date (inclusive). Default will be the entire history.",
+    example = "2023-01-01")
+  @Nullable
+  String fromDate;
 
-    String displayName = "Find committers on repositories";
+  String displayName = "Find committers on repositories";
 
-    String description = "List the committers on a repository.";
+  String description = "List the committers on a repository.";
 
-    @Override
-    public int maxCycles() {
-        // This recipe does not modify the LSTs and only requires the `GitProvenance` marker
-        return 1;
-    }
+  @Override
+  public int maxCycles() {
+    // This recipe does not modify the LSTs and only requires the `GitProvenance` marker
+    return 1;
+  }
 
-    @Override
-    public AtomicReference<GitProvenance> getInitialValue(ExecutionContext ctx) {
-        return new AtomicReference<>();
-    }
+  @Override
+  public AtomicReference<GitProvenance> getInitialValue(ExecutionContext ctx) {
+    return new AtomicReference<>();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(AtomicReference<GitProvenance> acc) {
-        return Preconditions.check(acc.get() == null, new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    SourceFile sourceFile = (SourceFile) tree;
-                    sourceFile.getMarkers().findFirst(GitProvenance.class).ifPresent(provenance -> {
-                        if (provenance.getCommitters() != null) {
-                            acc.set(provenance);
-                        }
-                    });
-                }
-                return tree;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(AtomicReference<GitProvenance> acc) {
+    return Preconditions.check(acc.get() == null, new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          SourceFile sourceFile = (SourceFile) tree;
+          sourceFile.getMarkers().findFirst(GitProvenance.class).ifPresent(provenance -> {
+            if (provenance.getCommitters() != null) {
+              acc.set(provenance);
             }
-        });
-    }
-
-    @Override
-    public Collection<? extends SourceFile> generate(AtomicReference<GitProvenance> acc, ExecutionContext ctx) {
-        GitProvenance gitProvenance = acc.get();
-        if (gitProvenance != null) {
-            LocalDate from = StringUtils.isBlank(fromDate) ? null : LocalDate.parse(fromDate);
-            Collection<GitProvenance.Committer> committerList = findCommitters(gitProvenance, from);
-            for (GitProvenance.Committer committer : committerList) {
-                // commitsByDay is empty when only committer identities were collected
-                // (GitProvenance.CommitHistory.Detail.COMMITTERS), so guard the per-day reporting.
-                NavigableMap<LocalDate, Integer> byDay = committer.getCommitsByDay();
-                committers.insertRow(ctx, new DistinctCommitters.Row(
-                        committer.getName(),
-                        committer.getEmail(),
-                        byDay.isEmpty() ? null : byDay.lastKey(),
-                        byDay.values().stream().mapToInt(Integer::intValue).sum()
-                ));
-                byDay.forEach((day, commits) -> commitsByDay.insertRow(ctx, new CommitsByDay.Row(
-                        committer.getName(),
-                        committer.getEmail(),
-                        day,
-                        commits
-                )));
-            }
+          });
         }
-        return emptyList();
-    }
+        return tree;
+      }
+    });
+  }
 
-    public static Collection<GitProvenance.Committer> findCommitters(GitProvenance gitProvenance, @Nullable LocalDate from) {
-        LocalDate cutOff = from == null ? null : from.minusDays(1);
-        List<GitProvenance.Committer> committerList = new ArrayList<>();
-        for (GitProvenance.Committer committer : requireNonNull(gitProvenance.getCommitters())) {
-            NavigableMap<LocalDate, Integer> byDay = committer.getCommitsByDay();
-            // An identities-only committer (Detail.COMMITTERS) carries no per-day dates; surface it rather
-            // than silently dropping it, matching generate(), which reports it with a null last commit.
-            if (cutOff == null || byDay.isEmpty() || byDay.keySet().stream().anyMatch(day -> day.isAfter(cutOff))) {
-                committerList.add(committer);
-            }
-        }
-        return committerList;
+  @Override
+  public Collection<? extends SourceFile> generate(AtomicReference<GitProvenance> acc, ExecutionContext ctx) {
+    GitProvenance gitProvenance = acc.get();
+    if (gitProvenance != null) {
+      LocalDate from = StringUtils.isBlank(fromDate) ? null : LocalDate.parse(fromDate);
+      Collection<GitProvenance.Committer> committerList = findCommitters(gitProvenance, from);
+      for (GitProvenance.Committer committer : committerList) {
+        // commitsByDay is empty when only committer identities were collected
+        // (GitProvenance.CommitHistory.Detail.COMMITTERS), so guard the per-day reporting.
+        NavigableMap<LocalDate, Integer> byDay = committer.getCommitsByDay();
+        committers.insertRow(ctx, new DistinctCommitters.Row(
+          committer.getName(),
+          committer.getEmail(),
+          byDay.isEmpty() ? null : byDay.lastKey(),
+          byDay.values().stream().mapToInt(Integer::intValue).sum()
+        ));
+        byDay.forEach((day, commits) -> commitsByDay.insertRow(ctx, new CommitsByDay.Row(
+          committer.getName(),
+          committer.getEmail(),
+          day,
+          commits
+        )));
+      }
     }
+    return emptyList();
+  }
+
+  public static Collection<GitProvenance.Committer> findCommitters(GitProvenance gitProvenance, @Nullable LocalDate from) {
+    LocalDate cutOff = from == null ? null : from.minusDays(1);
+    List<GitProvenance.Committer> committerList = new ArrayList<>();
+    for (GitProvenance.Committer committer : requireNonNull(gitProvenance.getCommitters())) {
+      NavigableMap<LocalDate, Integer> byDay = committer.getCommitsByDay();
+      // An identities-only committer (Detail.COMMITTERS) carries no per-day dates; surface it rather
+      // than silently dropping it, matching generate(), which reports it with a null last commit.
+      if (cutOff == null || byDay.isEmpty() || byDay.keySet().stream().anyMatch(day -> day.isAfter(cutOff))) {
+        committerList.add(committer);
+      }
+    }
+    return committerList;
+  }
 }

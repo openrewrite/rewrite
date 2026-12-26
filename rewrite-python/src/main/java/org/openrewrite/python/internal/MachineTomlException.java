@@ -20,7 +20,7 @@ package org.openrewrite.python.internal;
  * accepts. Lock-file readers wrap this into their own format exception at the parse boundary.
  */
 public class MachineTomlException extends RuntimeException {
-    public MachineTomlException(String message) {
-        super(message);
-    }
+  public MachineTomlException(String message) {
+    super(message);
+  }
 }

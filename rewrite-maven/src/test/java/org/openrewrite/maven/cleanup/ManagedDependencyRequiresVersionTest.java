@@ -22,35 +22,35 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 class ManagedDependencyRequiresVersionTest implements RewriteTest {
-    @Issue("https://github.com/openrewrite/rewrite/issues/1084")
-    @Test
-    void dependencyManagementDependencyRequiresVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new DependencyManagementDependencyRequiresVersion()),
-          pomXml(
-            """
-              <project>
-                <groupId>test</groupId>
-                <artifactId>test</artifactId>
-                <version>1.0-SNAPSHOT</version>
-                <dependencyManagement>
-                  <dependencies>
-                    <dependency>
-                      <groupId>com.fasterxml.jackson.core</groupId>
-                      <artifactId>jackson-core</artifactId>
-                    </dependency>
-                  </dependencies>
-                </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>test</groupId>
-                <artifactId>test</artifactId>
-                <version>1.0-SNAPSHOT</version>
-              </project>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1084")
+  @Test
+  void dependencyManagementDependencyRequiresVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new DependencyManagementDependencyRequiresVersion()),
+      pomXml(
+        """
+          <project>
+            <groupId>test</groupId>
+            <artifactId>test</artifactId>
+            <version>1.0-SNAPSHOT</version>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>com.fasterxml.jackson.core</groupId>
+                  <artifactId>jackson-core</artifactId>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>test</groupId>
+            <artifactId>test</artifactId>
+            <version>1.0-SNAPSHOT</version>
+          </project>
+          """
+      )
+    );
+  }
 }

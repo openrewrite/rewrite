@@ -37,60 +37,60 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class InterfaceHierarchyTest {
 
-    @BeforeAll
-    static void startEngine() throws Exception {
-        BundledEngine.use();
-    }
+  @BeforeAll
+  static void startEngine() throws Exception {
+    BundledEngine.use();
+  }
 
-    @AfterAll
-    static void stopEngine() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterAll
+  static void stopEngine() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void hierarchyWalksEndOverInterfacesWithTheSameMethods() {
-        SourceFile cu = GolangParser.builder().build()
-          .parse(new InMemoryExecutionContext(), """
-            package nettesting
+  @Test
+  void hierarchyWalksEndOverInterfacesWithTheSameMethods() {
+    SourceFile cu = GolangParser.builder().build()
+      .parse(new InMemoryExecutionContext(), """
+        package nettesting
 
-            import "context"
+        import "context"
 
-            type ServerRunner interface {
-            	Run(ctx context.Context) error
-            }
+        type ServerRunner interface {
+        	Run(ctx context.Context) error
+        }
 
-            type ClientSimulator interface {
-            	Run(ctx context.Context) error
-            }
+        type ClientSimulator interface {
+        	Run(ctx context.Context) error
+        }
 
-            func start(r ServerRunner) error {
-            	return r.Run(context.Background())
-            }
-            """)
-          .findFirst().orElseThrow();
+        func start(r ServerRunner) error {
+        	return r.Run(context.Background())
+        }
+        """)
+      .findFirst().orElseThrow();
 
-        Map<String, JavaType.FullyQualified> declared = new HashMap<>();
-        J.MethodInvocation[] run = new J.MethodInvocation[1];
-        new GolangVisitor<Integer>() {
-            @Override
-            public J visitIdentifier(J.Identifier ident, Integer p) {
-                if (ident.getType() instanceof JavaType.FullyQualified fq) {
-                    declared.putIfAbsent(fq.getFullyQualifiedName(), fq);
-                }
-                return super.visitIdentifier(ident, p);
-            }
+    Map<String, JavaType.FullyQualified> declared = new HashMap<>();
+    J.MethodInvocation[] run = new J.MethodInvocation[1];
+    new GolangVisitor<Integer>() {
+      @Override
+      public J visitIdentifier(J.Identifier ident, Integer p) {
+        if (ident.getType() instanceof JavaType.FullyQualified fq) {
+          declared.putIfAbsent(fq.getFullyQualifiedName(), fq);
+        }
+        return super.visitIdentifier(ident, p);
+      }
 
-            @Override
-            public J visitMethodInvocation(J.MethodInvocation method, Integer p) {
-                run[0] = method.getSimpleName().equals("Run") ? method : run[0];
-                return super.visitMethodInvocation(method, p);
-            }
-        }.visit(cu, 0);
-        JavaType.FullyQualified runner = declared.get("nettesting.ServerRunner");
-        assertThat(runner).isNotNull();
-        assertThat(run[0]).isNotNull();
+      @Override
+      public J visitMethodInvocation(J.MethodInvocation method, Integer p) {
+        run[0] = method.getSimpleName().equals("Run") ? method : run[0];
+        return super.visitMethodInvocation(method, p);
+      }
+    }.visit(cu, 0);
+    JavaType.FullyQualified runner = declared.get("nettesting.ServerRunner");
+    assertThat(runner).isNotNull();
+    assertThat(run[0]).isNotNull();
 
-        assertThat(TypeUtils.isAssignableTo("nettesting.Unrelated", runner)).isFalse();
-        assertThat(new MethodMatcher("nettesting.Unrelated Run(..)", true).matches(run[0])).isFalse();
-    }
+    assertThat(TypeUtils.isAssignableTo("nettesting.Unrelated", runner)).isFalse();
+    assertThat(new MethodMatcher("nettesting.Unrelated Run(..)", true).matches(run[0])).isFalse();
+  }
 }

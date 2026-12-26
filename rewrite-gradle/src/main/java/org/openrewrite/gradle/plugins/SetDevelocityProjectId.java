@@ -26,20 +26,20 @@ import org.openrewrite.TreeVisitor;
 @EqualsAndHashCode(callSuper = false)
 public class SetDevelocityProjectId extends Recipe {
 
-    String displayName = "Set the Develocity `projectId`";
+  String displayName = "Set the Develocity `projectId`";
 
-    String description = "Sets the `projectId` in the `develocity` block of a Gradle settings file, adding it after the " +
-                         "`server` assignment when absent or updating it when it differs. The `projectId` is used by newer " +
-                         "Develocity servers to associate build scans with a project.";
+  String description = "Sets the `projectId` in the `develocity` block of a Gradle settings file, adding it after the " +
+    "`server` assignment when absent or updating it when it differs. The `projectId` is used by newer " +
+    "Develocity servers to associate build scans with a project.";
 
-    @Option(displayName = "Project ID",
-            description = "The value to set for `projectId`.",
-            example = "openrewrite")
-    String projectId;
+  @Option(displayName = "Project ID",
+    description = "The value to set for `projectId`.",
+    example = "openrewrite")
+  String projectId;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Develocity.settingsBlockVisitor(block ->
-                Develocity.setStringProperty(block, "projectId", projectId, "server"));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Develocity.settingsBlockVisitor(block ->
+      Develocity.setStringProperty(block, "projectId", projectId, "server"));
+  }
 }

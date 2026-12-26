@@ -28,21 +28,21 @@ import java.util.UUID;
 @Value
 @With
 public class ConditionalBranchMarker implements Marker, RpcCodec<ConditionalBranchMarker> {
-    UUID id;
-    List<String> definedSymbols;
+  UUID id;
+  List<String> definedSymbols;
 
-    @Override
-    public void rpcSend(ConditionalBranchMarker after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSendList(after, m -> m.definedSymbols, s -> s, s ->
-                q.getAndSend(s, x -> x));
-    }
+  @Override
+  public void rpcSend(ConditionalBranchMarker after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSendList(after, m -> m.definedSymbols, s -> s, s ->
+      q.getAndSend(s, x -> x));
+  }
 
-    @Override
-    public ConditionalBranchMarker rpcReceive(ConditionalBranchMarker before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withDefinedSymbols(q.receiveList(before.definedSymbols, s ->
-                        q.<String, String>receiveAndGet(s, x -> x)));
-    }
+  @Override
+  public ConditionalBranchMarker rpcReceive(ConditionalBranchMarker before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withDefinedSymbols(q.receiveList(before.definedSymbols, s ->
+        q.<String, String>receiveAndGet(s, x -> x)));
+  }
 }

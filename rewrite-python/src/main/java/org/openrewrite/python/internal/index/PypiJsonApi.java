@@ -31,56 +31,56 @@ import java.util.Locale;
  * always fall back to the Simple API.
  */
 public class PypiJsonApi {
-    private static final ObjectMapper MAPPER = new ObjectMapper()
-            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+  private static final ObjectMapper MAPPER = new ObjectMapper()
+    .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
-    private PypiJsonApi() {
+  private PypiJsonApi() {
+  }
+
+  public static boolean isPypi(PythonPackageIndex index) {
+    String host = Urls.host(index.getUrl());
+    if (host == null) {
+      return false;
     }
+    String lower = host.toLowerCase(Locale.ROOT);
+    return "pypi.org".equals(lower) || lower.endsWith(".pypi.org");
+  }
 
-    public static boolean isPypi(PythonPackageIndex index) {
-        String host = Urls.host(index.getUrl());
-        if (host == null) {
-            return false;
+  public static @Nullable List<String> sha256Digests(HttpSender httpSender, String name, String version) {
+    return sha256Digests(httpSender, "https://pypi.org", name, version);
+  }
+
+  static @Nullable List<String> sha256Digests(HttpSender httpSender, String baseUrl, String name, String version) {
+    String url = baseUrl + "/pypi/" + name + "/" + version + "/json";
+    try (HttpSender.Response response = httpSender.send(httpSender.get(url).build())) {
+      if (!response.isSuccessful()) {
+        return null;
+      }
+      Release release = MAPPER.readValue(response.getBodyAsBytes(), Release.class);
+      if (release.urls == null) {
+        return null;
+      }
+      List<String> digests = new ArrayList<>();
+      for (ReleaseFile file : release.urls) {
+        if (file.digests != null && file.digests.sha256 != null) {
+          digests.add(file.digests.sha256);
         }
-        String lower = host.toLowerCase(Locale.ROOT);
-        return "pypi.org".equals(lower) || lower.endsWith(".pypi.org");
+      }
+      return digests;
+    } catch (Exception e) {
+      return null;
     }
+  }
 
-    public static @Nullable List<String> sha256Digests(HttpSender httpSender, String name, String version) {
-        return sha256Digests(httpSender, "https://pypi.org", name, version);
-    }
+  private static class Release {
+    public @Nullable List<ReleaseFile> urls;
+  }
 
-    static @Nullable List<String> sha256Digests(HttpSender httpSender, String baseUrl, String name, String version) {
-        String url = baseUrl + "/pypi/" + name + "/" + version + "/json";
-        try (HttpSender.Response response = httpSender.send(httpSender.get(url).build())) {
-            if (!response.isSuccessful()) {
-                return null;
-            }
-            Release release = MAPPER.readValue(response.getBodyAsBytes(), Release.class);
-            if (release.urls == null) {
-                return null;
-            }
-            List<String> digests = new ArrayList<>();
-            for (ReleaseFile file : release.urls) {
-                if (file.digests != null && file.digests.sha256 != null) {
-                    digests.add(file.digests.sha256);
-                }
-            }
-            return digests;
-        } catch (Exception e) {
-            return null;
-        }
-    }
+  private static class ReleaseFile {
+    public @Nullable Digests digests;
+  }
 
-    private static class Release {
-        public @Nullable List<ReleaseFile> urls;
-    }
-
-    private static class ReleaseFile {
-        public @Nullable Digests digests;
-    }
-
-    private static class Digests {
-        public @Nullable String sha256;
-    }
+  private static class Digests {
+    public @Nullable String sha256;
+  }
 }

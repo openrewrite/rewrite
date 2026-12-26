@@ -23,15 +23,15 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class IdentifierTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/296")
-    @Test
-    void quotedIdentifier() {
-        rewriteRun(
-          kotlin(
-            """
-              val c = `Any`::class
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/296")
+  @Test
+  void quotedIdentifier() {
+    rewriteRun(
+      kotlin(
+        """
+          val c = `Any`::class
+          """
+      )
+    );
+  }
 }

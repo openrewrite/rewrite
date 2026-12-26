@@ -27,15 +27,15 @@ import java.util.UUID;
 @Value
 @With
 public class VarKeyword implements Marker, RpcCodec<VarKeyword> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(VarKeyword after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(VarKeyword after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public VarKeyword rpcReceive(VarKeyword before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public VarKeyword rpcReceive(VarKeyword before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

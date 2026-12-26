@@ -26,11 +26,11 @@ import java.util.UUID;
 @Value
 @With
 public class SpreadArgument implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    public SpreadArgument(UUID id, Space prefix) {
-        this.id = id;
-        this.prefix = prefix;
-    }
+  public SpreadArgument(UUID id, Space prefix) {
+    this.id = id;
+    this.prefix = prefix;
+  }
 }

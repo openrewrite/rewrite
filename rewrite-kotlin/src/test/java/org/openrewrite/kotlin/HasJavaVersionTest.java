@@ -24,19 +24,19 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class HasJavaVersionTest implements RewriteTest {
 
-    @Test
-    void marksKotlinSource() {
-        rewriteRun(
-          spec -> spec.recipe(new HasJavaVersion("17", false)),
-          kotlin(
-            "class A",
-            "/*~~>*/class A",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          kotlin(
-            "class B",
-            spec -> spec.markers(javaVersion(11))
-          )
-        );
-    }
+  @Test
+  void marksKotlinSource() {
+    rewriteRun(
+      spec -> spec.recipe(new HasJavaVersion("17", false)),
+      kotlin(
+        "class A",
+        "/*~~>*/class A",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      kotlin(
+        "class B",
+        spec -> spec.markers(javaVersion(11))
+      )
+    );
+  }
 }

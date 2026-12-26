@@ -28,22 +28,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ChecksumTest {
 
-    @Test
-    void fromHexWithValidInput() {
-        Checksum checksum = Checksum.fromHex("SHA-256", "abcdef01");
-        assertThat(checksum.getHexValue()).isEqualTo("abcdef01");
-    }
+  @Test
+  void fromHexWithValidInput() {
+    Checksum checksum = Checksum.fromHex("SHA-256", "abcdef01");
+    assertThat(checksum.getHexValue()).isEqualTo("abcdef01");
+  }
 
-    @Test
-    void fromUriRejectsNonSuccessfulResponse() {
-        HttpSender httpSender = request -> new HttpSender.Response(
-          403,
-          new ByteArrayInputStream("<?xml version=\"1.0\"?>".getBytes(StandardCharsets.UTF_8)),
-          () -> {
-          });
+  @Test
+  void fromUriRejectsNonSuccessfulResponse() {
+    HttpSender httpSender = request -> new HttpSender.Response(
+      403,
+      new ByteArrayInputStream("<?xml version=\"1.0\"?>".getBytes(StandardCharsets.UTF_8)),
+      () -> {
+      });
 
-        assertThatThrownBy(() -> Checksum.fromUri(httpSender, URI.create("https://example.com/checksum.sha256")))
-          .isInstanceOf(UncheckedIOException.class)
-          .hasMessageContaining("403");
-    }
+    assertThatThrownBy(() -> Checksum.fromUri(httpSender, URI.create("https://example.com/checksum.sha256")))
+      .isInstanceOf(UncheckedIOException.class)
+      .hasMessageContaining("403");
+  }
 }

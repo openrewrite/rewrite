@@ -36,30 +36,30 @@ import static org.openrewrite.csharp.Assertions.csharp;
 @EnabledIfEnvironmentVariable(named = "REWRITE_DOTNET_RPC_SERVER", matches = ".+")
 class EnvServerEntryIntegTest implements RewriteTest {
 
-    @BeforeAll
-    static void setUpFactory() {
-        // No csharpServerEntry on purpose — exercise the REWRITE_DOTNET_RPC_SERVER fallback.
-        CSharpRewriteRpc.setFactory(
-          CSharpRewriteRpc.builder()
-            .log(Paths.get(System.getProperty("java.io.tmpdir"), "csharp-rpc-envserver.log")));
-    }
+  @BeforeAll
+  static void setUpFactory() {
+    // No csharpServerEntry on purpose — exercise the REWRITE_DOTNET_RPC_SERVER fallback.
+    CSharpRewriteRpc.setFactory(
+      CSharpRewriteRpc.builder()
+        .log(Paths.get(System.getProperty("java.io.tmpdir"), "csharp-rpc-envserver.log")));
+  }
 
-    @Test
-    void parseViaEnvServerEntry() {
-        rewriteRun(
-          csharp(
-            """
-              namespace Test
+  @Test
+  void parseViaEnvServerEntry() {
+    rewriteRun(
+      csharp(
+        """
+          namespace Test
+          {
+              public class Program
               {
-                  public class Program
+                  public static void Main(string[] args)
                   {
-                      public static void Main(string[] args)
-                      {
-                      }
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

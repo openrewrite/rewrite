@@ -27,15 +27,15 @@ import java.util.UUID;
 @Value
 @With
 public class SuppressNewline implements Marker, RpcCodec<SuppressNewline> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(SuppressNewline after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(SuppressNewline after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public SuppressNewline rpcReceive(SuppressNewline before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public SuppressNewline rpcReceive(SuppressNewline before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

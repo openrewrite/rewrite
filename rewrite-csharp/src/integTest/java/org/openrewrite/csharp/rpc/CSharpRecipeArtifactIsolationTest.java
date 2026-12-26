@@ -52,103 +52,103 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 300, unit = TimeUnit.SECONDS)
 class CSharpRecipeArtifactIsolationTest {
 
-    @BeforeAll
-    static void setUpFactory() {
-        Path basePath = Paths.get(System.getProperty("user.dir"));
-        Path[] searchPaths = {
-          basePath.resolve("csharp"),
-          basePath.resolve("rewrite-csharp/csharp"),
+  @BeforeAll
+  static void setUpFactory() {
+    Path basePath = Paths.get(System.getProperty("user.dir"));
+    Path[] searchPaths = {
+      basePath.resolve("csharp"),
+      basePath.resolve("rewrite-csharp/csharp"),
         };
-        for (Path searchPath : searchPaths) {
-            Path csproj = searchPath.resolve("OpenRewrite.Tool/OpenRewrite.Tool.csproj");
-            if (csproj.toFile().exists()) {
-                CSharpRewriteRpc.setFactory(
-                  CSharpRewriteRpc.builder()
-                    .csharpServerEntry(csproj.toAbsolutePath().normalize())
-                    .log(Paths.get(System.getProperty("java.io.tmpdir"), "csharp-rpc-isolation.log"))
-                );
-                return;
-            }
-        }
-        throw new IllegalStateException("Could not find C# Rewrite project");
+    for (Path searchPath : searchPaths) {
+      Path csproj = searchPath.resolve("OpenRewrite.Tool/OpenRewrite.Tool.csproj");
+      if (csproj.toFile().exists()) {
+        CSharpRewriteRpc.setFactory(
+          CSharpRewriteRpc.builder()
+            .csharpServerEntry(csproj.toAbsolutePath().normalize())
+            .log(Paths.get(System.getProperty("java.io.tmpdir"), "csharp-rpc-isolation.log"))
+        );
+        return;
+      }
     }
+    throw new IllegalStateException("Could not find C# Rewrite project");
+  }
 
-    @AfterAll
-    static void tearDown() {
-        CSharpRewriteRpc.shutdownCurrent();
-    }
+  @AfterAll
+  static void tearDown() {
+    CSharpRewriteRpc.shutdownCurrent();
+  }
 
-    /**
-     * The earliest snapshot version that introduced the explicit Core dependency in
-     * Migration.Dotnet (0.3.0 generation).  Core has never had a stable release, so
-     * an explicit version is required to bypass dotnet's "no stable version" guard.
-     * All three packages must be at the same generation so their inter-package
-     * version constraints are satisfied.
-     */
-    private static final String PACKAGE_VERSION = "0.3.0-snapshot.20260627172857";
+  /**
+   * The earliest snapshot version that introduced the explicit Core dependency in
+   * Migration.Dotnet (0.3.0 generation).  Core has never had a stable release, so
+   * an explicit version is required to bypass dotnet's "no stable version" guard.
+   * All three packages must be at the same generation so their inter-package
+   * version constraints are satisfied.
+   */
+  private static final String PACKAGE_VERSION = "0.3.0-snapshot.20260627172857";
 
-    @Test
-    void recipeIsolation_coreNotStolenByMigration() {
-        CSharpRewriteRpc rpc = CSharpRewriteRpc.getOrStart();
-        NuGetRecipeBundleResolver resolver = new NuGetRecipeBundleResolver(rpc);
-        RecipeMarketplace marketplace = new RecipeMarketplace();
+  @Test
+  void recipeIsolation_coreNotStolenByMigration() {
+    CSharpRewriteRpc rpc = CSharpRewriteRpc.getOrStart();
+    NuGetRecipeBundleResolver resolver = new NuGetRecipeBundleResolver(rpc);
+    RecipeMarketplace marketplace = new RecipeMarketplace();
 
-        // Install all three bundles in dependency order. Migration.Dotnet depends on Core, so its
-        // install must not pull Core's assemblies into Migration's scan dir and steal Core's recipes.
-        install(marketplace, resolver, "OpenRewrite.Recipes.CSharp.Core", PACKAGE_VERSION);
-        install(marketplace, resolver, "OpenRewrite.Recipes.CSharp.CodeQuality", PACKAGE_VERSION);
-        install(marketplace, resolver, "OpenRewrite.Recipes.CSharp.Migration.Dotnet", PACKAGE_VERSION);
+    // Install all three bundles in dependency order. Migration.Dotnet depends on Core, so its
+    // install must not pull Core's assemblies into Migration's scan dir and steal Core's recipes.
+    install(marketplace, resolver, "OpenRewrite.Recipes.CSharp.Core", PACKAGE_VERSION);
+    install(marketplace, resolver, "OpenRewrite.Recipes.CSharp.CodeQuality", PACKAGE_VERSION);
+    install(marketplace, resolver, "OpenRewrite.Recipes.CSharp.Migration.Dotnet", PACKAGE_VERSION);
 
-        Set<String> coreBundleRecipes = recipesOfBundle(marketplace, "OpenRewrite.Recipes.CSharp.Core");
-        Set<String> migrationBundleRecipes = recipesOfBundle(marketplace, "OpenRewrite.Recipes.CSharp.Migration.Dotnet");
+    Set<String> coreBundleRecipes = recipesOfBundle(marketplace, "OpenRewrite.Recipes.CSharp.Core");
+    Set<String> migrationBundleRecipes = recipesOfBundle(marketplace, "OpenRewrite.Recipes.CSharp.Migration.Dotnet");
 
-        // (a) Core still owns its recipes — they did not disappear from the deployment list.
-        assertThat(coreBundleRecipes)
-          .as("Core bundle must contain ChangeDotNetTargetFramework")
-          .contains("OpenRewrite.CSharp.Recipes.ChangeDotNetTargetFramework");
+    // (a) Core still owns its recipes — they did not disappear from the deployment list.
+    assertThat(coreBundleRecipes)
+      .as("Core bundle must contain ChangeDotNetTargetFramework")
+      .contains("OpenRewrite.CSharp.Recipes.ChangeDotNetTargetFramework");
 
-        // (b) Core's recipe is NOT attributed to the Migration bundle.
-        assertThat(migrationBundleRecipes)
-          .as("Migration bundle must not steal ChangeDotNetTargetFramework from Core")
-          .doesNotContain("OpenRewrite.CSharp.Recipes.ChangeDotNetTargetFramework");
+    // (b) Core's recipe is NOT attributed to the Migration bundle.
+    assertThat(migrationBundleRecipes)
+      .as("Migration bundle must not steal ChangeDotNetTargetFramework from Core")
+      .doesNotContain("OpenRewrite.CSharp.Recipes.ChangeDotNetTargetFramework");
 
-        // (c) Migration lists its own composite recipe.
-        assertThat(migrationBundleRecipes)
-          .as("Migration bundle must contain an UpgradeToDotNet10 recipe")
-          .anyMatch(name -> name.endsWith(".UpgradeToDotNet10"));
+    // (c) Migration lists its own composite recipe.
+    assertThat(migrationBundleRecipes)
+      .as("Migration bundle must contain an UpgradeToDotNet10 recipe")
+      .anyMatch(name -> name.endsWith(".UpgradeToDotNet10"));
 
-        // (d) Migration's composite still resolves Core's child recipe via PrepareRecipe.
-        String upgradeName = migrationBundleRecipes.stream()
-          .filter(n -> n.endsWith(".UpgradeToDotNet10"))
-          .findFirst()
-          .orElseThrow(() -> new AssertionError("No UpgradeToDotNet10 recipe in Migration bundle"));
-        RecipeListing upgrade = marketplace.findRecipe(upgradeName);
-        assertThat(upgrade).as("Could not find listing for " + upgradeName).isNotNull();
-        Recipe prepared = upgrade.prepare(List.of(resolver), Map.of());
-        assertThat(prepared.getRecipeList())
-          .as("UpgradeToDotNet10 must resolve ChangeDotNetTargetFramework as a child recipe")
-          .anyMatch(r -> r.getName().equals("OpenRewrite.CSharp.Recipes.ChangeDotNetTargetFramework"));
-    }
+    // (d) Migration's composite still resolves Core's child recipe via PrepareRecipe.
+    String upgradeName = migrationBundleRecipes.stream()
+      .filter(n -> n.endsWith(".UpgradeToDotNet10"))
+      .findFirst()
+      .orElseThrow(() -> new AssertionError("No UpgradeToDotNet10 recipe in Migration bundle"));
+    RecipeListing upgrade = marketplace.findRecipe(upgradeName);
+    assertThat(upgrade).as("Could not find listing for " + upgradeName).isNotNull();
+    Recipe prepared = upgrade.prepare(List.of(resolver), Map.of());
+    assertThat(prepared.getRecipeList())
+      .as("UpgradeToDotNet10 must resolve ChangeDotNetTargetFramework as a child recipe")
+      .anyMatch(r -> r.getName().equals("OpenRewrite.CSharp.Recipes.ChangeDotNetTargetFramework"));
+  }
 
-    /**
-     * Installs the NuGet bundle for {@code packageName} at {@code version}
-     * into the given marketplace.
-     */
-    private static void install(RecipeMarketplace marketplace, NuGetRecipeBundleResolver resolver,
-                                String packageName, String version) {
-        RecipeBundle bundle = new RecipeBundle("nuget", packageName, version, null, null);
-        RecipeBundleReader reader = resolver.resolve(bundle);
-        marketplace.install(reader);
-    }
+  /**
+   * Installs the NuGet bundle for {@code packageName} at {@code version}
+   * into the given marketplace.
+   */
+  private static void install(RecipeMarketplace marketplace, NuGetRecipeBundleResolver resolver,
+    String packageName, String version) {
+    RecipeBundle bundle = new RecipeBundle("nuget", packageName, version, null, null);
+    RecipeBundleReader reader = resolver.resolve(bundle);
+    marketplace.install(reader);
+  }
 
-    /**
-     * Returns the names of all recipes in the marketplace that are attributed to
-     * the bundle with the given package name.
-     */
-    private static Set<String> recipesOfBundle(RecipeMarketplace marketplace, String packageName) {
-        return marketplace.getAllRecipes().stream()
-          .filter(listing -> packageName.equals(listing.getBundle().getPackageName()))
-          .map(RecipeListing::getName)
-          .collect(toSet());
-    }
+  /**
+   * Returns the names of all recipes in the marketplace that are attributed to
+   * the bundle with the given package name.
+   */
+  private static Set<String> recipesOfBundle(RecipeMarketplace marketplace, String packageName) {
+    return marketplace.getAllRecipes().stream()
+      .filter(listing -> packageName.equals(listing.getBundle().getPackageName()))
+      .map(RecipeListing::getName)
+      .collect(toSet());
+  }
 }

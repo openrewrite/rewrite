@@ -24,37 +24,37 @@ import org.openrewrite.yaml.tree.Yaml;
 import static org.openrewrite.format.LineBreaks.normalizeNewLines;
 
 public class NormalizeLineBreaksVisitor<P> extends YamlIsoVisitor<P> {
-    private final GeneralFormatStyle generalFormatStyle;
+  private final GeneralFormatStyle generalFormatStyle;
 
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public NormalizeLineBreaksVisitor(GeneralFormatStyle generalFormatStyle, @Nullable Tree stopAfter) {
-        this.generalFormatStyle = generalFormatStyle;
-        this.stopAfter = stopAfter;
+  public NormalizeLineBreaksVisitor(GeneralFormatStyle generalFormatStyle, @Nullable Tree stopAfter) {
+    this.generalFormatStyle = generalFormatStyle;
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public @Nullable Yaml postVisit(Yaml tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Yaml.Documents.class, "stop", true);
+    }
+    return super.postVisit(tree, p);
+  }
+
+  @Override
+  public @Nullable Yaml visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Yaml) tree;
     }
 
-    @Override
-    public @Nullable Yaml postVisit(Yaml tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Yaml.Documents.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
+    Yaml y = super.visit(tree, p);
+    if (y != null) {
+      String modifiedPrefix = normalizeNewLines(y.getPrefix(), generalFormatStyle.isUseCRLFNewLines());
+      if (!y.getPrefix().equals(modifiedPrefix)) {
+        y = y.withPrefix(modifiedPrefix);
+      }
     }
-
-    @Override
-    public @Nullable Yaml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Yaml) tree;
-        }
-
-        Yaml y = super.visit(tree, p);
-        if (y != null) {
-            String modifiedPrefix = normalizeNewLines(y.getPrefix(), generalFormatStyle.isUseCRLFNewLines());
-            if (!y.getPrefix().equals(modifiedPrefix)) {
-                y = y.withPrefix(modifiedPrefix);
-            }
-        }
-        return y;
-    }
+    return y;
+  }
 }

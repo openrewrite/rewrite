@@ -26,36 +26,36 @@ import org.openrewrite.marker.SearchResult;
 @EqualsAndHashCode(callSuper = false)
 public class FindBuildMetadata extends Recipe {
 
-    @Option(displayName = "Build metadata key",
-            description = "The key to search for in the build metadata.",
-            example = "lstFormatVersion")
-    String key;
+  @Option(displayName = "Build metadata key",
+    description = "The key to search for in the build metadata.",
+    example = "lstFormatVersion")
+  String key;
 
-    @Option(displayName = "Build metadata value",
-            description = "The value to search for in the build metadata.",
-            example = "2")
-    String value;
+  @Option(displayName = "Build metadata value",
+    description = "The value to search for in the build metadata.",
+    example = "2")
+  String value;
 
-    String displayName = "Find build metadata";
+  String displayName = "Find build metadata";
 
-    String description = "Find source files with matching build metadata.";
+  String description = "Find source files with matching build metadata.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    for (BuildMetadata buildMetadata : tree.getMarkers().findAll(BuildMetadata.class)) {
-                        if (buildMetadata.getMetadata().containsKey(key)) {
-                            if (buildMetadata.getMetadata().get(key).equals(value)) {
-                                return SearchResult.found(tree, "Found build metadata");
-                            }
-                        }
-                    }
-                }
-                return tree;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          for (BuildMetadata buildMetadata : tree.getMarkers().findAll(BuildMetadata.class)) {
+            if (buildMetadata.getMetadata().containsKey(key)) {
+              if (buildMetadata.getMetadata().get(key).equals(value)) {
+                return SearchResult.found(tree, "Found build metadata");
+              }
             }
-        };
-    }
+          }
+        }
+        return tree;
+      }
+    };
+  }
 }

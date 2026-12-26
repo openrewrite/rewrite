@@ -24,46 +24,46 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindInheritedFieldsTest implements RewriteTest {
 
-    @Test
-    void findInheritedField() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              public class A {
-                 protected List<?> list;
-                 private Set<?> set;
-              }
-              """
-          ),
-          java(
-            "public class B extends A { }",
-            spec -> spec.afterRecipe(cu -> {
-                assertThat(FindInheritedFields.find(cu.getClasses().getFirst(), "java.util.List").stream()
-                  .map(JavaType.Variable::getName)).containsExactly("list");
-                // the Set field is not considered to be inherited because it is private
-                assertThat(FindInheritedFields.find(cu.getClasses().getFirst(), "java.util.Set")).isEmpty();
-            })
-          )
-        );
-    }
+  @Test
+  void findInheritedField() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          public class A {
+             protected List<?> list;
+             private Set<?> set;
+          }
+          """
+      ),
+      java(
+        "public class B extends A { }",
+        spec -> spec.afterRecipe(cu -> {
+          assertThat(FindInheritedFields.find(cu.getClasses().getFirst(), "java.util.List").stream()
+            .map(JavaType.Variable::getName)).containsExactly("list");
+          // the Set field is not considered to be inherited because it is private
+          assertThat(FindInheritedFields.find(cu.getClasses().getFirst(), "java.util.Set")).isEmpty();
+        })
+      )
+    );
+  }
 
-    @Test
-    void findArrayOfType() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                 String[] s;
-              }
-              """
-          ),
-          java(
-            "public class B extends A {}",
-            spec -> spec.afterRecipe(cu ->
-                assertThat(FindInheritedFields.find(cu.getClasses().getFirst(), "java.lang.String").stream()
-                  .map(JavaType.Variable::getName)).containsExactly("s"))
-          )
-        );
-    }
+  @Test
+  void findArrayOfType() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+             String[] s;
+          }
+          """
+      ),
+      java(
+        "public class B extends A {}",
+        spec -> spec.afterRecipe(cu ->
+          assertThat(FindInheritedFields.find(cu.getClasses().getFirst(), "java.lang.String").stream()
+            .map(JavaType.Variable::getName)).containsExactly("s"))
+      )
+    );
+  }
 }

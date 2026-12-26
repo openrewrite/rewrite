@@ -36,96 +36,96 @@ import java.util.function.Supplier;
  */
 public final class NpmRegistryPackuments implements PackumentSource {
 
-    private final NodeRegistries registries;
-    private final NpmRegistryClient client;
-    private final NpmRegistryClient unbound;
-    private final Map<String, String> networkEnvironment;
-    private final Map<String, Map<String, Object>> parsed = new HashMap<>();
+  private final NodeRegistries registries;
+  private final NpmRegistryClient client;
+  private final NpmRegistryClient unbound;
+  private final Map<String, String> networkEnvironment;
+  private final Map<String, Map<String, Object>> parsed = new HashMap<>();
 
-    public NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient client) {
-        this(registries, client, java.util.Collections.emptyMap());
-    }
+  public NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient client) {
+    this(registries, client, java.util.Collections.emptyMap());
+  }
 
-    NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient client, Map<String, String> networkEnvironment) {
-        this.networkEnvironment = networkEnvironment;
-        this.unbound = client;
-        this.registries = registries;
-        this.client = client.withTransport(new RegistryTransport(
-                registries.getHttpsProxy() != null ? registries.getHttpsProxy() : registries.getProxy(),
-                registries.getHttpsProxy() != null ? registries.getHttpsProxy() : registries.getProxy(),
-                registries.getNoProxy()));
-    }
+  NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient client, Map<String, String> networkEnvironment) {
+    this.networkEnvironment = networkEnvironment;
+    this.unbound = client;
+    this.registries = registries;
+    this.client = client.withTransport(new RegistryTransport(
+      registries.getHttpsProxy() != null ? registries.getHttpsProxy() : registries.getProxy(),
+      registries.getHttpsProxy() != null ? registries.getHttpsProxy() : registries.getProxy(),
+      registries.getNoProxy()));
+  }
 
-    private NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient unbound,
-                                  Map<String, String> networkEnvironment, RegistryTransport transport) {
-        this.registries = registries;
-        this.unbound = unbound;
-        this.networkEnvironment = networkEnvironment;
-        this.client = unbound.withTransport(transport);
-    }
+  private NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient unbound,
+    Map<String, String> networkEnvironment, RegistryTransport transport) {
+    this.registries = registries;
+    this.unbound = unbound;
+    this.networkEnvironment = networkEnvironment;
+    this.client = unbound.withTransport(transport);
+  }
 
-    @Override
-    public PackumentSource withOptions(NpmOptions options) {
-        return new NpmRegistryPackuments(registries, unbound, networkEnvironment, options.transport(networkEnvironment));
-    }
+  @Override
+  public PackumentSource withOptions(NpmOptions options) {
+    return new NpmRegistryPackuments(registries, unbound, networkEnvironment, options.transport(networkEnvironment));
+  }
 
-    @Override
-    public Map<String, Object> packument(String url, String name, boolean fullMetadata) {
-        String key = (fullMetadata ? "full:" : "corgi:") + url + " " + name;
-        Map<String, Object> document = parsed.get(key);
-        if (document == null) {
-            NodeRegistry registry = registries.registryAt(name, url);
-            document = parse(fetch(() -> client.getPackumentText(registry, name, fullMetadata), name, null), name);
-            parsed.put(key, document);
-        }
-        return document;
+  @Override
+  public Map<String, Object> packument(String url, String name, boolean fullMetadata) {
+    String key = (fullMetadata ? "full:" : "corgi:") + url + " " + name;
+    Map<String, Object> document = parsed.get(key);
+    if (document == null) {
+      NodeRegistry registry = registries.registryAt(name, url);
+      document = parse(fetch(() -> client.getPackumentText(registry, name, fullMetadata), name, null), name);
+      parsed.put(key, document);
     }
+    return document;
+  }
 
-    @Override
-    public Map<String, Object> manifest(String url, String name, String version) {
-        String key = "manifest:" + url + " " + name + "@" + version;
-        Map<String, Object> document = parsed.get(key);
-        if (document == null) {
-            NodeRegistry registry = registries.registryAt(name, url);
-            document = parse(fetch(() -> client.getManifestText(registry, name, version), name, version), name);
-            parsed.put(key, document);
-        }
-        return document;
+  @Override
+  public Map<String, Object> manifest(String url, String name, String version) {
+    String key = "manifest:" + url + " " + name + "@" + version;
+    Map<String, Object> document = parsed.get(key);
+    if (document == null) {
+      NodeRegistry registry = registries.registryAt(name, url);
+      document = parse(fetch(() -> client.getManifestText(registry, name, version), name, version), name);
+      parsed.put(key, document);
     }
+    return document;
+  }
 
-    private static String fetch(Supplier<String> fetch, String name, @Nullable String version) {
-        try {
-            return fetch.get();
-        } catch (NodeRegistryException e) {
-            switch (e.getReason()) {
-                case PACKAGE_NOT_FOUND:
-                case VERSION_NOT_FOUND:
-                    throw new NpmRejection("E404", "404 Not Found - GET " + url(e) + " - Not found",
-                            version == null ? name : name + "@" + version);
-                default:
-                    // unreachable or refusing the credentials: the registry's own failure, reported as such
-                    throw e;
-            }
-        }
+  private static String fetch(Supplier<String> fetch, String name, @Nullable String version) {
+    try {
+      return fetch.get();
+    } catch (NodeRegistryException e) {
+      switch(e.getReason()) {
+        case PACKAGE_NOT_FOUND:
+        case VERSION_NOT_FOUND:
+          throw new NpmRejection("E404", "404 Not Found - GET " + url(e) + " - Not found",
+            version == null ? name : name + "@" + version);
+        default:
+          // unreachable or refusing the credentials: the registry's own failure, reported as such
+          throw e;
+      }
     }
+  }
 
-    private static String url(NodeRegistryException e) {
-        String message = e.getMessage();
-        int from = message.indexOf("from ");
-        return from < 0 ? e.getRegistryUrl() : message.substring(from + "from ".length());
-    }
+  private static String url(NodeRegistryException e) {
+    String message = e.getMessage();
+    int from = message.indexOf("from ");
+    return from < 0 ? e.getRegistryUrl() : message.substring(from + "from ".length());
+  }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> parse(String text, String name) {
-        Object value;
-        try {
-            value = JsonParseEvenBetterErrors.jsonParse(text);
-        } catch (JsonParseEvenBetterErrors.JsonParseException e) {
-            throw new CannotKnow("the registry's response for " + name + " is not JSON: " + e.getMessage());
-        }
-        if (!(value instanceof Map)) {
-            throw new CannotKnow("the registry's response for " + name + " is not an object");
-        }
-        return (Map<String, Object>) value;
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> parse(String text, String name) {
+    Object value;
+    try {
+      value = JsonParseEvenBetterErrors.jsonParse(text);
+    } catch (JsonParseEvenBetterErrors.JsonParseException e) {
+      throw new CannotKnow("the registry's response for " + name + " is not JSON: " + e.getMessage());
     }
+    if (!(value instanceof Map)) {
+      throw new CannotKnow("the registry's response for " + name + " is not an object");
+    }
+    return (Map<String, Object>) value;
+  }
 }

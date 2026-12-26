@@ -32,23 +32,23 @@ import static org.assertj.core.api.Assertions.entry;
  */
 class ResolveDependencyTreeTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"1.0.0", "v1.0.0", "=1.0.0", " =v1.0.0 "})
-    void releasingAPinRemovesTheLockfileWeightFromTheVersionASpecifierNames(String spec) {
-        PnpmRelease release = PnpmRelease.of("11.28.7");
-        Selector lockfileWeighted = Selector.of("version", PreferredVersions.existingVersionSelectorWeight(release));
-        Map<String, Selector> foo = new LinkedHashMap<>();
-        foo.put("1.0.0", lockfileWeighted);
-        foo.put("2.0.0", lockfileWeighted);
-        foo.put("3.0.0", lockfileWeighted);
-        Map<String, Map<String, Selector>> preferred = new LinkedHashMap<>();
-        preferred.put("foo", foo);
-        Map<String, @Nullable String> resolvedDependencies = new LinkedHashMap<>();
-        resolvedDependencies.put("foo", "2.0.0");
-        PreferredVersions.ByName released = ResolveDependencyTree.releaseStalePeerPins(
-          Collections.singletonMap("foo", "2.0.0"), Collections.singletonMap("foo", Collections.singleton(spec)),
-          PreferredVersions.ByName.of(preferred), resolvedDependencies, release);
-        assertThat(released.get("foo")).containsExactly(entry("3.0.0", lockfileWeighted));
-        assertThat(resolvedDependencies).isEmpty();
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"1.0.0", "v1.0.0", "=1.0.0", " =v1.0.0 "})
+  void releasingAPinRemovesTheLockfileWeightFromTheVersionASpecifierNames(String spec) {
+    PnpmRelease release = PnpmRelease.of("11.28.7");
+    Selector lockfileWeighted = Selector.of("version", PreferredVersions.existingVersionSelectorWeight(release));
+    Map<String, Selector> foo = new LinkedHashMap<>();
+    foo.put("1.0.0", lockfileWeighted);
+    foo.put("2.0.0", lockfileWeighted);
+    foo.put("3.0.0", lockfileWeighted);
+    Map<String, Map<String, Selector>> preferred = new LinkedHashMap<>();
+    preferred.put("foo", foo);
+    Map<String, @Nullable String> resolvedDependencies = new LinkedHashMap<>();
+    resolvedDependencies.put("foo", "2.0.0");
+    PreferredVersions.ByName released = ResolveDependencyTree.releaseStalePeerPins(
+      Collections.singletonMap("foo", "2.0.0"), Collections.singletonMap("foo", Collections.singleton(spec)),
+      PreferredVersions.ByName.of(preferred), resolvedDependencies, release);
+    assertThat(released.get("foo")).containsExactly(entry("3.0.0", lockfileWeighted));
+    assertThat(resolvedDependencies).isEmpty();
+  }
 }

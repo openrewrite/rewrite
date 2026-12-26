@@ -22,24 +22,24 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 public class RemoveEmptyXmlTags extends Recipe {
-    @Getter
-    final String displayName = "Remove empty XML Tag";
+  @Getter
+  final String displayName = "Remove empty XML Tag";
 
-    @Getter
-    final String description = "Removes XML tags that do not have attributes or children, including self closing tags.";
+  @Getter
+  final String description = "Removes XML tags that do not have attributes or children, including self closing tags.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new XmlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                //noinspection ConstantValue
-                if (t != null && (t.getContent() == null || t.getContent().isEmpty()) && t.getAttributes().isEmpty()) {
-                    doAfterVisit(new RemoveContentVisitor<>(t, true, true));
-                }
-                return t;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new XmlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        //noinspection ConstantValue
+        if (t != null && (t.getContent() == null || t.getContent().isEmpty()) && t.getAttributes().isEmpty()) {
+          doAfterVisit(new RemoveContentVisitor<>(t, true, true));
+        }
+        return t;
+      }
+    };
+  }
 }

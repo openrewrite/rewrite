@@ -25,30 +25,30 @@ import static org.openrewrite.java.style.Checkstyle.hiddenFieldStyle;
 @Value
 @With
 public class HiddenFieldStyle implements Style {
-    /**
-     * Whether to ignore constructor parameters.
-     */
-    Boolean ignoreConstructorParameter;
+  /**
+   * Whether to ignore constructor parameters.
+   */
+  Boolean ignoreConstructorParameter;
 
-    /**
-     * Whether to ignore the parameter of a property setter method.
-     */
-    Boolean ignoreSetter;
+  /**
+   * Whether to ignore the parameter of a property setter method.
+   */
+  Boolean ignoreSetter;
 
-    /**
-     * Whether to expand the definition of a setter method to include methods that return the class' instance.
-     * This only has an effect if {@link HiddenFieldStyle#ignoreSetter} is set to true.
-     */
-    Boolean setterCanReturnItsClass;
+  /**
+   * Whether to expand the definition of a setter method to include methods that return the class' instance.
+   * This only has an effect if {@link HiddenFieldStyle#ignoreSetter} is set to true.
+   */
+  Boolean setterCanReturnItsClass;
 
-    /**
-     * Whether to ignore parameters of abstract methods.
-     */
-    Boolean ignoreAbstractMethods;
+  /**
+   * Whether to ignore parameters of abstract methods.
+   */
+  Boolean ignoreAbstractMethods;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(hiddenFieldStyle(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(hiddenFieldStyle(), this);
+  }
 
 }

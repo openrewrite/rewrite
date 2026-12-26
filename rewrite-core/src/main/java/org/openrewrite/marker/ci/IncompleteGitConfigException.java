@@ -17,11 +17,11 @@ package org.openrewrite.marker.ci;
 
 public class IncompleteGitConfigException extends Exception {
 
-    public IncompleteGitConfigException() {
-        super();
-    }
+  public IncompleteGitConfigException() {
+    super();
+  }
 
-    public IncompleteGitConfigException(String format) {
-        super(format);
-    }
+  public IncompleteGitConfigException(String format) {
+    super(format);
+  }
 }

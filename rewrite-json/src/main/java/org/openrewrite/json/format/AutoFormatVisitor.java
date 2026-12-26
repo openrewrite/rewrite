@@ -29,71 +29,71 @@ import org.openrewrite.style.LineWrapSetting;
 import org.openrewrite.style.Style;
 
 public class AutoFormatVisitor<P> extends JsonIsoVisitor<P> {
-    private static final WrappingAndBracesStyle ONE_LINE =
-            new WrappingAndBracesStyle(LineWrapSetting.DoNotWrap, LineWrapSetting.DoNotWrap);
+  private static final WrappingAndBracesStyle ONE_LINE =
+    new WrappingAndBracesStyle(LineWrapSetting.DoNotWrap, LineWrapSetting.DoNotWrap);
 
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public AutoFormatVisitor() {
-        this(null);
+  public AutoFormatVisitor() {
+    this(null);
+  }
+
+  public AutoFormatVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public Json preVisit(Json tree, P p) {
+    stopAfterPreVisit();
+    Cursor cursor = getCursor().getParentOrThrow();
+    if (getCursor().firstEnclosing(Json.Lines.class) != null) {
+      // A JSON Lines record has to stay on one line whatever the style,
+      // so what a recipe inserts into one is laid out without line breaks
+      return new WrappingAndBracesVisitor<>(ONE_LINE, TabsAndIndentsStyle.DEFAULT, new GeneralFormatStyle(false), stopAfter)
+        .visitNonNull(tree, p, cursor.fork());
     }
+    Json.Document doc = getCursor().firstEnclosingOrThrow(Json.Document.class);
+    Autodetect autodetectedStyle = Autodetect.detector().sample(doc).build();
+    Json js = tree;
+    TabsAndIndentsStyle tabsIndentsStyle = Style.from(TabsAndIndentsStyle.class, doc, () -> autodetectedStyle.getStyle(TabsAndIndentsStyle.class));
+    GeneralFormatStyle generalStyle = Style.from(GeneralFormatStyle.class, doc, () -> autodetectedStyle.getStyle(GeneralFormatStyle.class));
+    WrappingAndBracesStyle wrappingStyle = Style.from(WrappingAndBracesStyle.class, doc, () -> autodetectedStyle.getStyle(WrappingAndBracesStyle.class));
 
-    public AutoFormatVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
+    js = new WrappingAndBracesVisitor<>(wrappingStyle, tabsIndentsStyle, generalStyle, stopAfter).visitNonNull(js, p, cursor.fork());
+    js = new TabsAndIndentsVisitor<>(wrappingStyle, tabsIndentsStyle, generalStyle, stopAfter).visitNonNull(js, p, cursor.fork());
+    return new NormalizeLineBreaksVisitor<>(generalStyle, stopAfter).visitNonNull(js, p, cursor.fork());
+  }
+
+  @Override
+  public Json.Document visitDocument(Json.Document js, P p) {
+    Autodetect autodetectedStyle = Autodetect.detector().sample(js).build();
+
+    TabsAndIndentsStyle tabsIndentsStyle = Style.from(TabsAndIndentsStyle.class, js, () -> autodetectedStyle.getStyle(TabsAndIndentsStyle.class));
+    GeneralFormatStyle generalStyle = Style.from(GeneralFormatStyle.class, js, () -> autodetectedStyle.getStyle(GeneralFormatStyle.class));
+    WrappingAndBracesStyle wrappingStyle = Style.from(WrappingAndBracesStyle.class, js, () -> autodetectedStyle.getStyle(WrappingAndBracesStyle.class));
+
+    js = (Json.Document) new WrappingAndBracesVisitor<>(wrappingStyle, tabsIndentsStyle, generalStyle, stopAfter).visitNonNull(js, p);
+    js = (Json.Document) new TabsAndIndentsVisitor<>(wrappingStyle, tabsIndentsStyle, generalStyle, stopAfter).visitNonNull(js, p);
+    return (Json.Document) new NormalizeLineBreaksVisitor<>(generalStyle, stopAfter).visitNonNull(js, p);
+  }
+
+  @Override
+  public @Nullable Json postVisit(Json tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Json.Document.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
 
-    @Override
-    public Json preVisit(Json tree, P p) {
-        stopAfterPreVisit();
-        Cursor cursor = getCursor().getParentOrThrow();
-        if (getCursor().firstEnclosing(Json.Lines.class) != null) {
-            // A JSON Lines record has to stay on one line whatever the style,
-            // so what a recipe inserts into one is laid out without line breaks
-            return new WrappingAndBracesVisitor<>(ONE_LINE, TabsAndIndentsStyle.DEFAULT, new GeneralFormatStyle(false), stopAfter)
-                    .visitNonNull(tree, p, cursor.fork());
-        }
-        Json.Document doc = getCursor().firstEnclosingOrThrow(Json.Document.class);
-        Autodetect autodetectedStyle = Autodetect.detector().sample(doc).build();
-        Json js = tree;
-        TabsAndIndentsStyle tabsIndentsStyle = Style.from(TabsAndIndentsStyle.class, doc, () -> autodetectedStyle.getStyle(TabsAndIndentsStyle.class));
-        GeneralFormatStyle generalStyle = Style.from(GeneralFormatStyle.class, doc, () -> autodetectedStyle.getStyle(GeneralFormatStyle.class));
-        WrappingAndBracesStyle wrappingStyle = Style.from(WrappingAndBracesStyle.class, doc, () -> autodetectedStyle.getStyle(WrappingAndBracesStyle.class));
-
-        js = new WrappingAndBracesVisitor<>(wrappingStyle, tabsIndentsStyle, generalStyle, stopAfter).visitNonNull(js, p, cursor.fork());
-        js = new TabsAndIndentsVisitor<>(wrappingStyle, tabsIndentsStyle, generalStyle, stopAfter).visitNonNull(js, p, cursor.fork());
-        return new NormalizeLineBreaksVisitor<>(generalStyle, stopAfter).visitNonNull(js, p, cursor.fork());
+  @Override
+  public @Nullable Json visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Json) tree;
     }
-
-    @Override
-    public Json.Document visitDocument(Json.Document js, P p) {
-        Autodetect autodetectedStyle = Autodetect.detector().sample(js).build();
-
-        TabsAndIndentsStyle tabsIndentsStyle = Style.from(TabsAndIndentsStyle.class, js, () -> autodetectedStyle.getStyle(TabsAndIndentsStyle.class));
-        GeneralFormatStyle generalStyle = Style.from(GeneralFormatStyle.class, js, () -> autodetectedStyle.getStyle(GeneralFormatStyle.class));
-        WrappingAndBracesStyle wrappingStyle = Style.from(WrappingAndBracesStyle.class, js, () -> autodetectedStyle.getStyle(WrappingAndBracesStyle.class));
-
-        js = (Json.Document) new WrappingAndBracesVisitor<>(wrappingStyle, tabsIndentsStyle, generalStyle, stopAfter).visitNonNull(js, p);
-        js = (Json.Document) new TabsAndIndentsVisitor<>(wrappingStyle, tabsIndentsStyle, generalStyle, stopAfter).visitNonNull(js, p);
-        return (Json.Document) new NormalizeLineBreaksVisitor<>(generalStyle, stopAfter).visitNonNull(js, p);
+    if (tree instanceof Json.Document) {
+      FormattingListener.beforeFormat(tree, stopAfter, getCursor());
     }
-
-    @Override
-    public @Nullable Json postVisit(Json tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Json.Document.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
-    }
-
-    @Override
-    public @Nullable Json visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Json) tree;
-        }
-        if (tree instanceof Json.Document) {
-            FormattingListener.beforeFormat(tree, stopAfter, getCursor());
-        }
-        return super.visit(tree, p);
-    }
+    return super.visit(tree, p);
+  }
 }

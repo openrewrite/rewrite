@@ -27,58 +27,58 @@ import org.openrewrite.xml.tree.Xml;
 @EqualsAndHashCode(callSuper = false)
 public class RemoveManagedDependency extends Recipe {
 
-    @Option(displayName = "Group",
-            description = "The first part of a managed dependency coordinate `com.google.guava:guava:VERSION`.",
-            example = "com.google.guava")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a managed dependency coordinate `com.google.guava:guava:VERSION`.",
+    example = "com.google.guava")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a managed dependency coordinate `com.google.guava:guava:VERSION`.",
-            example = "guava")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a managed dependency coordinate `com.google.guava:guava:VERSION`.",
+    example = "guava")
+  String artifactId;
 
-    @Option(displayName = "Scope",
-            description = "Only remove managed dependencies if they are in this scope. If `runtime`, this will " +
-                          "also remove managed dependencies in the 'compile' scope because `compile` dependencies are part of the runtime dependency set.",
-            valid = {"compile", "test", "runtime", "provided"},
-            example = "compile",
-            required = false)
-    @Nullable
-    String scope;
+  @Option(displayName = "Scope",
+    description = "Only remove managed dependencies if they are in this scope. If `runtime`, this will " +
+      "also remove managed dependencies in the 'compile' scope because `compile` dependencies are part of the runtime dependency set.",
+    valid = {"compile", "test", "runtime", "provided"},
+    example = "compile",
+    required = false)
+  @Nullable
+  String scope;
 
-    String displayName = "Remove Maven managed dependency";
+  String displayName = "Remove Maven managed dependency";
 
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s`", groupId, artifactId);
+  }
+
+  String description = "Removes a single managed dependency from the <dependencyManagement><dependencies> section of the pom.xml.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new RemoveManagedDependencyVisitor();
+  }
+
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(Validated.test("scope", "Scope must be one of compile, runtime, test, or provided",
+      scope, s -> Scope.Invalid != Scope.fromName(s)));
+  }
+
+  private class RemoveManagedDependencyVisitor extends MavenIsoVisitor<ExecutionContext> {
     @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s`", groupId, artifactId);
-    }
-
-    String description = "Removes a single managed dependency from the <dependencyManagement><dependencies> section of the pom.xml.";
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new RemoveManagedDependencyVisitor();
-    }
-
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(Validated.test("scope", "Scope must be one of compile, runtime, test, or provided",
-                scope, s -> Scope.Invalid != Scope.fromName(s)));
-    }
-
-    private class RemoveManagedDependencyVisitor extends MavenIsoVisitor<ExecutionContext> {
-        @Override
-        public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-            if (isManagedDependencyTag(groupId, artifactId)) {
-                Scope checkScope = scope != null ? Scope.fromName(scope) : null;
-                boolean isBomImport = tag.getChildValue("scope").map("import"::equalsIgnoreCase).orElse(false);
-                if (isBomImport || findManagedDependency(tag, checkScope) != null) {
-                    doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
-                    maybeUpdateModel();
-                }
-            }
-
-            return super.visitTag(tag, ctx);
+    public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+      if (isManagedDependencyTag(groupId, artifactId)) {
+        Scope checkScope = scope != null ? Scope.fromName(scope) : null;
+        boolean isBomImport = tag.getChildValue("scope").map("import"::equalsIgnoreCase).orElse(false);
+        if (isBomImport || findManagedDependency(tag, checkScope) != null) {
+          doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
+          maybeUpdateModel();
         }
+      }
+
+      return super.visitTag(tag, ctx);
     }
+  }
 }

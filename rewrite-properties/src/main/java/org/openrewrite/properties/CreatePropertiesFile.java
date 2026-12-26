@@ -36,78 +36,78 @@ import static java.util.stream.Collectors.toList;
 @EqualsAndHashCode(callSuper = false)
 public class CreatePropertiesFile extends ScanningRecipe<AtomicBoolean> {
 
-    @Option(displayName = "Relative file path",
-            description = "File path of new file.",
-            example = "foo/bar/baz.properties")
-    String relativeFileName;
+  @Option(displayName = "Relative file path",
+    description = "File path of new file.",
+    example = "foo/bar/baz.properties")
+  String relativeFileName;
 
-    @Language("properties")
-    @Option(displayName = "File contents",
-            description = "Multiline text content for the file.",
-            example = "a.property=value",
-            required = false)
-    @Nullable
-    String fileContents;
+  @Language("properties")
+  @Option(displayName = "File contents",
+    description = "Multiline text content for the file.",
+    example = "a.property=value",
+    required = false)
+  @Nullable
+  String fileContents;
 
-    @Option(displayName = "Overwrite existing file",
-            description = "If there is an existing file, should it be overwritten.",
-            required = false)
-    @Nullable
-    Boolean overwriteExisting;
+  @Option(displayName = "Overwrite existing file",
+    description = "If there is an existing file, should it be overwritten.",
+    required = false)
+  @Nullable
+  Boolean overwriteExisting;
 
-    String displayName = "Create Properties file";
+  String displayName = "Create Properties file";
 
-    String description = "Create a new Properties file.";
+  String description = "Create a new Properties file.";
 
-    @Override
-    public AtomicBoolean getInitialValue(ExecutionContext ctx) {
-        return new AtomicBoolean(true);
+  @Override
+  public AtomicBoolean getInitialValue(ExecutionContext ctx) {
+    return new AtomicBoolean(true);
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(AtomicBoolean shouldCreate) {
+    return new CreateFileVisitor(Paths.get(relativeFileName), shouldCreate);
+  }
+
+  @Override
+  public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
+    if (shouldCreate.get()) {
+      return PropertiesParser.builder().build().parse(fileContents == null ? "" : fileContents)
+        .map(brandNewFile -> (SourceFile) brandNewFile.withSourcePath(Paths.get(relativeFileName)))
+        .collect(toList());
     }
+    return emptyList();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(AtomicBoolean shouldCreate) {
-        return new CreateFileVisitor(Paths.get(relativeFileName), shouldCreate);
-    }
-
-    @Override
-    public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
-        if (shouldCreate.get()) {
-            return PropertiesParser.builder().build().parse(fileContents == null ? "" : fileContents)
-                    .map(brandNewFile -> (SourceFile) brandNewFile.withSourcePath(Paths.get(relativeFileName)))
-                    .collect(toList());
-        }
-        return emptyList();
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(AtomicBoolean created) {
-        Path path = Paths.get(relativeFileName);
-        return new PropertiesVisitor<ExecutionContext>() {
-            @Override
-            public Properties visitFile(Properties.File file, ExecutionContext ctx) {
-                if (Boolean.TRUE.equals(overwriteExisting) &&path.equals(file.getSourcePath())) {
-                    if (StringUtils.isBlank(fileContents)) {
-                        return file.withContent(emptyList());
-                    }
-                    if (file.printAll().equals(fileContents)) {
-                        return file;
-                    }
-                    Optional<SourceFile> sourceFiles = PropertiesParser.builder().build()
-                            .parse(fileContents)
-                            .findFirst();
-                    if (sourceFiles.isPresent()) {
-                        SourceFile sourceFile = sourceFiles.get();
-                        if (sourceFile instanceof Properties.File) {
-                            Properties.File newFile = (Properties.File) sourceFile;
-                            return file
-                                    .withPrefix(newFile.getPrefix())
-                                    .withContent(newFile.getContent())
-                                    .withEof(newFile.getEof());
-                        }
-                    }
-                }
-                return file;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(AtomicBoolean created) {
+    Path path = Paths.get(relativeFileName);
+    return new PropertiesVisitor<ExecutionContext>() {
+      @Override
+      public Properties visitFile(Properties.File file, ExecutionContext ctx) {
+        if (Boolean.TRUE.equals(overwriteExisting) && path.equals(file.getSourcePath())) {
+          if (StringUtils.isBlank(fileContents)) {
+            return file.withContent(emptyList());
+          }
+          if (file.printAll().equals(fileContents)) {
+            return file;
+          }
+          Optional<SourceFile> sourceFiles = PropertiesParser.builder().build()
+            .parse(fileContents)
+            .findFirst();
+          if (sourceFiles.isPresent()) {
+            SourceFile sourceFile = sourceFiles.get();
+            if (sourceFile instanceof Properties.File) {
+              Properties.File newFile = (Properties.File) sourceFile;
+              return file
+                .withPrefix(newFile.getPrefix())
+                .withContent(newFile.getContent())
+                .withEof(newFile.getEof());
             }
-        };
-    }
+          }
+        }
+        return file;
+      }
+    };
+  }
 }

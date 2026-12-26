@@ -41,79 +41,79 @@ import java.util.stream.Stream;
  */
 public class GolangParser implements Parser {
 
-    private final @Nullable String module;
-    private final @Nullable String goModContent;
+  private final @Nullable String module;
+  private final @Nullable String goModContent;
 
-    GolangParser(@Nullable String module, @Nullable String goModContent) {
-        this.module = module;
-        this.goModContent = goModContent;
+  GolangParser(@Nullable String module, @Nullable String goModContent) {
+    this.module = module;
+    this.goModContent = goModContent;
+  }
+
+  public GolangParser() {
+    this(null, null);
+  }
+
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    if (module != null && !module.isEmpty()) {
+      return rpc.parseWithProject(sources, relativeTo, this,
+        Go.CompilationUnit.class.getName(), ctx, module, goModContent);
+    }
+    return rpc.parse(sources, relativeTo, this,
+      Go.CompilationUnit.class.getName(), ctx, GoRewriteRpc.parseOptions(ctx));
+  }
+
+  @Override
+  public boolean accept(Path path) {
+    return path.toString().endsWith(".go");
+  }
+
+  @Override
+  public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+    return prefix.resolve("file.go");
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static class Builder extends Parser.Builder {
+
+    private @Nullable String module;
+    private @Nullable String goModContent;
+
+    public Builder() {
+      super(Go.CompilationUnit.class);
     }
 
-    public GolangParser() {
-        this(null, null);
+    /**
+     * Set the Go module path (e.g. {@code example.com/foo}) so the
+     * parser asks the Go server to build a project-aware Importer.
+     */
+    public Builder module(@Nullable String module) {
+      this.module = module;
+      return this;
+    }
+
+    /**
+     * Set the raw go.mod content. Used by the Go server to register
+     * {@code require} directives so imports of those modules resolve
+     * to stub packages even when their sources aren't present.
+     */
+    public Builder goMod(@Nullable String goModContent) {
+      this.goModContent = goModContent;
+      return this;
     }
 
     @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        if (module != null && !module.isEmpty()) {
-            return rpc.parseWithProject(sources, relativeTo, this,
-                    Go.CompilationUnit.class.getName(), ctx, module, goModContent);
-        }
-        return rpc.parse(sources, relativeTo, this,
-                Go.CompilationUnit.class.getName(), ctx, GoRewriteRpc.parseOptions(ctx));
+    public GolangParser build() {
+      return new GolangParser(module, goModContent);
     }
 
     @Override
-    public boolean accept(Path path) {
-        return path.toString().endsWith(".go");
+    public String getDslName() {
+      return "go";
     }
-
-    @Override
-    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-        return prefix.resolve("file.go");
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends Parser.Builder {
-
-        private @Nullable String module;
-        private @Nullable String goModContent;
-
-        public Builder() {
-            super(Go.CompilationUnit.class);
-        }
-
-        /**
-         * Set the Go module path (e.g. {@code example.com/foo}) so the
-         * parser asks the Go server to build a project-aware Importer.
-         */
-        public Builder module(@Nullable String module) {
-            this.module = module;
-            return this;
-        }
-
-        /**
-         * Set the raw go.mod content. Used by the Go server to register
-         * {@code require} directives so imports of those modules resolve
-         * to stub packages even when their sources aren't present.
-         */
-        public Builder goMod(@Nullable String goModContent) {
-            this.goModContent = goModContent;
-            return this;
-        }
-
-        @Override
-        public GolangParser build() {
-            return new GolangParser(module, goModContent);
-        }
-
-        @Override
-        public String getDslName() {
-            return "go";
-        }
-    }
+  }
 }

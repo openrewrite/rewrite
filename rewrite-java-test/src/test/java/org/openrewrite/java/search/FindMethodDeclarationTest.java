@@ -23,31 +23,31 @@ import static org.openrewrite.java.Assertions.java;
 
 @SuppressWarnings("InfiniteRecursion")
 class FindMethodDeclarationTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void find() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethodDeclaration("A a(int)", false)),
-          java(
-            """
-              class A {
-                  void a(int n) {
-                    a(1);
-                  }
-                  void a(String s) {
-                  }
+  @DocumentExample
+  @Test
+  void find() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethodDeclaration("A a(int)", false)),
+      java(
+        """
+          class A {
+              void a(int n) {
+                a(1);
               }
-              """,
-            """
-              class A {
-                  /*~~>*/void a(int n) {
-                    a(1);
-                  }
-                  void a(String s) {
-                  }
+              void a(String s) {
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A {
+              /*~~>*/void a(int n) {
+                a(1);
+              }
+              void a(String s) {
+              }
+          }
+          """
+      )
+    );
+  }
 }

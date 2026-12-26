@@ -30,45 +30,45 @@ import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.obj;
  */
 class SortLockfileKeysTest {
 
-    @Test
-    void sortsKeysAlphabetically() {
-        Map<String, @Nullable Object> sorted = SortLockfileKeys.sortLockfileKeys(obj(
-          "{'lockfileVersion':'9.0','importers':{'foo':{'dependencies':{" +
-          "'zzz':{'version':'link:../zzz','specifier':'link:../zzz'}," +
-          "'bar':{'version':'link:../bar','specifier':'link:../bar'}," +
-          "'aaa':{'version':'link:../aaa','specifier':'link:../aaa'}}}," +
-          "'bar':{'dependencies':{'baz':{'version':'link:../baz','specifier':'link:../baz'}}}}," +
-          "'patchedDependencies':{'zzz':'bar','bar':'bar','aaa':'bar'}}"));
-        assertThat(json(sorted)).isEqualTo(json(obj(
-          "{'lockfileVersion':'9.0','patchedDependencies':{'aaa':'bar','bar':'bar','zzz':'bar'}," +
-          "'importers':{'bar':{'dependencies':{'baz':{'specifier':'link:../baz','version':'link:../baz'}}}," +
-          "'foo':{'dependencies':{'aaa':{'specifier':'link:../aaa','version':'link:../aaa'}," +
-          "'bar':{'specifier':'link:../bar','version':'link:../bar'}," +
-          "'zzz':{'specifier':'link:../zzz','version':'link:../zzz'}}}}}")));
-    }
+  @Test
+  void sortsKeysAlphabetically() {
+    Map<String, @Nullable Object> sorted = SortLockfileKeys.sortLockfileKeys(obj(
+      "{'lockfileVersion':'9.0','importers':{'foo':{'dependencies':{" +
+        "'zzz':{'version':'link:../zzz','specifier':'link:../zzz'}," +
+        "'bar':{'version':'link:../bar','specifier':'link:../bar'}," +
+        "'aaa':{'version':'link:../aaa','specifier':'link:../aaa'}}}," +
+        "'bar':{'dependencies':{'baz':{'version':'link:../baz','specifier':'link:../baz'}}}}," +
+        "'patchedDependencies':{'zzz':'bar','bar':'bar','aaa':'bar'}}"));
+    assertThat(json(sorted)).isEqualTo(json(obj(
+      "{'lockfileVersion':'9.0','patchedDependencies':{'aaa':'bar','bar':'bar','zzz':'bar'}," +
+        "'importers':{'bar':{'dependencies':{'baz':{'specifier':'link:../baz','version':'link:../baz'}}}," +
+        "'foo':{'dependencies':{'aaa':{'specifier':'link:../aaa','version':'link:../aaa'}," +
+        "'bar':{'specifier':'link:../bar','version':'link:../bar'}," +
+        "'zzz':{'specifier':'link:../zzz','version':'link:../zzz'}}}}}")));
+  }
 
-    @Test
-    void sortingDoesNotCareAboutLocale() {
-        Map<String, @Nullable Object> sorted = SortLockfileKeys.sortLockfileKeys(obj(
-          "{'lockfileVersion':'9.0','importers':{'foo':{'dependencies':{" +
-          "'bar':{'version':'link:../bar','specifier':'link:../bar'}," +
-          "'href':{'version':'link:../href','specifier':'link:../href'}," +
-          "'chmod':{'version':'link:../chmod','specifier':'link:../chmod'}}}}}"));
-        assertThat(json(sorted)).isEqualTo(json(obj(
-          "{'lockfileVersion':'9.0','importers':{'foo':{'dependencies':{" +
-          "'bar':{'specifier':'link:../bar','version':'link:../bar'}," +
-          "'chmod':{'specifier':'link:../chmod','version':'link:../chmod'}," +
-          "'href':{'specifier':'link:../href','version':'link:../href'}}}}}")));
-    }
+  @Test
+  void sortingDoesNotCareAboutLocale() {
+    Map<String, @Nullable Object> sorted = SortLockfileKeys.sortLockfileKeys(obj(
+      "{'lockfileVersion':'9.0','importers':{'foo':{'dependencies':{" +
+        "'bar':{'version':'link:../bar','specifier':'link:../bar'}," +
+        "'href':{'version':'link:../href','specifier':'link:../href'}," +
+        "'chmod':{'version':'link:../chmod','specifier':'link:../chmod'}}}}}"));
+    assertThat(json(sorted)).isEqualTo(json(obj(
+      "{'lockfileVersion':'9.0','importers':{'foo':{'dependencies':{" +
+        "'bar':{'specifier':'link:../bar','version':'link:../bar'}," +
+        "'chmod':{'specifier':'link:../chmod','version':'link:../chmod'}," +
+        "'href':{'specifier':'link:../href','version':'link:../href'}}}}}")));
+  }
 
-    @Test
-    void sortKeysByPriority() {
-        Map<String, Integer> priority = new HashMap<>();
-        priority.put("foo", 1);
-        priority.put("bar", 2);
-        priority.put("qar", 3);
-        assertThat(KeySorting.sortKeysByPriority(priority, false,
-          obj("{'a':'a','qar':'qar','b':'b','foo':'foo','c':'c','bar':'bar'}")).keySet())
-          .containsExactly("foo", "bar", "qar", "a", "b", "c");
-    }
+  @Test
+  void sortKeysByPriority() {
+    Map<String, Integer> priority = new HashMap<>();
+    priority.put("foo", 1);
+    priority.put("bar", 2);
+    priority.put("qar", 3);
+    assertThat(KeySorting.sortKeysByPriority(priority, false,
+      obj("{'a':'a','qar':'qar','b':'b','foo':'foo','c':'c','bar':'bar'}")).keySet())
+      .containsExactly("foo", "bar", "qar", "a", "b", "c");
+  }
 }

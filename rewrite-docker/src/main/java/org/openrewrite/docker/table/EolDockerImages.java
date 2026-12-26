@@ -23,37 +23,37 @@ import org.openrewrite.Recipe;
 
 public class EolDockerImages extends DataTable<EolDockerImages.Row> {
 
-    public EolDockerImages(Recipe recipe) {
-        super(recipe,
-                "End-of-life Docker images",
-                "Records Docker base images that have reached end-of-life.");
-    }
+  public EolDockerImages(Recipe recipe) {
+    super(recipe,
+      "End-of-life Docker images",
+      "Records Docker base images that have reached end-of-life.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source file",
-                description = "The Dockerfile containing the EOL base image.")
-        String sourceFile;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source file",
+      description = "The Dockerfile containing the EOL base image.")
+    String sourceFile;
 
-        @Column(displayName = "Stage name",
-                description = "The build stage name (from AS clause), if specified.")
-        @Nullable
-        String stageName;
+    @Column(displayName = "Stage name",
+      description = "The build stage name (from AS clause), if specified.")
+    @Nullable
+    String stageName;
 
-        @Column(displayName = "Image name",
-                description = "The name of the base image.")
-        String imageName;
+    @Column(displayName = "Image name",
+      description = "The name of the base image.")
+    String imageName;
 
-        @Column(displayName = "Tag",
-                description = "The image tag.")
-        String tag;
+    @Column(displayName = "Tag",
+      description = "The image tag.")
+    String tag;
 
-        @Column(displayName = "EOL date",
-                description = "The date when the image reached end-of-life.")
-        String eolDate;
+    @Column(displayName = "EOL date",
+      description = "The date when the image reached end-of-life.")
+    String eolDate;
 
-        @Column(displayName = "Suggested replacement",
-                description = "Recommended newer version to migrate to.")
-        String suggestedReplacement;
-    }
+    @Column(displayName = "Suggested replacement",
+      description = "Recommended newer version to migrate to.")
+    String suggestedReplacement;
+  }
 }

@@ -24,65 +24,65 @@ import static org.openrewrite.java.Assertions.java;
 @MinimumJava21
 class RecordPatternMatchingTest implements RewriteTest {
 
-    @Test
-    void shouldParseJava21PatternMatchForRecords() {
-        rewriteRun(
-          java(
-            //language=java
-            """
-              record Point(int x, int y) {}
-              class Test {
-                  void printSum(Object obj) {
-                      if (obj instanceof Point(int x, int y)) {
-                          System.out.println(x+y);
-                      }
+  @Test
+  void shouldParseJava21PatternMatchForRecords() {
+    rewriteRun(
+      java(
+        //language=java
+        """
+          record Point(int x, int y) {}
+          class Test {
+              void printSum(Object obj) {
+                  if (obj instanceof Point(int x, int y)) {
+                      System.out.println(x+y);
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void shouldParseRecordPatternWithVarKeyword() {
-        rewriteRun(
-          java(
-            //language=java
-            """
-              record Point(int x, int y) {}
-              class Test {
-                  void printSum(Object obj) {
-                      if (obj instanceof Point(var x, var y)) {
-                          System.out.println(x + y);
-                      }
+  @Test
+  void shouldParseRecordPatternWithVarKeyword() {
+    rewriteRun(
+      java(
+        //language=java
+        """
+          record Point(int x, int y) {}
+          class Test {
+              void printSum(Object obj) {
+                  if (obj instanceof Point(var x, var y)) {
+                      System.out.println(x + y);
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void shouldParseJava21NestedPatternMatchForRecords() {
-        rewriteRun(
-          java(
-            //language=java
-            """
-              record Point(int x, int y) {}
-              enum Color { RED, GREEN, BLUE }
-              record ColoredPoint(Point p, Color c) {}
-              record Rectangle(ColoredPoint upperLeft, ColoredPoint lowerRight) {}
-              class Test {
-                  void printColorOfUpperLeftPoint(Rectangle r) {
-                      if (r instanceof Rectangle(ColoredPoint(Point p, Color c),
-                                                 ColoredPoint lr)) {
-                          System.out.println(c);
-                      }
+  @Test
+  void shouldParseJava21NestedPatternMatchForRecords() {
+    rewriteRun(
+      java(
+        //language=java
+        """
+          record Point(int x, int y) {}
+          enum Color { RED, GREEN, BLUE }
+          record ColoredPoint(Point p, Color c) {}
+          record Rectangle(ColoredPoint upperLeft, ColoredPoint lowerRight) {}
+          class Test {
+              void printColorOfUpperLeftPoint(Rectangle r) {
+                  if (r instanceof Rectangle(ColoredPoint(Point p, Color c),
+                                             ColoredPoint lr)) {
+                      System.out.println(c);
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
 }

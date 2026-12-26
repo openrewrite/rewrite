@@ -25,339 +25,339 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class ChangeProjectVersionTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "8.4.2", null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "8.4.2", null));
+  }
 
-    @DocumentExample
-    @Test
-    void changeProjectVersion() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>8.4.1</version>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>8.4.2</version>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void changeProjectVersion() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>8.4.1</version>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>8.4.2</version>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeProjectVersionProperty() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>${rewrite.version}</version>
+  @Test
+  void changeProjectVersionProperty() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>${rewrite.version}</version>
 
-                  <properties>
-                      <rewrite.version>8.4.1</rewrite.version>
-                  </properties>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>${rewrite.version}</version>
+              <properties>
+                  <rewrite.version>8.4.1</rewrite.version>
+              </properties>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>${rewrite.version}</version>
 
-                  <properties>
-                      <rewrite.version>8.4.2</rewrite.version>
-                  </properties>
-              </project>
-              """
-          )
-        );
-    }
+              <properties>
+                  <rewrite.version>8.4.2</rewrite.version>
+              </properties>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeProjectVersionResolveProperties() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>${rewrite.groupId}</groupId>
-                  <artifactId>${rewrite-maven.artifactId}</artifactId>
-                  <version>8.4.1</version>
+  @Test
+  void changeProjectVersionResolveProperties() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>${rewrite.groupId}</groupId>
+              <artifactId>${rewrite-maven.artifactId}</artifactId>
+              <version>8.4.1</version>
 
-                  <properties>
-                      <rewrite.groupId>org.openrewrite</rewrite.groupId>
-                      <rewrite-maven.artifactId>rewrite-maven</rewrite-maven.artifactId>
-                  </properties>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>${rewrite.groupId}</groupId>
-                  <artifactId>${rewrite-maven.artifactId}</artifactId>
-                  <version>8.4.2</version>
+              <properties>
+                  <rewrite.groupId>org.openrewrite</rewrite.groupId>
+                  <rewrite-maven.artifactId>rewrite-maven</rewrite-maven.artifactId>
+              </properties>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>${rewrite.groupId}</groupId>
+              <artifactId>${rewrite-maven.artifactId}</artifactId>
+              <version>8.4.2</version>
 
-                  <properties>
-                      <rewrite.groupId>org.openrewrite</rewrite.groupId>
-                      <rewrite-maven.artifactId>rewrite-maven</rewrite-maven.artifactId>
-                  </properties>
-              </project>
-              """
-          )
-        );
-    }
+              <properties>
+                  <rewrite.groupId>org.openrewrite</rewrite.groupId>
+                  <rewrite-maven.artifactId>rewrite-maven</rewrite-maven.artifactId>
+              </properties>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeProjectVersionResolvePropertiesOnParent() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-core</artifactId>
-                  <version>8.4.1</version>
+  @Test
+  void changeProjectVersionResolvePropertiesOnParent() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-core</artifactId>
+              <version>8.4.1</version>
 
-                  <properties>
-                      <rewrite.groupId>org.openrewrite</rewrite.groupId>
-                      <rewrite-maven.artifactId>rewrite-maven</rewrite-maven.artifactId>
-                  </properties>
+              <properties>
+                  <rewrite.groupId>org.openrewrite</rewrite.groupId>
+                  <rewrite-maven.artifactId>rewrite-maven</rewrite-maven.artifactId>
+              </properties>
 
-                  <packaging>pom</packaging>
-              </project>
-              """
-          ),
-          mavenProject("rewrite-maven",
-            pomXml(
-              """
-                <project>
-                    <parent>
-                        <groupId>org.openrewrite</groupId>
-                        <artifactId>rewrite-core</artifactId>
-                        <version>8.4.1</version>
-                    </parent>
-
-                    <groupId>${rewrite.groupId}</groupId>
-                    <artifactId>${rewrite-maven.artifactId}</artifactId>
+              <packaging>pom</packaging>
+          </project>
+          """
+      ),
+      mavenProject("rewrite-maven",
+        pomXml(
+          """
+            <project>
+                <parent>
+                    <groupId>org.openrewrite</groupId>
+                    <artifactId>rewrite-core</artifactId>
                     <version>8.4.1</version>
-                </project>
-                """,
-              """
-                <project>
-                    <parent>
-                        <groupId>org.openrewrite</groupId>
-                        <artifactId>rewrite-core</artifactId>
-                        <version>8.4.1</version>
-                    </parent>
+                </parent>
 
-                    <groupId>${rewrite.groupId}</groupId>
-                    <artifactId>${rewrite-maven.artifactId}</artifactId>
-                    <version>8.4.2</version>
-                </project>
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeOtherProjectVersion() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-gradle</artifactId>
-                  <version>8.4.1</version>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changesMultipleMatchingProjects() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-*", "8.4.2", null)),
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>8.4.1</version>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>8.4.2</version>
-              </project>
-              """,
-            spec -> spec.path("a/pom.xml")
-          ),
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-gradle</artifactId>
-                  <version>8.4.1</version>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-gradle</artifactId>
-                  <version>8.4.2</version>
-              </project>
-              """,
-            spec -> spec.path("/pom.xml")
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeProjectVersionInheritedFromParent() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-core</artifactId>
-                  <version>8.4.1</version>
-
-                  <packaging>pom</packaging>
-              </project>
-              """
-          ),
-          mavenProject("rewrite-maven",
-            pomXml(
-              """
-                <project>
-                    <parent>
-                        <groupId>org.openrewrite</groupId>
-                        <artifactId>rewrite-core</artifactId>
-                        <version>8.4.1</version>
-                    </parent>
-
+                <groupId>${rewrite.groupId}</groupId>
+                <artifactId>${rewrite-maven.artifactId}</artifactId>
+                <version>8.4.1</version>
+            </project>
+            """,
+          """
+            <project>
+                <parent>
                     <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-maven</artifactId>
-                </project>
-                """
-            )
-          )
-        );
-    }
+                    <artifactId>rewrite-core</artifactId>
+                    <version>8.4.1</version>
+                </parent>
 
-    @Test
-    void changeProjectVersionInheritedFromParentIfOverrideParentVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "8.4.2", true)),
-          pomXml(
+                <groupId>${rewrite.groupId}</groupId>
+                <artifactId>${rewrite-maven.artifactId}</artifactId>
+                <version>8.4.2</version>
+            </project>
             """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-core</artifactId>
-                  <version>8.4.1</version>
+        )
+      )
+    );
+  }
 
-                  <packaging>pom</packaging>
-              </project>
-              """
-          ),
-          mavenProject("rewrite-maven",
-            pomXml(
-              """
-                <project>
-                    <parent>
-                        <groupId>org.openrewrite</groupId>
-                        <artifactId>rewrite-core</artifactId>
-                        <version>8.4.1</version>
-                    </parent>
+  @Test
+  void doNotChangeOtherProjectVersion() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-gradle</artifactId>
+              <version>8.4.1</version>
+          </project>
+          """
+      )
+    );
+  }
 
+  @Test
+  void changesMultipleMatchingProjects() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-*", "8.4.2", null)),
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>8.4.1</version>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>8.4.2</version>
+          </project>
+          """,
+        spec -> spec.path("a/pom.xml")
+      ),
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-gradle</artifactId>
+              <version>8.4.1</version>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-gradle</artifactId>
+              <version>8.4.2</version>
+          </project>
+          """,
+        spec -> spec.path("/pom.xml")
+      )
+    );
+  }
+
+  @Test
+  void doNotChangeProjectVersionInheritedFromParent() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-core</artifactId>
+              <version>8.4.1</version>
+
+              <packaging>pom</packaging>
+          </project>
+          """
+      ),
+      mavenProject("rewrite-maven",
+        pomXml(
+          """
+            <project>
+                <parent>
                     <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-maven</artifactId>
-                </project>
-                """,
-              """
-                <project>
-                    <parent>
-                        <groupId>org.openrewrite</groupId>
-                        <artifactId>rewrite-core</artifactId>
-                        <version>8.4.1</version>
-                    </parent>
+                    <artifactId>rewrite-core</artifactId>
+                    <version>8.4.1</version>
+                </parent>
 
+                <groupId>org.openrewrite</groupId>
+                <artifactId>rewrite-maven</artifactId>
+            </project>
+            """
+        )
+      )
+    );
+  }
+
+  @Test
+  void changeProjectVersionInheritedFromParentIfOverrideParentVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "8.4.2", true)),
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-core</artifactId>
+              <version>8.4.1</version>
+
+              <packaging>pom</packaging>
+          </project>
+          """
+      ),
+      mavenProject("rewrite-maven",
+        pomXml(
+          """
+            <project>
+                <parent>
                     <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-maven</artifactId>
-                    <version>8.4.2</version>
-                </project>
-                """
-            )
-          )
-        );
-    }
+                    <artifactId>rewrite-core</artifactId>
+                    <version>8.4.1</version>
+                </parent>
 
-    @Test
-    void doNotChangeProjectVersionIfRevisionPlaceholderProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "${revision}", null)),
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>${revision}</version>
-                  <properties>
-                      <revision>8.55.5</revision>
-                  </properties>
-              </project>
-              """
-          )
-        );
-    }
+                <groupId>org.openrewrite</groupId>
+                <artifactId>rewrite-maven</artifactId>
+            </project>
+            """,
+          """
+            <project>
+                <parent>
+                    <groupId>org.openrewrite</groupId>
+                    <artifactId>rewrite-core</artifactId>
+                    <version>8.4.1</version>
+                </parent>
 
-    @Test
-    void doNotChangeProjectVersionIfSha1PlaceholderProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "${sha1}", null)),
-          pomXml(
+                <groupId>org.openrewrite</groupId>
+                <artifactId>rewrite-maven</artifactId>
+                <version>8.4.2</version>
+            </project>
             """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>${sha1}</version>
-                  <properties>
-                      <sha1>abc123</sha1>
-                  </properties>
-              </project>
-              """
-          )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void doNotChangeProjectVersionIfChangelistPlaceholderProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "${changelist}", null)),
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>${changelist}</version>
-                  <properties>
-                      <changelist>SNAPSHOT</changelist>
-                  </properties>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void doNotChangeProjectVersionIfRevisionPlaceholderProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "${revision}", null)),
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>${revision}</version>
+              <properties>
+                  <revision>8.55.5</revision>
+              </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void doNotChangeProjectVersionIfSha1PlaceholderProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "${sha1}", null)),
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>${sha1}</version>
+              <properties>
+                  <sha1>abc123</sha1>
+              </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void doNotChangeProjectVersionIfChangelistPlaceholderProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeProjectVersion("org.openrewrite", "rewrite-maven", "${changelist}", null)),
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>${changelist}</version>
+              <properties>
+                  <changelist>SNAPSHOT</changelist>
+              </properties>
+          </project>
+          """
+      )
+    );
+  }
 
 }

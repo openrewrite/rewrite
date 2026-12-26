@@ -41,77 +41,77 @@ import static java.util.stream.Collectors.toMap;
 @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
 @Data
 public class TomlRightPadded<T> {
-    @With
-    T element;
+  @With
+  T element;
 
-    @With
-    Space after;
+  @With
+  Space after;
 
-    @With
-    Markers markers;
+  @With
+  Markers markers;
 
-    public TomlRightPadded<T> map(UnaryOperator<T> map) {
-        return withElement(map.apply(element));
+  public TomlRightPadded<T> map(UnaryOperator<T> map) {
+    return withElement(map.apply(element));
+  }
+
+  public static <T> List<T> getElements(List<TomlRightPadded<T>> ls) {
+    List<T> list = new ArrayList<>();
+    for (TomlRightPadded<T> l : ls) {
+      T elem = l.getElement();
+      list.add(elem);
     }
+    return list;
+  }
 
-    public static <T> List<T> getElements(List<TomlRightPadded<T>> ls) {
-        List<T> list = new ArrayList<>();
-        for (TomlRightPadded<T> l : ls) {
-            T elem = l.getElement();
-            list.add(elem);
+  public static <P extends Toml> List<TomlRightPadded<P>> withElements(List<TomlRightPadded<P>> before, List<P> elements) {
+    // a cheaper check for the most common case when there are no changes
+    if (elements.size() == before.size()) {
+      boolean hasChanges = false;
+      for (int i = 0; i < before.size(); i++) {
+        if (before.get(i).getElement() != elements.get(i)) {
+          hasChanges = true;
+          break;
         }
-        return list;
+      }
+      if (!hasChanges) {
+        return before;
+      }
     }
 
-    public static <P extends Toml> List<TomlRightPadded<P>> withElements(List<TomlRightPadded<P>> before, List<P> elements) {
-        // a cheaper check for the most common case when there are no changes
-        if (elements.size() == before.size()) {
-            boolean hasChanges = false;
-            for (int i = 0; i < before.size(); i++) {
-                if (before.get(i).getElement() != elements.get(i)) {
-                    hasChanges = true;
-                    break;
-                }
-            }
-            if (!hasChanges) {
-                return before;
-            }
-        }
+    List<TomlRightPadded<P>> after = new ArrayList<>(elements.size());
+    Map<UUID, TomlRightPadded<P>> beforeById = before.stream().collect(toMap(j -> j.getElement().getId(), Function.identity()));
 
-        List<TomlRightPadded<P>> after = new ArrayList<>(elements.size());
-        Map<UUID, TomlRightPadded<P>> beforeById = before.stream().collect(toMap(j -> j.getElement().getId(), Function.identity()));
-
-        for (P t : elements) {
-            if (beforeById.get(t.getId()) != null) {
-                TomlRightPadded<P> found = beforeById.get(t.getId());
-                after.add(found.withElement(t));
-            } else {
-                after.add(new TomlRightPadded<>(t, Space.EMPTY, Markers.EMPTY));
-            }
-        }
-
-        return after;
+    for (P t : elements) {
+      if (beforeById.get(t.getId()) != null) {
+        TomlRightPadded<P> found = beforeById.get(t.getId());
+        after.add(found.withElement(t));
+      } else {
+        after.add(new TomlRightPadded<>(t, Space.EMPTY, Markers.EMPTY));
+      }
     }
 
-    public static <T> TomlRightPadded<T> build(T element) {
-        return new TomlRightPadded<>(element, Space.EMPTY, Markers.EMPTY);
-    }
+    return after;
+  }
 
-    public static <T> @Nullable TomlRightPadded<T> withElement(@Nullable TomlRightPadded<T> before, @Nullable T elements) {
-        if (before == null) {
-            if (elements == null) {
-                return null;
-            }
-            return new TomlRightPadded<>(elements, Space.EMPTY, Markers.EMPTY);
-        }
-        if (elements == null) {
-            return null;
-        }
-        return before.withElement(elements);
-    }
+  public static <T> TomlRightPadded<T> build(T element) {
+    return new TomlRightPadded<>(element, Space.EMPTY, Markers.EMPTY);
+  }
 
-    @Override
-    public String toString() {
-        return "TomlRightPadded(element=" + element.getClass().getSimpleName() + ", after=" + after + ')';
+  public static <T> @Nullable TomlRightPadded<T> withElement(@Nullable TomlRightPadded<T> before, @Nullable T elements) {
+    if (before == null) {
+      if (elements == null) {
+        return null;
+      }
+      return new TomlRightPadded<>(elements, Space.EMPTY, Markers.EMPTY);
     }
+    if (elements == null) {
+      return null;
+    }
+    return before.withElement(elements);
+  }
+
+  @Override
+  public String toString() {
+    return "TomlRightPadded(element=" + element.getClass().getSimpleName() + ", after=" + after + ')';
+  }
 }

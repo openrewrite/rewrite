@@ -39,54 +39,54 @@ import java.io.UncheckedIOException;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindMavenSettings extends Recipe {
-    private static final ObjectMapper SECRET_FREE_MAPPER = MavenXmlMapper.writeMapper().copy()
-            .addMixIn(MavenSettings.Server.class, OmitSecrets.class)
-            .addMixIn(MavenSettings.Proxy.class, OmitSecrets.class)
-            .addMixIn(MavenSettings.HttpHeader.class, OmitSecrets.class);
+  private static final ObjectMapper SECRET_FREE_MAPPER = MavenXmlMapper.writeMapper().copy()
+    .addMixIn(MavenSettings.Server.class, OmitSecrets.class)
+    .addMixIn(MavenSettings.Proxy.class, OmitSecrets.class)
+    .addMixIn(MavenSettings.HttpHeader.class, OmitSecrets.class);
 
-    @Option(displayName = "Existence check only",
-            description = "Only record that a maven settings file exists; do not include its contents.",
-            required = false)
-    @Nullable
-    Boolean existenceCheckOnly;
+  @Option(displayName = "Existence check only",
+    description = "Only record that a maven settings file exists; do not include its contents.",
+    required = false)
+  @Nullable
+  Boolean existenceCheckOnly;
 
-    transient EffectiveMavenSettings settings = new EffectiveMavenSettings(this);
+  transient EffectiveMavenSettings settings = new EffectiveMavenSettings(this);
 
-    String displayName = "Find effective maven settings";
+  String displayName = "Find effective maven settings";
 
-    String description = "List the effective maven settings file for the current project. " +
-            "Passwords and HTTP header values are left out.";
+  String description = "List the effective maven settings file for the current project. " +
+    "Passwords and HTTP header values are left out.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                MavenResolutionResult mrr = getResolutionResult();
-                MavenSettings effectiveSettings = MavenExecutionContextView.view(ctx).effectiveSettings(mrr);
-                if (effectiveSettings != null) {
-                    try {
-                        settings.insertRow(ctx, new EffectiveMavenSettings.Row(
-                                document.getSourcePath().toString(),
-                                Boolean.TRUE.equals(existenceCheckOnly) ?
-                                        "exists" :
-                                        withoutSecrets(effectiveSettings)
-                        ));
-                    } catch (JsonProcessingException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                }
-                return document;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        MavenResolutionResult mrr = getResolutionResult();
+        MavenSettings effectiveSettings = MavenExecutionContextView.view(ctx).effectiveSettings(mrr);
+        if (effectiveSettings != null) {
+          try {
+            settings.insertRow(ctx, new EffectiveMavenSettings.Row(
+              document.getSourcePath().toString(),
+              Boolean.TRUE.equals(existenceCheckOnly) ?
+                "exists" :
+                withoutSecrets(effectiveSettings)
+            ));
+          } catch (JsonProcessingException e) {
+            throw new UncheckedIOException(e);
+          }
+        }
+        return document;
+      }
+    };
+  }
 
-    private static String withoutSecrets(MavenSettings settings) throws JsonProcessingException {
-        String xml = SECRET_FREE_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(settings);
-        return UriPasswords.redactAll(xml);
-    }
+  private static String withoutSecrets(MavenSettings settings) throws JsonProcessingException {
+    String xml = SECRET_FREE_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(settings);
+    return UriPasswords.redactAll(xml);
+  }
 
-    @JsonIgnoreProperties({"password", "value"})
-    private interface OmitSecrets {
-    }
+  @JsonIgnoreProperties({"password", "value"})
+  private interface OmitSecrets {
+  }
 }

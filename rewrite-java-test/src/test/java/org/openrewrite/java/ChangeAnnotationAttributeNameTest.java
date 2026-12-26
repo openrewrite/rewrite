@@ -22,220 +22,220 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.java.Assertions.java;
 
 class ChangeAnnotationAttributeNameTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void renameAttributeName() {
-        rewriteRun(
-            spec -> spec.recipe(new ChangeAnnotationAttributeName("java.lang.Deprecated", "since", "asOf")),
-            //language=java
-            java(
-                """
-                @Deprecated(since = "1.0")
-                class A {}
-                """,
-                """
-                @Deprecated(asOf = "1.0")
-                class A {}
-                """
-            )
-        );
-    }
+  @DocumentExample
+  @Test
+  void renameAttributeName() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeAnnotationAttributeName("java.lang.Deprecated", "since", "asOf")),
+      //language=java
+      java(
+        """
+          @Deprecated(since = "1.0")
+          class A {}
+          """,
+        """
+          @Deprecated(asOf = "1.0")
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void renameToDeclaredAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeAnnotationAttributeName("org.example.Foo", "value", "bar")),
-          java(
-            """
-              package org.example;
-              public @interface Foo {
-                  String value() default "";
-                  String bar() default "";
-              }
-              """
-          ),
-          java(
-            """
-              import org.example.Foo;
+  @Test
+  void renameToDeclaredAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeAnnotationAttributeName("org.example.Foo", "value", "bar")),
+      java(
+        """
+          package org.example;
+          public @interface Foo {
+              String value() default "";
+              String bar() default "";
+          }
+          """
+      ),
+      java(
+        """
+          import org.example.Foo;
 
-              @Foo(value = "1.0")
-              class A {}
-              """,
-            """
-              import org.example.Foo;
+          @Foo(value = "1.0")
+          class A {}
+          """,
+        """
+          import org.example.Foo;
 
-              @Foo(bar = "1.0")
-              class A {}
-              """
-          )
-        );
-    }
+          @Foo(bar = "1.0")
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void renameToAnAttributeOnlyTheChangedTypeDeclares() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new ChangeAnnotationAttributeName("org.example.Old", "value", "name"),
-            new ChangeType("org.example.Old", "org.example.New", true)),
-          java(
-            """
-              package org.example;
-              public @interface Old {
-                  String value() default "";
-              }
-              """
-          ),
-          java(
-            """
-              package org.example;
-              public @interface New {
-                  String name() default "";
-              }
-              """
-          ),
-          java(
-            """
-              import org.example.Old;
+  @Test
+  void renameToAnAttributeOnlyTheChangedTypeDeclares() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeAnnotationAttributeName("org.example.Old", "value", "name"),
+        new ChangeType("org.example.Old", "org.example.New", true)),
+      java(
+        """
+          package org.example;
+          public @interface Old {
+              String value() default "";
+          }
+          """
+      ),
+      java(
+        """
+          package org.example;
+          public @interface New {
+              String name() default "";
+          }
+          """
+      ),
+      java(
+        """
+          import org.example.Old;
 
-              @Old(value = "1.0")
-              class A {}
-              """,
-            """
-              import org.example.New;
+          @Old(value = "1.0")
+          class A {}
+          """,
+        """
+          import org.example.New;
 
-              @New(name = "1.0")
-              class A {}
-              """
-          ),
-          java(
-            """
-              import org.example.Old;
+          @New(name = "1.0")
+          class A {}
+          """
+      ),
+      java(
+        """
+          import org.example.Old;
 
-              @Old("1.0")
-              class B {}
-              """,
-            """
-              import org.example.New;
+          @Old("1.0")
+          class B {}
+          """,
+        """
+          import org.example.New;
 
-              @New(name = "1.0")
-              class B {}
-              """
-          )
-        );
-    }
+          @New(name = "1.0")
+          class B {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotChangeIdenticalAssignment() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeAnnotationAttributeName("java.lang.SuppressWarnings", "value", "value")),
-          java(
-            """
-              @SuppressWarnings(value = {"foo", "bar"})
-              class A {}
-              """
-          )
-        );
-    }
+  @Test
+  void doNotChangeIdenticalAssignment() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeAnnotationAttributeName("java.lang.SuppressWarnings", "value", "value")),
+      java(
+        """
+          @SuppressWarnings(value = {"foo", "bar"})
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void renameValueAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeAnnotationAttributeName("org.example.Foo", "value", "bar")),
-          java(
-            """
-              package org.example;
-              public @interface Foo {
-                  String value() default "";
-                  String bar() default "";
-              }
-              """
-          ),
-          java(
-            """
-              import org.example.Foo;
+  @Test
+  void renameValueAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeAnnotationAttributeName("org.example.Foo", "value", "bar")),
+      java(
+        """
+          package org.example;
+          public @interface Foo {
+              String value() default "";
+              String bar() default "";
+          }
+          """
+      ),
+      java(
+        """
+          import org.example.Foo;
 
-              @Foo(/* some comment */ "1.0")
-              class A {}
-              """,
-            """
-              import org.example.Foo;
+          @Foo(/* some comment */ "1.0")
+          class A {}
+          """,
+        """
+          import org.example.Foo;
 
-              @Foo(/* some comment */ bar = "1.0")
-              class A {}
-              """
-          )
-        );
-    }
+          @Foo(/* some comment */ bar = "1.0")
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void expandImplicitValueAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeAnnotationAttributeName("java.lang.SuppressWarnings", "value", "value")),
-          java(
-            """
-              @SuppressWarnings({"foo", "bar"})
-              class A {}
-              """,
-            """
-              @SuppressWarnings(value = {"foo", "bar"})
-              class A {}
-              """
-          )
-        );
-    }
+  @Test
+  void expandImplicitValueAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeAnnotationAttributeName("java.lang.SuppressWarnings", "value", "value")),
+      java(
+        """
+          @SuppressWarnings({"foo", "bar"})
+          class A {}
+          """,
+        """
+          @SuppressWarnings(value = {"foo", "bar"})
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotChangeWhenImplicitValueAttributeWithEmpty() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeAnnotationAttributeName("java.lang.SuppressWarnings", "value", "description")),
-          //language=java
-          java(
-            """
-              @SuppressWarnings()
-              class A {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doNotChangeWhenImplicitValueAttributeWithEmpty() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeAnnotationAttributeName("java.lang.SuppressWarnings", "value", "description")),
+      //language=java
+      java(
+        """
+          @SuppressWarnings()
+          class A {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void rewriteEnumValue() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeAnnotationAttributeName("org.example.Foo", "value", "bar")),
-          java(
-            """
-              package org.example;
+  @Test
+  void rewriteEnumValue() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeAnnotationAttributeName("org.example.Foo", "value", "bar")),
+      java(
+        """
+          package org.example;
 
-              public enum E { A, B }
-              """
-          ),
-          java(
-            """
-              package org.example;
+          public enum E { A, B }
+          """
+      ),
+      java(
+        """
+          package org.example;
 
-              public @interface Foo {
-                  E value() default E.A;
-                  E bar() default E.A;
-              }
-              """
-          ),
-          java(
-            """
-              import org.example.E;
-              import org.example.Foo;
+          public @interface Foo {
+              E value() default E.A;
+              E bar() default E.A;
+          }
+          """
+      ),
+      java(
+        """
+          import org.example.E;
+          import org.example.Foo;
 
-              @Foo(E.B)
-              class A {}
-              """,
-            """
-              import org.example.E;
-              import org.example.Foo;
+          @Foo(E.B)
+          class A {}
+          """,
+        """
+          import org.example.E;
+          import org.example.Foo;
 
-              @Foo(bar = E.B)
-              class A {}
-              """
-          )
-        );
-    }
+          @Foo(bar = E.B)
+          class A {}
+          """
+      )
+    );
+  }
 }

@@ -38,74 +38,74 @@ import static org.openrewrite.xml.FilterTagChildrenVisitor.filterTagChildren;
 @EqualsAndHashCode(callSuper = false)
 public class ChangePackaging extends Recipe {
 
-    @Option(displayName = "Group",
-            description = "The groupId of the project whose packaging should be changed. Accepts glob patterns.",
-            example = "org.openrewrite.*")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The groupId of the project whose packaging should be changed. Accepts glob patterns.",
+    example = "org.openrewrite.*")
+  String groupId;
 
-    @Option(displayName = "Group",
-            description = "The artifactId of the project whose packaging should be changed. Accepts glob patterns.",
-            example = "rewrite-*")
-    String artifactId;
+  @Option(displayName = "Group",
+    description = "The artifactId of the project whose packaging should be changed. Accepts glob patterns.",
+    example = "rewrite-*")
+  String artifactId;
 
-    @Option(displayName = "Packaging",
-            description = "The type of packaging to set. If `null` specified the packaging tag will be removed",
-            example = "jar")
-    @Nullable
-    String packaging;
+  @Option(displayName = "Packaging",
+    description = "The type of packaging to set. If `null` specified the packaging tag will be removed",
+    example = "jar")
+  @Nullable
+  String packaging;
 
-    @Option(displayName = "Old Packaging",
-            description = "The old packaging type. If provided, will only change if the current packaging matches",
-            required = false,
-            example = "jar")
-    @Nullable
-    String oldPackaging;
+  @Option(displayName = "Old Packaging",
+    description = "The old packaging type. If provided, will only change if the current packaging matches",
+    required = false,
+    example = "jar")
+  @Nullable
+  String oldPackaging;
 
-    String displayName = "Set Maven project packaging";
+  String displayName = "Set Maven project packaging";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("for `%s:%s` to `%s`", groupId, artifactId, packaging);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("for `%s:%s` to `%s`", groupId, artifactId, packaging);
+  }
 
-    String description = "Sets the packaging type of Maven projects. Either adds the packaging tag if it is missing or changes its context if present.";
+  String description = "Sets the packaging type of Maven projects. Either adds the packaging tag if it is missing or changes its context if present.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                ResolvedPom pom = getResolutionResult().getPom();
-                if (!matchesGlob(pom.getGroupId(), groupId) || !matchesGlob(pom.getArtifactId(), artifactId)) {
-                    return document;
-                }
-                Xml.Document xml = super.visitDocument(document, ctx);
-                if (xml != document) {
-                    return xml.withMarkers(xml.getMarkers().withMarkers(ListUtils.map(xml.getMarkers().getMarkers(), m -> {
-                        if (m instanceof MavenResolutionResult) {
-                            return getResolutionResult().withPom(pom.withRequested(pom.getRequested().withPackaging(packaging)));
-                        }
-                        return m;
-                    })));
-                }
-                return xml;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        ResolvedPom pom = getResolutionResult().getPom();
+        if (!matchesGlob(pom.getGroupId(), groupId) || !matchesGlob(pom.getArtifactId(), artifactId)) {
+          return document;
+        }
+        Xml.Document xml = super.visitDocument(document, ctx);
+        if (xml != document) {
+          return xml.withMarkers(xml.getMarkers().withMarkers(ListUtils.map(xml.getMarkers().getMarkers(), m -> {
+            if (m instanceof MavenResolutionResult) {
+              return getResolutionResult().withPom(pom.withRequested(pom.getRequested().withPackaging(packaging)));
             }
+            return m;
+          })));
+        }
+        return xml;
+      }
 
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                if (isProjectTag()) {
-                    Optional<Xml.Tag> maybePackaging = t.getChild("packaging");
-                    if (!maybePackaging.isPresent() || oldPackaging == null || oldPackaging.equals(maybePackaging.get().getValue().orElse(null))) {
-                        if (packaging == null || "jar".equals(packaging)) {
-                            t = filterTagChildren(t, it -> !"packaging".equals(it.getName()));
-                        } else {
-                            t = addOrUpdateChild(t, Xml.Tag.build("\n<packaging>" + packaging + "</packaging>"), getCursor().getParentOrThrow());
-                        }
-                    }
-                }
-                return t;
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        if (isProjectTag()) {
+          Optional<Xml.Tag> maybePackaging = t.getChild("packaging");
+          if (!maybePackaging.isPresent() || oldPackaging == null || oldPackaging.equals(maybePackaging.get().getValue().orElse(null))) {
+            if (packaging == null || "jar".equals(packaging)) {
+              t = filterTagChildren(t, it -> !"packaging".equals(it.getName()));
+            } else {
+              t = addOrUpdateChild(t, Xml.Tag.build("\n<packaging>" + packaging + "</packaging>"), getCursor().getParentOrThrow());
             }
-        };
-    }
+          }
+        }
+        return t;
+      }
+    };
+  }
 }

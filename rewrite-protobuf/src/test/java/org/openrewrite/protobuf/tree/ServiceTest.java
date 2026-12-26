@@ -22,31 +22,31 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class ServiceTest implements RewriteTest {
 
-    @Test
-    void options() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              service MyService {
-                option my_option = "test";
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void options() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          service MyService {
+            option my_option = "test";
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void rpc() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              service SearchService {
-                rpc Search ( SearchRequest ) returns ( SearchResponse );
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void rpc() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          service SearchService {
+            rpc Search ( SearchRequest ) returns ( SearchResponse );
+          }
+          """
+      )
+    );
+  }
 }

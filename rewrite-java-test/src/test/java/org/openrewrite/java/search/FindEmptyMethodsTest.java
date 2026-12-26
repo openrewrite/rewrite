@@ -24,191 +24,191 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindEmptyMethodsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindEmptyMethods(false));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindEmptyMethods(false));
+  }
 
-    @DocumentExample
-    @Test
-    void matchOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new FindEmptyMethods(true)),
-          java(
-            """
-              import java.util.Collection;
+  @DocumentExample
+  @Test
+  void matchOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new FindEmptyMethods(true)),
+      java(
+        """
+          import java.util.Collection;
 
-              class Test implements Collection<String> {
-                  @Override
-                  public boolean isEmpty() {
-                  }
+          class Test implements Collection<String> {
+              @Override
+              public boolean isEmpty() {
               }
-              """,
-            """
-              import java.util.Collection;
+          }
+          """,
+        """
+          import java.util.Collection;
 
-              class Test implements Collection<String> {
-                  /*~~>*/@Override
-                  public boolean isEmpty() {
-                  }
+          class Test implements Collection<String> {
+              /*~~>*/@Override
+              public boolean isEmpty() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void methodNotEmpty() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void method() {
-                      int x = 0;
-                  }
+  @Test
+  void methodNotEmpty() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void method() {
+                  int x = 0;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void abstractClass() {
-        rewriteRun(
-          java(
-            """
-              abstract class Test {
-                  void method() {
-                  }
+  @Test
+  void abstractClass() {
+    rewriteRun(
+      java(
+        """
+          abstract class Test {
+              void method() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void containsComment() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void method() {
-                      // comment
-                  }
+  @Test
+  void containsComment() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void method() {
+                  // comment
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotMatchOverride() {
-        rewriteRun(
-          java(
-            """
-              import java.util.Collection;
+  @Test
+  void doNotMatchOverride() {
+    rewriteRun(
+      java(
+        """
+          import java.util.Collection;
 
-              class Test implements Collection<String> {
-                  @Override
-                  public boolean isEmpty() {
-                  }
+          class Test implements Collection<String> {
+              @Override
+              public boolean isEmpty() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void singleNoArgConstructorNotEmpty() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  public Test() {
-                      System.out.println("Hello");
-                  }
+  @Test
+  void singleNoArgConstructorNotEmpty() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              public Test() {
+                  System.out.println("Hello");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void singleNoArgConstructor() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  public Test() {
-                  }
+  @Test
+  void singleNoArgConstructor() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              public Test() {
               }
-              """,
-            """
-              class Test {
-                  /*~~>*/public Test() {
-                  }
+          }
+          """,
+        """
+          class Test {
+              /*~~>*/public Test() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyMethod() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void method() {
-                  }
+  @Test
+  void emptyMethod() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void method() {
               }
-              """,
-            """
-              class Test {
-                  /*~~>*/void method() {
-                  }
+          }
+          """,
+        """
+          class Test {
+              /*~~>*/void method() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotationInterfaceMethods() {
-        rewriteRun(
-          java(
-            """
-              public @interface Requirement {
-                  String[] value();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void annotationInterfaceMethods() {
+    rewriteRun(
+      java(
+        """
+          public @interface Requirement {
+              String[] value();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void interfaceMethods() {
-        rewriteRun(
-          java(
-            """
-              interface MyInterface {
-                  void doSomething();
-                  default Integer doSomethingElse(Integer i) {}
-                  default Integer doSomethingElseAgain(Integer i) {
-                      return i + 1;
-                  }
+  @Test
+  void interfaceMethods() {
+    rewriteRun(
+      java(
+        """
+          interface MyInterface {
+              void doSomething();
+              default Integer doSomethingElse(Integer i) {}
+              default Integer doSomethingElseAgain(Integer i) {
+                  return i + 1;
               }
-              """,
-            """
-              interface MyInterface {
-                  void doSomething();
-                  /*~~>*/default Integer doSomethingElse(Integer i) {}
-                  default Integer doSomethingElseAgain(Integer i) {
-                      return i + 1;
-                  }
+          }
+          """,
+        """
+          interface MyInterface {
+              void doSomething();
+              /*~~>*/default Integer doSomethingElse(Integer i) {}
+              default Integer doSomethingElseAgain(Integer i) {
+                  return i + 1;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

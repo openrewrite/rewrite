@@ -29,6 +29,6 @@ import java.util.UUID;
 @Value
 @With
 public class AttributeComma implements Marker {
-    UUID id;
-    Space before;
+  UUID id;
+  Space before;
 }

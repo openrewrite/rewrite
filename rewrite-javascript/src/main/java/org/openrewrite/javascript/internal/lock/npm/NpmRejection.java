@@ -24,25 +24,25 @@ import org.jspecify.annotations.Nullable;
  */
 @Getter
 public final class NpmRejection extends IllegalStateException implements NpmError {
-    private final @Nullable String code;
+  private final @Nullable String code;
 
-    /**
-     * The spec npm names in the error ({@code err.package}), when it does.
-     */
-    private final @Nullable String pkg;
+  /**
+   * The spec npm names in the error ({@code err.package}), when it does.
+   */
+  private final @Nullable String pkg;
 
-    /**
-     * The location of the dependent npm reports the failure for ({@code err.requiredBy}).
-     */
-    private @Nullable String requiredBy;
+  /**
+   * The location of the dependent npm reports the failure for ({@code err.requiredBy}).
+   */
+  private @Nullable String requiredBy;
 
-    public NpmRejection(@Nullable String code, String message, @Nullable String pkg) {
-        super(message);
-        this.code = code;
-        this.pkg = pkg;
-    }
+  public NpmRejection(@Nullable String code, String message, @Nullable String pkg) {
+    super(message);
+    this.code = code;
+    this.pkg = pkg;
+  }
 
-    void setRequiredBy(String requiredBy) {
-        this.requiredBy = requiredBy;
-    }
+  void setRequiredBy(String requiredBy) {
+    this.requiredBy = requiredBy;
+  }
 }

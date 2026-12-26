@@ -25,75 +25,75 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 class MergeYamlVisitorTest implements RewriteTest {
 
-    @Test
-    void visitDocumentsMergesMultilineScalar() {
-        Yaml incoming = MergeYaml.parse(
-          //language=yaml
-          """
+  @Test
+  void visitDocumentsMergesMultilineScalar() {
+    Yaml incoming = MergeYaml.parse(
+      //language=yaml
+      """
+        script: |
+          echo one
+          echo two
+        """
+    );
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new YamlVisitor<>() {
+        @Override
+        public Yaml visitDocuments(Yaml.Documents documents, ExecutionContext ctx) {
+          Yaml.Mapping job = (Yaml.Mapping) ((Yaml.Mapping) documents.getDocuments().get(0).getBlock())
+            .getEntries().get(0).getValue();
+          return new MergeYamlVisitor<>(job, incoming, false, null, null, null).visitNonNull(documents, ctx);
+        }
+      })),
+      yaml(
+        """
+          job:
+            script: |
+              echo zero
+            stage: test
+          """,
+        """
+          job:
             script: |
               echo one
               echo two
-            """
-        );
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new YamlVisitor<>() {
-              @Override
-              public Yaml visitDocuments(Yaml.Documents documents, ExecutionContext ctx) {
-                  Yaml.Mapping job = (Yaml.Mapping) ((Yaml.Mapping) documents.getDocuments().get(0).getBlock())
-                    .getEntries().get(0).getValue();
-                  return new MergeYamlVisitor<>(job, incoming, false, null, null, null).visitNonNull(documents, ctx);
-              }
-          })),
-          yaml(
-            """
-              job:
-                script: |
-                  echo zero
-                stage: test
-              """,
-            """
-              job:
-                script: |
-                  echo one
-                  echo two
-                stage: test
-              """
-          )
-        );
-    }
+            stage: test
+          """
+      )
+    );
+  }
 
-    @Test
-    void doAfterVisitAddsMultilineScalar() {
-        Yaml incoming = MergeYaml.parse(
-          //language=yaml
-          """
+  @Test
+  void doAfterVisitAddsMultilineScalar() {
+    Yaml incoming = MergeYaml.parse(
+      //language=yaml
+      """
+        script: |
+          echo one
+          echo two
+        """
+    );
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new YamlIsoVisitor<>() {
+        @Override
+        public Yaml.Document visitDocument(Yaml.Document document, ExecutionContext ctx) {
+          Yaml.Mapping job = (Yaml.Mapping) ((Yaml.Mapping) document.getBlock()).getEntries().get(0).getValue();
+          doAfterVisit(new MergeYamlVisitor<>(job, incoming, false, null, true, null, null));
+          return document;
+        }
+      })),
+      yaml(
+        """
+          job:
+            stage: test
+          """,
+        """
+          job:
+            stage: test
             script: |
               echo one
               echo two
-            """
-        );
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new YamlIsoVisitor<>() {
-              @Override
-              public Yaml.Document visitDocument(Yaml.Document document, ExecutionContext ctx) {
-                  Yaml.Mapping job = (Yaml.Mapping) ((Yaml.Mapping) document.getBlock()).getEntries().get(0).getValue();
-                  doAfterVisit(new MergeYamlVisitor<>(job, incoming, false, null, true, null, null));
-                  return document;
-              }
-          })),
-          yaml(
-            """
-              job:
-                stage: test
-              """,
-            """
-              job:
-                stage: test
-                script: |
-                  echo one
-                  echo two
-              """
-          )
-        );
-    }
+          """
+      )
+    );
+  }
 }

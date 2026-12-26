@@ -30,154 +30,154 @@ import static org.openrewrite.java.Assertions.*;
 @Issue("https://github.com/moderneinc/customer-requests/issues/2389")
 class HasMinimumJavaVersionBuildScriptTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec
-          .beforeRecipe(withToolingApi())
-          .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
-          .recipeFromYaml(
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec
+      .beforeRecipe(withToolingApi())
+      .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
+      .recipeFromYaml(
+        """
+          ---
+          type: specs.openrewrite.org/v1beta/recipe
+          name: org.openrewrite.gradle.GatedOnJava17
+          description: Test.
+          preconditions:
+            - org.openrewrite.Singleton
+            - org.openrewrite.java.search.HasMinimumJavaVersion:
+                version: 17
+          recipeList:
+            - org.openrewrite.gradle.AddDependency:
+                groupId: org.junit.platform
+                artifactId: junit-platform-launcher
+                version: 1.x
+                acceptTransitive: true
+                configuration: testRuntimeOnly
+                onlyIfUsing: org.junit.jupiter.api.Test
+          """,
+        "org.openrewrite.gradle.GatedOnJava17"
+      );
+  }
+
+  @Test
+  void buildScriptPassesWhenRepositoryMeetsMinimum() {
+    rewriteRun(
+      mavenProject("project",
+        srcTestJava(
+          java(
             """
-              ---
-              type: specs.openrewrite.org/v1beta/recipe
-              name: org.openrewrite.gradle.GatedOnJava17
-              description: Test.
-              preconditions:
-                - org.openrewrite.Singleton
-                - org.openrewrite.java.search.HasMinimumJavaVersion:
-                    version: 17
-              recipeList:
-                - org.openrewrite.gradle.AddDependency:
-                    groupId: org.junit.platform
-                    artifactId: junit-platform-launcher
-                    version: 1.x
-                    acceptTransitive: true
-                    configuration: testRuntimeOnly
-                    onlyIfUsing: org.junit.jupiter.api.Test
-              """,
-            "org.openrewrite.gradle.GatedOnJava17"
-          );
-    }
-
-    @Test
-    void buildScriptPassesWhenRepositoryMeetsMinimum() {
-        rewriteRun(
-          mavenProject("project",
-            srcTestJava(
-              java(
-                """
-                  import org.junit.jupiter.api.Test;
-                  public class A {
-                      @Test
-                      void foo() {
-                      }
+              import org.junit.jupiter.api.Test;
+              public class A {
+                  @Test
+                  void foo() {
                   }
-                  """,
-                spec -> spec.markers(javaVersion(17))
-              )
-            ),
-            buildGradle(
-              """
-                plugins {
-                    id "java-library"
-                }
-
-                repositories {
-                    mavenCentral()
-                }
-                """,
-              spec -> spec.after(buildGradle -> assertThat(buildGradle)
-                .contains("testRuntimeOnly \"org.junit.platform:junit-platform-launcher:")
-                .actual())
-            )
+              }
+              """,
+            spec -> spec.markers(javaVersion(17))
           )
-        );
-    }
+        ),
+        buildGradle(
+          """
+            plugins {
+                id "java-library"
+            }
 
-    @Test
-    void buildScriptPassesWithMinimumAsOnlyPrecondition() {
-        rewriteRun(
-          spec -> spec.recipeFromYaml(
+            repositories {
+                mavenCentral()
+            }
+            """,
+          spec -> spec.after(buildGradle -> assertThat(buildGradle)
+            .contains("testRuntimeOnly \"org.junit.platform:junit-platform-launcher:")
+            .actual())
+        )
+      )
+    );
+  }
+
+  @Test
+  void buildScriptPassesWithMinimumAsOnlyPrecondition() {
+    rewriteRun(
+      spec -> spec.recipeFromYaml(
+        """
+          ---
+          type: specs.openrewrite.org/v1beta/recipe
+          name: org.openrewrite.gradle.OnlyGatedOnJava17
+          description: Test.
+          preconditions:
+            - org.openrewrite.java.search.HasMinimumJavaVersion:
+                version: 17
+          recipeList:
+            - org.openrewrite.gradle.AddDependency:
+                groupId: org.junit.platform
+                artifactId: junit-platform-launcher
+                version: 1.x
+                acceptTransitive: true
+                configuration: testRuntimeOnly
+                onlyIfUsing: org.junit.jupiter.api.Test
+          """,
+        "org.openrewrite.gradle.OnlyGatedOnJava17"
+      ),
+      mavenProject("project",
+        srcTestJava(
+          java(
             """
-              ---
-              type: specs.openrewrite.org/v1beta/recipe
-              name: org.openrewrite.gradle.OnlyGatedOnJava17
-              description: Test.
-              preconditions:
-                - org.openrewrite.java.search.HasMinimumJavaVersion:
-                    version: 17
-              recipeList:
-                - org.openrewrite.gradle.AddDependency:
-                    groupId: org.junit.platform
-                    artifactId: junit-platform-launcher
-                    version: 1.x
-                    acceptTransitive: true
-                    configuration: testRuntimeOnly
-                    onlyIfUsing: org.junit.jupiter.api.Test
+              import org.junit.jupiter.api.Test;
+              public class A {
+                  @Test
+                  void foo() {
+                  }
+              }
               """,
-            "org.openrewrite.gradle.OnlyGatedOnJava17"
-          ),
-          mavenProject("project",
-            srcTestJava(
-              java(
-                """
-                  import org.junit.jupiter.api.Test;
-                  public class A {
-                      @Test
-                      void foo() {
-                      }
-                  }
-                  """,
-                spec -> spec.markers(javaVersion(17))
-              )
-            ),
-            buildGradle(
-              """
-                plugins {
-                    id "java-library"
-                }
-
-                repositories {
-                    mavenCentral()
-                }
-                """,
-              spec -> spec.after(buildGradle -> assertThat(buildGradle)
-                .contains("testRuntimeOnly \"org.junit.platform:junit-platform-launcher:")
-                .actual())
-            )
+            spec -> spec.markers(javaVersion(17))
           )
-        );
-    }
+        ),
+        buildGradle(
+          """
+            plugins {
+                id "java-library"
+            }
 
-    @Test
-    void buildScriptBlockedWhenRepositoryBelowMinimum() {
-        rewriteRun(
-          mavenProject("project",
-            srcTestJava(
-              java(
-                """
-                  import org.junit.jupiter.api.Test;
-                  public class A {
-                      @Test
-                      void foo() {
-                      }
+            repositories {
+                mavenCentral()
+            }
+            """,
+          spec -> spec.after(buildGradle -> assertThat(buildGradle)
+            .contains("testRuntimeOnly \"org.junit.platform:junit-platform-launcher:")
+            .actual())
+        )
+      )
+    );
+  }
+
+  @Test
+  void buildScriptBlockedWhenRepositoryBelowMinimum() {
+    rewriteRun(
+      mavenProject("project",
+        srcTestJava(
+          java(
+            """
+              import org.junit.jupiter.api.Test;
+              public class A {
+                  @Test
+                  void foo() {
                   }
-                  """,
-                spec -> spec.markers(javaVersion(11))
-              )
-            ),
-            buildGradle(
-              """
-                plugins {
-                    id "java-library"
-                }
-
-                repositories {
-                    mavenCentral()
-                }
-                """
-            )
+              }
+              """,
+            spec -> spec.markers(javaVersion(11))
           )
-        );
-    }
+        ),
+        buildGradle(
+          """
+            plugins {
+                id "java-library"
+            }
+
+            repositories {
+                mavenCentral()
+            }
+            """
+        )
+      )
+    );
+  }
 }

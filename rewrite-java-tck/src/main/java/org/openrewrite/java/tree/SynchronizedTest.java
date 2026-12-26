@@ -23,22 +23,22 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings("EmptySynchronizedStatement")
 class SynchronizedTest implements RewriteTest {
 
-    @SuppressWarnings({"SynchronizationOnLocalVariableOrMethodParameter", "synchronization"})
-    @Test
-    void synchronizedBlock() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
+  @SuppressWarnings({"SynchronizationOnLocalVariableOrMethodParameter", "synchronization"})
+  @Test
+  void synchronizedBlock() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
 
-                      Integer n = 0;
-                      synchronized(n) {
-                      }
+                  Integer n = 0;
+                  synchronized(n) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

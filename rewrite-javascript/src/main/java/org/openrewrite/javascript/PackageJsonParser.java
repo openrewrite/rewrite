@@ -32,40 +32,40 @@ import java.util.stream.Stream;
  */
 public class PackageJsonParser implements Parser {
 
-    @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
-        return JavaScriptRewriteRpc.getOrStart().parse(sources, relativeTo, this,
-                Json.Document.class.getName(), ctx);
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
+    return JavaScriptRewriteRpc.getOrStart().parse(sources, relativeTo, this,
+      Json.Document.class.getName(), ctx);
+  }
+
+  @Override
+  public boolean accept(Path path) {
+    return "package.json".equals(path.getFileName().toString());
+  }
+
+  @Override
+  public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+    return prefix.resolve("package.json");
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static class Builder extends Parser.Builder {
+
+    Builder() {
+      super(Json.Document.class);
     }
 
     @Override
-    public boolean accept(Path path) {
-        return "package.json".equals(path.getFileName().toString());
+    public PackageJsonParser build() {
+      return new PackageJsonParser();
     }
 
     @Override
-    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-        return prefix.resolve("package.json");
+    public String getDslName() {
+      return "package.json";
     }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends Parser.Builder {
-
-        Builder() {
-            super(Json.Document.class);
-        }
-
-        @Override
-        public PackageJsonParser build() {
-            return new PackageJsonParser();
-        }
-
-        @Override
-        public String getDslName() {
-            return "package.json";
-        }
-    }
+  }
 }

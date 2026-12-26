@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class PrimaryConstructor implements Marker {
-    UUID id;
+  UUID id;
 
-    public PrimaryConstructor(UUID id) {
-        this.id = id;
-    }
+  public PrimaryConstructor(UUID id) {
+    this.id = id;
+  }
 }

@@ -63,1194 +63,1194 @@ import static org.openrewrite.Tree.randomId;
  */
 public interface Xml extends Tree {
 
-    @SuppressWarnings("unchecked")
-    @Override
-    default <R extends Tree, P> R accept(TreeVisitor<R, P> v, P p) {
-        //noinspection DataFlowIssue
-        return (R) acceptXml(v.adapt(XmlVisitor.class), p);
-    }
+  @SuppressWarnings("unchecked")
+  @Override
+  default <R extends Tree, P> R accept(TreeVisitor<R, P> v, P p) {
+    //noinspection DataFlowIssue
+    return (R) acceptXml(v.adapt(XmlVisitor.class), p);
+  }
 
-    default <P> @Nullable Xml acceptXml(XmlVisitor<P> v, P p) {
-        return v.defaultValue(this, p);
-    }
+  default <P> @Nullable Xml acceptXml(XmlVisitor<P> v, P p) {
+    return v.defaultValue(this, p);
+  }
 
-    @Override
-    default <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
-        return v.isAdaptableTo(XmlVisitor.class);
-    }
+  @Override
+  default <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
+    return v.isAdaptableTo(XmlVisitor.class);
+  }
 
-    String getPrefix();
+  String getPrefix();
 
-    Xml withPrefix(String prefix);
+  Xml withPrefix(String prefix);
 
-    /**
-     * @param prefix The new prefix
-     * @return An XML AST with the new prefix set, even if the old and new prefix pass a
+  /**
+   * @param prefix The new prefix
+   * @return An XML AST with the new prefix set, even if the old and new prefix pass a
      * string equality check. The receiver is unchanged if the old and new prefix pass a
      * referential equality check.
+   */
+  Xml withPrefixUnsafe(String prefix);
+
+  @Getter
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @AllArgsConstructor(access = AccessLevel.PRIVATE)
+  class Document implements Xml, SourceFileWithReferences {
+    @With
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    @With
+    Path sourcePath;
+
+    @With
+    String prefixUnsafe;
+
+    @Override
+    public Document withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    @With
+    Markers markers;
+
+    @Nullable // for backwards compatibility
+    @With(AccessLevel.PRIVATE)
+    String charsetName;
+
+    @With
+    boolean charsetBomMarked;
+
+    @With
+    @Nullable
+    Checksum checksum;
+
+    @With
+    @Nullable
+    FileAttributes fileAttributes;
+
+    @Override
+    public Charset getCharset() {
+      return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public Xml.Document withCharset(Charset charset) {
+      return withCharsetName(charset.name());
+    }
+
+    @With
+    Prolog prolog;
+
+    /// The top-level content when it is a single tag, as in every XML document, and otherwise `null`. Keeping
+    /// that tag where documents always kept their root lets a serialized XML document be read by versions from
+    /// before [#roots], and lets this version read theirs.
+    @Nullable
+    Tag root;
+
+    /// The top-level content when it is not a single tag, and otherwise `null`. See [#getRoots()], which reads
+    /// both fields as they are, because some LST readers set fields without calling the constructor.
+    @Nullable
+    List<Content> roots;
+
+    String eof;
+
+    @JsonCreator
+    public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
+      boolean charsetBomMarked, @Nullable Checksum checksum, @Nullable FileAttributes fileAttributes,
+      Prolog prolog, @Nullable Tag root, @Nullable List<Content> roots, String eof) {
+      this.id = id;
+      this.sourcePath = sourcePath;
+      this.prefixUnsafe = prefixUnsafe;
+      this.markers = markers;
+      this.charsetName = charsetName;
+      this.charsetBomMarked = charsetBomMarked;
+      this.checksum = checksum;
+      this.fileAttributes = fileAttributes;
+      List<Content> topLevel = roots != null && !roots.isEmpty() ? roots :
+        root == null ? emptyList() : singletonList(root);
+      this.prolog = prolog;
+      this.root = topLevel.size() == 1 && topLevel.get(0) instanceof Tag ? (Tag) topLevel.get(0) : null;
+      this.roots = this.root == null ? topLevel : null;
+      this.eof = eof;
+    }
+
+    public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
+      boolean charsetBomMarked, @Nullable Checksum checksum, @Nullable FileAttributes fileAttributes,
+      Prolog prolog, @Nullable Tag root, String eof) {
+      this(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum, fileAttributes,
+        prolog, null, root == null ? emptyList() : singletonList(root), eof);
+    }
+
+    /// The top-level content after the prolog, in source order. An XML document has its single root element
+    /// here. An HTML or JSP page has everything after its XML declaration here, up to the whitespace that ends
+    /// it: its DOCTYPE, comments, JSP elements, text and any number of top-level elements.
+    public List<Content> getRoots() {
+      if (roots == null || roots.isEmpty()) {
+        return root == null ? emptyList() : singletonList(root);
+      }
+      return roots;
+    }
+
+    public Document withRoots(List<Content> roots) {
+      List<Content> current = getRoots();
+      if (current.size() == roots.size()) {
+        boolean same = true;
+        for (int i = 0; same && i < roots.size(); i++) {
+          same = current.get(i) == roots.get(i);
+        }
+        if (same) {
+          return this;
+        }
+      }
+      return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
+        fileAttributes, prolog, null, roots, eof);
+    }
+
+    /// The first top-level element, which in an XML document is its only one.
+    public Tag getRoot() {
+      if (roots == null || roots.isEmpty()) {
+        //noinspection DataFlowIssue
+        return root;
+      }
+      for (Content content : roots) {
+        if (content instanceof Tag) {
+          return (Tag) content;
+        }
+      }
+      //noinspection DataFlowIssue
+      return null;
+    }
+
+    /// Replaces the first top-level element, or removes it when `root` is `null`. A document without any
+    /// top-level element gets `root` as its last.
+    public Document withRoot(@Nullable Tag root) {
+      Tag current = getRoot();
+      if (current == root) {
+        return this;
+      }
+      if (current == null) {
+        return withRoots(ListUtils.concat(getRoots(), root));
+      }
+      return withRoots(ListUtils.map(getRoots(), content -> content == current ? root : content));
+    }
+
+    public Document withEof(String eof) {
+      if (this.eof.equals(eof)) {
+        return this;
+      }
+      return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
+        fileAttributes, prolog, root, roots, eof);
+    }
+
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitDocument(this, p);
+    }
+
+    @Override
+    public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+      return new XmlPrinter<>();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public <S, T extends S> T service(Class<S> service) {
+      if (WhitespaceValidationService.class.getName().equals(service.getName())) {
+        return (T) new XmlWhitespaceValidationService();
+      } else if (CommentService.class.getName().equals(service.getName())) {
+        return (T) new XmlCommentService();
+      } else if (TreeShapeValidationService.class.getName().equals(service.getName())) {
+        return (T) new XmlTreeShapeValidationService();
+      }
+      return SourceFileWithReferences.super.service(service);
+    }
+
+    @Nullable
+    @NonFinal
+    transient SoftReference<References> references;
+
+    @Override
+    public References getReferences() {
+      this.references = build(this.references);
+      return Objects.requireNonNull(this.references.get());
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @With
+  class Prolog implements Xml {
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    String prefixUnsafe;
+
+    @Override
+    public Prolog withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    Markers markers;
+
+    @Nullable
+    XmlDecl xmlDecl;
+
+    /// The comments, processing instructions and DOCTYPE before the root element, in source order. An HTML or
+    /// JSP page keeps these among [Document#getRoots()] instead, with the rest of what follows its XML
+    /// declaration. A JSP page read from an LST serialized by 8.131 through 8.137 has its JSP elements before
+    /// the root here, as those versions kept them.
+    @Getter(AccessLevel.NONE)
+    List<Misc> misc;
+
+    /// Always empty, unless read from an LST serialized before 8.131, which kept JSP directives here.
+    @Getter(AccessLevel.NONE)
+    @With(AccessLevel.NONE)
+    @Deprecated
+    @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `Document.roots`; LST serialization " +
+      "formats must retire the field's id when it goes")
+    List<JspDirective> jspDirectives;
+
+    @JsonCreator
+    public Prolog(UUID id, String prefixUnsafe, Markers markers, @Nullable XmlDecl xmlDecl, List<Misc> misc,
+      @Nullable List<JspDirective> jspDirectives) {
+      this.id = id;
+      this.prefixUnsafe = prefixUnsafe;
+      this.markers = markers;
+      this.xmlDecl = xmlDecl;
+      this.misc = misc;
+      this.jspDirectives = jspDirectives == null ? emptyList() : jspDirectives;
+    }
+
+    /// Also returns the JSP directives of an LST serialized before 8.131, after the rest, where those versions
+    /// printed them. This reads the fields as they are, as some LST readers set fields without calling the
+    /// constructor.
+    public List<Misc> getMisc() {
+      if (jspDirectives == null || jspDirectives.isEmpty()) {
+        return misc;
+      }
+      List<Misc> all = new ArrayList<>(misc.size() + jspDirectives.size());
+      all.addAll(misc);
+      all.addAll(jspDirectives);
+      return all;
+    }
+
+    public Prolog withMisc(List<Misc> misc) {
+      List<Misc> current = getMisc();
+      if (current == misc) {
+        return this;
+      }
+      if (current != null && current.size() == misc.size()) {
+        boolean same = true;
+        for (int i = 0; same && i < misc.size(); i++) {
+          same = current.get(i) == misc.get(i);
+        }
+        if (same) {
+          return this;
+        }
+      }
+      return new Prolog(id, prefixUnsafe, markers, xmlDecl, misc, emptyList());
+    }
+
+    /// Always empty, as an HTML or JSP page keeps its JSP directives among [Document#getRoots()]. Filter those
+    /// instead, or override [XmlVisitor#visitJspDirective], which visits directives wherever they are.
+    @Deprecated
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    public List<JspDirective> getJspDirectives() {
+      return emptyList();
+    }
+
+    /// Returns this prolog unchanged, as it holds no JSP directives. Override [XmlVisitor#visitJspDirective]
+    /// instead, or add directives with [Document#withRoots(List)].
+    @Deprecated
+    public Prolog withJspDirectives(List<JspDirective> jspDirectives) {
+      return this;
+    }
+
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitProlog(this, p);
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @With
+  class XmlDecl implements Xml, Misc {
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    String prefixUnsafe;
+
+    @Override
+    public XmlDecl withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    Markers markers;
+    String name;
+    List<Attribute> attributes;
+
+    /**
+     * Space before '&gt;'
      */
-    Xml withPrefixUnsafe(String prefix);
+    String beforeTagDelimiterPrefix;
 
-    @Getter
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @AllArgsConstructor(access = AccessLevel.PRIVATE)
-    class Document implements Xml, SourceFileWithReferences {
-        @With
-        @EqualsAndHashCode.Include
-        UUID id;
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitXmlDecl(this, p);
+    }
+  }
 
-        @With
-        Path sourcePath;
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @With
+  class ProcessingInstruction implements Xml, Content, Misc {
+    @EqualsAndHashCode.Include
+    UUID id;
 
-        @With
-        String prefixUnsafe;
+    String prefixUnsafe;
 
-        @Override
-        public Document withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
+    @Override
+    public ProcessingInstruction withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
 
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
 
-        @With
-        Markers markers;
+    Markers markers;
+    String name;
 
-        @Nullable // for backwards compatibility
-        @With(AccessLevel.PRIVATE)
-        String charsetName;
+    /**
+     * The instruction's data, which the XML specification makes optional: {@code <?target?>}
+     * carries a target but no data, so this is {@code null}.
+     */
+    @Nullable
+    CharData processingInstructions;
 
-        @With
-        boolean charsetBomMarked;
+    /**
+     * Space before '&gt;'
+     */
+    String beforeTagDelimiterPrefix;
 
-        @With
-        @Nullable
-        Checksum checksum;
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitProcessingInstruction(this, p);
+    }
+  }
 
-        @With
-        @Nullable
-        FileAttributes fileAttributes;
+  @SuppressWarnings("unused")
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  class Tag implements Xml, Content {
+    @EqualsAndHashCode.Include
+    @With
+    UUID id;
 
-        @Override
-        public Charset getCharset() {
-            return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
-        }
+    @With
+    String prefixUnsafe;
 
-        @SuppressWarnings("unchecked")
-        @Override
-        public Xml.Document withCharset(Charset charset) {
-            return withCharsetName(charset.name());
-        }
+    @Override
+    public Tag withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
 
-        @With
-        Prolog prolog;
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
 
-        /// The top-level content when it is a single tag, as in every XML document, and otherwise `null`. Keeping
-        /// that tag where documents always kept their root lets a serialized XML document be read by versions from
-        /// before [#roots], and lets this version read theirs.
-        @Nullable
-        Tag root;
+    @With
+    Markers markers;
 
-        /// The top-level content when it is not a single tag, and otherwise `null`. See [#getRoots()], which reads
-        /// both fields as they are, because some LST readers set fields without calling the constructor.
-        @Nullable
-        List<Content> roots;
+    /**
+     * XML does not allow space between the '&lt;' and tag name.
+     */
+    String name;
 
-        String eof;
+    public static Xml.Tag build(@Language("xml") String tagSource) {
+      return new XmlParser().parse(tagSource)
+        .findFirst()
+        .map(Xml.Document.class::cast)
+        .orElseThrow(() -> new IllegalArgumentException("Could not parse as XML"))
+        .getRoot();
+    }
 
-        @JsonCreator
-        public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
-                        boolean charsetBomMarked, @Nullable Checksum checksum, @Nullable FileAttributes fileAttributes,
-                        Prolog prolog, @Nullable Tag root, @Nullable List<Content> roots, String eof) {
-            this.id = id;
-            this.sourcePath = sourcePath;
-            this.prefixUnsafe = prefixUnsafe;
-            this.markers = markers;
-            this.charsetName = charsetName;
-            this.charsetBomMarked = charsetBomMarked;
-            this.checksum = checksum;
-            this.fileAttributes = fileAttributes;
-            List<Content> topLevel = roots != null && !roots.isEmpty() ? roots :
-                    root == null ? emptyList() : singletonList(root);
-            this.prolog = prolog;
-            this.root = topLevel.size() == 1 && topLevel.get(0) instanceof Tag ? (Tag) topLevel.get(0) : null;
-            this.roots = this.root == null ? topLevel : null;
-            this.eof = eof;
-        }
+    public Tag withName(String name) {
+      if (!name.equals(name.trim())) {
+        throw new IllegalArgumentException("Tag name must not contain leading or trailing whitespace");
+      }
+      if (this.name.equals(name)) {
+        return this;
+      }
+      if (closing == null && content != null && !this.name.equalsIgnoreCase(name) &&
+        markers.findFirst(HtmlImpliedClose.class).isPresent()) {
+        // HTML lets the end tag be left off for the old element, which need not hold for the new one
+        return new Tag(id, prefixUnsafe, markers.removeByType(HtmlImpliedClose.class), name, attributes, content,
+          new Closing(randomId(), "", Markers.EMPTY, name, ""), beforeTagDelimiterPrefix);
+      }
+      return new Tag(id, prefixUnsafe, markers, name, attributes, content,
+        closing == null ? null : closing.withName(name),
+        beforeTagDelimiterPrefix);
+    }
 
-        public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
-                        boolean charsetBomMarked, @Nullable Checksum checksum, @Nullable FileAttributes fileAttributes,
-                        Prolog prolog, @Nullable Tag root, String eof) {
-            this(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum, fileAttributes,
-                    prolog, null, root == null ? emptyList() : singletonList(root), eof);
-        }
+    public Tag withValue(String value) {
+      if (content != null && content.size() == 1 && content.get(0) instanceof CharData &&
+        ((CharData) content.get(0)).getText().equals(value)) {
+        return this;
+      }
+      CharData charData;
+      if (content != null && !content.isEmpty() && content.get(0) instanceof CharData) {
+        charData = ((CharData) content.get(0)).withText(value);
+      } else {
+        charData = new CharData(randomId(), "", Markers.EMPTY,
+          false, value, "");
+      }
+      return withContent(singletonList(charData));
+    }
 
-        /// The top-level content after the prolog, in source order. An XML document has its single root element
-        /// here. An HTML or JSP page has everything after its XML declaration here, up to the whitespace that ends
-        /// it: its DOCTYPE, comments, JSP elements, text and any number of top-level elements.
-        public List<Content> getRoots() {
-            if (roots == null || roots.isEmpty()) {
-                return root == null ? emptyList() : singletonList(root);
+    @With
+    List<Attribute> attributes;
+
+    @Nullable
+    List<? extends Content> content;
+
+    public Optional<Tag> getChild(String name) {
+      return content == null ? Optional.empty() : content.stream()
+        .filter(Xml.Tag.class::isInstance)
+        .map(Tag.class::cast)
+        .filter(t -> t.getName().equals(name))
+        .findAny();
+    }
+
+    public List<Tag> getChildren(String name) {
+      return content == null ? emptyList() : content.stream()
+        .filter(Xml.Tag.class::isInstance)
+        .map(Tag.class::cast)
+        .filter(t -> t.getName().equals(name))
+        .collect(toList());
+    }
+
+    public List<Tag> getChildren() {
+      return content == null ? emptyList() : content.stream()
+        .filter(Xml.Tag.class::isInstance)
+        .map(Tag.class::cast)
+        .collect(toList());
+    }
+
+    /**
+     * Locate a child tag with the given name and set its text value.
+     *
+     * @param childName The child tag to locate. This assumes there is one and only one.
+     * @param text      The text value to set.
+     * @return This tag.
+     */
+    @SuppressWarnings("unchecked")
+    public Xml.Tag withChildValue(String childName, String text) {
+      return getChild(childName)
+        .map(tag -> this.withContent(ListUtils.map((List<Content>) content,
+          c -> c == tag ? ((Tag) c).withValue(text) : c)))
+        .orElse(this);
+    }
+
+    /**
+     * @return If this tag's content is only character data, consider it the value.
+     */
+    public Optional<String> getValue() {
+      if (content == null) {
+        return Optional.empty();
+      }
+      if (content.size() == 1 && content.get(0) instanceof Xml.CharData) {
+        CharData charData = (CharData) content.get(0);
+        // The parser gives a reference its own piece; other text, such as that of an HTML <script>, is literal
+        boolean reference = charData.getText().startsWith("&") && charData.getText().endsWith(";");
+        return Optional.of(reference ? unescape(charData) : charData.getText());
+      }
+      if (content.stream().allMatch(Xml.CharData.class::isInstance)) {
+        // An entity reference is character data of its own, so the whitespace around it is part of the value
+        StringBuilder value = new StringBuilder();
+        StringBuilder whitespace = new StringBuilder();
+        for (Content c : content) {
+          CharData charData = (CharData) c;
+          whitespace.append(charData.getPrefix());
+          if (!charData.getText().isEmpty()) {
+            if (value.length() > 0) {
+              value.append(whitespace);
             }
-            return roots;
+            value.append(unescape(charData));
+            whitespace.setLength(0);
+          }
+          whitespace.append(charData.getAfterText());
         }
+        return Optional.of(value.toString());
+      }
+      return Optional.empty();
+    }
 
-        public Document withRoots(List<Content> roots) {
-            List<Content> current = getRoots();
-            if (current.size() == roots.size()) {
-                boolean same = true;
-                for (int i = 0; same && i < roots.size(); i++) {
-                    same = current.get(i) == roots.get(i);
-                }
-                if (same) {
-                    return this;
-                }
-            }
-            return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
-                    fileAttributes, prolog, null, roots, eof);
+    private static String unescape(CharData charData) {
+      return charData.isCdata() ? charData.getText() : StringEscapeUtils.unescapeXml(charData.getText());
+    }
+
+    /**
+     * A shortcut for {@link #getChild(String)} and {@link #getValue()}.
+     *
+     * @param name The name of the child element to look for.
+     * @return The character data of the first child element matching the provided name, if any.
+     */
+    public Optional<String> getChildValue(String name) {
+      return getChild(name).flatMap(Tag::getValue);
+    }
+
+    public Optional<Tag> getSibling(String name, Cursor cursor) {
+      if (cursor.getParent() == null) {
+        return Optional.empty();
+      }
+      Xml.Tag parent = cursor.getParent().getValue();
+      return parent.getChild(name);
+    }
+
+    public Tag withContent(@Nullable List<? extends Content> content) {
+      if (this.content == content) {
+        return this;
+      }
+
+      Tag tag = new Tag(id, prefixUnsafe, markers, name, attributes, content, closing,
+        beforeTagDelimiterPrefix);
+
+      if (closing == null && !markers.findFirst(HtmlImpliedClose.class).isPresent()) {
+        if (content != null && !content.isEmpty()) {
+          // TODO test this
+          String indentedClosingTagPrefix = prefixUnsafe.substring(Math.max(0, prefixUnsafe.lastIndexOf('\n')));
+
+          if (content.get(0) instanceof CharData) {
+            return tag.withClosing(new Closing(randomId(),
+              content.get(0).getPrefix().contains("\n") ?
+                indentedClosingTagPrefix : "",
+              Markers.EMPTY,
+              name, ""));
+          } else {
+            return tag.withClosing(new Closing(randomId(),
+              indentedClosingTagPrefix, Markers.EMPTY,
+              name, ""));
+          }
         }
+      }
 
-        /// The first top-level element, which in an XML document is its only one.
-        public Tag getRoot() {
-            if (roots == null || roots.isEmpty()) {
-                //noinspection DataFlowIssue
-                return root;
-            }
-            for (Content content : roots) {
-                if (content instanceof Tag) {
-                    return (Tag) content;
-                }
-            }
-            //noinspection DataFlowIssue
-            return null;
-        }
+      return tag;
+    }
 
-        /// Replaces the first top-level element, or removes it when `root` is `null`. A document without any
-        /// top-level element gets `root` as its last.
-        public Document withRoot(@Nullable Tag root) {
-            Tag current = getRoot();
-            if (current == root) {
-                return this;
-            }
-            if (current == null) {
-                return withRoots(ListUtils.concat(getRoots(), root));
-            }
-            return withRoots(ListUtils.map(getRoots(), content -> content == current ? root : content));
-        }
+    @With
+    @Nullable
+    Closing closing;
 
-        public Document withEof(String eof) {
-            if (this.eof.equals(eof)) {
-                return this;
-            }
-            return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
-                    fileAttributes, prolog, root, roots, eof);
-        }
+    /**
+     * Space before '&gt;' or '/&gt;'
+     */
+    @With
+    String beforeTagDelimiterPrefix;
 
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitDocument(this, p);
-        }
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitTag(this, p);
+    }
 
-        @Override
-        public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
-            return new XmlPrinter<>();
-        }
-
-        @SuppressWarnings("unchecked")
-        @Override
-        public <S, T extends S> T service(Class<S> service) {
-            if (WhitespaceValidationService.class.getName().equals(service.getName())) {
-                return (T) new XmlWhitespaceValidationService();
-            } else if (CommentService.class.getName().equals(service.getName())) {
-                return (T) new XmlCommentService();
-            } else if (TreeShapeValidationService.class.getName().equals(service.getName())) {
-                return (T) new XmlTreeShapeValidationService();
-            }
-            return SourceFileWithReferences.super.service(service);
-        }
-
-        @Nullable
-        @NonFinal
-        transient SoftReference<References> references;
-
-        @Override
-        public References getReferences() {
-            this.references = build(this.references);
-            return Objects.requireNonNull(this.references.get());
-        }
+    @Override
+    public String toString() {
+      return "<" + name + attributes.stream().map(a -> " " + a.getKey().getName() + "=\"" + a.getValueAsString() + "\"")
+        .collect(joining("")) + ">";
     }
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @With
-    class Prolog implements Xml {
-        @EqualsAndHashCode.Include
-        UUID id;
+    public static class Closing implements Xml {
+      @EqualsAndHashCode.Include
+      UUID id;
 
-        String prefixUnsafe;
+      String prefixUnsafe;
 
-        @Override
-        public Prolog withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
+      @Override
+      public Closing withPrefix(String prefix) {
+        return WithPrefix.onlyIfNotEqual(this, prefix);
+      }
 
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
+      @Override
+      public String getPrefix() {
+        return prefixUnsafe;
+      }
 
-        Markers markers;
+      Markers markers;
+      String name;
 
-        @Nullable
-        XmlDecl xmlDecl;
+      /**
+       * Space before '&gt;'
+       */
+      String beforeTagDelimiterPrefix;
 
-        /// The comments, processing instructions and DOCTYPE before the root element, in source order. An HTML or
-        /// JSP page keeps these among [Document#getRoots()] instead, with the rest of what follows its XML
-        /// declaration. A JSP page read from an LST serialized by 8.131 through 8.137 has its JSP elements before
-        /// the root here, as those versions kept them.
-        @Getter(AccessLevel.NONE)
-        List<Misc> misc;
+      @Override
+      public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+        return v.visitTagClosing(this, p);
+      }
 
-        /// Always empty, unless read from an LST serialized before 8.131, which kept JSP directives here.
-        @Getter(AccessLevel.NONE)
-        @With(AccessLevel.NONE)
-        @Deprecated
-        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `Document.roots`; LST serialization " +
-                                                    "formats must retire the field's id when it goes")
-        List<JspDirective> jspDirectives;
+      @Override
+      public String toString() {
+        return "</" + name + ">";
+      }
+    }
+  }
 
-        @JsonCreator
-        public Prolog(UUID id, String prefixUnsafe, Markers markers, @Nullable XmlDecl xmlDecl, List<Misc> misc,
-                      @Nullable List<JspDirective> jspDirectives) {
-            this.id = id;
-            this.prefixUnsafe = prefixUnsafe;
-            this.markers = markers;
-            this.xmlDecl = xmlDecl;
-            this.misc = misc;
-            this.jspDirectives = jspDirectives == null ? emptyList() : jspDirectives;
-        }
+  @lombok.Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @With
+  class Attribute implements Xml {
+    @EqualsAndHashCode.Include
+    UUID id;
 
-        /// Also returns the JSP directives of an LST serialized before 8.131, after the rest, where those versions
-        /// printed them. This reads the fields as they are, as some LST readers set fields without calling the
-        /// constructor.
-        public List<Misc> getMisc() {
-            if (jspDirectives == null || jspDirectives.isEmpty()) {
-                return misc;
-            }
-            List<Misc> all = new ArrayList<>(misc.size() + jspDirectives.size());
-            all.addAll(misc);
-            all.addAll(jspDirectives);
-            return all;
-        }
+    String prefixUnsafe;
 
-        public Prolog withMisc(List<Misc> misc) {
-            List<Misc> current = getMisc();
-            if (current == misc) {
-                return this;
-            }
-            if (current != null && current.size() == misc.size()) {
-                boolean same = true;
-                for (int i = 0; same && i < misc.size(); i++) {
-                    same = current.get(i) == misc.get(i);
-                }
-                if (same) {
-                    return this;
-                }
-            }
-            return new Prolog(id, prefixUnsafe, markers, xmlDecl, misc, emptyList());
-        }
-
-        /// Always empty, as an HTML or JSP page keeps its JSP directives among [Document#getRoots()]. Filter those
-        /// instead, or override [XmlVisitor#visitJspDirective], which visits directives wherever they are.
-        @Deprecated
-        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-        public List<JspDirective> getJspDirectives() {
-            return emptyList();
-        }
-
-        /// Returns this prolog unchanged, as it holds no JSP directives. Override [XmlVisitor#visitJspDirective]
-        /// instead, or add directives with [Document#withRoots(List)].
-        @Deprecated
-        public Prolog withJspDirectives(List<JspDirective> jspDirectives) {
-            return this;
-        }
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitProlog(this, p);
-        }
+    @Override
+    public Attribute withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @With
-    class XmlDecl implements Xml, Misc {
-        @EqualsAndHashCode.Include
-        UUID id;
-
-        String prefixUnsafe;
-
-        @Override
-        public XmlDecl withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        Markers markers;
-        String name;
-        List<Attribute> attributes;
-
-        /**
-         * Space before '&gt;'
-         */
-        String beforeTagDelimiterPrefix;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitXmlDecl(this, p);
-        }
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @With
-    class ProcessingInstruction implements Xml, Content, Misc {
-        @EqualsAndHashCode.Include
-        UUID id;
+    Markers markers;
+    Ident key;
+    String beforeEquals;
+    Value value;
 
-        String prefixUnsafe;
-
-        @Override
-        public ProcessingInstruction withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        Markers markers;
-        String name;
-
-        /**
-         * The instruction's data, which the XML specification makes optional: {@code <?target?>}
-         * carries a target but no data, so this is {@code null}.
-         */
-        @Nullable
-        CharData processingInstructions;
-
-        /**
-         * Space before '&gt;'
-         */
-        String beforeTagDelimiterPrefix;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitProcessingInstruction(this, p);
-        }
+    public Attribute withValue(Value value) {
+      if (this.value == value) {
+        return this;
+      }
+      Markers m = markers != null && (value == null || !"true".equals(value.getValue())) ?
+        markers.removeByType(ImplicitTrue.class) : markers;
+      return new Attribute(id, prefixUnsafe, m, key, beforeEquals, value);
     }
 
-    @SuppressWarnings("unused")
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class Tag implements Xml, Content {
-        @EqualsAndHashCode.Include
-        @With
-        UUID id;
-
-        @With
-        String prefixUnsafe;
-
-        @Override
-        public Tag withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        @With
-        Markers markers;
-
-        /**
-         * XML does not allow space between the '&lt;' and tag name.
-         */
-        String name;
-
-        public static Xml.Tag build(@Language("xml") String tagSource) {
-            return new XmlParser().parse(tagSource)
-                    .findFirst()
-                    .map(Xml.Document.class::cast)
-                    .orElseThrow(() -> new IllegalArgumentException("Could not parse as XML"))
-                    .getRoot();
-        }
-
-        public Tag withName(String name) {
-            if (!name.equals(name.trim())) {
-                throw new IllegalArgumentException("Tag name must not contain leading or trailing whitespace");
-            }
-            if (this.name.equals(name)) {
-                return this;
-            }
-            if (closing == null && content != null && !this.name.equalsIgnoreCase(name) &&
-                markers.findFirst(HtmlImpliedClose.class).isPresent()) {
-                // HTML lets the end tag be left off for the old element, which need not hold for the new one
-                return new Tag(id, prefixUnsafe, markers.removeByType(HtmlImpliedClose.class), name, attributes, content,
-                        new Closing(randomId(), "", Markers.EMPTY, name, ""), beforeTagDelimiterPrefix);
-            }
-            return new Tag(id, prefixUnsafe, markers, name, attributes, content,
-                    closing == null ? null : closing.withName(name),
-                    beforeTagDelimiterPrefix);
-        }
-
-        public Tag withValue(String value) {
-            if (content != null && content.size() == 1 && content.get(0) instanceof CharData &&
-                ((CharData) content.get(0)).getText().equals(value)) {
-                return this;
-            }
-            CharData charData;
-            if (content != null && !content.isEmpty() && content.get(0) instanceof CharData) {
-                charData = ((CharData) content.get(0)).withText(value);
-            } else {
-                charData = new CharData(randomId(), "", Markers.EMPTY,
-                        false, value, "");
-            }
-            return withContent(singletonList(charData));
-        }
-
-        @With
-        List<Attribute> attributes;
-
-        @Nullable
-        List<? extends Content> content;
-
-        public Optional<Tag> getChild(String name) {
-            return content == null ? Optional.empty() : content.stream()
-                    .filter(Xml.Tag.class::isInstance)
-                    .map(Tag.class::cast)
-                    .filter(t -> t.getName().equals(name))
-                    .findAny();
-        }
-
-        public List<Tag> getChildren(String name) {
-            return content == null ? emptyList() : content.stream()
-                    .filter(Xml.Tag.class::isInstance)
-                    .map(Tag.class::cast)
-                    .filter(t -> t.getName().equals(name))
-                    .collect(toList());
-        }
-
-        public List<Tag> getChildren() {
-            return content == null ? emptyList() : content.stream()
-                    .filter(Xml.Tag.class::isInstance)
-                    .map(Tag.class::cast)
-                    .collect(toList());
-        }
-
-        /**
-         * Locate a child tag with the given name and set its text value.
-         *
-         * @param childName The child tag to locate. This assumes there is one and only one.
-         * @param text      The text value to set.
-         * @return This tag.
-         */
-        @SuppressWarnings("unchecked")
-        public Xml.Tag withChildValue(String childName, String text) {
-            return getChild(childName)
-                    .map(tag -> this.withContent(ListUtils.map((List<Content>) content,
-                            c -> c == tag ? ((Tag) c).withValue(text) : c)))
-                    .orElse(this);
-        }
-
-        /**
-         * @return If this tag's content is only character data, consider it the value.
-         */
-        public Optional<String> getValue() {
-            if (content == null) {
-                return Optional.empty();
-            }
-            if (content.size() == 1 && content.get(0) instanceof Xml.CharData) {
-                CharData charData = (CharData) content.get(0);
-                // The parser gives a reference its own piece; other text, such as that of an HTML <script>, is literal
-                boolean reference = charData.getText().startsWith("&") && charData.getText().endsWith(";");
-                return Optional.of(reference ? unescape(charData) : charData.getText());
-            }
-            if (content.stream().allMatch(Xml.CharData.class::isInstance)) {
-                // An entity reference is character data of its own, so the whitespace around it is part of the value
-                StringBuilder value = new StringBuilder();
-                StringBuilder whitespace = new StringBuilder();
-                for (Content c : content) {
-                    CharData charData = (CharData) c;
-                    whitespace.append(charData.getPrefix());
-                    if (!charData.getText().isEmpty()) {
-                        if (value.length() > 0) {
-                            value.append(whitespace);
-                        }
-                        value.append(unescape(charData));
-                        whitespace.setLength(0);
-                    }
-                    whitespace.append(charData.getAfterText());
-                }
-                return Optional.of(value.toString());
-            }
-            return Optional.empty();
-        }
-
-        private static String unescape(CharData charData) {
-            return charData.isCdata() ? charData.getText() : StringEscapeUtils.unescapeXml(charData.getText());
-        }
-
-        /**
-         * A shortcut for {@link #getChild(String)} and {@link #getValue()}.
-         *
-         * @param name The name of the child element to look for.
-         * @return The character data of the first child element matching the provided name, if any.
-         */
-        public Optional<String> getChildValue(String name) {
-            return getChild(name).flatMap(Tag::getValue);
-        }
-
-        public Optional<Tag> getSibling(String name, Cursor cursor) {
-            if (cursor.getParent() == null) {
-                return Optional.empty();
-            }
-            Xml.Tag parent = cursor.getParent().getValue();
-            return parent.getChild(name);
-        }
-
-        public Tag withContent(@Nullable List<? extends Content> content) {
-            if (this.content == content) {
-                return this;
-            }
-
-            Tag tag = new Tag(id, prefixUnsafe, markers, name, attributes, content, closing,
-                    beforeTagDelimiterPrefix);
-
-            if (closing == null && !markers.findFirst(HtmlImpliedClose.class).isPresent()) {
-                if (content != null && !content.isEmpty()) {
-                    // TODO test this
-                    String indentedClosingTagPrefix = prefixUnsafe.substring(Math.max(0, prefixUnsafe.lastIndexOf('\n')));
-
-                    if (content.get(0) instanceof CharData) {
-                        return tag.withClosing(new Closing(randomId(),
-                                content.get(0).getPrefix().contains("\n") ?
-                                        indentedClosingTagPrefix : "",
-                                Markers.EMPTY,
-                                name, ""));
-                    } else {
-                        return tag.withClosing(new Closing(randomId(),
-                                indentedClosingTagPrefix, Markers.EMPTY,
-                                name, ""));
-                    }
-                }
-            }
-
-            return tag;
-        }
-
-        @With
-        @Nullable
-        Closing closing;
-
-        /**
-         * Space before '&gt;' or '/&gt;'
-         */
-        @With
-        String beforeTagDelimiterPrefix;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitTag(this, p);
-        }
-
-        @Override
-        public String toString() {
-            return "<" + name + attributes.stream().map(a -> " " + a.getKey().getName() + "=\"" + a.getValueAsString() + "\"")
-                    .collect(joining("")) + ">";
-        }
-
-        @Value
-        @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-        @With
-        public static class Closing implements Xml {
-            @EqualsAndHashCode.Include
-            UUID id;
-
-            String prefixUnsafe;
-
-            @Override
-            public Closing withPrefix(String prefix) {
-                return WithPrefix.onlyIfNotEqual(this, prefix);
-            }
-
-            @Override
-            public String getPrefix() {
-                return prefixUnsafe;
-            }
-
-            Markers markers;
-            String name;
-
-            /**
-             * Space before '&gt;'
-             */
-            String beforeTagDelimiterPrefix;
-
-            @Override
-            public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-                return v.visitTagClosing(this, p);
-            }
-
-            @Override
-            public String toString() {
-                return "</" + name + ">";
-            }
-        }
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitAttribute(this, p);
     }
 
     @lombok.Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @With
-    class Attribute implements Xml {
-        @EqualsAndHashCode.Include
-        UUID id;
+    public static class Value implements Xml {
+      public enum Quote {
+        Double, Single,
+        /// An HTML attribute value written without quotes, such as the `main` in `<div class=main>`.
+        None
+      }
 
-        String prefixUnsafe;
+      private static final Pattern UNQUOTABLE = Pattern.compile("[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*");
 
-        @Override
-        public Attribute withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
+      @EqualsAndHashCode.Include
+      UUID id;
+
+      String prefixUnsafe;
+
+      @Override
+      public Value withPrefix(String prefix) {
+        return WithPrefix.onlyIfNotEqual(this, prefix);
+      }
+
+      @Override
+      public String getPrefix() {
+        return prefixUnsafe;
+      }
+
+      Markers markers;
+      Quote quote;
+      String value;
+
+      /// Sets the value, quoting a value written without quotes once it no longer reads back the same that way.
+      public Value withValue(String value) {
+        if (Objects.equals(this.value, value)) {
+          return this;
         }
+        Quote q = quote == Quote.None && value != null && !UNQUOTABLE.matcher(value).matches() ?
+          Quote.Double : quote;
+        return new Value(id, prefixUnsafe, markers, q, value);
+      }
 
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
+      @Override
+      public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+        return v.visitAttributeValue(this, p);
+      }
+    }
 
-        Markers markers;
-        Ident key;
-        String beforeEquals;
-        Value value;
+    public String getKeyAsString() {
+      return key.getName();
+    }
 
-        public Attribute withValue(Value value) {
-            if (this.value == value) {
-                return this;
-            }
-            Markers m = markers != null && (value == null || !"true".equals(value.getValue())) ?
-                    markers.removeByType(ImplicitTrue.class) : markers;
-            return new Attribute(id, prefixUnsafe, m, key, beforeEquals, value);
-        }
+    public String getValueAsString() {
+      return value.getValue();
+    }
 
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitAttribute(this, p);
-        }
+    @Override
+    public String toString() {
+      return getKeyAsString() + "=" + getValueAsString();
+    }
+  }
 
-        @lombok.Value
-        @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-        @With
-        public static class Value implements Xml {
-            public enum Quote {
-                Double, Single,
-                /// An HTML attribute value written without quotes, such as the `main` in `<div class=main>`.
-                None
-            }
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @With
+  class CharData implements Xml, Content {
+    @EqualsAndHashCode.Include
+    UUID id;
 
-            private static final Pattern UNQUOTABLE = Pattern.compile("[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*");
+    String prefixUnsafe;
 
-            @EqualsAndHashCode.Include
-            UUID id;
+    @Override
+    public CharData withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
 
-            String prefixUnsafe;
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
 
-            @Override
-            public Value withPrefix(String prefix) {
-                return WithPrefix.onlyIfNotEqual(this, prefix);
-            }
+    Markers markers;
+    boolean cdata;
+    String text;
+    String afterText;
 
-            @Override
-            public String getPrefix() {
-                return prefixUnsafe;
-            }
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitCharData(this, p);
+    }
 
-            Markers markers;
-            Quote quote;
-            String value;
+    @Override
+    public String toString() {
+      StringBuilder sb = new StringBuilder();
+      sb.append("text = \"").append(text).append("\"");
+      if (StringUtils.isNotEmpty(afterText)) {
+        sb.append(" afterText = \"").append(afterText).append("\"");
+      }
+      return sb.toString();
+    }
+  }
 
-            /// Sets the value, quoting a value written without quotes once it no longer reads back the same that way.
-            public Value withValue(String value) {
-                if (Objects.equals(this.value, value)) {
-                    return this;
-                }
-                Quote q = quote == Quote.None && value != null && !UNQUOTABLE.matcher(value).matches() ?
-                        Quote.Double : quote;
-                return new Value(id, prefixUnsafe, markers, q, value);
-            }
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @With
+  class Comment implements Xml, Content, Misc {
+    @EqualsAndHashCode.Include
+    UUID id;
 
-            @Override
-            public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-                return v.visitAttributeValue(this, p);
-            }
-        }
+    String prefixUnsafe;
 
-        public String getKeyAsString() {
-            return key.getName();
-        }
+    @Override
+    public Comment withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
 
-        public String getValueAsString() {
-            return value.getValue();
-        }
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
 
-        @Override
-        public String toString() {
-            return getKeyAsString() + "=" + getValueAsString();
-        }
+    Markers markers;
+    String text;
+
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitComment(this, p);
+    }
+
+    @Override
+    public String toString() {
+      return "<!--" + text + "-->";
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @AllArgsConstructor(onConstructor_ = {@JsonCreator})
+  @With
+  class DocTypeDecl implements Xml, Content, Misc {
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    String prefixUnsafe;
+
+    @Override
+    public DocTypeDecl withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    Markers markers;
+    Ident name;
+    String documentDeclaration;
+
+    // Override lombok default getter to avoid backwards compatibility problems with old LSTs
+    public String getDocumentDeclaration() {
+      //noinspection ConstantValue
+      if (documentDeclaration == null) {
+        return "DOCTYPE";
+      }
+      return documentDeclaration;
+    }
+
+    @Nullable
+    Ident externalId;
+
+    List<Ident> internalSubset;
+
+    @Nullable
+    ExternalSubsets externalSubsets;
+
+    /**
+     * Space before '&gt;'.
+     */
+    String beforeTagDelimiterPrefix;
+
+    public DocTypeDecl(UUID id, String prefix, Markers markers, Ident name, Ident externalId, List<Ident> internalSubset, ExternalSubsets externalSubsets, String beforeTagDelimiterPrefix) {
+      this(id,
+        prefix,
+        markers,
+        name,
+        "DOCTYPE",
+        externalId,
+        internalSubset,
+        externalSubsets,
+        beforeTagDelimiterPrefix);
     }
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @With
-    class CharData implements Xml, Content {
-        @EqualsAndHashCode.Include
-        UUID id;
+    public static class ExternalSubsets implements Xml {
+      @EqualsAndHashCode.Include
+      UUID id;
 
-        String prefixUnsafe;
+      String prefixUnsafe;
 
-        @Override
-        public CharData withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
+      @Override
+      public ExternalSubsets withPrefix(String prefix) {
+        return WithPrefix.onlyIfNotEqual(this, prefix);
+      }
 
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
+      @Override
+      public String getPrefix() {
+        return prefixUnsafe;
+      }
 
-        Markers markers;
-        boolean cdata;
-        String text;
-        String afterText;
+      Markers markers;
+      List<Element> elements;
 
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitCharData(this, p);
-        }
+      @Override
+      public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+        return v.visitDocTypeDeclExternalSubsets(this, p);
+      }
 
-        @Override
-        public String toString() {
-            StringBuilder sb = new StringBuilder();
-            sb.append("text = \"").append(text).append("\"");
-            if (StringUtils.isNotEmpty(afterText)) {
-                sb.append(" afterText = \"").append(afterText).append("\"");
-            }
-            return sb.toString();
-        }
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitDocTypeDecl(this, p);
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @With
+  class Element implements Xml {
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    String prefixUnsafe;
+
+    @Override
+    public Element withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    Markers markers;
+    List<Ident> subset;
+
+    /**
+     * Space before '&gt;'
+     */
+    String beforeTagDelimiterPrefix;
+
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitElement(this, p);
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  @With
+  class Ident implements Xml {
+    @EqualsAndHashCode.Include
+    UUID id;
+
+    String prefixUnsafe;
+
+    @Override
+    public Ident withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    Markers markers;
+    String name;
+
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitIdent(this, p);
+    }
+
+    @Override
+    public String toString() {
+      return "Ident{" + name + "}";
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  class JspDirective implements Xml, Content, Misc {
+    @EqualsAndHashCode.Include
     @With
-    class Comment implements Xml, Content, Misc {
-        @EqualsAndHashCode.Include
-        UUID id;
+    UUID id;
 
-        String prefixUnsafe;
-
-        @Override
-        public Comment withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        Markers markers;
-        String text;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitComment(this, p);
-        }
-
-        @Override
-        public String toString() {
-            return "<!--" + text + "-->";
-        }
-    }
-
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @AllArgsConstructor(onConstructor_ = {@JsonCreator})
     @With
-    class DocTypeDecl implements Xml, Content, Misc {
-        @EqualsAndHashCode.Include
-        UUID id;
+    String prefixUnsafe;
 
-        String prefixUnsafe;
-
-        @Override
-        public DocTypeDecl withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        Markers markers;
-        Ident name;
-        String documentDeclaration;
-
-        // Override lombok default getter to avoid backwards compatibility problems with old LSTs
-        public String getDocumentDeclaration() {
-            //noinspection ConstantValue
-            if (documentDeclaration == null) {
-                return "DOCTYPE";
-            }
-            return documentDeclaration;
-        }
-
-        @Nullable
-        Ident externalId;
-
-        List<Ident> internalSubset;
-
-        @Nullable
-        ExternalSubsets externalSubsets;
-
-        /**
-         * Space before '&gt;'.
-         */
-        String beforeTagDelimiterPrefix;
-
-        public DocTypeDecl(UUID id, String prefix, Markers markers, Ident name, Ident externalId, List<Ident> internalSubset, ExternalSubsets externalSubsets, String beforeTagDelimiterPrefix) {
-            this(id,
-                    prefix,
-                    markers,
-                    name,
-                    "DOCTYPE",
-                    externalId,
-                    internalSubset,
-                    externalSubsets,
-                    beforeTagDelimiterPrefix);
-        }
-
-        @Value
-        @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-        @With
-        public static class ExternalSubsets implements Xml {
-            @EqualsAndHashCode.Include
-            UUID id;
-
-            String prefixUnsafe;
-
-            @Override
-            public ExternalSubsets withPrefix(String prefix) {
-                return WithPrefix.onlyIfNotEqual(this, prefix);
-            }
-
-            @Override
-            public String getPrefix() {
-                return prefixUnsafe;
-            }
-
-            Markers markers;
-            List<Element> elements;
-
-            @Override
-            public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-                return v.visitDocTypeDeclExternalSubsets(this, p);
-            }
-
-        }
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitDocTypeDecl(this, p);
-        }
+    @Override
+    public JspDirective withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
     @With
-    class Element implements Xml {
-        @EqualsAndHashCode.Include
-        UUID id;
+    Markers markers;
 
-        String prefixUnsafe;
-
-        @Override
-        public Element withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        Markers markers;
-        List<Ident> subset;
-
-        /**
-         * Space before '&gt;'
-         */
-        String beforeTagDelimiterPrefix;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitElement(this, p);
-        }
-    }
-
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @With
-    class Ident implements Xml {
-        @EqualsAndHashCode.Include
-        UUID id;
+    String beforeTypePrefix;
 
-        String prefixUnsafe;
+    String type;
 
-        @Override
-        public Ident withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        Markers markers;
-        String name;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitIdent(this, p);
-        }
-
-        @Override
-        public String toString() {
-            return "Ident{" + name + "}";
-        }
+    public JspDirective withType(String type) {
+      if (type.equals(this.type)) {
+        return this;
+      }
+      return new JspDirective(id, prefixUnsafe, markers, beforeTypePrefix, type, attributes,
+        beforeDirectiveEndPrefix);
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspDirective implements Xml, Content, Misc {
-        @EqualsAndHashCode.Include
-        @With
-        UUID id;
+    @With
+    List<Attribute> attributes;
 
-        @With
-        String prefixUnsafe;
+    /**
+     * Space before '%&gt;'
+     */
+    @With
+    String beforeDirectiveEndPrefix;
 
-        @Override
-        public JspDirective withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        @With
-        Markers markers;
-
-        @With
-        String beforeTypePrefix;
-
-        String type;
-
-        public JspDirective withType(String type) {
-            if (type.equals(this.type)) {
-                return this;
-            }
-            return new JspDirective(id, prefixUnsafe, markers, beforeTypePrefix, type, attributes,
-                    beforeDirectiveEndPrefix);
-        }
-
-        @With
-        List<Attribute> attributes;
-
-        /**
-         * Space before '%&gt;'
-         */
-        @With
-        String beforeDirectiveEndPrefix;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitJspDirective(this, p);
-        }
-
-        @Override
-        public String toString() {
-            return "<%@ " + type + attributes.stream().map(a -> " " + a.getKey().getName() + "=\"" + a.getValueAsString() + "\"")
-                    .collect(joining("")) + "%>";
-        }
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitJspDirective(this, p);
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspScriptlet implements Xml, Content, Misc {
-        @EqualsAndHashCode.Include
-        @With
-        UUID id;
+    @Override
+    public String toString() {
+      return "<%@ " + type + attributes.stream().map(a -> " " + a.getKey().getName() + "=\"" + a.getValueAsString() + "\"")
+        .collect(joining("")) + "%>";
+    }
+  }
 
-        @With
-        String prefixUnsafe;
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  class JspScriptlet implements Xml, Content, Misc {
+    @EqualsAndHashCode.Include
+    @With
+    UUID id;
 
-        @Override
-        public JspScriptlet withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
+    @With
+    String prefixUnsafe;
 
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        @With
-        Markers markers;
-
-        @With
-        String content;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitJspScriptlet(this, p);
-        }
-
-        @Override
-        public String toString() {
-            return "<% " + content + " %>";
-        }
+    @Override
+    public JspScriptlet withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspExpression implements Xml, Content, Misc {
-        @EqualsAndHashCode.Include
-        @With
-        UUID id;
-
-        @With
-        String prefixUnsafe;
-
-        @Override
-        public JspExpression withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        @With
-        Markers markers;
-
-        @With
-        String content;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitJspExpression(this, p);
-        }
-
-        @Override
-        public String toString() {
-            return "<%= " + content + " %>";
-        }
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspDeclaration implements Xml, Content, Misc {
-        @EqualsAndHashCode.Include
-        @With
-        UUID id;
+    @With
+    Markers markers;
 
-        @With
-        String prefixUnsafe;
+    @With
+    String content;
 
-        @Override
-        public JspDeclaration withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        @With
-        Markers markers;
-
-        @With
-        String content;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitJspDeclaration(this, p);
-        }
-
-        @Override
-        public String toString() {
-            return "<%! " + content + " %>";
-        }
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitJspScriptlet(this, p);
     }
 
-    @Value
-    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspComment implements Xml, Content, Misc {
-        @EqualsAndHashCode.Include
-        @With
-        UUID id;
-
-        @With
-        String prefixUnsafe;
-
-        @Override
-        public JspComment withPrefix(String prefix) {
-            return WithPrefix.onlyIfNotEqual(this, prefix);
-        }
-
-        @Override
-        public String getPrefix() {
-            return prefixUnsafe;
-        }
-
-        @With
-        Markers markers;
-
-        @With
-        String content;
-
-        @Override
-        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
-            return v.visitJspComment(this, p);
-        }
-
-        @Override
-        public String toString() {
-            return "<%-- " + content + " --%>";
-        }
+    @Override
+    public String toString() {
+      return "<% " + content + " %>";
     }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  class JspExpression implements Xml, Content, Misc {
+    @EqualsAndHashCode.Include
+    @With
+    UUID id;
+
+    @With
+    String prefixUnsafe;
+
+    @Override
+    public JspExpression withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    @With
+    Markers markers;
+
+    @With
+    String content;
+
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitJspExpression(this, p);
+    }
+
+    @Override
+    public String toString() {
+      return "<%= " + content + " %>";
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  class JspDeclaration implements Xml, Content, Misc {
+    @EqualsAndHashCode.Include
+    @With
+    UUID id;
+
+    @With
+    String prefixUnsafe;
+
+    @Override
+    public JspDeclaration withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    @With
+    Markers markers;
+
+    @With
+    String content;
+
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitJspDeclaration(this, p);
+    }
+
+    @Override
+    public String toString() {
+      return "<%! " + content + " %>";
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+  class JspComment implements Xml, Content, Misc {
+    @EqualsAndHashCode.Include
+    @With
+    UUID id;
+
+    @With
+    String prefixUnsafe;
+
+    @Override
+    public JspComment withPrefix(String prefix) {
+      return WithPrefix.onlyIfNotEqual(this, prefix);
+    }
+
+    @Override
+    public String getPrefix() {
+      return prefixUnsafe;
+    }
+
+    @With
+    Markers markers;
+
+    @With
+    String content;
+
+    @Override
+    public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+      return v.visitJspComment(this, p);
+    }
+
+    @Override
+    public String toString() {
+      return "<%-- " + content + " --%>";
+    }
+  }
 }

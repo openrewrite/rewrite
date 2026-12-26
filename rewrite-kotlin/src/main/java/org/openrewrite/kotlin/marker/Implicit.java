@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class Implicit implements Marker {
-    UUID id;
+  UUID id;
 
-    public Implicit(UUID id) {
-        this.id = id;
-    }
+  public Implicit(UUID id) {
+    this.id = id;
+  }
 }

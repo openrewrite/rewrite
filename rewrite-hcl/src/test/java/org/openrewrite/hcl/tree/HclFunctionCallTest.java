@@ -23,56 +23,56 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclFunctionCallTest implements RewriteTest {
 
-    @Test
-    void functionCall() {
-        rewriteRun(
-          hcl(
-            """
-              a = method (1, 2 )
-              b = method ( )
-              """
-          )
-        );
-    }
+  @Test
+  void functionCall() {
+    rewriteRun(
+      hcl(
+        """
+          a = method (1, 2 )
+          b = method ( )
+          """
+      )
+    );
+  }
 
-    @Test
-    void providerScopedFunctionCall() {
-        rewriteRun(
-          hcl(
-            """
-              terraform {
-                  required_providers {
-                      test = {
-                          source = "hashicorp/test"
-                      }
+  @Test
+  void providerScopedFunctionCall() {
+    rewriteRun(
+      hcl(
+        """
+          terraform {
+              required_providers {
+                  test = {
+                      source = "hashicorp/test"
                   }
               }
-              locals {
-                  result = provider::test::count_e("cheese")
-              }
-              """,
-             spec -> spec.afterRecipe(configFile -> {
-                 var locals = (Hcl.Block) configFile.getBody().getLast();
-                 var result = (Hcl.Attribute) locals.getBody().getFirst();
-                 var countE = (Hcl.FunctionCall) result.getValue();
-                 assertThat(countE.getName().getName()).isEqualTo("provider::test::count_e");
-             })
-          )
-        );
-    }
+          }
+          locals {
+              result = provider::test::count_e("cheese")
+          }
+          """,
+        spec -> spec.afterRecipe(configFile -> {
+          var locals = (Hcl.Block) configFile.getBody().getLast();
+          var result = (Hcl.Attribute) locals.getBody().getFirst();
+          var countE = (Hcl.FunctionCall) result.getValue();
+          assertThat(countE.getName().getName()).isEqualTo("provider::test::count_e");
+        })
+      )
+    );
+  }
 
-    @Test
-    void multipleProviderScopedFunctions() {
-        rewriteRun(
-          hcl(
-            """
-              locals {
-                  a = provider::aws::ec2_instance_type_info("t2.micro")
-                  b = provider::google::compute_zone("us-central1-a")
-                  c = normalFunction("arg")
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void multipleProviderScopedFunctions() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+              a = provider::aws::ec2_instance_type_info("t2.micro")
+              b = provider::google::compute_zone("us-central1-a")
+              c = normalFunction("arg")
+          }
+          """
+      )
+    );
+  }
 }

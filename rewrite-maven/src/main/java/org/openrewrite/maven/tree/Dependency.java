@@ -31,48 +31,48 @@ import static java.util.Collections.emptyMap;
 @AllArgsConstructor(access = AccessLevel.PUBLIC)
 @With
 public class Dependency implements Serializable, Attributed {
-    GroupArtifactVersion gav;
+  GroupArtifactVersion gav;
 
-    @Nullable
-    String classifier;
+  @Nullable
+  String classifier;
 
-    @Nullable
-    String type;
+  @Nullable
+  String type;
 
-    @With
-    @Nullable
-    String scope;
+  @With
+  @Nullable
+  String scope;
 
-    @Builder.Default
-    @Nullable
-    List<GroupArtifact> exclusions = emptyList();
+  @Builder.Default
+  @Nullable
+  List<GroupArtifact> exclusions = emptyList();
 
-    @Nullable
-    String optional;
+  @Nullable
+  String optional;
 
-    @Builder.Default
-    @Nullable // TO-BE-REMOVED(2025-12-31) This annotation and the explicit getter below can be removed in the future
-    Map<String, String> attributes = emptyMap();
+  @Builder.Default
+  @Nullable // TO-BE-REMOVED(2025-12-31) This annotation and the explicit getter below can be removed in the future
+  Map<String, String> attributes = emptyMap();
 
-    @Override
-    public Map<String, String> getAttributes() {
-        return attributes != null ? attributes : emptyMap();
-    }
+  @Override
+  public Map<String, String> getAttributes() {
+    return attributes != null ? attributes : emptyMap();
+  }
 
-    public @Nullable String getGroupId() {
-        return gav.getGroupId();
-    }
+  public @Nullable String getGroupId() {
+    return gav.getGroupId();
+  }
 
-    public String getArtifactId() {
-        return gav.getArtifactId();
-    }
+  public String getArtifactId() {
+    return gav.getArtifactId();
+  }
 
-    public @Nullable String getVersion() {
-        return gav.getVersion();
-    }
+  public @Nullable String getVersion() {
+    return gav.getVersion();
+  }
 
-    @Override
-    public String toString() {
-        return gav.toString();
-    }
+  @Override
+  public String toString() {
+    return gav.toString();
+  }
 }

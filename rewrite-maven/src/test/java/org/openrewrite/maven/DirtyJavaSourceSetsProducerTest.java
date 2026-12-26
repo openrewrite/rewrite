@@ -28,82 +28,82 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class DirtyJavaSourceSetsProducerTest implements RewriteTest {
 
-    @Test
-    void removeDependencyMarksProjectDirty() {
-        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-        rewriteRun(
-          spec -> spec.recipe(new RemoveDependency("junit", "junit", null))
-            .executionContext(ctx),
-          mavenProject("my-app-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                    <dependency>
-                      <groupId>com.google.guava</groupId>
-                      <artifactId>guava</artifactId>
-                      <version>29.0-jre</version>
-                    </dependency>
-                    <dependency>
-                      <groupId>junit</groupId>
-                      <artifactId>junit</artifactId>
-                      <version>4.13.1</version>
-                      <scope>test</scope>
-                    </dependency>
-                  </dependencies>
-                </project>
-                """,
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                    <dependency>
-                      <groupId>com.google.guava</groupId>
-                      <artifactId>guava</artifactId>
-                      <version>29.0-jre</version>
-                    </dependency>
-                  </dependencies>
-                </project>
-                """
-            )
-          )
-        );
+  @Test
+  void removeDependencyMarksProjectDirty() {
+    InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+    rewriteRun(
+      spec -> spec.recipe(new RemoveDependency("junit", "junit", null))
+        .executionContext(ctx),
+      mavenProject("my-app-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                <dependency>
+                  <groupId>com.google.guava</groupId>
+                  <artifactId>guava</artifactId>
+                  <version>29.0-jre</version>
+                </dependency>
+                <dependency>
+                  <groupId>junit</groupId>
+                  <artifactId>junit</artifactId>
+                  <version>4.13.1</version>
+                  <scope>test</scope>
+                </dependency>
+              </dependencies>
+            </project>
+            """,
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                <dependency>
+                  <groupId>com.google.guava</groupId>
+                  <artifactId>guava</artifactId>
+                  <version>29.0-jre</version>
+                </dependency>
+              </dependencies>
+            </project>
+            """
+        )
+      )
+    );
 
-        Set<String> dirty = JavaSourceSet.dirtyProjects(ctx);
-        assertThat(dirty)
-            .as("UpdateMavenModel should mark the project dirty after a real dep removal")
-            .isNotNull()
-            .contains("my-app-project");
-    }
+    Set<String> dirty = JavaSourceSet.dirtyProjects(ctx);
+    assertThat(dirty)
+      .as("UpdateMavenModel should mark the project dirty after a real dep removal")
+      .isNotNull()
+      .contains("my-app-project");
+  }
 
-    @Test
-    void noopRemoveDependencyDoesNotMark() {
-        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-        rewriteRun(
-          spec -> spec.recipe(new RemoveDependency("does.not", "exist", null))
-            .executionContext(ctx),
-          mavenProject("my-app-project",
-            pomXml(
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                </project>
-                """
-            )
-          )
-        );
+  @Test
+  void noopRemoveDependencyDoesNotMark() {
+    InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+    rewriteRun(
+      spec -> spec.recipe(new RemoveDependency("does.not", "exist", null))
+        .executionContext(ctx),
+      mavenProject("my-app-project",
+        pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+            </project>
+            """
+        )
+      )
+    );
 
-        Set<String> dirty = JavaSourceSet.dirtyProjects(ctx);
-        assertThat(dirty).isNullOrEmpty();
-    }
+    Set<String> dirty = JavaSourceSet.dirtyProjects(ctx);
+    assertThat(dirty).isNullOrEmpty();
+  }
 }

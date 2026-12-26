@@ -32,17 +32,17 @@ import java.util.UUID;
 @Value
 @With
 public class ImplicitArguments implements Marker {
-    UUID id;
+  UUID id;
 
-    /**
-     * The definitions the compiler passes, in the order it passes them: a variable for a
-     * value or an object, a method for a method. A definition that takes implicit arguments
-     * of its own is followed by the definitions passed to it.
-     */
-    List<JavaType> arguments;
+  /**
+   * The definitions the compiler passes, in the order it passes them: a variable for a
+   * value or an object, a method for a method. A definition that takes implicit arguments
+   * of its own is followed by the definitions passed to it.
+   */
+  List<JavaType> arguments;
 
-    public ImplicitArguments(UUID id, List<JavaType> arguments) {
-        this.id = id;
-        this.arguments = arguments;
-    }
+  public ImplicitArguments(UUID id, List<JavaType> arguments) {
+    this.id = id;
+    this.arguments = arguments;
+  }
 }

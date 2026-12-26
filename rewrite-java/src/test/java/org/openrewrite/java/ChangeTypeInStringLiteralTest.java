@@ -23,27 +23,27 @@ import static org.openrewrite.java.Assertions.java;
 
 class ChangeTypeInStringLiteralTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void changeTypeInLiteral() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeTypeInStringLiteral("javax.type.A", "jakarta.type.B")),
-          java(
-            """
-              class Test {
-                  String ref = "javax.type.A";
-                  String refNested = "javax.type.other.A";
-                  String extendedRef = "there is a type reference here -> javax.type.A <- hopefully it only replaces that";
-              }
-              """,
-            """
-              class Test {
-                  String ref = "jakarta.type.B";
-                  String refNested = "javax.type.other.A";
-                  String extendedRef = "there is a type reference here -> jakarta.type.B <- hopefully it only replaces that";
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void changeTypeInLiteral() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeTypeInStringLiteral("javax.type.A", "jakarta.type.B")),
+      java(
+        """
+          class Test {
+              String ref = "javax.type.A";
+              String refNested = "javax.type.other.A";
+              String extendedRef = "there is a type reference here -> javax.type.A <- hopefully it only replaces that";
+          }
+          """,
+        """
+          class Test {
+              String ref = "jakarta.type.B";
+              String refNested = "javax.type.other.A";
+              String extendedRef = "there is a type reference here -> jakarta.type.B <- hopefully it only replaces that";
+          }
+          """
+      )
+    );
+  }
 }

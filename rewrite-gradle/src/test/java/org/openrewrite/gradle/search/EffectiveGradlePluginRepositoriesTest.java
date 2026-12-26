@@ -33,256 +33,256 @@ import static org.openrewrite.maven.search.EffectiveMavenRepositoriesTable.Row;
 
 class EffectiveGradlePluginRepositoriesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi())
-            .recipe(new EffectiveGradlePluginRepositories(true));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi())
+      .recipe(new EffectiveGradlePluginRepositories(true));
+  }
 
-    @DocumentExample
-    @Test
-    void pluginRepositories() {
-        rewriteRun(
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, List.of(gradlePluginPortal()), """
-              rootProject.name = 'my-project'
-              """))
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, List.of(gradlePluginPortal()), """
-              plugins {
-                  id 'java'
-              }
-              """))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void pluginRepositories() {
+    rewriteRun(
+      settingsGradle(
+        """
+          rootProject.name = 'my-project'
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, List.of(gradlePluginPortal()), """
+          rootProject.name = 'my-project'
+          """))
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, List.of(gradlePluginPortal()), """
+          plugins {
+              id 'java'
+          }
+          """))
+      )
+    );
+  }
 
-    @Test
-    void multiplePluginRepositoriesInSettingsGradle() {
-        rewriteRun(
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url 'https://repo.spring.io/milestone' }
-                      gradlePluginPortal()
-                  }
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual,
-              List.of("https://repo.spring.io/milestone", gradlePluginPortal()), """
-              pluginManagement {
-                  repositories {
-                      maven { url 'https://repo.spring.io/milestone' }
-                      gradlePluginPortal()
-                  }
-              }
-              """))
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual,
-              List.of("https://repo.spring.io/milestone", gradlePluginPortal()), """
-              plugins {
-                  id 'java'
-              }
-              """))
-          )
-        );
-    }
-
-    @Test
-    void pluginRepositoryInSettingsGradleKts() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url = uri("https://repo.spring.io/milestone") }
-                  }
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
-              pluginManagement {
-                  repositories {
-                      maven { url = uri("https://repo.spring.io/milestone") }
-                  }
-              }
-              """))
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  id("java")
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
-              plugins {
-                  id("java")
-              }
-              """))
-          )
-        );
-    }
-
-    @Test
-    void producesDataTable() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new EffectiveGradlePluginRepositories(false))
-            .dataTable(Row.class, rows -> assertThat(withoutTrailingSlashes(rows)).contains(
-              new Row("settings.gradle", "https://repo.spring.io/milestone"),
-              new Row("settings.gradle", gradlePluginPortal()),
-              new Row("build.gradle", "https://repo.spring.io/milestone"),
-              new Row("build.gradle", gradlePluginPortal())
-            )),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url 'https://repo.spring.io/milestone' }
-                      gradlePluginPortal()
-                  }
-              }
-              """,
-            spec -> spec.path("settings.gradle")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      maven { url 'https://repo.spring.io/milestone' }
-                  }
-              }
-
-              plugins {
-                  id 'java'
-              }
-
+  @Test
+  void multiplePluginRepositoriesInSettingsGradle() {
+    rewriteRun(
+      settingsGradle(
+        """
+          pluginManagement {
               repositories {
-                  mavenCentral()
+                  maven { url 'https://repo.spring.io/milestone' }
+                  gradlePluginPortal()
               }
-              """,
-            spec -> spec.path("build.gradle")
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual,
+          List.of("https://repo.spring.io/milestone", gradlePluginPortal()), """
+          pluginManagement {
+              repositories {
+                  maven { url 'https://repo.spring.io/milestone' }
+                  gradlePluginPortal()
+              }
+          }
+          """))
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual,
+          List.of("https://repo.spring.io/milestone", gradlePluginPortal()), """
+          plugins {
+              id 'java'
+          }
+          """))
+      )
+    );
+  }
 
-    @Test
-    void noMarkersWhenDisabled() {
-        rewriteRun(
-          spec -> spec.recipe(new EffectiveGradlePluginRepositories(false)),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url 'https://repo.spring.io/milestone' }
-                  }
+  @Test
+  void pluginRepositoryInSettingsGradleKts() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  maven { url = uri("https://repo.spring.io/milestone") }
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
+          pluginManagement {
+              repositories {
+                  maven { url = uri("https://repo.spring.io/milestone") }
+              }
+          }
+          """))
+      ),
+      buildGradleKts(
+        """
+          plugins {
+              id("java")
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
+          plugins {
+              id("java")
+          }
+          """))
+      )
+    );
+  }
 
-    @Test
-    void buildscriptRepositoriesInBuildGradle() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      maven { url 'https://repo.spring.io/milestone' }
-                  }
+  @Test
+  void producesDataTable() {
+    rewriteRun(
+      spec -> spec
+        .recipe(new EffectiveGradlePluginRepositories(false))
+        .dataTable(Row.class, rows -> assertThat(withoutTrailingSlashes(rows)).contains(
+          new Row("settings.gradle", "https://repo.spring.io/milestone"),
+          new Row("settings.gradle", gradlePluginPortal()),
+          new Row("build.gradle", "https://repo.spring.io/milestone"),
+          new Row("build.gradle", gradlePluginPortal())
+        )),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  maven { url 'https://repo.spring.io/milestone' }
+                  gradlePluginPortal()
               }
-
-              plugins {
-                  id 'java'
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual,
-              List.of("https://repo.spring.io/milestone", gradlePluginPortal()), """
-              buildscript {
-                  repositories {
-                      maven { url 'https://repo.spring.io/milestone' }
-                  }
-              }
-
-              plugins {
-                  id 'java'
-              }
-              """))
-          )
-        );
-    }
-
-    @Test
-    void buildscriptRepositoriesInBuildGradleKts() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              buildscript {
-                  repositories {
-                      maven { url = uri("https://repo.spring.io/milestone") }
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual,
-              List.of("https://repo.spring.io/milestone", gradlePluginPortal()), """
-              buildscript {
-                  repositories {
-                      maven { url = uri("https://repo.spring.io/milestone") }
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-              """))
-          )
-        );
-    }
-
-    @Test
-    void doesNotAffectProjectRepositoriesInBuildGradle() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
+          }
+          """,
+        spec -> spec.path("settings.gradle")
+      ),
+      buildGradle(
+        """
+          buildscript {
               repositories {
                   maven { url 'https://repo.spring.io/milestone' }
               }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, List.of(gradlePluginPortal()), """
-              plugins {
-                  id 'java'
-              }
+          }
 
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+          """,
+        spec -> spec.path("build.gradle")
+      )
+    );
+  }
+
+  @Test
+  void noMarkersWhenDisabled() {
+    rewriteRun(
+      spec -> spec.recipe(new EffectiveGradlePluginRepositories(false)),
+      settingsGradle(
+        """
+          pluginManagement {
               repositories {
                   maven { url 'https://repo.spring.io/milestone' }
               }
-              """))
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void buildscriptRepositoriesInBuildGradle() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+              repositories {
+                  maven { url 'https://repo.spring.io/milestone' }
+              }
+          }
+
+          plugins {
+              id 'java'
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual,
+          List.of("https://repo.spring.io/milestone", gradlePluginPortal()), """
+          buildscript {
+              repositories {
+                  maven { url 'https://repo.spring.io/milestone' }
+              }
+          }
+
+          plugins {
+              id 'java'
+          }
+          """))
+      )
+    );
+  }
+
+  @Test
+  void buildscriptRepositoriesInBuildGradleKts() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          buildscript {
+              repositories {
+                  maven { url = uri("https://repo.spring.io/milestone") }
+              }
+          }
+
+          plugins {
+              id("java")
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual,
+          List.of("https://repo.spring.io/milestone", gradlePluginPortal()), """
+          buildscript {
+              repositories {
+                  maven { url = uri("https://repo.spring.io/milestone") }
+              }
+          }
+
+          plugins {
+              id("java")
+          }
+          """))
+      )
+    );
+  }
+
+  @Test
+  void doesNotAffectProjectRepositoriesInBuildGradle() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              maven { url 'https://repo.spring.io/milestone' }
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, List.of(gradlePluginPortal()), """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              maven { url 'https://repo.spring.io/milestone' }
+          }
+          """))
+      )
+    );
+  }
 }

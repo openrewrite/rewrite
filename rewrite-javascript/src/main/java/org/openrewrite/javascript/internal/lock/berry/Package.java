@@ -28,43 +28,43 @@ import java.util.Map;
 @Setter
 final class Package extends Locator {
 
-    static final String HARD = "HARD";
-    static final String SOFT = "SOFT";
+  static final String HARD = "HARD";
+  static final String SOFT = "SOFT";
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 
-    @Nullable
-    String languageName;
+  @Nullable
+  String languageName;
 
-    /**
-     * {@link #HARD} or {@link #SOFT}, or whatever upper-cased value a lockfile gave.
-     */
-    String linkType;
+  /**
+   * {@link #HARD} or {@link #SOFT}, or whatever upper-cased value a lockfile gave.
+   */
+  String linkType;
 
-    @Nullable
-    Object conditions;
+  @Nullable
+  Object conditions;
 
-    Map<String, Descriptor> dependencies;
-    Map<String, Descriptor> peerDependencies;
-    Map<String, Map<@Nullable String, Map<String, Object>>> dependenciesMeta;
-    Map<String, Map<String, Object>> peerDependenciesMeta;
-    Map<String, String> bin;
+  Map<String, Descriptor> dependencies;
+  Map<String, Descriptor> peerDependencies;
+  Map<String, Map<@Nullable String, Map<String, Object>>> dependenciesMeta;
+  Map<String, Map<String, Object>> peerDependenciesMeta;
+  Map<String, String> bin;
 
-    Package(Locator locator, @Nullable String version, @Nullable String languageName, String linkType,
-            @Nullable Object conditions, Map<String, Descriptor> dependencies,
-            Map<String, Descriptor> peerDependencies,
-            Map<String, Map<@Nullable String, Map<String, Object>>> dependenciesMeta,
-            Map<String, Map<String, Object>> peerDependenciesMeta, Map<String, String> bin) {
-        super(locator.identHash, locator.scope, locator.name, locator.locatorHash, locator.reference);
-        this.version = version;
-        this.languageName = languageName;
-        this.linkType = linkType;
-        this.conditions = conditions;
-        this.dependencies = dependencies;
-        this.peerDependencies = peerDependencies;
-        this.dependenciesMeta = dependenciesMeta;
-        this.peerDependenciesMeta = peerDependenciesMeta;
-        this.bin = bin;
-    }
+  Package(Locator locator, @Nullable String version, @Nullable String languageName, String linkType,
+    @Nullable Object conditions, Map<String, Descriptor> dependencies,
+    Map<String, Descriptor> peerDependencies,
+    Map<String, Map<@Nullable String, Map<String, Object>>> dependenciesMeta,
+    Map<String, Map<String, Object>> peerDependenciesMeta, Map<String, String> bin) {
+    super(locator.identHash, locator.scope, locator.name, locator.locatorHash, locator.reference);
+    this.version = version;
+    this.languageName = languageName;
+    this.linkType = linkType;
+    this.conditions = conditions;
+    this.dependencies = dependencies;
+    this.peerDependencies = peerDependencies;
+    this.dependenciesMeta = dependenciesMeta;
+    this.peerDependenciesMeta = peerDependenciesMeta;
+    this.bin = bin;
+  }
 }

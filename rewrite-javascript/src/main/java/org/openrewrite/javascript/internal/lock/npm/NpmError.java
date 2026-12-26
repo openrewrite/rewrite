@@ -21,6 +21,6 @@ import org.jspecify.annotations.Nullable;
  * An error npm itself raises, with the {@code code} it prints ({@code ERESOLVE}, {@code ETARGET}, ...).
  */
 public interface NpmError {
-    @Nullable
-    String getCode();
+  @Nullable
+  String getCode();
 }

@@ -49,62 +49,62 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 public class GitProvenanceBenchmark {
 
-    Path projectDir;
+  Path projectDir;
 
-    @Setup(Level.Trial)
-    public void setup() {
-        String override = System.getProperty("rewrite.repoRoot");
-        File start = override != null && !override.isEmpty() ?
-                new File(override) :
-                new File(System.getProperty("user.dir"));
-        File gitDir = new RepositoryBuilder().findGitDir(start).getGitDir();
-        if (gitDir == null || !gitDir.exists()) {
-            throw new IllegalStateException("No .git found from " + start.getAbsolutePath() +
-                    "; set -Drewrite.repoRoot to a git working tree with deep history.");
-        }
-        // fromProjectDirectory re-resolves the git dir from this starting directory.
-        projectDir = start.toPath();
-
-        // Fail loud rather than silently measuring nothing: a shallow clone has no deep history to walk,
-        // and the whole point of this benchmark is a deep history. (Linked git worktrees are supported.)
-        GitProvenance full = GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.full());
-        if (full == null || full.getCommitters() == null || full.getCommitters().isEmpty()) {
-            throw new IllegalStateException("GitProvenance produced no committers for " + start.getAbsolutePath() +
-                    " (a shallow clone has no history to walk). Set -Drewrite.repoRoot to a clone with full " +
-                    "history, e.g. a clone of openrewrite/rewrite.");
-        }
+  @Setup(Level.Trial)
+  public void setup() {
+    String override = System.getProperty("rewrite.repoRoot");
+    File start = override != null && !override.isEmpty() ?
+      new File(override) :
+      new File(System.getProperty("user.dir"));
+    File gitDir = new RepositoryBuilder().findGitDir(start).getGitDir();
+    if (gitDir == null || !gitDir.exists()) {
+      throw new IllegalStateException("No .git found from " + start.getAbsolutePath() +
+        "; set -Drewrite.repoRoot to a git working tree with deep history.");
     }
+    // fromProjectDirectory re-resolves the git dir from this starting directory.
+    projectDir = start.toPath();
 
-    @Benchmark
-    public void none(Blackhole bh) {
-        bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.none()));
+    // Fail loud rather than silently measuring nothing: a shallow clone has no deep history to walk,
+    // and the whole point of this benchmark is a deep history. (Linked git worktrees are supported.)
+    GitProvenance full = GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.full());
+    if (full == null || full.getCommitters() == null || full.getCommitters().isEmpty()) {
+      throw new IllegalStateException("GitProvenance produced no committers for " + start.getAbsolutePath() +
+        " (a shallow clone has no history to walk). Set -Drewrite.repoRoot to a clone with full " +
+        "history, e.g. a clone of openrewrite/rewrite.");
     }
+  }
 
-    @Benchmark
-    public void full(Blackhole bh) {
-        bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.full()));
-    }
+  @Benchmark
+  public void none(Blackhole bh) {
+    bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.none()));
+  }
 
-    @Benchmark
-    public void lastCommits100(Blackhole bh) {
-        bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.lastCommits(100)));
-    }
+  @Benchmark
+  public void full(Blackhole bh) {
+    bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.full()));
+  }
 
-    @Benchmark
-    public void lastCommits1000(Blackhole bh) {
-        bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.lastCommits(1000)));
-    }
+  @Benchmark
+  public void lastCommits100(Blackhole bh) {
+    bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.lastCommits(100)));
+  }
 
-    @Benchmark
-    public void sinceDaysAgo90(Blackhole bh) {
-        bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.sinceDaysAgo(90)));
-    }
+  @Benchmark
+  public void lastCommits1000(Blackhole bh) {
+    bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.lastCommits(1000)));
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(GitProvenanceBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  @Benchmark
+  public void sinceDaysAgo90(Blackhole bh) {
+    bh.consume(GitProvenance.fromProjectDirectory(projectDir, null, null, CommitHistory.sinceDaysAgo(90)));
+  }
+
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(GitProvenanceBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 }

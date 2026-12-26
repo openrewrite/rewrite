@@ -24,7 +24,7 @@ import lombok.javac.JavacNode;
 
 @HandlerPriority(-1025)
 public class BuilderDefaultNoOpHandler extends JavacAnnotationHandler<Builder.Default> {
-    @Override
-    public void handle(AnnotationValues<Builder.Default> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<Builder.Default> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+  }
 }

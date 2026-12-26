@@ -22,9 +22,9 @@ import org.openrewrite.marker.Markers;
 @Value
 @With
 public class Comment {
-    boolean multiline;
+  boolean multiline;
 
-    String text;
-    String suffix;
-    Markers markers;
+  String text;
+  String suffix;
+  Markers markers;
 }

@@ -33,70 +33,70 @@ import static org.openrewrite.javascript.semver.NodeSemver.Options.DEFAULT;
  */
 final class VersionFromTgz {
 
-    private static final Pattern SLASH = Pattern.compile("/|%2f", Pattern.CASE_INSENSITIVE);
-    private static final Pattern HTTP_PROTOCOL = Pattern.compile("^https?:");
+  private static final Pattern SLASH = Pattern.compile("/|%2f", Pattern.CASE_INSENSITIVE);
+  private static final Pattern HTTP_PROTOCOL = Pattern.compile("^https?:");
 
-    @Value
-    static class NameVersion {
-        String name;
-        String version;
-    }
+  @Value
+  static class NameVersion {
+    String name;
+    String version;
+  }
 
-    private VersionFromTgz() {
-    }
+  private VersionFromTgz() {
+  }
 
-    static @Nullable NameVersion versionFromTgz(String name, String tgz) {
-        return versionFromTgz(name, tgz, NpmRelease.PORTED);
-    }
+  static @Nullable NameVersion versionFromTgz(String name, String tgz) {
+    return versionFromTgz(name, tgz, NpmRelease.PORTED);
+  }
 
-    /**
-     * @throws JsError where {@code url.parse} throws, or reads a URL with an http protocol and no path, whose
+  /**
+   * @throws JsError where {@code url.parse} throws, or reads a URL with an http protocol and no path, whose
      *                 {@code u.path.slice} is a TypeError (npm before 10.5.0)
-     */
-    static @Nullable NameVersion versionFromTgz(String name, String tgz, NpmRelease release) {
-        String base = PosixPath.basename(tgz);
-        if (!base.endsWith(".tgz")) {
-            return null;
-        }
-
-        String path = null;
-        if (release.readsTarballUrlWithUrlParse()) {
-            // const u = parse(tgz); if (/^https?:/.test(u.protocol)) ... u.path
-            LegacyUrl u = LegacyUrl.parse(tgz);
-            if (HTTP_PROTOCOL.matcher(String.valueOf(u.getProtocol())).find()) {
-                path = u.getPath();
-                if (path == null) {
-                    throw new JsError(JsError.TYPE_ERROR, "Cannot read properties of null (reading 'slice')");
-                }
-            }
-        } else if (tgz.startsWith("http:/") || tgz.startsWith("https:/")) {
-            path = WhatwgUrl.parse(tgz).getPathname();
-        }
-        if (path != null) {
-            String[] tfsplit = path.substring(Math.min(1, path.length())).split("/-/", -1);
-            if (tfsplit.length > 1) {
-                String afterTF = tfsplit[tfsplit.length - 1];
-                if (afterTF.equals(base)) {
-                    String[] preSplit = SLASH.split(tfsplit[tfsplit.length - 2], -1);
-                    String project = preSplit[preSplit.length - 1];
-                    String scope = preSplit.length > 1 ? preSplit[preSplit.length - 2] : null;
-                    return versionFromBaseScopeName(base, scope, project);
-                }
-            }
-        }
-
-        String[] split = SLASH.split(name, -1);
-        String project = split[split.length - 1];
-        String scope = split.length > 1 ? split[split.length - 2] : null;
-        return versionFromBaseScopeName(base, scope, project);
+   */
+  static @Nullable NameVersion versionFromTgz(String name, String tgz, NpmRelease release) {
+    String base = PosixPath.basename(tgz);
+    if (!base.endsWith(".tgz")) {
+      return null;
     }
 
-    private static @Nullable NameVersion versionFromBaseScopeName(String base, @Nullable String scope, String name) {
-        if (!base.startsWith(name + "-")) {
-            return null;
+    String path = null;
+    if (release.readsTarballUrlWithUrlParse()) {
+      // const u = parse(tgz); if (/^https?:/.test(u.protocol)) ... u.path
+      LegacyUrl u = LegacyUrl.parse(tgz);
+      if (HTTP_PROTOCOL.matcher(String.valueOf(u.getProtocol())).find()) {
+        path = u.getPath();
+        if (path == null) {
+          throw new JsError(JsError.TYPE_ERROR, "Cannot read properties of null (reading 'slice')");
         }
-        String version = NodeSemver.valid(base.substring(name.length() + 1, base.length() - 4), DEFAULT);
-        return version == null ? null :
-                new NameVersion(scope != null && scope.startsWith("@") ? scope + "/" + name : name, version);
+      }
+    } else if (tgz.startsWith("http:/") || tgz.startsWith("https:/")) {
+      path = WhatwgUrl.parse(tgz).getPathname();
     }
+    if (path != null) {
+      String[] tfsplit = path.substring(Math.min(1, path.length())).split("/-/", -1);
+      if (tfsplit.length > 1) {
+        String afterTF = tfsplit[tfsplit.length - 1];
+        if (afterTF.equals(base)) {
+          String[] preSplit = SLASH.split(tfsplit[tfsplit.length - 2], -1);
+          String project = preSplit[preSplit.length - 1];
+          String scope = preSplit.length > 1 ? preSplit[preSplit.length - 2] : null;
+          return versionFromBaseScopeName(base, scope, project);
+        }
+      }
+    }
+
+    String[] split = SLASH.split(name, -1);
+    String project = split[split.length - 1];
+    String scope = split.length > 1 ? split[split.length - 2] : null;
+    return versionFromBaseScopeName(base, scope, project);
+  }
+
+  private static @Nullable NameVersion versionFromBaseScopeName(String base, @Nullable String scope, String name) {
+    if (!base.startsWith(name + "-")) {
+      return null;
+    }
+    String version = NodeSemver.valid(base.substring(name.length() + 1, base.length() - 4), DEFAULT);
+    return version == null ? null :
+      new NameVersion(scope != null && scope.startsWith("@") ? scope + "/" + name : name, version);
+  }
 }

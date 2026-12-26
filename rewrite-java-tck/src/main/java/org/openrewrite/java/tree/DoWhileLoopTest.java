@@ -23,34 +23,34 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings("InfiniteLoopStatement")
 class DoWhileLoopTest implements RewriteTest {
 
-    @Test
-    void doWhileLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      do { } while ( true ) ;
-                  }
+  @Test
+  void doWhileLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  do { } while ( true ) ;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nonBlockStatement() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int i = 0;
-                      do i++ ; while(i < 10);
-                  }
+  @Test
+  void nonBlockStatement() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int i = 0;
+                  do i++ ; while(i < 10);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

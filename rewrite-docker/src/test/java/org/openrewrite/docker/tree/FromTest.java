@@ -25,273 +25,273 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class FromTest implements RewriteTest {
 
-    @Test
-    void simpleFrom() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
-                assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("20.04");
-                assertThat(from.getDigest()).isNull();
-                assertThat(from.getAs()).isNull();
-            })
-          )
-        );
-    }
+  @Test
+  void simpleFrom() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
+          assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("20.04");
+          assertThat(from.getDigest()).isNull();
+          assertThat(from.getAs()).isNull();
+        })
+      )
+    );
+  }
 
-    @Test
-    void fromWithPlatform() {
-        rewriteRun(
-          docker(
-            """
-              FROM --platform=linux/amd64 ubuntu:20.04
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(from.getFlags()).hasSize(1);
-                assertThat(from.getFlags().getFirst().getName()).isEqualTo("platform");
-                assertThat(((Docker.Literal) from.getFlags().getFirst().getValue().getContents().getFirst()).getText()).isEqualTo("linux/amd64");
-                assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
-                assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("20.04");
-            })
-          )
-        );
-    }
+  @Test
+  void fromWithPlatform() {
+    rewriteRun(
+      docker(
+        """
+          FROM --platform=linux/amd64 ubuntu:20.04
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(from.getFlags()).hasSize(1);
+          assertThat(from.getFlags().getFirst().getName()).isEqualTo("platform");
+          assertThat(((Docker.Literal) from.getFlags().getFirst().getValue().getContents().getFirst()).getText()).isEqualTo("linux/amd64");
+          assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
+          assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("20.04");
+        })
+      )
+    );
+  }
 
-    @Test
-    void fromWithAs() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04 AS base
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
-                assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("20.04");
-                assertThat(from.getAs()).isNotNull();
-                assertThat(from.getAs().getName().getText()).isEqualTo("base");
-            })
-          )
-        );
-    }
+  @Test
+  void fromWithAs() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04 AS base
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
+          assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("20.04");
+          assertThat(from.getAs()).isNotNull();
+          assertThat(from.getAs().getName().getText()).isEqualTo("base");
+        })
+      )
+    );
+  }
 
-    @Test
-    void multiStageFrom() {
-        rewriteRun(
-          docker(
-            """
-              FROM golang:1.20 AS builder
-              RUN go build -o app .
+  @Test
+  void multiStageFrom() {
+    rewriteRun(
+      docker(
+        """
+          FROM golang:1.20 AS builder
+          RUN go build -o app .
 
-              FROM alpine:latest
-              RUN apk add --no-cache ca-certificates
-              """,
-            spec -> spec.afterRecipe(doc -> assertThat(doc.getStages())
-              .satisfiesExactly(
-                golang -> assertThat(((Docker.Literal) golang.getFrom().getImageName().getContents().getFirst()).getText()).isEqualTo("golang"),
-                alpine -> assertThat(((Docker.Literal) alpine.getFrom().getImageName().getContents().getFirst()).getText()).isEqualTo("alpine")
-              ))
-          )
-        );
-    }
+          FROM alpine:latest
+          RUN apk add --no-cache ca-certificates
+          """,
+        spec -> spec.afterRecipe(doc -> assertThat(doc.getStages())
+          .satisfiesExactly(
+            golang -> assertThat(((Docker.Literal) golang.getFrom().getImageName().getContents().getFirst()).getText()).isEqualTo("golang"),
+            alpine -> assertThat(((Docker.Literal) alpine.getFrom().getImageName().getContents().getFirst()).getText()).isEqualTo("alpine")
+          ))
+      )
+    );
+  }
 
-    @Test
-    void fromWithPlatformEnvVar() {
-        rewriteRun(
-          docker(
-            """
-              FROM --platform=$BUILDPLATFORM node:18 AS builder
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(from.getFlags()).hasSize(1);
-                assertThat(from.getFlags().getFirst().getName()).isEqualTo("platform");
-                assertThat(from.getFlags().getFirst().getValue().getContents().getFirst())
-                  .isInstanceOf(Docker.EnvironmentVariable.class);
-                var envVar = (Docker.EnvironmentVariable) from.getFlags().getFirst().getValue().getContents().getFirst();
-                assertThat(envVar.getName()).isEqualTo("BUILDPLATFORM");
-            })
-          )
-        );
-    }
+  @Test
+  void fromWithPlatformEnvVar() {
+    rewriteRun(
+      docker(
+        """
+          FROM --platform=$BUILDPLATFORM node:18 AS builder
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(from.getFlags()).hasSize(1);
+          assertThat(from.getFlags().getFirst().getName()).isEqualTo("platform");
+          assertThat(from.getFlags().getFirst().getValue().getContents().getFirst())
+            .isInstanceOf(Docker.EnvironmentVariable.class);
+          var envVar = (Docker.EnvironmentVariable) from.getFlags().getFirst().getValue().getContents().getFirst();
+          assertThat(envVar.getName()).isEqualTo("BUILDPLATFORM");
+        })
+      )
+    );
+  }
 
-    @Test
-    void fromWithPlatformBracedEnvVar() {
-        rewriteRun(
-          docker(
-            """
-              FROM --platform=${TARGETPLATFORM} alpine:latest
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(from.getFlags()).hasSize(1);
-                var envVar = (Docker.EnvironmentVariable) from.getFlags().getFirst().getValue().getContents().getFirst();
-                assertThat(envVar.getName()).isEqualTo("TARGETPLATFORM");
-                assertThat(envVar.isBraced()).isTrue();
-            })
-          )
-        );
-    }
+  @Test
+  void fromWithPlatformBracedEnvVar() {
+    rewriteRun(
+      docker(
+        """
+          FROM --platform=${TARGETPLATFORM} alpine:latest
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(from.getFlags()).hasSize(1);
+          var envVar = (Docker.EnvironmentVariable) from.getFlags().getFirst().getValue().getContents().getFirst();
+          assertThat(envVar.getName()).isEqualTo("TARGETPLATFORM");
+          assertThat(envVar.isBraced()).isTrue();
+        })
+      )
+    );
+  }
 
-    @Test
-    void complexExpression() {
-        rewriteRun(
-          docker(
-            """
-              ARG VERSION=25
-              FROM $REGISTRY/image:${VERSION}-suffix
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getLast().getFrom();
+  @Test
+  void complexExpression() {
+    rewriteRun(
+      docker(
+        """
+          ARG VERSION=25
+          FROM $REGISTRY/image:${VERSION}-suffix
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getLast().getFrom();
 
-                // Check imageName contents
-                List<Docker.ArgumentContent> imageNameContents = from.getImageName().getContents();
-                assertThat(imageNameContents).hasSize(2);
-                assertThat(imageNameContents.getFirst()).extracting(arg -> ((Docker.EnvironmentVariable) arg).getName()).isEqualTo("REGISTRY");
-                assertThat(imageNameContents.get(1)).extracting(arg -> ((Docker.Literal) arg).getText()).isEqualTo("/image");
+          // Check imageName contents
+          List<Docker.ArgumentContent> imageNameContents = from.getImageName().getContents();
+          assertThat(imageNameContents).hasSize(2);
+          assertThat(imageNameContents.getFirst()).extracting(arg -> ((Docker.EnvironmentVariable) arg).getName()).isEqualTo("REGISTRY");
+          assertThat(imageNameContents.get(1)).extracting(arg -> ((Docker.Literal) arg).getText()).isEqualTo("/image");
 
-                // Check tag contents
-                assertThat(from.getTag()).isNotNull();
-                List<Docker.ArgumentContent> tagContents = from.getTag().getContents();
-                assertThat(tagContents).hasSize(2);
-                assertThat(tagContents.getFirst()).extracting(arg -> ((Docker.EnvironmentVariable) arg).getName()).isEqualTo("VERSION");
-                assertThat(tagContents.get(1)).extracting(arg -> ((Docker.Literal) arg).getText()).isEqualTo("-suffix");
+          // Check tag contents
+          assertThat(from.getTag()).isNotNull();
+          List<Docker.ArgumentContent> tagContents = from.getTag().getContents();
+          assertThat(tagContents).hasSize(2);
+          assertThat(tagContents.getFirst()).extracting(arg -> ((Docker.EnvironmentVariable) arg).getName()).isEqualTo("VERSION");
+          assertThat(tagContents.get(1)).extracting(arg -> ((Docker.Literal) arg).getText()).isEqualTo("-suffix");
 
-                // Check no digest
-                assertThat(from.getDigest()).isNull();
-            })
-          )
-        );
-    }
+          // Check no digest
+          assertThat(from.getDigest()).isNull();
+        })
+      )
+    );
+  }
 
-    @Test
-    void lowercaseInstructions() {
-        rewriteRun(
-          docker(
-            """
-              from ubuntu:20.04
-              run apt-get update
-              """,
-            spec -> spec.afterRecipe(doc -> assertThat(doc.getStages().getFirst().getFrom().getKeyword()).isEqualTo("from"))
-          )
-        );
-    }
+  @Test
+  void lowercaseInstructions() {
+    rewriteRun(
+      docker(
+        """
+          from ubuntu:20.04
+          run apt-get update
+          """,
+        spec -> spec.afterRecipe(doc -> assertThat(doc.getStages().getFirst().getFrom().getKeyword()).isEqualTo("from"))
+      )
+    );
+  }
 
-    @Test
-    void mixedCaseInstructions() {
-        rewriteRun(
-          docker(
-            """
-              From ubuntu:20.04 as builder
-              Run apt-get update
-              """
-          )
-        );
-    }
+  @Test
+  void mixedCaseInstructions() {
+    rewriteRun(
+      docker(
+        """
+          From ubuntu:20.04 as builder
+          Run apt-get update
+          """
+      )
+    );
+  }
 
-    @Test
-    void fromWithTagAndDigest() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04@sha256:abc123def456
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
-                assertThat(from.getTag()).isNotNull();
-                assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("22.04");
-                assertThat(from.getDigest()).isNotNull();
-                assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123def456");
-            })
-          )
-        );
-    }
+  @Test
+  void fromWithTagAndDigest() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04@sha256:abc123def456
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
+          assertThat(from.getTag()).isNotNull();
+          assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("22.04");
+          assertThat(from.getDigest()).isNotNull();
+          assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123def456");
+        })
+      )
+    );
+  }
 
-    @Test
-    void fromWithDigestOnly() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu@sha256:abc123def456
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
-                assertThat(from.getTag()).isNull();
-                assertThat(from.getDigest()).isNotNull();
-                assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123def456");
-            })
-          )
-        );
-    }
+  @Test
+  void fromWithDigestOnly() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu@sha256:abc123def456
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
+          assertThat(from.getTag()).isNull();
+          assertThat(from.getDigest()).isNotNull();
+          assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123def456");
+        })
+      )
+    );
+  }
 
-    @Test
-    void fromWithTagAndDigestAndAs() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04@sha256:abc123 AS base
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
-                assertThat(from.getTag()).isNotNull();
-                assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("22.04");
-                assertThat(from.getDigest()).isNotNull();
-                assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123");
-                assertThat(from.getAs()).isNotNull();
-                assertThat(from.getAs().getName().getText()).isEqualTo("base");
-            })
-          )
-        );
-    }
+  @Test
+  void fromWithTagAndDigestAndAs() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04@sha256:abc123 AS base
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
+          assertThat(from.getTag()).isNotNull();
+          assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("22.04");
+          assertThat(from.getDigest()).isNotNull();
+          assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123");
+          assertThat(from.getAs()).isNotNull();
+          assertThat(from.getAs().getName().getText()).isEqualTo("base");
+        })
+      )
+    );
+  }
 
-    @Test
-    void fromWithRegistryTagAndDigest() {
-        rewriteRun(
-          docker(
-            """
-              FROM my.registry.com/ubuntu:22.04@sha256:abc123
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getFirst().getFrom();
-                assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("my.registry.com/ubuntu");
-                assertThat(from.getTag()).isNotNull();
-                assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("22.04");
-                assertThat(from.getDigest()).isNotNull();
-                assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123");
-            })
-          )
-        );
-    }
+  @Test
+  void fromWithRegistryTagAndDigest() {
+    rewriteRun(
+      docker(
+        """
+          FROM my.registry.com/ubuntu:22.04@sha256:abc123
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getFirst().getFrom();
+          assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("my.registry.com/ubuntu");
+          assertThat(from.getTag()).isNotNull();
+          assertThat(((Docker.Literal) from.getTag().getContents().getFirst()).getText()).isEqualTo("22.04");
+          assertThat(from.getDigest()).isNotNull();
+          assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123");
+        })
+      )
+    );
+  }
 
-    @Test
-    void fromWithEnvVarTagAndDigest() {
-        rewriteRun(
-          docker(
-            """
-              ARG TAG=22.04
-              FROM ubuntu:${TAG}@sha256:abc123
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Docker.From from = doc.getStages().getLast().getFrom();
-                assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
+  @Test
+  void fromWithEnvVarTagAndDigest() {
+    rewriteRun(
+      docker(
+        """
+          ARG TAG=22.04
+          FROM ubuntu:${TAG}@sha256:abc123
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Docker.From from = doc.getStages().getLast().getFrom();
+          assertThat(((Docker.Literal) from.getImageName().getContents().getFirst()).getText()).isEqualTo("ubuntu");
 
-                // Tag should contain the env var
-                assertThat(from.getTag()).isNotNull();
-                assertThat(from.getTag().getContents().getFirst()).isInstanceOf(Docker.EnvironmentVariable.class);
-                assertThat(((Docker.EnvironmentVariable) from.getTag().getContents().getFirst()).getName()).isEqualTo("TAG");
+          // Tag should contain the env var
+          assertThat(from.getTag()).isNotNull();
+          assertThat(from.getTag().getContents().getFirst()).isInstanceOf(Docker.EnvironmentVariable.class);
+          assertThat(((Docker.EnvironmentVariable) from.getTag().getContents().getFirst()).getName()).isEqualTo("TAG");
 
-                assertThat(from.getDigest()).isNotNull();
-                assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123");
-            })
-          )
-        );
-    }
+          assertThat(from.getDigest()).isNotNull();
+          assertThat(((Docker.Literal) from.getDigest().getContents().getFirst()).getText()).isEqualTo("sha256:abc123");
+        })
+      )
+    );
+  }
 }

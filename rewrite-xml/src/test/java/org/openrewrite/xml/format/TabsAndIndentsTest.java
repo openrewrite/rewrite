@@ -34,72 +34,72 @@ class TabsAndIndentsTest implements RewriteTest {
     )));
   }
 
-    @DocumentExample
-    @Test
-    void indentsAndContinuationIndents() {
-        rewriteRun(
-          xml(
-            """
-              <project xmlns="http://maven.apache.org/POM/4.0.0"
-                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-                    <modelVersion>4.0.0</modelVersion>
-                    <artifactId>quarkus-bootstrap-bom</artifactId>
-              </project>
-              """,
-            """
-              <project xmlns="http://maven.apache.org/POM/4.0.0"
-                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  @DocumentExample
+  @Test
+  void indentsAndContinuationIndents() {
+    rewriteRun(
+      xml(
+        """
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
                 <modelVersion>4.0.0</modelVersion>
                 <artifactId>quarkus-bootstrap-bom</artifactId>
-              </project>
-              """
-          )
-        );
-    }
+          </project>
+          """,
+        """
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+               xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+            <modelVersion>4.0.0</modelVersion>
+            <artifactId>quarkus-bootstrap-bom</artifactId>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3648")
-    @Test
-    void continuationIndentIsRelativeToTagDepth() {
-        rewriteRun(
-          xml(
-            """
-              <root>
-              <child first="1"
-               second="2"/>
-              </root>
-              """,
-            """
-              <root>
-                <child first="1"
-                     second="2"/>
-              </root>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3648")
+  @Test
+  void continuationIndentIsRelativeToTagDepth() {
+    rewriteRun(
+      xml(
+        """
+          <root>
+          <child first="1"
+           second="2"/>
+          </root>
+          """,
+        """
+          <root>
+            <child first="1"
+                 second="2"/>
+          </root>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4234")
-    @Test
-    void continuationIndentsWithinDOCTYPE() {
-        rewriteRun(
-          xml(
-            """
-              <!DOCTYPE module PUBLIC
-                "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
-                "https://checkstyle.org/dtds/configuration_1_3.dtd">
-              <project>
-              </project>
-              """,
-            """
-              <!DOCTYPE module PUBLIC
-                   "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
-                   "https://checkstyle.org/dtds/configuration_1_3.dtd">
-              <project>
-              </project>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4234")
+  @Test
+  void continuationIndentsWithinDOCTYPE() {
+    rewriteRun(
+      xml(
+        """
+          <!DOCTYPE module PUBLIC
+            "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+            "https://checkstyle.org/dtds/configuration_1_3.dtd">
+          <project>
+          </project>
+          """,
+        """
+          <!DOCTYPE module PUBLIC
+               "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+               "https://checkstyle.org/dtds/configuration_1_3.dtd">
+          <project>
+          </project>
+          """
+      )
+    );
+  }
 }

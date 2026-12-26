@@ -36,23 +36,23 @@ import static java.util.Objects.requireNonNull;
  */
 @RequiredArgsConstructor
 public class UsesAllMethods<P> extends JavaIsoVisitor<P> {
-    private final List<MethodMatcher> methodMatchers;
+  private final List<MethodMatcher> methodMatchers;
 
-    public UsesAllMethods(MethodMatcher... methodMatchers) {
-        this(Arrays.asList(methodMatchers));
-    }
+  public UsesAllMethods(MethodMatcher... methodMatchers) {
+    this(Arrays.asList(methodMatchers));
+  }
 
-    @Override
-    public J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-            List<MethodMatcher> unmatched = new ArrayList<>(methodMatchers);
-            for (JavaType.Method type : cu.getTypesInUse().getUsedMethods()) {
-                if (unmatched.removeIf(matcher -> matcher.matches(type)) && unmatched.isEmpty()) {
-                    return SearchResult.found(cu);
-                }
-            }
+  @Override
+  public J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+      List<MethodMatcher> unmatched = new ArrayList<>(methodMatchers);
+      for (JavaType.Method type : cu.getTypesInUse().getUsedMethods()) {
+        if (unmatched.removeIf(matcher -> matcher.matches(type)) && unmatched.isEmpty()) {
+          return SearchResult.found(cu);
         }
-        return (J) tree;
+      }
     }
+    return (J) tree;
+  }
 }

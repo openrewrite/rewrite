@@ -31,29 +31,29 @@ import static java.util.Comparator.reverseOrder;
  * rather than downloaded again into each test's own.
  */
 final class SharedArtifactCache {
-    private static @Nullable LocalMavenArtifactCache cache;
+  private static @Nullable LocalMavenArtifactCache cache;
 
-    private SharedArtifactCache() {
-    }
+  private SharedArtifactCache() {
+  }
 
-    static synchronized LocalMavenArtifactCache get() {
-        if (cache == null) {
-            try {
-                Path dir = Files.createTempDirectory("rewrite-maven-test-artifacts");
-                Runtime.getRuntime().addShutdownHook(new Thread(() -> delete(dir)));
-                cache = new LocalMavenArtifactCache(dir);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
-        return cache;
+  static synchronized LocalMavenArtifactCache get() {
+    if (cache == null) {
+      try {
+        Path dir = Files.createTempDirectory("rewrite-maven-test-artifacts");
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> delete(dir)));
+        cache = new LocalMavenArtifactCache(dir);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
     }
+    return cache;
+  }
 
-    private static void delete(Path dir) {
-        try (Stream<Path> files = Files.walk(dir)) {
-            files.sorted(reverseOrder()).forEach(file -> file.toFile().delete());
-        } catch (IOException | UncheckedIOException ignored) {
-            // Best effort as the JVM exits, like File.deleteOnExit
-        }
+  private static void delete(Path dir) {
+    try (Stream<Path> files = Files.walk(dir)) {
+      files.sorted(reverseOrder()).forEach(file -> file.toFile().delete());
+    } catch (IOException | UncheckedIOException ignored) {
+      // Best effort as the JVM exits, like File.deleteOnExit
     }
+  }
 }

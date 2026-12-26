@@ -32,183 +32,183 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class FindRepositoryOrderTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi())
-            .recipe(new FindRepositoryOrder());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi())
+      .recipe(new FindRepositoryOrder());
+  }
 
-    @DocumentExample
-    @Test
-    void repositoryInBuildGradle() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
+  @DocumentExample
+  @Test
+  void repositoryInBuildGradle() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
 
+          repositories {
+              maven { url 'https://repo.spring.io/milestone' }
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              maven { url 'https://repo.spring.io/milestone' }
+          }
+          """))
+      )
+    );
+  }
+
+  @Test
+  void emptyRepositories() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void multipleRepositoriesInBuildGradle() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              maven { url 'https://repo.spring.io/milestone' }
+              mavenCentral()
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual,
+          List.of("https://repo.spring.io/milestone", mavenCentral()), """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              maven { url 'https://repo.spring.io/milestone' }
+              mavenCentral()
+          }
+          """))
+      )
+    );
+  }
+
+  @Test
+  void repositoryInBuildGradleKts() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              id("java")
+          }
+
+          repositories {
+              maven { url = uri("https://repo.spring.io/milestone") }
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
+          plugins {
+              id("java")
+          }
+
+          repositories {
+              maven { url = uri("https://repo.spring.io/milestone") }
+          }
+          """))
+      )
+    );
+  }
+
+  @Test
+  void repositoryInSettingsGradle() {
+    rewriteRun(
+      settingsGradle(
+        """
+          dependencyResolutionManagement {
               repositories {
                   maven { url 'https://repo.spring.io/milestone' }
               }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
-              plugins {
-                  id 'java'
-              }
+          }
+          """
+      ),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
+          plugins {
+              id 'java'
+          }
+          """))
+      )
+    );
+  }
 
-              repositories {
-                  maven { url 'https://repo.spring.io/milestone' }
-              }
-              """))
-          )
-        );
+  @Test
+  void producesDataTable() {
+    rewriteRun(
+      spec -> spec
+        .dataTable(MavenRepositoryOrder.Row.class, rows -> {
+          int springIdx = indexOfUri(rows, "https://repo.spring.io/milestone");
+          int centralIdx = indexOfUri(rows, mavenCentral());
+          assertThat(springIdx).as("spring milestone repo present").isNotNegative();
+          assertThat(centralIdx).as("maven central repo present").isNotNegative();
+          assertThat(springIdx)
+            .as("spring milestone declared before maven central")
+            .isLessThan(centralIdx);
+          assertThat(rows.get(springIdx).getRank())
+            .as("spring milestone rank precedes maven central rank")
+            .isLessThan(rows.get(centralIdx).getRank());
+        }),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              maven { url 'https://repo.spring.io/milestone' }
+              mavenCentral()
+          }
+          """,
+        spec -> spec.after(actual -> expectedWithUrls(actual,
+          List.of("https://repo.spring.io/milestone", mavenCentral()), """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              maven { url 'https://repo.spring.io/milestone' }
+              mavenCentral()
+          }
+          """))
+      )
+    );
+  }
+
+  private static int indexOfUri(List<MavenRepositoryOrder.Row> rows, String uri) {
+    for (int i = 0; i < rows.size(); i++) {
+      if (uri.equals(rows.get(i).getUri())) {
+        return i;
+      }
     }
-
-    @Test
-    void emptyRepositories() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void multipleRepositoriesInBuildGradle() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  maven { url 'https://repo.spring.io/milestone' }
-                  mavenCentral()
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual,
-              List.of("https://repo.spring.io/milestone", mavenCentral()), """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  maven { url 'https://repo.spring.io/milestone' }
-                  mavenCentral()
-              }
-              """))
-          )
-        );
-    }
-
-    @Test
-    void repositoryInBuildGradleKts() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  maven { url = uri("https://repo.spring.io/milestone") }
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  maven { url = uri("https://repo.spring.io/milestone") }
-              }
-              """))
-          )
-        );
-    }
-
-    @Test
-    void repositoryInSettingsGradle() {
-        rewriteRun(
-          settingsGradle(
-            """
-              dependencyResolutionManagement {
-                  repositories {
-                      maven { url 'https://repo.spring.io/milestone' }
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual, List.of("https://repo.spring.io/milestone"), """
-              plugins {
-                  id 'java'
-              }
-              """))
-          )
-        );
-    }
-
-    @Test
-    void producesDataTable() {
-        rewriteRun(
-          spec -> spec
-            .dataTable(MavenRepositoryOrder.Row.class, rows -> {
-                int springIdx = indexOfUri(rows, "https://repo.spring.io/milestone");
-                int centralIdx = indexOfUri(rows, mavenCentral());
-                assertThat(springIdx).as("spring milestone repo present").isNotNegative();
-                assertThat(centralIdx).as("maven central repo present").isNotNegative();
-                assertThat(springIdx)
-                  .as("spring milestone declared before maven central")
-                  .isLessThan(centralIdx);
-                assertThat(rows.get(springIdx).getRank())
-                  .as("spring milestone rank precedes maven central rank")
-                  .isLessThan(rows.get(centralIdx).getRank());
-            }),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  maven { url 'https://repo.spring.io/milestone' }
-                  mavenCentral()
-              }
-              """,
-            spec -> spec.after(actual -> expectedWithUrls(actual,
-              List.of("https://repo.spring.io/milestone", mavenCentral()), """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  maven { url 'https://repo.spring.io/milestone' }
-                  mavenCentral()
-              }
-              """))
-          )
-        );
-    }
-
-    private static int indexOfUri(List<MavenRepositoryOrder.Row> rows, String uri) {
-        for (int i = 0; i < rows.size(); i++) {
-            if (uri.equals(rows.get(i).getUri())) {
-                return i;
-            }
-        }
-        return -1;
-    }
+    return -1;
+  }
 }

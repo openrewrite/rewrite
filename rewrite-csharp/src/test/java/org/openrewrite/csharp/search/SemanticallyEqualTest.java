@@ -26,39 +26,39 @@ import static org.openrewrite.Tree.randomId;
 
 class SemanticallyEqualTest {
 
-    @Test
-    void typeOfDoesNotThrow() {
-        // given
-        J.Binary left = typeOfEquals(JavaType.Primitive.String);
-        J.Binary right = typeOfEquals(JavaType.Primitive.Int);
+  @Test
+  void typeOfDoesNotThrow() {
+    // given
+    J.Binary left = typeOfEquals(JavaType.Primitive.String);
+    J.Binary right = typeOfEquals(JavaType.Primitive.Int);
 
-        // when / then
-        assertThatCode(() -> SemanticallyEqual.areEqual(left, right)).doesNotThrowAnyException();
-    }
+    // when / then
+    assertThatCode(() -> SemanticallyEqual.areEqual(left, right)).doesNotThrowAnyException();
+  }
 
-    @Test
-    void sizeOfDoesNotThrow() {
-        // given
-        Cs.SizeOf left = sizeOf(JavaType.Primitive.Int);
-        Cs.SizeOf right = sizeOf(JavaType.Primitive.Long);
+  @Test
+  void sizeOfDoesNotThrow() {
+    // given
+    Cs.SizeOf left = sizeOf(JavaType.Primitive.Int);
+    Cs.SizeOf right = sizeOf(JavaType.Primitive.Long);
 
-        // when / then
-        assertThatCode(() -> SemanticallyEqual.areEqual(left, right)).doesNotThrowAnyException();
-    }
+    // when / then
+    assertThatCode(() -> SemanticallyEqual.areEqual(left, right)).doesNotThrowAnyException();
+  }
 
-    private static J.Binary typeOfEquals(JavaType.Primitive primitive) {
-        Cs.TypeOf typeOf = new Cs.TypeOf(randomId(), Space.EMPTY, Markers.EMPTY, parens(primitive), null);
-        J.Identifier sourceType = new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, null, "sourceType", null, null);
-        return new J.Binary(randomId(), Space.EMPTY, Markers.EMPTY, typeOf,
-                JLeftPadded.build(J.Binary.Type.Equal), sourceType, JavaType.Primitive.Boolean);
-    }
+  private static J.Binary typeOfEquals(JavaType.Primitive primitive) {
+    Cs.TypeOf typeOf = new Cs.TypeOf(randomId(), Space.EMPTY, Markers.EMPTY, parens(primitive), null);
+    J.Identifier sourceType = new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, null, "sourceType", null, null);
+    return new J.Binary(randomId(), Space.EMPTY, Markers.EMPTY, typeOf,
+      JLeftPadded.build(J.Binary.Type.Equal), sourceType, JavaType.Primitive.Boolean);
+  }
 
-    private static Cs.SizeOf sizeOf(JavaType.Primitive primitive) {
-        return new Cs.SizeOf(randomId(), Space.EMPTY, Markers.EMPTY, parens(primitive), JavaType.Primitive.Int);
-    }
+  private static Cs.SizeOf sizeOf(JavaType.Primitive primitive) {
+    return new Cs.SizeOf(randomId(), Space.EMPTY, Markers.EMPTY, parens(primitive), JavaType.Primitive.Int);
+  }
 
-    private static J.ControlParentheses<TypeTree> parens(JavaType.Primitive primitive) {
-        return new J.ControlParentheses<>(randomId(), Space.EMPTY, Markers.EMPTY,
-                JRightPadded.build(new J.Primitive(randomId(), Space.EMPTY, Markers.EMPTY, primitive)));
-    }
+  private static J.ControlParentheses<TypeTree> parens(JavaType.Primitive primitive) {
+    return new J.ControlParentheses<>(randomId(), Space.EMPTY, Markers.EMPTY,
+      JRightPadded.build(new J.Primitive(randomId(), Space.EMPTY, Markers.EMPTY, primitive)));
+  }
 }

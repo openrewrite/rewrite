@@ -34,43 +34,43 @@ import static org.openrewrite.javascript.Assertions.packageJson;
  */
 class AddDependencyTest implements RewriteTest {
 
-    @BeforeEach
-    void requirePackageManager() {
-        Assumptions.assumeTrue(PackageManagerExecutor.NPM.find() != null, "npm not installed");
-    }
+  @BeforeEach
+  void requirePackageManager() {
+    Assumptions.assumeTrue(PackageManagerExecutor.NPM.find() != null, "npm not installed");
+  }
 
-    @Test
-    void addsDependencyToPackageJson(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new AddDependency("lodash", "^4.17.21", "dependencies")),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"uuid\": \"^9.0.0\"\n" +
-                                "  }\n" +
-                                "}\n",
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"lodash\": \"^4.17.21\",\n" +
-                                "    \"uuid\": \"^9.0.0\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void addsDependencyToPackageJson(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new AddDependency("lodash", "^4.17.21", "dependencies")),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"uuid\": \"^9.0.0\"\n" +
+            "  }\n" +
+            "}\n",
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"lodash\": \"^4.17.21\",\n" +
+            "    \"uuid\": \"^9.0.0\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 
-    @Test
-    void doesNotModifyWhenDependencyExists(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new AddDependency("uuid", "^10.0.0", "dependencies")),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"uuid\": \"^9.0.0\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void doesNotModifyWhenDependencyExists(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new AddDependency("uuid", "^10.0.0", "dependencies")),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"uuid\": \"^9.0.0\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 }

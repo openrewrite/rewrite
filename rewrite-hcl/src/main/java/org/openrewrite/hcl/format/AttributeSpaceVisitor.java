@@ -31,121 +31,121 @@ import java.util.List;
 import static java.util.Collections.singletonList;
 
 public class AttributeSpaceVisitor<P> extends HclIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    private final SpacesStyle style;
+  private final SpacesStyle style;
 
-    public AttributeSpaceVisitor(SpacesStyle style) {
-        this(style, null);
-    }
+  public AttributeSpaceVisitor(SpacesStyle style) {
+    this(style, null);
+  }
 
-    public AttributeSpaceVisitor(SpacesStyle style, @Nullable Tree stopAfter) {
-        this.style = style;
-        this.stopAfter = stopAfter;
-    }
+  public AttributeSpaceVisitor(SpacesStyle style, @Nullable Tree stopAfter) {
+    this.style = style;
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public Hcl.Attribute visitAttribute(Hcl.Attribute attribute, P p) {
-        Hcl.Attribute a = super.visitAttribute(attribute, p);
+  @Override
+  public Hcl.Attribute visitAttribute(Hcl.Attribute attribute, P p) {
+    Hcl.Attribute a = super.visitAttribute(attribute, p);
 
-        Hcl parent = getCursor().getParentTreeCursor().getValue();
-        if (parent instanceof Hcl.Block || parent instanceof Hcl.ObjectValue) {
-            List<Hcl.Attribute> siblingAttributes = getSiblingAttributes(parent);
+    Hcl parent = getCursor().getParentTreeCursor().getValue();
+    if (parent instanceof Hcl.Block || parent instanceof Hcl.ObjectValue) {
+      List<Hcl.Attribute> siblingAttributes = getSiblingAttributes(parent);
 
-            if (attribute.getType() == Hcl.Attribute.Type.Assignment) {
-                HclLeftPadded<Hcl.Attribute.Type> type = a.getPadding().getType();
+      if (attribute.getType() == Hcl.Attribute.Type.Assignment) {
+        HclLeftPadded<Hcl.Attribute.Type> type = a.getPadding().getType();
 
-                if (Boolean.TRUE.equals(style.getBodyContent().getColumnarAlignment())) {
-                    List<Hcl.Attribute> groupAttributes = attributesInGroup(siblingAttributes, attribute);
+        if (Boolean.TRUE.equals(style.getBodyContent().getColumnarAlignment())) {
+          List<Hcl.Attribute> groupAttributes = attributesInGroup(siblingAttributes, attribute);
 
-                    int rightMostColumnOfAttributeKey = 0;
-                    for (final Hcl.Attribute sibling : groupAttributes) {
-                        rightMostColumnOfAttributeKey = Math.max(rightMostColumnOfAttributeKey, endColumn(sibling));
-                    }
+          int rightMostColumnOfAttributeKey = 0;
+          for (final Hcl.Attribute sibling : groupAttributes) {
+            rightMostColumnOfAttributeKey = Math.max(rightMostColumnOfAttributeKey, endColumn(sibling));
+          }
 
-                    rightMostColumnOfAttributeKey = Math.max(rightMostColumnOfAttributeKey, endColumn(a));
+          rightMostColumnOfAttributeKey = Math.max(rightMostColumnOfAttributeKey, endColumn(a));
 
-                    int indent = rightMostColumnOfAttributeKey - endColumn(a) + 1;
-                    a = a.getPadding().withType(type.withBefore(type.getBefore().withWhitespace(
-                            StringUtils.repeat(" ", indent))));
-                } else if (Boolean.FALSE.equals(style.getBodyContent().getColumnarAlignment())) {
-                    a = a.getPadding().withType(type.withBefore(type.getBefore().withWhitespace(" ")));
-                }
-            }
+          int indent = rightMostColumnOfAttributeKey - endColumn(a) + 1;
+          a = a.getPadding().withType(type.withBefore(type.getBefore().withWhitespace(
+            StringUtils.repeat(" ", indent))));
+        } else if (Boolean.FALSE.equals(style.getBodyContent().getColumnarAlignment())) {
+          a = a.getPadding().withType(type.withBefore(type.getBefore().withWhitespace(" ")));
         }
-
-        return a;
+      }
     }
 
-    private List<Hcl.Attribute> getSiblingAttributes(final Hcl parent) {
-        List<Hcl.Attribute> allAttributes = new ArrayList<>();
-        if (parent instanceof Hcl.Block) {
-            for (final BodyContent bc : ((Hcl.Block) parent).getBody()) {
-                if (bc instanceof Hcl.Attribute) {
-                    allAttributes.add((Hcl.Attribute) bc);
-                }
-            }
-        }else {
-            for (final Expression expr : ((Hcl.ObjectValue) parent).getAttributes()) {
-                if (expr instanceof Hcl.Attribute) {
-                    allAttributes.add((Hcl.Attribute) expr);
-                }
-            }
+    return a;
+  }
+
+  private List<Hcl.Attribute> getSiblingAttributes(final Hcl parent) {
+    List<Hcl.Attribute> allAttributes = new ArrayList<>();
+    if (parent instanceof Hcl.Block) {
+      for (final BodyContent bc : ((Hcl.Block) parent).getBody()) {
+        if (bc instanceof Hcl.Attribute) {
+          allAttributes.add((Hcl.Attribute) bc);
         }
-        return allAttributes;
-    }
-
-    // find group of attributes (attributes with no extra newlines) containing given attribute
-    private List<Hcl.Attribute> attributesInGroup(List<Hcl.Attribute> siblings, Hcl.Attribute attribute) {
-        boolean isAttributeMultiline = attribute.getValue().print(getCursor()).split("\r\n|\r|\n").length > 2;
-       if (isAttributeMultiline) {
-            return singletonList(attribute);
+      }
+    } else {
+      for (final Expression expr : ((Hcl.ObjectValue) parent).getAttributes()) {
+        if (expr instanceof Hcl.Attribute) {
+          allAttributes.add((Hcl.Attribute) expr);
         }
+      }
+    }
+    return allAttributes;
+  }
 
-        List<Hcl.Attribute> groupAttributes = new ArrayList<>();
-        boolean groupFound = false;
-        Hcl.Attribute perviousSibling = null;
-        for (Hcl.Attribute sibling : siblings) {
-            if (sibling.getType() == Hcl.Attribute.Type.Assignment) {
-                boolean siblingPrefixHasNewLines = sibling.getPrefix().getWhitespace().split("\r\n|\r|\n").length > 2;
-                boolean siblingIsMultiline = sibling.getValue().print(getCursor()).split("\r\n|\r|\n").length > 2;
-                boolean previousSiblingIsMultiline = perviousSibling != null && perviousSibling.getValue().print(getCursor()).split("\r\n|\r|\n").length > 2;
-                boolean newGroup  = siblingPrefixHasNewLines || previousSiblingIsMultiline || siblingIsMultiline;
-                if (newGroup) {
-                    if (groupFound) {
-                        break;
-                    }
-                    groupAttributes.clear();
-                }
-                if (sibling.getId() == attribute.getId()) {
-                    groupFound = true;
-                }
-                groupAttributes.add(sibling);
-                perviousSibling = sibling;
-            }
+  // find group of attributes (attributes with no extra newlines) containing given attribute
+  private List<Hcl.Attribute> attributesInGroup(List<Hcl.Attribute> siblings, Hcl.Attribute attribute) {
+    boolean isAttributeMultiline = attribute.getValue().print(getCursor()).split("\r\n|\r|\n").length > 2;
+    if (isAttributeMultiline) {
+      return singletonList(attribute);
+    }
+
+    List<Hcl.Attribute> groupAttributes = new ArrayList<>();
+    boolean groupFound = false;
+    Hcl.Attribute perviousSibling = null;
+    for (Hcl.Attribute sibling : siblings) {
+      if (sibling.getType() == Hcl.Attribute.Type.Assignment) {
+        boolean siblingPrefixHasNewLines = sibling.getPrefix().getWhitespace().split("\r\n|\r|\n").length > 2;
+        boolean siblingIsMultiline = sibling.getValue().print(getCursor()).split("\r\n|\r|\n").length > 2;
+        boolean previousSiblingIsMultiline = perviousSibling != null && perviousSibling.getValue().print(getCursor()).split("\r\n|\r|\n").length > 2;
+        boolean newGroup = siblingPrefixHasNewLines || previousSiblingIsMultiline || siblingIsMultiline;
+        if (newGroup) {
+          if (groupFound) {
+            break;
+          }
+          groupAttributes.clear();
         }
-
-        return groupAttributes;
-    }
-
-    private int endColumn(Hcl.Attribute attribute) {
-        return (attribute.getPrefix().getIndent() + attribute.getName().print(getCursor())).length();
-    }
-
-    @Override
-    public @Nullable Hcl postVisit(Hcl tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Hcl.ConfigFile.class, "stop", true);
+        if (sibling.getId() == attribute.getId()) {
+          groupFound = true;
         }
-        return super.postVisit(tree, p);
+        groupAttributes.add(sibling);
+        perviousSibling = sibling;
+      }
     }
 
-    @Override
-    public @Nullable Hcl visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Hcl) tree;
-        }
-        return super.visit(tree, p);
+    return groupAttributes;
+  }
+
+  private int endColumn(Hcl.Attribute attribute) {
+    return (attribute.getPrefix().getIndent() + attribute.getName().print(getCursor())).length();
+  }
+
+  @Override
+  public @Nullable Hcl postVisit(Hcl tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Hcl.ConfigFile.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
+
+  @Override
+  public @Nullable Hcl visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Hcl) tree;
+    }
+    return super.visit(tree, p);
+  }
 }

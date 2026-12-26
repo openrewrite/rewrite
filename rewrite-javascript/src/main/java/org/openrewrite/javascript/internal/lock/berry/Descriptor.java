@@ -23,27 +23,27 @@ import org.jspecify.annotations.Nullable;
  */
 @Getter
 final class Descriptor extends Ident {
-    final String descriptorHash;
-    final String range;
+  final String descriptorHash;
+  final String range;
 
-    Descriptor(String identHash, @Nullable String scope, String name, String descriptorHash, String range) {
-        super(identHash, scope, name);
-        this.descriptorHash = descriptorHash;
-        this.range = range;
-    }
+  Descriptor(String identHash, @Nullable String scope, String name, String descriptorHash, String range) {
+    super(identHash, scope, name);
+    this.descriptorHash = descriptorHash;
+    this.range = range;
+  }
 
-    @Override
-    public boolean equals(Object o) {
-        return o instanceof Descriptor && ((Descriptor) o).descriptorHash.equals(descriptorHash);
-    }
+  @Override
+  public boolean equals(Object o) {
+    return o instanceof Descriptor && ((Descriptor) o).descriptorHash.equals(descriptorHash);
+  }
 
-    @Override
-    public int hashCode() {
-        return descriptorHash.hashCode();
-    }
+  @Override
+  public int hashCode() {
+    return descriptorHash.hashCode();
+  }
 
-    @Override
-    public String toString() {
-        return StructUtils.stringifyDescriptor(this);
-    }
+  @Override
+  public String toString() {
+    return StructUtils.stringifyDescriptor(this);
+  }
 }

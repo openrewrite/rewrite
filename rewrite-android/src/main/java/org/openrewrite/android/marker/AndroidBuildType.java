@@ -33,13 +33,13 @@ import java.io.Serializable;
 @AllArgsConstructor(onConstructor_ = {@JsonCreator})
 public class AndroidBuildType implements Serializable {
 
-    String name;
+  String name;
 
-    @Nullable
-    String applicationIdSuffix;
+  @Nullable
+  String applicationIdSuffix;
 
-    @Nullable
-    String versionNameSuffix;
+  @Nullable
+  String versionNameSuffix;
 
-    boolean minifyEnabled;
+  boolean minifyEnabled;
 }

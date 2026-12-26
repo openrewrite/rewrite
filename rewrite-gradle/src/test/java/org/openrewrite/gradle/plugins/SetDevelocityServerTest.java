@@ -25,85 +25,85 @@ import static org.openrewrite.gradle.Assertions.settingsGradleKts;
 
 class SetDevelocityServerTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new SetDevelocityServer("https://community.develocity.cloud/"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new SetDevelocityServer("https://community.develocity.cloud/"));
+  }
 
-    @DocumentExample
-    @Test
-    void updatesServerKotlinDsl() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              develocity {
-                  server = "https://ge.openrewrite.org/"
+  @DocumentExample
+  @Test
+  void updatesServerKotlinDsl() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          develocity {
+              server = "https://ge.openrewrite.org/"
 
-                  buildScan {
-                      uploadInBackground = false
-                  }
+              buildScan {
+                  uploadInBackground = false
               }
-              """,
-            """
-              develocity {
-                  server = "https://community.develocity.cloud/"
+          }
+          """,
+        """
+          develocity {
+              server = "https://community.develocity.cloud/"
 
-                  buildScan {
-                      uploadInBackground = false
-                  }
+              buildScan {
+                  uploadInBackground = false
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void updatesServerGroovyDsl() {
-        rewriteRun(
-          settingsGradle(
-            """
-              develocity {
-                  server = 'https://ge.openrewrite.org/'
-              }
-              """,
-            """
-              develocity {
-                  server = 'https://community.develocity.cloud/'
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void updatesServerGroovyDsl() {
+    rewriteRun(
+      settingsGradle(
+        """
+          develocity {
+              server = 'https://ge.openrewrite.org/'
+          }
+          """,
+        """
+          develocity {
+              server = 'https://community.develocity.cloud/'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNothingWhenServerAlreadySet() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              develocity {
-                  server = "https://community.develocity.cloud/"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doesNothingWhenServerAlreadySet() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          develocity {
+              server = "https://community.develocity.cloud/"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addsServerAsFirstStatementWhenAbsent() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              develocity {
-                  projectId = "openrewrite"
-              }
-              """,
-            """
-              develocity {
-                  server = "https://community.develocity.cloud/"
-                  projectId = "openrewrite"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void addsServerAsFirstStatementWhenAbsent() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          develocity {
+              projectId = "openrewrite"
+          }
+          """,
+        """
+          develocity {
+              server = "https://community.develocity.cloud/"
+              projectId = "openrewrite"
+          }
+          """
+      )
+    );
+  }
 }

@@ -29,56 +29,56 @@ import static org.openrewrite.Tree.randomId;
 @EqualsAndHashCode(callSuper = false)
 public class AddPropertyComment extends Recipe {
 
-    @Option(displayName = "Property key",
-            description = "The name of the property to add comment.",
-            example = "management.metrics.binders")
-    String propertyKey;
+  @Option(displayName = "Property key",
+    description = "The name of the property to add comment.",
+    example = "management.metrics.binders")
+  String propertyKey;
 
-    @Option(example = "comment", displayName = "Comment",
-            description = "The comment to be added.")
-    String comment;
+  @Option(example = "comment", displayName = "Comment",
+    description = "The comment to be added.")
+  String comment;
 
-    @Option(example = "true", displayName = "Comment out property",
-            description = "If true, property will be commented out.",
-            required = false)
-    @Nullable
-    Boolean commentOutProperty;
+  @Option(example = "true", displayName = "Comment out property",
+    description = "If true, property will be commented out.",
+    required = false)
+  @Nullable
+  Boolean commentOutProperty;
 
-    String displayName = "Add comment before property key";
+  String displayName = "Add comment before property key";
 
-    String description = "Add a new comment before a property key if not already present, optionally commenting out the property.";
+  String description = "Add a new comment before a property key if not already present, optionally commenting out the property.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        PropertiesVisitor<ExecutionContext> propertiesVisitor = new PropertiesVisitor<ExecutionContext>() {
-            @Override
-            public Properties visitFile(Properties.File file, ExecutionContext ctx) {
-                // Insert the comment before each matching entry via the trait (the comment is a
-                // preceding sibling, so the trait returns the owning file). Comment-out, when
-                // requested, is applied afterwards as the file's entries are visited.
-                Properties.File p = file;
-                for (Properties.Content c : file.getContent()) {
-                    if (c instanceof Properties.Entry && ((Properties.Entry) c).getKey().equals(propertyKey)) {
-                        p = Comments.of(new Cursor(new Cursor(getCursor().getParentOrThrow(), p), c))
-                                .comment(" " + comment.trim());
-                    }
-                }
-                return super.visitFile(p, ctx);
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    PropertiesVisitor<ExecutionContext> propertiesVisitor = new PropertiesVisitor<ExecutionContext>() {
+      @Override
+      public Properties visitFile(Properties.File file, ExecutionContext ctx) {
+        // Insert the comment before each matching entry via the trait (the comment is a
+        // preceding sibling, so the trait returns the owning file). Comment-out, when
+        // requested, is applied afterwards as the file's entries are visited.
+        Properties.File p = file;
+        for (Properties.Content c : file.getContent()) {
+          if (c instanceof Properties.Entry && ((Properties.Entry) c).getKey().equals(propertyKey)) {
+            p = Comments.of(new Cursor(new Cursor(getCursor().getParentOrThrow(), p), c))
+              .comment(" " + comment.trim());
+          }
+        }
+        return super.visitFile(p, ctx);
+      }
 
-            @Override
-            public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-                if (Boolean.TRUE.equals(commentOutProperty) && entry.getKey().equals(propertyKey)) {
-                    return new Properties.Comment(
-                            randomId(),
-                            entry.getPrefix(),
-                            entry.getMarkers(),
-                            Properties.Comment.Delimiter.HASH_TAG,
-                            " " + entry.printTrimmed(getCursor().getParentOrThrow()));
-                }
-                return super.visitEntry(entry, ctx);
-            }
-        };
-        return Preconditions.check(new FindProperties(propertyKey, false).getVisitor(), propertiesVisitor);
-    }
+      @Override
+      public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
+        if (Boolean.TRUE.equals(commentOutProperty) && entry.getKey().equals(propertyKey)) {
+          return new Properties.Comment(
+            randomId(),
+            entry.getPrefix(),
+            entry.getMarkers(),
+            Properties.Comment.Delimiter.HASH_TAG,
+            " " + entry.printTrimmed(getCursor().getParentOrThrow()));
+        }
+        return super.visitEntry(entry, ctx);
+      }
+    };
+    return Preconditions.check(new FindProperties(propertyKey, false).getVisitor(), propertiesVisitor);
+  }
 }

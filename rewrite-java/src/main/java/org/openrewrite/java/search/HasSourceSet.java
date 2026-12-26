@@ -25,32 +25,32 @@ import org.openrewrite.marker.SearchResult;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class HasSourceSet extends Recipe {
-    @Option(displayName = "Source set",
-            description = "The source set to search for.",
-            example = "main")
-    String sourceSet;
+  @Option(displayName = "Source set",
+    description = "The source set to search for.",
+    example = "main")
+  String sourceSet;
 
-    String displayName = "Find files in a source set";
+  String displayName = "Find files in a source set";
 
-    String description = "Source sets are a way to organize your source code into logical groups. " +
-               "For example, Java projects commonly have a `main` source set for application code and " +
-               "a `test` source set for test code. This recipe will find all files in a given source set.";
+  String description = "Source sets are a way to organize your source code into logical groups. " +
+    "For example, Java projects commonly have a `main` source set for application code and " +
+    "a `test` source set for test code. This recipe will find all files in a given source set.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    SourceFile sf = (SourceFile) tree;
-                    if (sf.getMarkers().findFirst(JavaSourceSet.class)
-                            .filter(s -> s.getName().equals(sourceSet))
-                            .isPresent()) {
-                        return SearchResult.found(sf);
-                    }
-                }
-                return tree;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          SourceFile sf = (SourceFile) tree;
+          if (sf.getMarkers().findFirst(JavaSourceSet.class)
+            .filter(s -> s.getName().equals(sourceSet))
+            .isPresent()) {
+            return SearchResult.found(sf);
+          }
+        }
+        return tree;
+      }
+    };
+  }
 }

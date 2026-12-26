@@ -33,45 +33,45 @@ import static org.openrewrite.javascript.Assertions.packageJson;
  */
 class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
-    @BeforeEach
-    void requirePackageManager() {
-        Assumptions.assumeTrue(PackageManagerExecutor.NPM.find() != null, "npm not installed");
-    }
+  @BeforeEach
+  void requirePackageManager() {
+    Assumptions.assumeTrue(PackageManagerExecutor.NPM.find() != null, "npm not installed");
+  }
 
-    @Test
-    void addsNpmOverrideForTransitive(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("ms", "^2.1.3", null)),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"express\": \"^4.18.0\"\n" +
-                                "  }\n" +
-                                "}\n",
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"express\": \"^4.18.0\"\n" +
-                                "  },\n" +
-                                "  \"overrides\": {\n" +
-                                "    \"ms\": \"^2.1.3\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void addsNpmOverrideForTransitive(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("ms", "^2.1.3", null)),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"express\": \"^4.18.0\"\n" +
+            "  }\n" +
+            "}\n",
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"express\": \"^4.18.0\"\n" +
+            "  },\n" +
+            "  \"overrides\": {\n" +
+            "    \"ms\": \"^2.1.3\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 
-    @Test
-    void addsNoOverrideForAPackageNotInTheTree(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("lodash", "^4.17.21", null)),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"express\": \"^4.18.0\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void addsNoOverrideForAPackageNotInTheTree(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("lodash", "^4.17.21", null)),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"express\": \"^4.18.0\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 }
