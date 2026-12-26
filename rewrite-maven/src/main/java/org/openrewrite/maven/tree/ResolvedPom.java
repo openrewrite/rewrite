@@ -199,7 +199,7 @@ public class ResolvedPom implements Heavyweight {
         }
 
         ResolvedPom resolved = MavenResolution.get()
-                .effectivePom(requested, activeProfiles, mavenVersion, downloader, ctx);
+                .effectivePom(requested, activeProfiles, mavenVersion, initialRepositories, downloader, ctx);
 
         if (!getVersion().equals(resolved.getVersion())) {
             return resolved;

@@ -102,7 +102,7 @@ public class PomCacheModelResolver implements ModelResolver {
                     // As in Maven, a mirror that stands for several repositories allows what any of them allows
                     repositories.set(i, ResolverSettings.mergePolicies(repositories.get(i), added));
                 } else if (replace) {
-                    repositories.set(i, added);
+                    repositories.set(i, ResolverSettings.keepCredentials(added, repositories.get(i)));
                 }
                 return; // an id already known is never added twice
             }

@@ -121,6 +121,20 @@ public class ResolverSettings {
         return new ArrayList<>(result.values());
     }
 
+    /**
+     * A repository read from pom XML has no credentials, which only a repository object carries. Such an object comes
+     * from a caller that declares repositories in code, such as those of a Gradle project. When the two have the same
+     * id and URL, the repository from the XML takes the credentials of the object.
+     */
+    static MavenRepository keepCredentials(MavenRepository fromXml, MavenRepository known) {
+        if (fromXml.getUsername() == null && fromXml.getPassword() == null &&
+            (known.getUsername() != null || known.getPassword() != null) &&
+            Objects.equals(fromXml.getId(), known.getId()) && fromXml.getUri().equals(known.getUri())) {
+            return fromXml.withUsername(known.getUsername()).withPassword(known.getPassword());
+        }
+        return fromXml;
+    }
+
     static MavenRepository mergePolicies(MavenRepository kept, MavenRepository other) {
         MavenRepository merged = kept;
         if ("false".equalsIgnoreCase(kept.getReleases()) && !"false".equalsIgnoreCase(other.getReleases())) {
