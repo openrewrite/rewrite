@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.Cursor;
+import org.openrewrite.java.internal.PackageNameUtils;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.tree.J;
@@ -305,14 +306,14 @@ class OrderImportsStaticBindingTest implements RewriteTest {
                 Map<String, Integer> counts = new HashMap<>();
                 for (JRightPadded<J.Import> padded : imports) {
                     if (padded.getElement().isStatic()) {
-                        counts.merge(padded.getElement().getQualid().getTarget().printTrimmed(), 1, Integer::sum);
+                        counts.merge(PackageNameUtils.getName(padded.getElement().getQualid().getTarget()), 1, Integer::sum);
                     }
                 }
                 List<JRightPadded<J.Import>> result = new ArrayList<>();
                 Set<String> folded = new HashSet<>();
                 for (JRightPadded<J.Import> padded : imports) {
                     J.Import anImport = padded.getElement();
-                    String owner = anImport.getQualid().getTarget().printTrimmed();
+                    String owner = PackageNameUtils.getName(anImport.getQualid().getTarget());
                     if (anImport.isStatic() && counts.getOrDefault(owner, 0) >= 3) {
                         if (folded.add(owner)) {
                             J.FieldAccess qualid = anImport.getQualid().withName(anImport.getQualid().getName().withSimpleName("*"));
