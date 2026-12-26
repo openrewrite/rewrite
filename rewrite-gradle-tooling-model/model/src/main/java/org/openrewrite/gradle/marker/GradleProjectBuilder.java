@@ -39,6 +39,7 @@ import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
+import org.openrewrite.maven.tree.Scm;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -83,11 +84,11 @@ public final class GradleProjectBuilder {
                 GradleProjectBuilder.pluginDescriptors(project.getPluginManager()),
                 mapRepositories(repositories),
                 null,
-                GradleProjectBuilder.dependencyConfigurations(project.getConfigurations()),
+                GradleProjectBuilder.dependencyConfigurations(project.getConfigurations(), DependencyScmResolver.forProject(project)),
                 new GradleBuildscript(
                         randomId(),
                         new ArrayList<>(pluginRepositories),
-                        GradleProjectBuilder.dependencyConfigurations(project.getBuildscript().getConfigurations())
+                        GradleProjectBuilder.dependencyConfigurations(project.getBuildscript().getConfigurations(), DependencyScmResolver.forBuildscript(project))
                 ),
                 springDependencyManagementPlugin(project),
                 buildFilePath(project),
@@ -311,6 +312,15 @@ public final class GradleProjectBuilder {
      * The markers of every configuration in the container. rewrite-gradle's bundled resolver builds them this way too.
      */
     public static Map<String, GradleDependencyConfiguration> dependencyConfigurations(ConfigurationContainer configurationContainer) {
+        return dependencyConfigurations(configurationContainer, null);
+    }
+
+    /**
+     * @param scm Where to ask for the source repository of what the configurations resolve to, or {@code null}
+     *            to leave it out.
+     */
+    static Map<String, GradleDependencyConfiguration> dependencyConfigurations(ConfigurationContainer configurationContainer,
+                                                                             DependencyScmResolver.@Nullable Scope scm) {
         // In the order the container lists them
         Map<String, GradleDependencyConfiguration> results = new LinkedHashMap<>();
         List<Configuration> configurations = new ArrayList<>(configurationContainer);
@@ -361,7 +371,8 @@ public final class GradleProjectBuilder {
                             resolvedConf.getFirstLevelModuleDependencies();
                     Map<GroupArtifact, ResolvedDependency> gaToResolved = firstLevel.stream()
                             .collect(toMap(GradleProjectBuilder::groupArtifact, dep -> dep, (a, b) -> a, LinkedHashMap::new));
-                    resolved = resolved(gaToRequested, gaToResolved, detectedCycles);
+                    resolved = resolved(gaToRequested, gaToResolved, detectedCycles,
+                            scm == null ? emptyMap() : scm.scmByGav(conf));
                 } else {
                     resolved = emptyList();
                 }
@@ -587,6 +598,18 @@ public final class GradleProjectBuilder {
             Map<GroupArtifact, org.openrewrite.maven.tree.Dependency> gaToRequested,
             Map<GroupArtifact, ResolvedDependency> gaToResolved,
             List<String> detectedCycles) {
+        return resolved(gaToRequested, gaToResolved, detectedCycles, emptyMap());
+    }
+
+    /**
+     * @param scmByGav The effective {@code <scm>} of each dependency that has one, by
+     *                 {@link DependencyScmResolver#gav(String, String, String)}.
+     */
+    static List<org.openrewrite.maven.tree.ResolvedDependency> resolved(
+            Map<GroupArtifact, org.openrewrite.maven.tree.Dependency> gaToRequested,
+            Map<GroupArtifact, ResolvedDependency> gaToResolved,
+            List<String> detectedCycles,
+            Map<String, Scm> scmByGav) {
         // There may not be a requested entry if a dependency substitution rule took effect
         // the DependencyHandler has the substitution mapping buried inside it, but not exposed publicly
         Map<ResolvedGroupArtifactVersion, org.openrewrite.maven.tree.Dependency> firstLevelRequested = new HashMap<>();
@@ -599,7 +622,7 @@ public final class GradleProjectBuilder {
                     // Track the traversal path to detect cycles at any depth
                     List<GroupArtifactVersion> ancestorPath = new ArrayList<>();
                     ancestorPath.add(groupArtifactVersion(resolved));
-                    return resolved(resolved, 0, resolvedCache, detectedCycles, ancestorPath, firstLevelRequested);
+                    return resolved(resolved, 0, resolvedCache, detectedCycles, ancestorPath, firstLevelRequested, scmByGav);
                 })
                 .collect(toList());
     }
@@ -633,7 +656,11 @@ public final class GradleProjectBuilder {
             List<String> detectedCycles,
             List<GroupArtifactVersion> ancestorPath
     ) {
-        return resolved(dep, depth, resolvedCache, detectedCycles, ancestorPath, emptyMap());
+        return resolved(dep, depth, resolvedCache, detectedCycles, ancestorPath, emptyMap(), emptyMap());
+    }
+
+    private static @Nullable Scm scm(ResolvedDependency dep, Map<String, Scm> scmByGav) {
+        return scmByGav.get(DependencyScmResolver.gav(dep.getModuleGroup(), dep.getModuleName(), dep.getModuleVersion()));
     }
 
     /**
@@ -645,7 +672,8 @@ public final class GradleProjectBuilder {
             Map<org.openrewrite.maven.tree.ResolvedGroupArtifactVersion, org.openrewrite.maven.tree.ResolvedDependency> resolvedCache,
             List<String> detectedCycles,
             List<GroupArtifactVersion> ancestorPath,
-            Map<ResolvedGroupArtifactVersion, org.openrewrite.maven.tree.Dependency> firstLevelRequested
+            Map<ResolvedGroupArtifactVersion, org.openrewrite.maven.tree.Dependency> firstLevelRequested,
+            Map<String, Scm> scmByGav
     ) {
         ResolvedGroupArtifactVersion resolvedGav = resolvedGroupArtifactVersion(dep);
         org.openrewrite.maven.tree.ResolvedDependency resolvedDependency = resolvedCache.get(resolvedGav);
@@ -659,6 +687,7 @@ public final class GradleProjectBuilder {
                     .requested(requested)
                     .dependencies(dependencies)
                     .licenses(emptyList())
+                    .scm(scm(dep, scmByGav))
                     .type(requested.getType())
                     .depth(depth)
                     .build();
@@ -704,7 +733,7 @@ public final class GradleProjectBuilder {
                     ancestorPath.add(childGav);
                     try {
                         dependencies.add(resolved(child, depth + 1, resolvedCache, detectedCycles, ancestorPath,
-                                firstLevelRequested));
+                                firstLevelRequested, scmByGav));
                     } finally {
                         // Remove from path after processing (backtrack)
                         ancestorPath.remove(ancestorPath.size() - 1);
@@ -721,5 +750,6 @@ public final class GradleProjectBuilder {
         groupArtifactCache.clear();
         groupArtifactVersionCache.clear();
         resolvedGroupArtifactVersionCache.clear();
+        DependencyScmResolver.clearCaches();
     }
 }

@@ -578,6 +578,8 @@ val gradleResolverBundle = tasks.register<org.openrewrite.gradle.resolver.Gradle
     // The tooling model's marker builders, so that a refreshed marker is built by the same code as a parsed one
     renamed.put("org/openrewrite/gradle/marker/GradleProjectBuilder", "${gradleResolverPrefix}GradleProjectBuilder")
     renamed.put("org/openrewrite/gradle/marker/GradleSettingsBuilder", "${gradleResolverPrefix}GradleSettingsBuilder")
+    // GradleProjectBuilder reads the source repositories of dependencies through this package-private class
+    renamed.put("org/openrewrite/gradle/marker/DependencyScmResolver", "${gradleResolverPrefix}DependencyScmResolver")
     prefix.set(gradleResolverPrefix)
     replaced.set("org/gradle/")
     backports.set("${gradleResolverPrefix}Java8Backports")
