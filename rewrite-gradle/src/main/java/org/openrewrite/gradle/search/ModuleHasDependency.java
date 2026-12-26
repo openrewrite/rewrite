@@ -151,7 +151,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                 }
                 JavaProject jp = maybeJp.get();
                 if (acc.projectsWithDependency.contains(jp)) {
-                    return SearchResult.found(tree, "Module has dependency: " + groupIdPattern + ":" + artifactIdPattern + (StringUtils.isNullOrEmpty(version) ? "" : ":" + version) + (StringUtils.isNullOrEmpty(configuration) ? "" : " in configuration "));
+                    return SearchResult.found(tree, "Module has dependency: " + groupIdPattern + ":" + artifactIdPattern + (StringUtils.isNullOrEmpty(version) ? "" : ":" + version) + (StringUtils.isNullOrEmpty(configuration) ? "" : " in configuration " + configuration));
                 }
                 return tree;
             }
