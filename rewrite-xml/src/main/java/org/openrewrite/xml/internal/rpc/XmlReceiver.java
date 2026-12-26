@@ -51,13 +51,13 @@ public class XmlReceiver extends XmlVisitor<RpcReceiveQueue> {
         d = d.withChecksum(q.receive(d.getChecksum()));
         d = d.withFileAttributes(q.receive(d.getFileAttributes()));
         d = d.withProlog(q.receive(d.getProlog(), p -> (Xml.Prolog) visitNonNull(p, q)));
-        d = d.withRoot(q.receive(d.getRoot(), t -> (Xml.Tag) visitNonNull(t, q)));
+        d = d.withRoots(q.receiveList(d.getRoots(), r -> (Content) visitNonNull(r, q)));
         // Document.withEof() has a custom equality check that NPEs on Objenesis-created objects
         String eof = q.receive(d.getEof());
         if (d.getEof() == null) {
             d = new Xml.Document(d.getId(), d.getSourcePath(), d.getPrefix(), d.getMarkers(),
                     d.getCharsetName(), d.isCharsetBomMarked(), d.getChecksum(), d.getFileAttributes(),
-                    d.getProlog(), d.getRoot(), eof != null ? eof : "");
+                    d.getProlog(), null, d.getRoots(), eof != null ? eof : "");
         } else {
             d = d.withEof(eof != null ? eof : "");
         }

@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependencies;
@@ -124,7 +125,12 @@ public class RemoveBomManagedDirectDependencies extends Recipe {
 
                     // Remove identified statements
                     if (!statementsToRemove.isEmpty()) {
-                        tree = new RemoveStatements().visitNonNull(tree, ctx);
+                        Tree removed = new RemoveStatements().visitNonNull(tree, ctx);
+                        if (removed != tree && removed instanceof JavaSourceFile) {
+                            removed = removed.withMarkers(removed.getMarkers().setByType(DependencyDeclarations.update(
+                                    gp, (JavaSourceFile) tree, (JavaSourceFile) removed, ctx)));
+                        }
+                        tree = removed;
                     }
                 }
                 return super.visit(tree, ctx);

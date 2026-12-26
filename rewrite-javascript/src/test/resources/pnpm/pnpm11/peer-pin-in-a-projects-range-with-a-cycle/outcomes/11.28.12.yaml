@@ -1,0 +1,84 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      p0:
+        specifier: ^1.0.0
+        version: 1.0.0(p1@2.0.0)
+      p1:
+        specifier: ^2.0.0
+        version: 2.0.0
+      shared:
+        specifier: workspace:*
+        version: file:shared(p1@2.0.0)
+    dependenciesMeta:
+      shared:
+        injected: true
+
+  a:
+    dependencies:
+      p1:
+        specifier: ^1.0.0
+        version: 1.0.0(p0@1.0.0)
+      shared:
+        specifier: workspace:*
+        version: file:shared(p1@1.0.0)
+    dependenciesMeta:
+      shared:
+        injected: true
+
+  shared:
+    dependencies:
+      p1:
+        specifier: '*'
+        version: 1.0.0(p0@1.0.0)
+
+packages:
+
+  p0@1.0.0:
+    resolution: {integrity: sha512-DYiYoPYTN/GQ611XSCgrXi4dfzeA0MjdZtCXKhp6MqwrD56PganMk8RTUmK7n3lPTtOko0imAXZOzssEmDUbUg==}
+    peerDependencies:
+      p1: '*'
+
+  p1@1.0.0:
+    resolution: {integrity: sha512-ZgyELWkclTs5MGorN0/XbtsAGWtv9dDmZW4Xuqmizo2ZMv2TvikiMGJDHjmMJ5GVsvtRSoNVRk9Zv8onkzZrfQ==}
+    peerDependencies:
+      p0: ^1.0.0
+
+  p1@2.0.0:
+    resolution: {integrity: sha512-W2uYSFTy6pNOp1xpY6I86dv0gGws2a3UhxXpRTgxyANUvfRjTGt6zzSVyiA2daATDi5eHxZ+9Y8LthRfKd71UQ==}
+
+  shared@file:shared:
+    resolution: {directory: shared, type: directory}
+    peerDependencies:
+      p1: '*'
+
+snapshots:
+
+  p0@1.0.0(p1@1.0.0):
+    dependencies:
+      p1: 1.0.0(p0@1.0.0)
+
+  p0@1.0.0(p1@2.0.0):
+    dependencies:
+      p1: 2.0.0
+
+  p1@1.0.0(p0@1.0.0):
+    dependencies:
+      p0: 1.0.0(p1@1.0.0)
+
+  p1@2.0.0: {}
+
+  shared@file:shared(p1@1.0.0):
+    dependencies:
+      p1: 1.0.0(p0@1.0.0)
+
+  shared@file:shared(p1@2.0.0):
+    dependencies:
+      p1: 2.0.0

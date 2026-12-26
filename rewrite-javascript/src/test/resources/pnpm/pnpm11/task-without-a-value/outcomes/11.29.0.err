@@ -1,0 +1,2 @@
+[ERROR] The "tasks['build']" setting has no value.
+Write {} for a task with no settings, or remove the entry to keep the default dependsOn: ['^<task>'].

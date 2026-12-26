@@ -202,7 +202,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                     }
                 } else if (tree instanceof Xml.Document) {
                     Xml.Document doc = (Xml.Document) tree;
-                    MavenResolutionResult mrr = doc.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
+                    MavenResolutionResult mrr = MavenExecutionContextView.view(ctx).getResolutionResult(doc).orElse(null);
                     if (mrr == null) {
                         return sourceFile;
                     }

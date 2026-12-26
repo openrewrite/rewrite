@@ -16,7 +16,6 @@
 package org.openrewrite.maven;
 
 import lombok.Getter;
-import org.apache.commons.text.StringEscapeUtils;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
@@ -44,7 +43,7 @@ public class RemoveInvalidParentRelativePath extends Recipe {
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Xml.Tag t = super.visitTag(tag, ctx);
                 if (PARENT_RELATIVE_PATH_MATCHER.matches(getCursor()) &&
-                    t.getValue().map(StringEscapeUtils::unescapeXml).filter(Parent::hasIllegalRelativePathCharacter).isPresent()) {
+                    t.getValue().filter(Parent::hasIllegalRelativePathCharacter).isPresent()) {
                     return Xml.Tag.build("<relativePath/>").withPrefix(t.getPrefix());
                 }
                 return t;

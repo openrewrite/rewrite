@@ -1,0 +1,4 @@
+namedRegistries:
+  work: http://127.0.0.1:5455/
+registries:
+  "@jsr": http://127.0.0.1:5455/

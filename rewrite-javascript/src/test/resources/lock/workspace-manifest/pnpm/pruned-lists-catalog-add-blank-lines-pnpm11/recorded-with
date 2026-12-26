@@ -1,0 +1,2 @@
+pnpm 11.29.1, node v24.21.0, 2026-12-16T11:10:37Z
+phase 2: pnpm add is-number@7.0.0 --lockfile-only in packages/a

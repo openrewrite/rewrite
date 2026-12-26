@@ -15,8 +15,10 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
@@ -43,7 +45,12 @@ import org.eclipse.aether.repository.RepositoryPolicy;
 import org.eclipse.aether.resolution.ResolutionErrorPolicy;
 import org.eclipse.aether.supplier.SessionBuilderSupplier;
 import org.eclipse.aether.util.graph.manager.DependencyManagerUtils;
+import org.eclipse.aether.util.graph.transformer.ChainedDependencyGraphTransformer;
 import org.eclipse.aether.util.graph.transformer.ConflictResolver;
+import org.eclipse.aether.util.graph.transformer.JavaDependencyContextRefiner;
+import org.eclipse.aether.util.graph.transformer.JavaScopeDeriver;
+import org.eclipse.aether.util.graph.transformer.JavaScopeSelector;
+import org.eclipse.aether.util.graph.transformer.SimpleOptionalitySelector;
 import org.eclipse.aether.util.graph.traverser.StaticDependencyTraverser;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.aether.util.repository.SimpleArtifactDescriptorPolicy;
@@ -72,13 +79,25 @@ public class DependencyGraphCollector implements Closeable {
 
     private final RepositorySystem system = new SystemSupplier().get();
 
-    // Shared by every session, so a later collect reuses the descriptors an earlier one read and rebuilds no models.
-    private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
+    // Scoped by reactor state (epoch + projectPoms) so sibling modules in the same reactor reuse DataPool
+    // descriptors and declaredDependencies, while any reactor edit or different project gets a fresh cache.
+    private final EpochCache<ReactorCacheKey, ReactorState> reactorStates =
+            new EpochCache<>(Caffeine.newBuilder().maximumSize(16).build());
 
-    // Kept across collects, because a descriptor reused from the cache skips PomArtifactDescriptorReader. Later modules
-    // that reach the same dependency still know its repository and declared dependencies.
-    private final Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy = new ConcurrentHashMap<>();
-    private final Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies = new ConcurrentHashMap<>();
+    @Value
+    private static class ReactorCacheKey {
+        int epoch;
+        Map<Path, Pom> projectPoms;
+        EffectiveSettings.CacheKey settings;
+        Set<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
+    }
+
+    private static final class ReactorState {
+        final RepositoryCache repositoryCache = new DefaultRepositoryCache();
+        final Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy = new ConcurrentHashMap<>();
+        final Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies = new ConcurrentHashMap<>();
+        final Map<ResolvedGroupArtifactVersion, Pom> reactorPoms = new ConcurrentHashMap<>();
+    }
 
     public CollectedGraph collect(Model rootEffectiveModel, Pom requested,
                                   List<MavenRepository> requestRepositories, EffectiveSettings settings,
@@ -99,10 +118,20 @@ public class DependencyGraphCollector implements Closeable {
         MavenPomCache pomCache = mctx.getPomCache();
         Path materializeDir = scratch.resolve("materialize");
 
-        CollectContext cc = new CollectContext(system, materializeDir, pomCache, reactor, settings, ctx,
-                requestRepositories, mctx.getPinnedSnapshotVersions(), servedBy, declaredDependencies);
+        Collection<ResolvedGroupArtifactVersion> pinnedSnapshots = mctx.getPinnedSnapshotVersions();
+        int epoch = reactor.getEpoch();
+        ReactorCacheKey cacheKey = new ReactorCacheKey(
+                epoch,
+                new HashMap<>(reactor.getProjectPoms()),
+                settings.cacheKey(mctx.getActivationSystemProperties()),
+                pinnedSnapshots.isEmpty() ? Collections.emptySet() : new HashSet<>(pinnedSnapshots));
+        ReactorState state = reactorStates.at(epoch).get(cacheKey, k -> new ReactorState());
 
-        try (CloseableSession session = newSession(scratch.resolve("lrm"), resolverSettings, cc, directOnly)) {
+        CollectContext cc = new CollectContext(system, materializeDir, pomCache, reactor, settings, ctx,
+                requestRepositories, pinnedSnapshots, state.servedBy, state.declaredDependencies,
+                state.reactorPoms);
+
+        try (CloseableSession session = newSession(scratch.resolve("lrm"), state.repositoryCache, resolverSettings, cc, directOnly)) {
             List<MavenDownloadingException> hardFailures = new ArrayList<>();
             CollectRequest request = collectRequest(session, rootEffectiveModel, requestRepositories, cc, hardFailures);
             DependencyNode root;
@@ -159,8 +188,8 @@ public class DependencyGraphCollector implements Closeable {
             }
         });
 
-        return new CollectedGraph(root, cc.getServedBy(), cc.getDeclaredDependencies(), cycles, directFailures,
-                tolerated, missingDirectPoms, cc.getDescriptorReads().get());
+        return new CollectedGraph(root, cc.getServedBy(), cc.getDeclaredDependencies(), cc.getReactorPoms(),
+                cycles, directFailures, tolerated, missingDirectPoms, cc.getDescriptorReads().get());
     }
 
     private CollectRequest collectRequest(RepositorySystemSession session, Model model,
@@ -183,7 +212,7 @@ public class DependencyGraphCollector implements Closeable {
             }
             // The effective model keeps RELEASE and LATEST as written, and no pom exists for them. Resolve them to a
             // real version from repository metadata first.
-            if (isMetaVersion(version)) {
+            if (RepositoryPomReader.isMetaVersion(version)) {
                 try {
                     String concrete = pomReader.resolveHighestMatchingVersion(
                             artifact.getGroupId(), artifact.getArtifactId(), version, requestRepositories);
@@ -202,10 +231,6 @@ public class DependencyGraphCollector implements Closeable {
         return request;
     }
 
-    private static boolean isMetaVersion(String version) {
-        return "RELEASE".equalsIgnoreCase(version) || "LATEST".equalsIgnoreCase(version);
-    }
-
     private static Artifact rootArtifact(Model model) {
         String packaging = model.getPackaging();
         String extension = "pom".equals(packaging) ? "pom" : "jar";
@@ -214,7 +239,8 @@ public class DependencyGraphCollector implements Closeable {
 
     // Uses the settings of RepositorySystemSessionFactory.newSession, plus the verbose collect settings and this run's
     // CollectContext. The collector needs its own system, because PomArtifactDescriptorReader is wired into it.
-    private CloseableSession newSession(Path localRepositoryScratch, ResolverSettings settings, CollectContext cc,
+    private CloseableSession newSession(Path localRepositoryScratch, RepositoryCache repositoryCache,
+                                        ResolverSettings settings, CollectContext cc,
                                         boolean directOnly) {
         RepositorySystemSession.SessionBuilder builder = new SessionBuilderSupplier(system).get();
         if (directOnly) {
@@ -240,6 +266,10 @@ public class DependencyGraphCollector implements Closeable {
                 // Keep conflict losers with a link to their winner. Record each dependency's values from before
                 // dependency management, which the mapper reads.
                 .setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, ConflictResolver.Verbosity.STANDARD)
+                .setDependencyGraphTransformer(new ChainedDependencyGraphTransformer(
+                        new ConflictResolver(new LenientVersionSelector(), new JavaScopeSelector(),
+                                new SimpleOptionalitySelector(), new JavaScopeDeriver()),
+                        new JavaDependencyContextRefiner()))
                 .setConfigProperty(DependencyManagerUtils.CONFIG_PROP_VERBOSE, Boolean.TRUE)
                 .setConfigProperty(CollectContext.SESSION_KEY, cc)
                 .build();

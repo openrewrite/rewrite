@@ -30,7 +30,10 @@ import org.openrewrite.internal.StringUtils;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.trait.VisitFunction2;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.singletonList;
 import static org.openrewrite.Tree.randomId;
@@ -42,6 +45,7 @@ import static org.openrewrite.Tree.randomId;
  */
 @RequiredArgsConstructor
 public class DockerFrom implements DockerImageReference<Docker.From> {
+    private static final Pattern VARIABLE = Pattern.compile("\\$\\{(\\w+)(?::-([^}]*))?}|\\$(\\w+)");
 
     @Getter
     private final Cursor cursor;
@@ -77,6 +81,62 @@ public class DockerFrom implements DockerImageReference<Docker.From> {
     @Override
     public Optional<String> getDigest() {
         return Optional.ofNullable(new Matcher().extractTextWithVariables(getTree().getDigest()));
+    }
+
+    /**
+     * Returns this image with each variable of its reference replaced by its default value: that of the {@code ARG}
+     * before the first {@code FROM}, or the one in {@code ${VAR:-default}}. This is the image that is built from when
+     * no {@code --build-arg} is given. Use the result only to read the image, as its tree no longer has the variables.
+     *
+     * @return The image with its defaults, or empty if a variable has none
+     */
+    public Optional<DockerFrom> resolveArgs() {
+        Docker.From from = getTree();
+        String written = reference(from);
+        if (written.indexOf('$') < 0) {
+            return Optional.of(this);
+        }
+        Map<String, @Nullable String> defaults = new HashMap<>();
+        for (Docker.Arg arg : cursor.firstEnclosingOrThrow(Docker.File.class).getGlobalArgs()) {
+            String value = new Matcher().extractTextWithVariables(arg.getValue());
+            defaults.put(arg.getName().getText(), value == null ? null : expand(unquote(value), defaults));
+        }
+        String resolved = expand(written, defaults);
+        if (StringUtils.isBlank(resolved)) {
+            return Optional.empty();
+        }
+        return Optional.of(new DockerFrom(new Cursor(cursor.getParent(), withImageReference(resolved))));
+    }
+
+    private static String reference(Docker.From from) {
+        Matcher m = new Matcher();
+        return m.extractTextWithVariables(from.getImageName()) +
+                (from.getTag() == null ? "" : ":" + m.extractTextWithVariables(from.getTag())) +
+                (from.getDigest() == null ? "" : "@" + m.extractTextWithVariables(from.getDigest()));
+    }
+
+    /** The value of an {@code ARG} is modeled with the quotes around it. */
+    private static String unquote(String value) {
+        return value.length() > 1 && (value.startsWith("\"") && value.endsWith("\"") ||
+                value.startsWith("'") && value.endsWith("'")) ? value.substring(1, value.length() - 1) : value;
+    }
+
+    private static @Nullable String expand(String text, Map<String, @Nullable String> defaults) {
+        java.util.regex.Matcher variable = VARIABLE.matcher(text);
+        StringBuffer expanded = new StringBuffer();
+        while (variable.find()) {
+            String value = defaults.get(variable.group(1) == null ? variable.group(3) : variable.group(1));
+            if (StringUtils.isBlank(value) && variable.group(2) != null) {
+                value = variable.group(2);
+            }
+            if (value == null) {
+                return null;
+            }
+            variable.appendReplacement(expanded, java.util.regex.Matcher.quoteReplacement(value));
+        }
+        variable.appendTail(expanded);
+        // What is left is a form of substitution that is not supported here, such as ${VAR:+value}.
+        return expanded.indexOf("$") < 0 ? expanded.toString() : null;
     }
 
     /**

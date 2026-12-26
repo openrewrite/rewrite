@@ -148,7 +148,7 @@ class UnfoldPropertiesTest implements RewriteTest {
           yaml(
             """
               logging.level.com.example: DEBUG
-              
+
               management.test:
                 a.b:
                   value: c
@@ -158,7 +158,7 @@ class UnfoldPropertiesTest implements RewriteTest {
                 level:
                   com:
                     example: DEBUG
-              
+
               management:
                 test:
                   a:

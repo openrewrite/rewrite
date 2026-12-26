@@ -120,7 +120,7 @@ class ParameterizedTypeTest implements RewriteTest {
             """
             object Test {
               def getList(): List[Int] = List(1, 2, 3)
-              
+
               def processMap(m: Map[String, Any]): Unit = {
                 println(m)
               }
@@ -202,7 +202,7 @@ class ParameterizedTypeTest implements RewriteTest {
             object Test {
               class Container[+T](value: T)
               class MutableContainer[-T]
-              
+
               val container: Container[String] = new Container("test")
             }
             """
@@ -219,7 +219,7 @@ class ParameterizedTypeTest implements RewriteTest {
               trait Outer {
                 type Inner
               }
-              
+
               def process(x: Outer#Inner): Unit = {}
             }
             """

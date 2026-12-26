@@ -549,6 +549,94 @@ public class TemplateApplyTests : RewriteTest
         );
     }
 
+    [Fact]
+    public void VariadicArgsKeepTheirOwnSpacing()
+    {
+        var args = Capture.Expression("args", variadic: new());
+        RewriteRun(
+            spec => spec.SetRecipe(Replace<MethodInvocation>(
+                $"Foo({args})",
+                CSharpTemplate.Expression($"Bar({args})"))),
+            CSharp(
+                """
+                class C { void M() { Foo(1,2,
+                    3); } }
+                """,
+                """
+                class C { void M() { Bar(1,2,
+                    3); } }
+                """
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData("Math.Round(d, digits)", "Math.Round(d, digits, MidpointRounding.ToEven)", "Round(double, int, MidpointRounding)")]
+    [InlineData("Math.Round(d, 2)", "Math.Round(d, 2, MidpointRounding.ToEven)", "Round(double, int, MidpointRounding)")]
+    [InlineData("Math.Round(d)", "Math.Round(d, MidpointRounding.ToEven)", "Round(double, MidpointRounding)")]
+    public void VariadicArgsBindTheOverloadTheyCall(string before, string after, string overload)
+    {
+        var x = Capture.Expression("x", type: "double");
+        var rest = Capture.Expression("rest", variadic: new(Max: 1));
+        var pattern = CSharpPattern.Expression($"Math.Round({x}, {rest})", usings: ["System"]);
+        var template = CSharpTemplate.Expression($"Math.Round({x}, {rest}, MidpointRounding.ToEven)",
+            usings: ["System"]);
+        var source = $"using System; class C {{ double M(double d, int digits) => {before}; }}";
+        var cu = new CSharpParser().Parse(source, "C.cs",
+            DependencyWorkspace.CreateSemanticModel(source, new Dictionary<string, string>()));
+
+        var applied = new List<J>();
+        new ApplyEach(pattern, template, applied).Visit(cu, 0);
+
+        var mi = Assert.IsType<MethodInvocation>(Assert.Single(applied));
+        Assert.Equal(after, new CSharpPrinter<int>().Print(mi).TrimStart());
+        Assert.NotNull(mi.MethodType);
+        Assert.Equal("System.Math", TypeUtils.GetFullyQualifiedName(mi.MethodType.DeclaringType));
+        Assert.Equal(overload, $"Round({string.Join(", ", mi.MethodType.ParameterTypes.Select(Spelled))})");
+
+        static string Spelled(JavaType type) => type switch
+        {
+            JavaType.Primitive p => p.Keyword,
+            _ => TypeUtils.GetFullyQualifiedName(type)!.Split('.')[^1]
+        };
+    }
+
+    [Theory]
+    [InlineData("Order", "Format(String, Object)")]
+    [InlineData("List<int>", "Join(String, IEnumerable`1)")]
+    [InlineData("int[]", "Join(String, IEnumerable`1)")]
+    public void VariadicArgsBindByTheirTypeWhereTheTemplateKnowsIt(string type, string overload)
+    {
+        var rest = Capture.Expression("rest", variadic: new());
+        var method = overload.StartsWith("Format") ? "Format" : "Join";
+        var pattern = CSharpPattern.Expression($"Wrap({rest})");
+        var template = CSharpTemplate.Expression($"string.{method}(\"{{0}}\", {rest})");
+        var source = $"using System.Collections.Generic; class Order {{ }} " +
+                     $"class C {{ object Wrap(object o) => o; object M({type} o) => Wrap(o); }}";
+        var cu = new CSharpParser().Parse(source, "C.cs",
+            DependencyWorkspace.CreateSemanticModel(source, new Dictionary<string, string>()));
+
+        var applied = new List<J>();
+        new ApplyEach(pattern, template, applied).Visit(cu, 0);
+
+        var mi = Assert.IsType<MethodInvocation>(Assert.Single(applied));
+        Assert.NotNull(mi.MethodType);
+        Assert.Equal("System.String", TypeUtils.GetFullyQualifiedName(mi.MethodType.DeclaringType));
+        Assert.Equal(overload, $"{method}({string.Join(", ", mi.MethodType.ParameterTypes.Select(t =>
+            TypeUtils.GetFullyQualifiedName(t)!.Split('.')[^1]))})");
+    }
+
+    private sealed class ApplyEach(CSharpPattern pattern, CSharpTemplate template, List<J> applied)
+        : CSharpVisitor<int>
+    {
+        public override J? PreVisit(J tree, int p)
+        {
+            if (pattern.Match(tree, Cursor) is { } match)
+                applied.Add(template.Apply(Cursor, values: match)!);
+            return tree;
+        }
+    }
+
     // ===============================================================
     // Attribute variadic captures
     // ===============================================================

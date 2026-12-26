@@ -411,13 +411,11 @@ public final class Main {
             projects.add(new Verification.Project(dir, FindPackages.getLockfileImporterId(dir), readManifest(dir,
                     options.getRelease())));
         }
-        for (Verification.Project project : projects) {
-            PackageIsInstallable.projectIsInstallable(project.getId(), project.getManifest(),
-                    options.isTrue("engineStrict"), options.getNodeVersion(), null, inputs.getHost(),
-                    options.getRelease());
-        }
+        new ProjectsReader(options, inputs.getHost(), inputs.getLockDir(), this::lockFileOf)
+                .projectsAreInstallable(projects);
         return new FilterResults(projects, ProjectsGraph.createProjectsGraph(projects, false,
-                Js.truthy(options.get("linkWorkspacePackages")), options.getCatalogs(), options.getRelease()));
+                Js.truthy(options.get("linkWorkspacePackages")), options.getCatalogs(), options.getOverrides(),
+                options.getRelease()));
     }
 
     // project-manifest-reader over the one manifest findPackages lists in dir, which release, the one that installs,
@@ -559,6 +557,9 @@ public final class Main {
             }
             return current;
         }
+        if (underCorepack && !running().checksThePackageManagerUnderCorepack()) {
+            return current;
+        }
         EnvLockfile.OnDisk rootLockFile = lockFileOf(WORKSPACE_DIR);
         if ("pnpm".equals(pm.getName()) && "download".equals(pm.getOnFail()) && !underCorepack) {
             SwitchCliVersion.Switched switched = new SwitchCliVersion(envInstaller, stores, runs)
@@ -579,8 +580,11 @@ public final class Main {
             NpmResolver store = stores.createStoreController(bootstrap);
             String recorded = pnpmVersionToRecord(Js.string(pm.getVersion()), version, store, options);
             if (recorded != null) {
-                envInstaller.resolvePackageManagerIntegrities(recorded, rootLockFile.readEnvLockfile(), true,
-                        rootLockFile, store, bootstrap);
+                String wanted = Js.string(pm.getVersion());
+                String specifier = !wanted.equals(recorded) && running().recordsThePinOfAPnpmItDoesNotSwitchTo() ?
+                        wanted : null;
+                envInstaller.resolvePackageManagerIntegrities(recorded, specifier, rootLockFile.readEnvLockfile(),
+                        true, rootLockFile, store, bootstrap);
             }
         }
         return current;

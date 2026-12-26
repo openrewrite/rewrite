@@ -46,7 +46,8 @@ public class NodeSemver {
      * the empty one a space leaves and takes any version; 7.3.2 (npm 7.0.0 to 7.0.15), which keeps every group and
      * comparator as parsed (7.3.3 drops null sets, takes a range with any for any and drops duplicate comparators),
      * reads {@code >=} and a 0, any character, 0, any character, 0 as any ({@code GTE0}, its dots unescaped), and
-     * takes the least lower bound of each set for {@code minVersion}; or 5.5.0, which yarn 1.22.22 bundles.
+     * takes the least lower bound of each set for {@code minVersion}; or 5.5.0, which yarn 1.22.22 bundles. 7.8.6
+     * (npm 11.21.2 and 12.2.2) gives 7.8.5's answers.
      */
     public enum Release {
         V5_5_0, V7_3_2, V7_5_2, V7_7_2, V7_8_0, V7_8_1, V7_8_4, V7_8_5

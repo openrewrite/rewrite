@@ -103,7 +103,7 @@ public static class RoslynFormatter
         CompilationUnit formattedCu;
         try
         {
-            formattedCu = parser.Parse(formattedSource, cu.SourcePath);
+            formattedCu = parser.Reparse(formattedSource, cu);
         }
         catch (Exception)
         {
@@ -294,7 +294,7 @@ public static class RoslynFormatter
         CompilationUnit formattedCu;
         try
         {
-            formattedCu = parser.Parse(formattedSource, cu.SourcePath);
+            formattedCu = parser.Reparse(formattedSource, cu);
         }
         catch (Exception)
         {

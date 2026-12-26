@@ -75,6 +75,12 @@ public class RepositoryPomReader {
     /** The repository that served each pom in this build. */
     @Getter
     private final Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy = new ConcurrentHashMap<>();
+    /** Raw XML bytes of reactor poms served in this build, kept off the shared {@link MavenPomCache}. */
+    @Getter
+    private final Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes = new ConcurrentHashMap<>();
+    /** Parsed {@link Pom}s of reactor poms served in this build, kept off the shared {@link MavenPomCache}. */
+    @Getter
+    private final Map<ResolvedGroupArtifactVersion, Pom> reactorPoms = new ConcurrentHashMap<>();
     private final Map<GroupArtifactVersion, Map<MavenRepository, String>> responsesByGav = new ConcurrentHashMap<>();
     private final Set<GroupArtifactVersion> notFoundEverywhere = ConcurrentHashMap.newKeySet();
 
@@ -83,15 +89,17 @@ public class RepositoryPomReader {
             new MavenRepository("reactor", "reactor:workspace", "true", "true", true, null, null, null, false);
 
     /**
-     * Records a BOM imported from a project module, so {@link BomGavAttributor} and {@link EffectivePomMapper} find it
-     * in the cache like a downloaded BOM. The model builder itself does not read it from here.
+     * Records a BOM or module served from the reactor, kept in memory for this build rather than written to the
+     * shared {@link MavenPomCache} (which may be shared across runs, projects, or persisted to disk).
      */
     public void recordReactorServed(String groupId, String artifactId, String version, byte[] bytes) {
         ResolvedGroupArtifactVersion key =
                 new ResolvedGroupArtifactVersion(REACTOR.getUri(), groupId, artifactId, version, null);
         servedBy.put(key, REACTOR);
-        pomCache.putPomBytes(key, bytes);
-        parseThrough(key, REACTOR, bytes);
+        reactorPomBytes.put(key, bytes);
+        Path inputPath = Paths.get(key.getGroupId(), key.getArtifactId(), key.getVersion());
+        RawPom raw = RawPom.parse(new ByteArrayInputStream(bytes), null);
+        reactorPoms.put(key, raw.toPom(inputPath, REACTOR).withGav(key));
     }
 
     /** What each repository answered for a GAV that failed to resolve, used by {@link ModelBuildingErrors}. */
@@ -175,7 +183,7 @@ public class RepositoryPomReader {
         }
         listener.downloadError(gav, attemptedUris, null);
         throw new UnresolvableModelException(
-                "Could not resolve " + groupId + ":" + artifactId + ":" + version + " " + responses,
+                "Could not resolve " + groupId + ":" + artifactId + ":" + version,
                 groupId, artifactId, version);
     }
 
@@ -365,7 +373,7 @@ public class RepositoryPomReader {
         return version.startsWith("[") || version.startsWith("(");
     }
 
-    private static boolean isMetaVersion(String version) {
+    static boolean isMetaVersion(String version) {
         return "RELEASE".equalsIgnoreCase(version) || "LATEST".equalsIgnoreCase(version);
     }
 

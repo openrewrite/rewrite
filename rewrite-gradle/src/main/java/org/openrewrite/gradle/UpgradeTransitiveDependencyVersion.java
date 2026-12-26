@@ -21,8 +21,11 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
+import org.openrewrite.gradle.internal.SpringManagedVersions;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
+import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.groovy.GroovyIsoVisitor;
@@ -41,6 +44,8 @@ import org.openrewrite.marker.Markers;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.DependencyNotation;
@@ -252,7 +257,9 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                     gradleProject = maybeGradleProject.get();
                     acc.updatesPerProject.putIfAbsent(getGradleProjectKey(gradleProject), new HashMap<>());
 
-                    DependencyVersionSelector versionSelector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
+                    VersionSelector versions = VersionSelector.of(version, versionPattern, metadataFailures).withExactAsGiven(true);
+                    MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+                    ProjectRepositories repositories = ProjectRepositories.of(gradleProject);
 
                     // Determine the configurations used to declare dependencies.
                     // Include both configurations with user-declared dependencies (preferred for constraint target)
@@ -280,7 +287,8 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                             // Plugin-provided direct dependencies should use a different mechanism to upgrade.
                             if (resolved.isTransitive() && dependencyMatcher.matches(resolved.getGroupId(), resolved.getArtifactId(), resolved.getVersion())) {
                                 try {
-                                    String selected = versionSelector.select(resolved.getGav(), configuration.getName(), version, versionPattern, ctx);
+                                    String selected = versions.upgrade(resolved.getGav().asGroupArtifactVersion(), downloader,
+                                            repositories.forConfiguration(configuration.getName()), ctx);
                                     if (selected == null || resolved.getVersion().equals(selected)) {
                                         continue;
                                     }
@@ -554,7 +562,8 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                     Optional<GradleProject> projectMarker = t.getMarkers().findFirst(GradleProject.class);
                     if (tree != t && projectMarker.isPresent()) {
                         GradleProject gradleProject = projectMarker.get();
-                        gradleProject = updatedModel(projectMarker.get(), acc.updatesPerProject.get(getGradleProjectKey(gradleProject)), ctx);
+                        gradleProject = updatedModel(gradleProject, stillRequiredUpdates(acc, gradleProject), ctx);
+                        gradleProject = SpringManagedVersions.update(gradleProject, tree, t, ctx);
                         if (projectMarker.get() != gradleProject) {
                             t = t.withMarkers(t.getMarkers().setByType(gradleProject));
                         }
@@ -567,9 +576,13 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                 Map<String, Set<GroupArtifactVersion>> configsToUpdate = new HashMap<>();
                 SpringBomProperty.Project managed = acc.projectsUsingDependencyManagement.get(getGradleProjectKey(gp));
                 for (Map.Entry<GroupArtifact, Map<String, String>> update : toUpdate.entrySet()) {
-                    Map<String, String> configs = update.getValue();
                     String groupId = update.getKey().getGroupId();
                     String artifactId = update.getKey().getArtifactId();
+                    // A shared accumulator may hold another recipe's updates, which this one doesn't write
+                    if (!dependencyMatcher.matches(groupId, artifactId)) {
+                        continue;
+                    }
+                    Map<String, String> configs = update.getValue();
                     for (Map.Entry<String, String> configToVersion : configs.entrySet()) {
                         String configName = configToVersion.getKey();
                         String newVersion = configToVersion.getValue();
@@ -587,9 +600,65 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                         }
                     }
                 }
-                return gp.addOrUpdateConstraints(configsToUpdate, ctx);
+                if (managed == null) {
+                    return gp.addOrUpdateConstraints(configsToUpdate, ctx);
+                }
+                // With the plugin applied the upgrade is a resolution rule, which the model records as a strict constraint
+                return gp.mapConfigurations(conf -> {
+                    Set<GroupArtifactVersion> gavs = configsToUpdate.get(conf.getName());
+                    if (gavs == null) {
+                        return conf;
+                    }
+                    for (GroupArtifactVersion gav : gavs) {
+                        conf = conf.addOrUpdateConstraint(GradleDependencyConstraint.builder()
+                                .groupId(gav.getGroupId() == null ? "" : gav.getGroupId())
+                                .artifactId(gav.getArtifactId())
+                                .strictVersion(gav.getVersion())
+                                .build(), gp.getMavenRepositories(), ctx);
+                    }
+                    return conf;
+                }, ctx);
             }
         };
+    }
+
+    /**
+     * The updates found while scanning that the project's current model does not already satisfy, since an earlier
+     * recipe may have upgraded the dependency that brings in the transitive one.
+     */
+    private static Map<GroupArtifact, Map<String, String>> stillRequiredUpdates(DependencyVersionState acc, GradleProject gradleProject) {
+        Map<GroupArtifact, Map<String, String>> required = new LinkedHashMap<>();
+        for (Map.Entry<GroupArtifact, Map<String, String>> update :
+                acc.updatesPerProject.getOrDefault(getGradleProjectKey(gradleProject), emptyMap()).entrySet()) {
+            for (Map.Entry<String, String> configToVersion : update.getValue().entrySet()) {
+                if (resolvesOlderVersion(gradleProject, configToVersion.getKey(), update.getKey(), configToVersion.getValue())) {
+                    required.computeIfAbsent(update.getKey(), k -> new LinkedHashMap<>())
+                            .put(configToVersion.getKey(), configToVersion.getValue());
+                }
+            }
+        }
+        return required;
+    }
+
+    /**
+     * Whether the configuration, or any configuration extending from it, resolves the artifact to a version older than the given one.
+     */
+    private static boolean resolvesOlderVersion(GradleProject gradleProject, String configurationName, GroupArtifact ga, String version) {
+        GradleDependencyConfiguration constrained = gradleProject.getConfiguration(configurationName);
+        if (constrained == null) {
+            return true;
+        }
+        List<GradleDependencyConfiguration> affected = new ArrayList<>(gradleProject.configurationsExtendingFrom(constrained, true));
+        affected.add(constrained);
+        LatestRelease comparator = new LatestRelease(null);
+        for (GradleDependencyConfiguration configuration : affected) {
+            for (ResolvedDependency resolved : configuration.getResolved()) {
+                if (ga.equals(resolved.getGav().asGroupArtifact()) && comparator.compare(null, resolved.getVersion(), version) < 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // Which BOMs the build imports isn't known until every script has been scanned.
@@ -632,7 +701,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             if (tree instanceof JavaSourceFile) {
                 JavaSourceFile cu = (JavaSourceFile) tree;
                 GradleProject gradleProject = cu.getMarkers().findFirst(GradleProject.class).orElse(null);
-                Map<GroupArtifact, Map<String, String>> projectRequiredUpdates = gradleProject != null ? acc.updatesPerProject.getOrDefault(getGradleProjectKey(gradleProject), emptyMap()) : emptyMap();
+                Map<GroupArtifact, Map<String, String>> projectRequiredUpdates = gradleProject != null ? stillRequiredUpdates(acc, gradleProject) : emptyMap();
                 Map<String, GroupArtifact> bomProperties = gradleProject != null ? acc.bomPropertiesPerProject.getOrDefault(getGradleProjectKey(gradleProject), emptyMap()) : emptyMap();
                 if (projectRequiredUpdates.keySet().stream().anyMatch(ga -> dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) && !bomProperties.containsValue(ga))) {
                     cu = (JavaSourceFile) Preconditions.check(
@@ -1044,15 +1113,22 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             } else if (arg instanceof G.GString || arg instanceof K.StringTemplate) {
                 List<J> strings = arg instanceof G.GString ? ((G.GString) arg).getStrings() : ((K.StringTemplate) arg).getStrings();
                 for (J j : strings) {
-                    if (j instanceof J.Literal && ((J.Literal) j).getValue() != null && ((J.Literal) j).getValue().toString().startsWith(ga)) {
+                    if (j instanceof J.Literal && ((J.Literal) j).getValue() != null && isNotationOf(((J.Literal) j).getValue().toString(), ga)) {
                         return true;
                     }
                 }
                 return false;
             }  else if (arg instanceof J.Literal && ((J.Literal) arg).getValue() != null) {
-                return ((J.Literal) arg).getValue().toString().startsWith(ga);
+                return isNotationOf(((J.Literal) arg).getValue().toString(), ga);
             }
             return false;
+        }
+
+        /**
+         * Whether a notation names these coordinates, as {@code org.ow2.asm:asm-tree:9.6} doesn't name {@code org.ow2.asm:asm}.
+         */
+        private boolean isNotationOf(String notation, String ga) {
+            return notation.equals(ga) || notation.startsWith(ga + ":");
         }
     }
 

@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,7 +34,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * js-yaml 3.13.1's and 3.14.1's own tests, js-yaml 4.1.0's run against @zkochan/js-yaml 0.0.11, and the documents
- * where the loaders differ ({@code upstream/js-yaml-*}), for the calls yarn, Berry and pnpm make.
+ * where the loaders differ ({@code upstream/js-yaml-*}), for the calls yarn, Berry and pnpm make; of 4.3.2 and 5.5.0,
+ * only where they differ from the fork.
  */
 class JsYamlTest {
 
@@ -58,6 +60,9 @@ class JsYamlTest {
         if (nestedPastTheRows(call.getOut())) {
             return "a document that holds itself, which the rows write only so deep";
         }
+        if (readAsTheFork(release)) {
+            return null;
+        }
         if (release == JsYaml.Release.ZKOCHAN_0_0_11) {
             if (!"load".equals(call.getFn())) {
                 return call.getFn() + ": pnpm loads one document, and dumps with lockfileYamlDump's options";
@@ -77,6 +82,10 @@ class JsYamlTest {
             }
         }
         return null;
+    }
+
+    private static boolean readAsTheFork(JsYaml.Release release) {
+        return release == JsYaml.Release.V4_3_2 || release == JsYaml.Release.V5_5_0;
     }
 
     private static boolean nestedPastTheRows(@Nullable Object value) {
@@ -110,6 +119,9 @@ class JsYamlTest {
         if (release == JsYaml.Release.ZKOCHAN_0_0_11) {
             return JsYaml.load(input);
         }
+        if (readAsTheFork(release)) {
+            return JsYaml.load(input, release, () -> true);
+        }
         boolean json = EcmaScript.truthy(((Map<?, ?>) call.arg(1)).get("json"));
         Object document = JsYaml.safeLoadFailsafe(input, new JsYaml.Options(release, json, LinkedHashMap::new));
         // safeLoadFailsafe answers null where 3.x's safeLoad answers undefined, for a stream without documents
@@ -120,9 +132,14 @@ class JsYamlTest {
     @MethodSource("calls")
     void answersAsTheReleaseDoes(JsYaml.Release release, Call call) {
         Map<String, @Nullable Object> threw = call.getThrew();
-        if (threw == null) {
+        if (release == JsYaml.Release.V5_5_0 && ((String) call.arg(0)).matches("(#.*)?")) {
+            // 5.5.0's load throws for a stream without documents, whose loadAll is empty
+            assertThat(EcmaScript.truthy(answer(release, call))).isFalse();
+        } else if (threw == null) {
             assertThat(UpstreamCalls.shape(written(answer(release, call))))
               .isEqualTo(UpstreamCalls.shape(call.getOut()));
+        } else if (release == JsYaml.Release.V5_5_0) {
+            assertThatThrownBy(() -> answer(release, call)).isInstanceOf(JsYaml.YamlException.class);
         } else {
             assertThatThrownBy(() -> answer(release, call)).hasMessage((String) threw.get("message"));
         }
@@ -161,6 +178,29 @@ class JsYamlTest {
             return out;
         }
         return value;
+    }
+
+    @Test
+    void asksForTheReleaseOnlyWhereTheTwoReadOtherwise() {
+        BooleanSupplier unknown = () -> {
+            throw new CannotKnow("the release");
+        };
+        for (JsYaml.Release release : new JsYaml.Release[]{JsYaml.Release.V4_3_2, JsYaml.Release.V5_5_0}) {
+            assertThat(JsYaml.load("a: 1.0.0\nb: {c: 7,\n  d: '1_0'}\n", release, unknown))
+              .isEqualTo(JsYaml.load("a: 1.0.0\nb: {c: 7,\n  d: '1_0'}\n"));
+            assertThatThrownBy(() -> JsYaml.load("a: 1_0", release, unknown)).isInstanceOf(CannotKnow.class);
+        }
+        assertThatThrownBy(() -> JsYaml.load("a: {b: c\n}", JsYaml.Release.V5_5_0, unknown))
+          .isInstanceOf(CannotKnow.class);
+    }
+
+    @Test
+    void cannotKnowWhatAPropertyBeforeAMappingsFirstKeyReadsAs() {
+        String input = "a:\n  &x b: {c: d}\n  e: f\n";
+        assertThatThrownBy(() -> JsYaml.load(input)).isInstanceOf(JsYaml.YamlException.class);
+        for (JsYaml.Release release : new JsYaml.Release[]{JsYaml.Release.V4_3_2, JsYaml.Release.V5_5_0}) {
+            assertThatThrownBy(() -> JsYaml.load(input, release, () -> true)).isInstanceOf(CannotKnow.class);
+        }
     }
 
     @Test

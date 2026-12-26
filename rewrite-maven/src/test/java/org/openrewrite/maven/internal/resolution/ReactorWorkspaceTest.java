@@ -58,7 +58,7 @@ class ReactorWorkspaceTest {
     void resolveRawModelExactGav() {
         Path path = Paths.get("pom.xml");
         Pom app = pom("pom.xml", "com.example", "app", "1.0", emptyMap(), null);
-        Function<Path, byte[]> source = p -> xml("com.example", "app", "1.0");
+        Function<Pom, byte[]> source = p -> xml("com.example", "app", "1.0");
 
         ReactorWorkspace workspace = new ReactorWorkspace(singletonMap(path, app), source);
 
@@ -74,7 +74,7 @@ class ReactorWorkspaceTest {
         // A CI-friendly ${revision} module: raw version placeholder, revision resolved from the module's own properties.
         Path path = Paths.get("pom.xml");
         Pom app = pom("pom.xml", "com.example", "app", "${revision}", singletonMap("revision", "1.0"), null);
-        Function<Path, byte[]> source = p -> xml("com.example", "app", "${revision}");
+        Function<Pom, byte[]> source = p -> xml("com.example", "app", "${revision}");
 
         ReactorWorkspace workspace = new ReactorWorkspace(singletonMap(path, app), source);
 
@@ -96,7 +96,7 @@ class ReactorWorkspaceTest {
         Map<Path, Pom> poms = new LinkedHashMap<>();
         poms.put(Paths.get("pom.xml"), parent);
         poms.put(Paths.get("child/pom.xml"), child);
-        Function<Path, byte[]> source = p -> p.equals(Paths.get("child/pom.xml")) ?
+        Function<Pom, byte[]> source = p -> p.getSourcePath().equals(Paths.get("child/pom.xml")) ?
                 xml("com.example", "child", "${revision}") : xml("com.example", "parent", "1.0");
 
         ReactorWorkspace workspace = new ReactorWorkspace(poms, source);
@@ -119,7 +119,7 @@ class ReactorWorkspaceTest {
         Map<Path, Pom> poms = new LinkedHashMap<>();
         poms.put(Paths.get(parentPath), parent);
         poms.put(Paths.get("child/pom.xml"), child);
-        Function<Path, byte[]> source = p -> p.equals(Paths.get("child/pom.xml")) ?
+        Function<Pom, byte[]> source = p -> p.getSourcePath().equals(Paths.get("child/pom.xml")) ?
                 xml("com.example", "child", "${revision}") : xml("com.example", "parent", "1.0");
 
         ReactorWorkspace workspace = new ReactorWorkspace(poms, source);
@@ -166,13 +166,27 @@ class ReactorWorkspaceTest {
     }
 
     @Test
+    void releaseModelsDeletesMaterializedPoms() {
+        Path path = Paths.get("pom.xml");
+        Pom app = pom("pom.xml", "com.example", "app", "1.0", emptyMap(), null);
+        ReactorWorkspace workspace = new ReactorWorkspace(singletonMap(path, app), p -> xml("com.example", "app", "1.0"));
+        Model model = workspace.resolveRawModel("com.example", "app", "1.0");
+        assertTrue(model.getPomFile().isFile());
+
+        workspace.releaseModels();
+
+        assertFalse(model.getPomFile().exists());
+        assertTrue(workspace.resolveRawModel("com.example", "app", "1.0").getPomFile().isFile());
+    }
+
+    @Test
     void epochIsMonotonicAndInvalidatesTheModelCache() {
         Path path = Paths.get("pom.xml");
         Pom app = pom("pom.xml", "com.example", "app", "1.0", emptyMap(), null);
         Map<Path, byte[]> bytes = new HashMap<>();
         bytes.put(path, xml("com.example", "app", "1.0"));
 
-        ReactorWorkspace workspace = new ReactorWorkspace(singletonMap(path, app), bytes::get);
+        ReactorWorkspace workspace = new ReactorWorkspace(singletonMap(path, app), pom -> bytes.get(pom.getSourcePath()));
 
         assertEquals(0, workspace.getEpoch());
         assertEquals("reactor-0", workspace.getRepository().getKey());

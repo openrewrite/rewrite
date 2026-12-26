@@ -30,16 +30,15 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.properties.tree.Properties;
-import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.LatestRelease;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -194,7 +193,7 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
                         : singletonList(MavenRepository.MAVEN_CENTRAL);
                 try {
                     MavenPomDownloader mpd = new MavenPomDownloader(ctx);
-                    String bomVersion = selectVersion(mpd, repos);
+                    String bomVersion = VersionSelector.of(version, null, null).select(new GroupArtifact(groupId, artifactId), null, mpd, repos, ctx);
                     if (bomVersion == null) {
                         return bomProperties = emptyMap();
                     }
@@ -204,18 +203,6 @@ public class SyncGradleExtPropertiesWithBom extends ScanningRecipe<SyncGradleExt
                     bomProperties = emptyMap();
                 }
                 return bomProperties;
-            }
-
-            private @Nullable String selectVersion(MavenPomDownloader mpd, List<MavenRepository> repos) throws MavenDownloadingException {
-                VersionComparator selector = Semver.validate(version, null).getValue();
-                if (selector == null || selector instanceof ExactVersion) {
-                    return version;
-                }
-                return mpd.downloadMetadata(new GroupArtifact(groupId, artifactId), null, repos)
-                        .getVersioning().getVersions().stream()
-                        .filter(v -> selector.isValid(null, v))
-                        .max((v1, v2) -> selector.compare(null, v1, v2))
-                        .orElse(null);
             }
 
             // The value of an override written as `"$name"`, `"${name}"` or `name`, when gradle.properties defines it

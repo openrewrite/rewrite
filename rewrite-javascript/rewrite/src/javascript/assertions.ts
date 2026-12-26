@@ -16,6 +16,7 @@
 import {AfterRecipeText, dedentAfter, SourceSpec} from "../test";
 import {JavaScriptParser} from "./parser";
 import {PackageJsonParser} from "./package-json-parser";
+import {isPackageJson} from "./package-manifest";
 import {JS} from "./tree";
 import ts from 'typescript';
 import {json, Json} from "../json";
@@ -113,11 +114,11 @@ export async function* npm(relativeTo: string, ...sourceSpecs: SourceSpec<any>[]
     // Write non-JS/TS/JSON files to disk FIRST so Prettier config detection can find them
     // Exclude all package.json files (root and workspace members) - they're handled separately
     for (const spec of sourceSpecs) {
-        const isPackageJson = spec.path?.endsWith('package.json');
+        const isManifest = spec.path !== undefined && isPackageJson(spec.path);
         const isPackageLock = spec.path === 'package-lock.json';
         const isJsTs = spec.kind === JS.Kind.CompilationUnit;
 
-        if (!isPackageJson && !isPackageLock && !isJsTs) {
+        if (!isManifest && !isPackageLock && !isJsTs) {
             if (spec.before && spec.path) {
                 const filePath = path.join(relativeTo, spec.path);
                 const dir = path.dirname(filePath);
@@ -130,7 +131,7 @@ export async function* npm(relativeTo: string, ...sourceSpecs: SourceSpec<any>[]
     }
 
     // Collect all package.json specs (root and workspace members)
-    const allPackageJsonSpecs = sourceSpecs.filter(spec => spec.path?.endsWith('package.json'));
+    const allPackageJsonSpecs = sourceSpecs.filter(spec => spec.path !== undefined && isPackageJson(spec.path));
 
     // Yield package.json FIRST so its PackageJsonParser is used for all JSON specs
     // (The test framework uses the first spec's parser for all specs of the same kind)
@@ -218,9 +219,9 @@ export async function* npm(relativeTo: string, ...sourceSpecs: SourceSpec<any>[]
     await prettierLoader.detectPrettier();
 
     for (const spec of sourceSpecs) {
-        const isPackageJson = spec.path?.endsWith('package.json');
+        const isManifest = spec.path !== undefined && isPackageJson(spec.path);
         const isPackageLock = spec.path === 'package-lock.json';
-        if (!isPackageJson && !isPackageLock) {
+        if (!isManifest && !isPackageLock) {
             if (spec.kind === JS.Kind.CompilationUnit) {
                 yield {
                     ...spec,
