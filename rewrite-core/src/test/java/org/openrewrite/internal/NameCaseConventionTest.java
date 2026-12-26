@@ -18,6 +18,7 @@ package org.openrewrite.internal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junitpioneer.jupiter.DefaultLocale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -138,5 +139,14 @@ class NameCaseConventionTest {
           "spring.registration.test.assertingparty",
           "spring.registration.*.identityprovider"
         )).isFalse();
+    }
+
+    @DefaultLocale("tr-TR")
+    @Test
+    void doesNotDependOnDefaultLocale() {
+        assertThat(NameCaseConvention.LOWER_CAMEL.format("MAX_SIZE")).isEqualTo("maxSize");
+        assertThat(NameCaseConvention.UPPER_CAMEL.format("FILEName")).isEqualTo("FileName");
+        assertThat(NameCaseConvention.LOWER_UNDERSCORE.format("MAX_SIZE")).isEqualTo("max_size");
+        assertThat(NameCaseConvention.UPPER_UNDERSCORE.format("maxSize")).isEqualTo("MAX_SIZE");
     }
 }

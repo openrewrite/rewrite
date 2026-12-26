@@ -27,6 +27,7 @@ import org.openrewrite.test.TypeValidation;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
@@ -450,5 +451,24 @@ class VariableDeclarationsTest implements RewriteTest {
             })
           )
         );
+    }
+
+    @Test
+    void modifiersWithTurkishDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            rewriteRun(
+              java(
+                """
+                  class Test {
+                      private static final int A = 1;
+                  }
+                  """
+              )
+            );
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 }

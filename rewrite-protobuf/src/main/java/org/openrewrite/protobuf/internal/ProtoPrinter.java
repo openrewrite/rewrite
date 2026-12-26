@@ -25,6 +25,7 @@ import org.openrewrite.protobuf.marker.ImplicitProto2Syntax;
 import org.openrewrite.protobuf.tree.*;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.function.UnaryOperator;
 
 public class ProtoPrinter<P> extends ProtoVisitor<PrintOutputCapture<P>> {
@@ -250,7 +251,7 @@ public class ProtoPrinter<P> extends ProtoVisitor<PrintOutputCapture<P>> {
     @Override
     public Proto visitPrimitive(Proto.Primitive primitive, PrintOutputCapture<P> p) {
         beforeSyntax(primitive, p);
-        p.append(primitive.getType().toString().toLowerCase());
+        p.append(primitive.getType().toString().toLowerCase(Locale.ROOT));
         afterSyntax(primitive, p);
         return primitive;
     }

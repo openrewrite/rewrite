@@ -26,6 +26,7 @@ import org.openrewrite.test.RewriteTest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.protobuf.Assertions.proto;
@@ -134,5 +135,16 @@ class FieldTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void primitiveWithTurkishDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            primitive();
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 }

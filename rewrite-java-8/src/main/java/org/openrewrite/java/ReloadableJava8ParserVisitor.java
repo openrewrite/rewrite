@@ -2258,7 +2258,7 @@ public class ReloadableJava8ParserVisitor extends TreePathScanner<J, Space> {
                     if (!word.get().isEmpty()) {
                         Modifier matching = null;
                         for (Modifier modifier : modifiers.getFlags()) {
-                            if (modifier.name().toLowerCase().equals(word.get())) {
+                            if (modifier.name().toLowerCase(Locale.ROOT).equals(word.get())) {
                                 matching = modifier;
                                 break;
                             }
