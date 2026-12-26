@@ -236,6 +236,7 @@ final class TryFastUpdateImporters {
     static boolean tryFastUpdateImporters(LockfileObject lockfile, FastImportersUpdateOptions opts,
                                           TryComposeFastUpdates.GraphEdits edits) {
         PnpmRelease release = opts.getRelease();
+        Set<String> peerSensitive = DroppedEdges.peerSensitivePackages(lockfile);
         boolean changed = false;
         if (opts.isPruneLockfileImporters()) {
             List<String> stale = staleImporterIds(lockfile, opts.getProjects());
@@ -257,7 +258,7 @@ final class TryFastUpdateImporters {
             ProjectSnapshot importer = lockfile.getImporters().get(project.getId());
             Map<String, @Nullable Object> manifestSpecifiers = getManifestSpecifiers(project.getManifest());
             if (recordsNoDependencies(importer) && !manifestSpecifiers.isEmpty()) {
-                if (!writeImporterFromLockedVersions(lockfile, project, opts)) {
+                if (!writeImporterFromLockedVersions(lockfile, project, opts, peerSensitive)) {
                     return false;
                 }
                 edits.setOptionalFlagsAreStale(true);
@@ -281,7 +282,8 @@ final class TryFastUpdateImporters {
                         return false;
                     }
                     if (reference == null) {
-                        if (!addImporterEdge(lockfile, importer, alias, specifier, project, opts, edits)) {
+                        if (!addImporterEdge(lockfile, importer, alias, specifier, project, opts, peerSensitive,
+                                edits)) {
                             return false;
                         }
                         changed = true;
@@ -297,7 +299,8 @@ final class TryFastUpdateImporters {
                         return false;
                     }
                     if (!wanted.equals(version)) {
-                        if (!reference.equals(version)) {
+                        if (!reference.equals(version) ||
+                            hasPeerContext(peerSensitive, alias, wanted, release)) {
                             return false;
                         }
                         importer.field(recordedIn).put(alias, wanted);
@@ -370,7 +373,8 @@ final class TryFastUpdateImporters {
 
     @SuppressWarnings("unchecked")
     private static boolean writeImporterFromLockedVersions(LockfileObject lockfile, Verification.Project project,
-                                                           FastImportersUpdateOptions opts) {
+                                                           FastImportersUpdateOptions opts,
+                                                           Set<String> peerSensitive) {
         PnpmRelease release = opts.getRelease();
         ProjectSnapshot importer = new ProjectSnapshot();
         for (Map.Entry<String, @Nullable Object> entry : getManifestSpecifiers(project.getManifest()).entrySet()) {
@@ -385,7 +389,7 @@ final class TryFastUpdateImporters {
             }
             String version = lockedVersionResolutionWouldPick(lockfile, alias, specifier,
                     opts.isResolutionPicksLowest(), release);
-            if (version == null) {
+            if (version == null || hasPeerContext(peerSensitive, alias, version, release)) {
                 return false;
             }
             String group = effectiveDependencyGroup(project.getManifest(), alias);
@@ -418,7 +422,8 @@ final class TryFastUpdateImporters {
 
     private static boolean addImporterEdge(LockfileObject lockfile, ProjectSnapshot importer, String alias,
                                            String specifier, Verification.Project project,
-                                           FastImportersUpdateOptions opts, TryComposeFastUpdates.GraphEdits edits) {
+                                           FastImportersUpdateOptions opts, Set<String> peerSensitive,
+                                           TryComposeFastUpdates.GraphEdits edits) {
         if (importer.getSpecifiers().get(alias) != null ||
             TryFastUpdateSettings.isDirectoryDependency(alias, specifier, opts.getWorkspacePackages())) {
             return false;
@@ -431,7 +436,7 @@ final class TryFastUpdateImporters {
         }
         String wanted = lockedVersionResolutionWouldPick(lockfile, alias, specifier, opts.isResolutionPicksLowest(),
                 opts.getRelease());
-        if (wanted == null) {
+        if (wanted == null || hasPeerContext(peerSensitive, alias, wanted, opts.getRelease())) {
             return false;
         }
         Object time = lockfile.getTime();
@@ -450,6 +455,11 @@ final class TryFastUpdateImporters {
             edits.setOptionalFlagsAreStale(true);
         }
         return true;
+    }
+
+    private static boolean hasPeerContext(Set<String> peerSensitive, String alias, String version,
+                                          PnpmRelease release) {
+        return peerSensitive.contains(alias + "@" + version) && release.resolvesThePeerContextsAFastUpdateChanges();
     }
 
     /**

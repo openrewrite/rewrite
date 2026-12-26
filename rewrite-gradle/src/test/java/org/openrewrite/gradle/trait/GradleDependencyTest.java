@@ -243,7 +243,7 @@ class GradleDependencyTest implements RewriteTest {
               }
 
               dependencies {
-                  /*~~(shallow: false, with transitives: true)~~>*/implementation("org.apache.httpcomponents:httpclient:4.5.13") {
+                  /*~~(shallow: true, with transitives: true)~~>*/implementation("org.apache.httpcomponents:httpclient:4.5.13") {
                       exclude group: 'commons-logging', module: 'commons-logging'
                   }
               }
@@ -318,6 +318,55 @@ class GradleDependencyTest implements RewriteTest {
 
               dependencies {
                   /*~~(com.google.guava:guava:28.2-jre)~~>*/implementation group: "com.google.guava", name: "guava", version: "28.2-jre"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void versionVariableOfMapNotationInAnyPosition() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().asVisitor(dep ->
+              SearchResult.found(dep.getTree(), dep.getVersionVariable())))),
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext {
+                  guavaVersion = "28.2-jre"
+                  failureaccessVersion = "1.0.1"
+              }
+
+              dependencies {
+                  implementation version: guavaVersion, group: "com.google.guava", name: "guava"
+                  implementation([group: "com.google.guava", name: "failureaccess", version: failureaccessVersion])
+              }
+              """,
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext {
+                  guavaVersion = "28.2-jre"
+                  failureaccessVersion = "1.0.1"
+              }
+
+              dependencies {
+                  /*~~(guavaVersion)~~>*/implementation version: guavaVersion, group: "com.google.guava", name: "guava"
+                  /*~~(failureaccessVersion)~~>*/implementation([group: "com.google.guava", name: "failureaccess", version: failureaccessVersion])
               }
               """
           )

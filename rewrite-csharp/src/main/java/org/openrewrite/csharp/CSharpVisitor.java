@@ -1094,7 +1094,92 @@ public class CSharpVisitor<P> extends JavaVisitor<P>
         aliasQualifiedName = (Cs.AliasQualifiedName) tempExpression;
         aliasQualifiedName = aliasQualifiedName.withMarkers(visitMarkers(aliasQualifiedName.getMarkers(), p));
         aliasQualifiedName = aliasQualifiedName.getPadding().withAlias(visitRightPadded(aliasQualifiedName.getPadding().getAlias(), CsRightPadded.Location.ALIAS_QUALIFIED_NAME_ALIAS, p));
-        return aliasQualifiedName.withName(visitAndCast(aliasQualifiedName.getName(), p));
+        Expression name = visitAndCast(aliasQualifiedName.getName(), p);
+        if (!isSimpleName(aliasQualifiedName.getName()) || name == null || name == aliasQualifiedName.getName()) {
+            return aliasQualifiedName.withName(name);
+        }
+        boolean rootAlias = isRootAlias(aliasQualifiedName.getAlias().getSimpleName());
+        if (isSimpleName(name)) {
+            return rootAlias || !isInGlobalNamespace(name) ? aliasQualifiedName.withName(name) :
+                    aliasQualifiedName.withAlias(aliasQualifiedName.getAlias().withSimpleName("global")).withName(name);
+        }
+        if (isFullyQualified(name) && !rootAlias) {
+            return name.withPrefix(prefixOf(aliasQualifiedName));
+        }
+        return aliasFirstName(aliasQualifiedName, name);
+    }
+
+    private static boolean isInGlobalNamespace(Expression name) {
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(name.getType());
+        return type != null && !(type instanceof JavaType.Unknown) && type.getOwningClass() == null &&
+               type.getPackageName().isEmpty();
+    }
+
+    private static Space prefixOf(Cs.AliasQualifiedName alias) {
+        return alias.getPrefix().isEmpty() ? alias.getAlias().getPrefix() : alias.getPrefix();
+    }
+
+    private boolean isRootAlias(String alias) {
+        if ("global".equals(alias)) {
+            return true;
+        }
+        for (Cursor c = getCursor(); c != null; c = c.getParent()) {
+            List<Statement> externs = c.getValue() instanceof Cs.CompilationUnit ? ((Cs.CompilationUnit) c.getValue()).getExterns() :
+                    c.getValue() instanceof Cs.NamespaceDeclaration ? ((Cs.NamespaceDeclaration) c.getValue()).getExterns() : null;
+            if (externs != null) {
+                for (Statement extern : externs) {
+                    if (extern instanceof Cs.ExternAlias &&
+                            alias.equals(((Cs.ExternAlias) extern).getPadding().getIdentifier().getElement().getSimpleName())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isFullyQualified(Expression name) {
+        Expression clazz = name instanceof J.ParameterizedType ? (Expression) ((J.ParameterizedType) name).getClazz() : name;
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(name.getType());
+        return clazz instanceof J.FieldAccess && type != null &&
+               dotted(clazz).equals(TypeUtils.withoutArity(type.getFullyQualifiedName()).replace('$', '.'));
+    }
+
+    private static String dotted(Expression name) {
+        if (name instanceof J.FieldAccess) {
+            J.FieldAccess fa = (J.FieldAccess) name;
+            return dotted(fa.getTarget()) + "." + fa.getSimpleName();
+        }
+        return name instanceof J.Identifier ? ((J.Identifier) name).getSimpleName() : "";
+    }
+
+    private static boolean isSimpleName(Expression name) {
+        return name instanceof J.Identifier ||
+               name instanceof J.ParameterizedType && ((J.ParameterizedType) name).getClazz() instanceof J.Identifier;
+    }
+
+    /**
+     * Qualifies {@code name} the way the parser does, with the alias on its first name, as in {@code (global::A).B}.
+     */
+    private static Expression aliasFirstName(Cs.AliasQualifiedName alias, Expression name) {
+        if (name instanceof J.ParameterizedType && ((J.ParameterizedType) name).getClazz() instanceof J.FieldAccess) {
+            J.ParameterizedType type = (J.ParameterizedType) name;
+            return type.withClazz((NameTree) aliasFirstName(alias, (Expression) type.getClazz()));
+        }
+        if (!(name instanceof J.FieldAccess)) {
+            return alias.withName(name);
+        }
+        Space beforeAlias = prefixOf(alias);
+        Space beforeName = name.getPrefix();
+        Cs.AliasQualifiedName unprefixed = alias.withPrefix(Space.EMPTY).withAlias(alias.getAlias().withPrefix(Space.EMPTY));
+        return qualifyFirstName(unprefixed, beforeName, (J.FieldAccess) name).withPrefix(beforeAlias);
+    }
+
+    private static J.FieldAccess qualifyFirstName(Cs.AliasQualifiedName alias, Space beforeName, J.FieldAccess name) {
+        Expression target = name.getTarget();
+        return name.withTarget(target instanceof J.FieldAccess ?
+                qualifyFirstName(alias, beforeName, (J.FieldAccess) target) :
+                alias.withName(target.withPrefix(beforeName)));
     }
 
     public J visitAccessorDeclaration(Cs.AccessorDeclaration accessorDeclaration, P p) {

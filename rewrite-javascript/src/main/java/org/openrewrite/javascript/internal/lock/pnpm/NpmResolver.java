@@ -28,6 +28,7 @@ import org.openrewrite.javascript.semver.NodeSemver;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,6 +56,7 @@ final class NpmResolver {
     private final RegistryMetadata registry;
     private final Map<String, String> registries;
     private final Map<String, String> namedRegistries;
+    private final RegistryKeys registryKeys;
     private final @Nullable Object saveWorkspaceProtocol;
     private final boolean ignoreMissingTimeField;
     private final boolean fullMetadata;
@@ -86,14 +88,22 @@ final class NpmResolver {
     NpmResolver(RegistryMetadata registry, Map<String, String> registries, Map<String, String> namedRegistries,
                 @Nullable Object saveWorkspaceProtocol, boolean ignoreMissingTimeField, boolean fullMetadata,
                 Instant now, PnpmRelease release, boolean strictPublishedByCheck) {
+        this(registry, new RegistryKeys(registries, Collections.emptyMap(), release), namedRegistries,
+                saveWorkspaceProtocol, ignoreMissingTimeField, fullMetadata, now, strictPublishedByCheck);
+    }
+
+    NpmResolver(RegistryMetadata registry, RegistryKeys registryKeys, Map<String, String> namedRegistries,
+                @Nullable Object saveWorkspaceProtocol, boolean ignoreMissingTimeField, boolean fullMetadata,
+                Instant now, boolean strictPublishedByCheck) {
         this.registry = registry;
-        this.registries = registries;
+        this.registries = registryKeys.getRegistries();
+        this.registryKeys = registryKeys;
         this.namedRegistries = namedRegistries;
         this.saveWorkspaceProtocol = saveWorkspaceProtocol;
         this.ignoreMissingTimeField = ignoreMissingTimeField;
         this.fullMetadata = fullMetadata;
         this.now = now;
-        this.release = release;
+        this.release = registryKeys.getRelease();
         this.strictPublishedByCheck = strictPublishedByCheck;
     }
 
@@ -267,7 +277,10 @@ final class NpmResolver {
                 PickRegistryForPackage.pickRegistryForPackage(registries, alias, bareSpecifier, release) :
                 registries.get("default");
         if (bareSpecifier != null && bareSpecifier.startsWith("workspace:")) {
-            if (bareSpecifier.startsWith("workspace:.")) {
+            // from 11.28.12 an absolute path too (PnpmRelease#anchorsAWorkspacePathOverrideOfADependency)
+            if (bareSpecifier.startsWith("workspace:.") ||
+                bareSpecifier.startsWith("workspace:" + PackageRequester.WORKSPACE_ANCHOR) ||
+                bareSpecifier.startsWith("workspace:/") && release.anchorsAWorkspacePathOverrideOfADependency()) {
                 return null;
             }
             ResolveResult resolvedFromWorkspace = tryResolveFromWorkspace(wantedDependency, defaultTag, registryUrl,
@@ -361,7 +374,7 @@ final class NpmResolver {
                 local.latest = latestOf(meta);
                 return local;
             }
-            String localVersion = pickMatchingLocalVersionOrNull(workspacePkgsMatchingName, spec);
+            String localVersion = pickMatchingLocalVersionOrNull(workspacePkgsMatchingName, spec, release);
             if (localVersion != null && (release.takesAWorkspaceVersionAsHighAsTheRegistryPick() ?
                     opts.preferWorkspacePackages ||
                     NodeSemver.valid(localVersion, NodeSemver.Options.DEFAULT) != null &&
@@ -375,7 +388,8 @@ final class NpmResolver {
             }
         }
         ResolveResult result = new ResolveResult();
-        result.id = pickedName + "@" + pickedVersion;
+        result.id = RegistryKeys.packageId(pickedName, pickedVersion,
+                registryKeys.keyPrefixForRegistry(registryUrl));
         Map<String, @Nullable Object> dist = ResolveDependencies.asMap(pickedPackage.get("dist"));
         refuseARevision(pickedName, pickedVersion, dist);
         refuseATarballOnAnotherHost(pickedName, pickedVersion, dist, registryUrl);
@@ -518,6 +532,8 @@ final class NpmResolver {
             picked.normalizedBareSpecifier = calcPrefixedSpecifier("jsr:", spec.getJsrPkgName(), wantedDependency,
                     versionOf(picked), opts.pinnedVersion);
         }
+        picked.id = RegistryKeys.packageId(nameOf(picked), versionOf(picked),
+                registryKeys.keyPrefixForRegistry(registries.get("@jsr")));
         picked.resolvedVia = "jsr-registry";
         picked.alias = spec.getJsrPkgName();
         return picked;
@@ -549,10 +565,8 @@ final class NpmResolver {
         }
         picked.resolvedVia = "named-registry";
         picked.alias = spec.getSpec().getName();
-        if (release.keysANamedRegistryPackageByItsRegistry()) {
-            picked.id = Js.string(picked.manifest == null ? null : picked.manifest.get("name")) + "@" +
-                        spec.getRegistryName() + ":" + versionOf(picked);
-        }
+        picked.id = RegistryKeys.packageId(nameOf(picked), versionOf(picked),
+                registryKeys.keyPrefixForAlias(spec.getRegistryName(), nameOf(picked), registryUrl));
         return picked;
     }
 
@@ -582,6 +596,10 @@ final class NpmResolver {
             return PickPackageFromMeta.NPMJS_REGISTRY;
         }
         return url;
+    }
+
+    private static String nameOf(ResolveResult picked) {
+        return Js.string(picked.manifest == null ? null : picked.manifest.get("name"));
     }
 
     private static String versionOf(ResolveResult picked) {
@@ -622,7 +640,6 @@ final class NpmResolver {
         String pickedName = Js.string(pickedPackage.get("name"));
         String pickedVersion = Js.string(pickedPackage.get("version"));
         ResolveResult result = new ResolveResult();
-        result.id = pickedName + "@" + pickedVersion;
         Map<String, @Nullable Object> dist = ResolveDependencies.asMap(pickedPackage.get("dist"));
         refuseARevision(pickedName, pickedVersion, dist);
         refuseATarballOnAnotherHost(pickedName, pickedVersion, dist, registryUrl);
@@ -676,7 +693,7 @@ final class NpmResolver {
         }
         if (!release.reportsAWorkspacePackageNotFound()) {
             Map<String, Verification.Project> matchingName = opts.workspacePackages.get(spec.getName());
-            if (matchingName == null || pickMatchingLocalVersionOrNull(matchingName, spec) == null) {
+            if (matchingName == null || pickMatchingLocalVersionOrNull(matchingName, spec, release) == null) {
                 String alias = wantedDependency.getAlias();
                 throw new PnpmError("NO_MATCHING_VERSION_INSIDE_WORKSPACE", "In " + displayDir(opts.projectDir) +
                         ": No matching version found for " + (alias == null ? "" : alias) + "@" + bareSpecifier +
@@ -701,7 +718,7 @@ final class NpmResolver {
                                                            spec.getName() + "\" is present in the workspace");
         }
         String localVersion = pickMatchingLocalVersionOrNull(matchingName, update ?
-                new PickPackageFromMeta.RegistryPackageSpec("range", spec.getName(), "*", null) : spec);
+                new PickPackageFromMeta.RegistryPackageSpec("range", spec.getName(), "*", null) : spec, release);
         if (localVersion == null) {
             List<String> available = new ArrayList<>(matchingName.keySet());
             if (release.matchesANonSemverWorkspaceVersion()) {
@@ -731,8 +748,9 @@ final class NpmResolver {
         return projectDir.isEmpty() ? "" : projectDir;
     }
 
-    private @Nullable String pickMatchingLocalVersionOrNull(Map<String, Verification.Project> versions,
-                                                            PickPackageFromMeta.RegistryPackageSpec spec) {
+    static @Nullable String pickMatchingLocalVersionOrNull(Map<String, Verification.Project> versions,
+                                                           PickPackageFromMeta.RegistryPackageSpec spec,
+                                                           PnpmRelease release) {
         List<String> localVersions = new ArrayList<>(versions.keySet());
         switch (spec.getType()) {
             case "tag":
@@ -804,7 +822,7 @@ final class NpmResolver {
         return result;
     }
 
-    private static String resolveLocalPackageDir(Verification.Project localPackage) {
+    static String resolveLocalPackageDir(Verification.Project localPackage) {
         Map<String, @Nullable Object> publishConfig = ResolveDependencies.asMap(
                 localPackage.getManifest().get("publishConfig"));
         if (publishConfig.get("directory") == null || Boolean.FALSE.equals(publishConfig.get("linkDirectory"))) {

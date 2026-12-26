@@ -29,9 +29,13 @@ import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolutionEventListener;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -90,6 +94,28 @@ public class MavenRepositoryRequests {
      */
     public byte[] send(MavenRepository repository, HttpSender.Method method, String url)
             throws HttpSenderResponseException, IOException {
+        return send(repository, method, url, bytes(method));
+    }
+
+    /**
+     * Downloads a file as {@link #send(MavenRepository, HttpSender.Method, String)} does, without holding it in memory.
+     *
+     * @param destination The file to write the response body to, replacing what it has.
+     */
+    public void download(MavenRepository repository, String url, Path destination)
+            throws HttpSenderResponseException, IOException {
+        send(repository, HttpSender.Method.GET, url, response -> {
+            try (InputStream body = response.getBody()) {
+                return Files.copy(body, destination, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                // As getBodyAsBytes does, so that a transfer that times out is retried
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    private <T> T send(MavenRepository repository, HttpSender.Method method, String url, ResponseReader<T> reader)
+            throws HttpSenderResponseException, IOException {
         if (isUnreachable(url)) {
             throw new IOException("Host " + endpoint(URI.create(url)) + " could not be connected to earlier in this run");
         }
@@ -99,18 +125,18 @@ public class MavenRepositoryRequests {
         }
         boolean authenticate = hasAuthentication(repository);
         if (authenticate && endpoint != null && ctx.getAuthenticationRequiredEndpoints().contains(endpoint)) {
-            return send(request(repository, method, url, true), RETRY_POLICY);
+            return exchange(request(repository, method, url, true), RETRY_POLICY, reader);
         }
         try {
-            return send(request(repository, method, url, false), authenticate ? ANONYMOUS_RETRY_POLICY : RETRY_POLICY);
+            return exchange(request(repository, method, url, false), authenticate ? ANONYMOUS_RETRY_POLICY : RETRY_POLICY, reader);
         } catch (HttpSenderResponseException e) {
             if (authenticate && e.isClientSideException()) {
-                return retryWithAuthentication(repository, method, url, e);
+                return retryWithAuthentication(repository, method, url, reader, e);
             }
             throw e;
         } catch (IOException e) {
             if (authenticate) {
-                return retryWithAuthentication(repository, method, url, null);
+                return retryWithAuthentication(repository, method, url, reader, null);
             }
             throw e;
         }
@@ -121,7 +147,7 @@ public class MavenRepositoryRequests {
      */
     public void probe(MavenRepository repository, HttpSender.Method method, String url, boolean authenticated)
             throws HttpSenderResponseException, IOException {
-        send(request(repository, method, url, authenticated), PROBE_RETRY_POLICY);
+        exchange(request(repository, method, url, authenticated), PROBE_RETRY_POLICY, bytes(method));
     }
 
     /**
@@ -188,13 +214,13 @@ public class MavenRepositoryRequests {
     /**
      * @param anonymousException The error answer to the request without credentials, or null if it got no answer.
      */
-    private byte[] retryWithAuthentication(MavenRepository repository, HttpSender.Method method, String url,
-                                           @Nullable HttpSenderResponseException anonymousException)
+    private <T> T retryWithAuthentication(MavenRepository repository, HttpSender.Method method, String url,
+                                          ResponseReader<T> reader, @Nullable HttpSenderResponseException anonymousException)
             throws HttpSenderResponseException, IOException {
         // Some private repositories drop requests without credentials, so no answer counts the same as a 401.
         boolean challenged = anonymousException == null || anonymousException.isAuthenticationChallenge();
         try {
-            byte[] responseBody = send(request(repository, method, url, true), RETRY_POLICY);
+            T responseBody = exchange(request(repository, method, url, true), RETRY_POLICY, reader);
             // It refused the request without credentials but served it with them.
             rememberAuthenticationRequired(url);
             return responseBody;
@@ -222,19 +248,26 @@ public class MavenRepositoryRequests {
         }
     }
 
-    private byte[] send(HttpSender.Request request, RetryPolicy<Object> policy)
+    private interface ResponseReader<T> {
+        T read(HttpSender.Response response);
+    }
+
+    private static ResponseReader<byte[]> bytes(HttpSender.Method method) {
+        // A response to HEAD has no body to read
+        return response -> method == HttpSender.Method.HEAD ? new byte[0] : response.getBodyAsBytes();
+    }
+
+    private <T> T exchange(HttpSender.Request request, RetryPolicy<Object> policy, ResponseReader<T> reader)
             throws HttpSenderResponseException, IOException {
         long start = System.nanoTime();
         try {
             return Failsafe.with(policy).get(() -> {
                 try (HttpSender.Response response = httpSender.send(request)) {
-                    // A response to HEAD has no body to read
-                    byte[] body = request.getMethod() == HttpSender.Method.HEAD ? new byte[0] : response.getBodyAsBytes();
                     if (!response.isSuccessful()) {
-                        throw new HttpSenderResponseException(null, response.getCode(), new String(body),
-                                ProxyStatus.parse(response.getHeaders()));
+                        throw new HttpSenderResponseException(null, response.getCode(),
+                                new String(bytes(request.getMethod()).read(response)), ProxyStatus.parse(response.getHeaders()));
                     }
-                    return body;
+                    return reader.read(response);
                 }
             });
         } catch (FailsafeException failsafeException) {

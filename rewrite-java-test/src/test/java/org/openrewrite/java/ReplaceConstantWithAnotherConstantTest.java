@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
 import org.openrewrite.java.tree.J;
@@ -1165,8 +1166,86 @@ class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
                   public class Outer {
                       public static class Env implements Settings {}
                   }
+                  """,
+                """
+                  package example;
+                  public class Custom implements Settings {
+                      public static final String OLD = "custom";
+                  }
+                  """,
+                """
+                  package example;
+                  public class CustomEnvironment extends Custom {}
+                  """,
+                """
+                  package example;
+                  public class SubEnvironment extends Environment {}
                   """
               ));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"Environment", "SubEnvironment", "Outer.Env"})
+        void replaceConstantStaticallyImportedThroughSubtype(String subtype) {
+            rewriteRun(
+              java(
+                """
+                  import static example.%s.OLD;
+
+                  class Test {
+                      String key = OLD;
+                  }
+                  """.formatted(subtype),
+                """
+                  import static example.Settings.NEW;
+
+                  class Test {
+                      String key = NEW;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void replaceConstantReadThroughStaticWildcardOfSubtype() {
+            rewriteRun(
+              java(
+                """
+                  import static example.Environment.*;
+
+                  class Test {
+                      String key = OLD + OTHER + BASE_KEY + helper();
+                  }
+                  """,
+                """
+                  import static example.Environment.*;
+                  import static example.Settings.NEW;
+
+                  class Test {
+                      String key = NEW + OTHER + BASE_KEY + helper();
+                  }
+                  """
+              )
+            );
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"Custom", "CustomEnvironment"})
+        void keepConstantRedeclaredBySubtype(String subtype) {
+            rewriteRun(
+              java(
+                """
+                  import example.%1$s;
+
+                  import static example.%1$s.OLD;
+
+                  class Test {
+                      String key = OLD + %1$s.OLD;
+                  }
+                  """.formatted(subtype)
+              )
+            );
         }
 
         @ParameterizedTest

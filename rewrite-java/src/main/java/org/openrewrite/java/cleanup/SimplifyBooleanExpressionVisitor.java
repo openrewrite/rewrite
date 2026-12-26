@@ -501,9 +501,12 @@ public class SimplifyBooleanExpressionVisitor extends JavaVisitor<ExecutionConte
                     return null;
             }
         } else {
-            // If either operand is floating-point, compare as double
-            double left = ((Number) leftValue).doubleValue();
-            double right = ((Number) rightValue).doubleValue();
+            // Java promotes to float unless one operand is double. Widen the rounded float
+            // values to double only after promotion, so integral operands keep float's rounding.
+            boolean promoteToFloat = binary.getLeft().getType() != JavaType.Primitive.Double &&
+                    binary.getRight().getType() != JavaType.Primitive.Double;
+            double left = promoteToFloat ? ((Number) leftValue).floatValue() : ((Number) leftValue).doubleValue();
+            double right = promoteToFloat ? ((Number) rightValue).floatValue() : ((Number) rightValue).doubleValue();
 
             switch (binary.getOperator()) {
                 case LessThan:

@@ -16,6 +16,8 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.Scope;
 
@@ -31,7 +33,8 @@ import static org.openrewrite.maven.internal.resolution.SyntheticHarness.rootPom
  * A {@code RELEASE}/{@code LATEST} metaversion declared as a direct dependency's version resolves through
  * merged {@code maven-metadata.xml} before collection ({@code DependencyGraphCollector} seeds the concrete
  * version so the descriptor read no longer requests {@code artifact-LATEST.pom}). Pins {@code RELEASE} resolving to
- * {@code <release>} and {@code LATEST} to {@code <latest>}, hermetically.
+ * {@code <release>} and {@code LATEST} to {@code <latest>}, hermetically. A transitive one resolves the same way when
+ * {@code PomArtifactDescriptorReader} reads its pom.
  */
 class MetaversionResolutionTest {
     private static final String G = "org.example";
@@ -85,6 +88,29 @@ class MetaversionResolutionTest {
               ctx -> ctx.setRepositories(List.of(repo.repo("central"))));
 
             assertThat(single(resolution).getGav().getVersion()).isEqualTo("2.0");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RELEASE,1.5", "LATEST,2.0"})
+    void transitiveMetaversionResolvesToConcreteVersion(String metaversion, String expected) {
+        try (MockMavenRepo repo = new MockMavenRepo()) {
+            repo.serve(METADATA_PATH, METADATA);
+            repo.serve(pomPath(G, "lib", "1.0", "1.0"), pomXml(G, "lib", "1.0", dependencies(G + ":meta:" + metaversion)));
+            repo.serve(pomPath(G, "meta", expected, expected), pomXml(G, "meta", expected, dependencies(G + ":leaf:1.0")));
+            repo.serve(pomPath(G, "leaf", "1.0", "1.0"), pomXml(G, "leaf", "1.0"));
+
+            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+              rootPom(dependencies(G + ":lib:1.0")),
+              ctx -> ctx.setRepositories(List.of(repo.repo("central"))));
+
+            List<ResolvedDependency> runtime = resolution.marker().getDependencies().get(Scope.Runtime);
+            assertThat(resolution.errors()).isEmpty();
+            assertThat(runtime)
+              .extracting(d -> d.getArtifactId() + ":" + d.getVersion())
+              .containsExactly("lib:1.0", "meta:" + expected, "leaf:1.0");
+            assertThat(runtime.get(1).getRequested().getVersion()).isEqualTo(metaversion);
+            assertThat(runtime.get(1).getRepository()).isNotNull();
         }
     }
 }

@@ -42,14 +42,14 @@ class FindTypesTest implements RewriteTest {
             tsx(
               """
                 import { ClipLoader } from 'react-spinners';
-                
+
                 const App = () => {
                   return <ClipLoader color="#36d7b7" />;
                 };
                 """,
               """
                 import { /*~~>*/ClipLoader } from 'react-spinners';
-                
+
                 const App = () => {
                   return </*~~>*/ClipLoader color="#36d7b7" />;
                 };

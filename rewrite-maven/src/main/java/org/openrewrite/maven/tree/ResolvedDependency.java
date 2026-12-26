@@ -240,9 +240,7 @@ public class ResolvedDependency implements Heavyweight, Serializable {
     private static boolean isExcluded(ResolvedDependency found, @Nullable List<GroupArtifact> exclusions) {
         if (exclusions != null) {
             for (int i = 0, size = exclusions.size(); i < size; i++) {
-                GroupArtifact exclusion = exclusions.get(i);
-                if (matchesGlob(found.getGroupId(), exclusion.getGroupId()) &&
-                        matchesGlob(found.getArtifactId(), exclusion.getArtifactId())) {
+                if (exclusions.get(i).excludes(found.getGroupId(), found.getArtifactId())) {
                     return true;
                 }
             }

@@ -59,6 +59,28 @@ class ArgTest implements RewriteTest {
     }
 
     @Test
+    void emptyValue() {
+        rewriteRun(
+          docker(
+            """
+              ARG VARIANT=
+              FROM ubuntu:20.04${VARIANT}
+              ARG VERSION=
+              RUN ls
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getGlobalArgs()).singleElement().satisfies(arg -> {
+                    assertThat(arg.getValue()).isNotNull();
+                    assertThat(arg.getValue().getContents()).isEmpty();
+                });
+                assertThat(doc.getStages()).singleElement().satisfies(stage ->
+                  assertThat(stage.getInstructions()).hasSize(2));
+            })
+          )
+        );
+    }
+
+    @Test
     void argInstructions() {
         rewriteRun(
           docker(

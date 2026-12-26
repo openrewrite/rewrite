@@ -61,6 +61,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
@@ -275,18 +276,17 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     @Override
     public String edit(ExecutionContext ctx, Path path, String text) {
         ManagedFile managedFile = managed.get(path);
-        if (managedFile != null && text.equals(managedFile.editedFrom) && managedFile.editedAt == version) {
-            return requireNonNull(managedFile.edited);
+        if (managedFile == null || managedFile.bun) {
+            return editedManifest(path, text);
         }
-        String edited = editedManifest(path, text);
-        if (managedFile != null && !managedFile.bun) {
+        if (!text.equals(managedFile.editedFrom) || managedFile.editedAt != version) {
+            String edited = editedManifest(path, text);
             NodeCatalogs out = output(managedFile, managedFile.replay(managedFile.read(edited)));
             managedFile.editedFrom = text;
             managedFile.editedAt = version;
             managedFile.edited = out == null ? edited : out.print();
-            return managedFile.edited;
         }
-        return edited;
+        return pruned(ctx, managedFile, requireNonNull(managedFile.edited));
     }
 
     /**
@@ -361,7 +361,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
         rejectFailedEdits(ctx);
         SourceFile out = managedOut(file, sf);
-        String leftAs = out == sf ? text : print(out);
+        String edited = out == sf ? text : print(out);
+        String leftAs = pruned(ctx, file, edited);
+        out = leftAs.equals(edited) ? out : PackageJsonHelper.reparseLock(out, leftAs);
         left.put(p, leftAs);
         return leftAs.equals(text) ? sf : out;
     }
@@ -475,6 +477,31 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             }
         }
         return null;
+    }
+
+    // a package-manager file as the install that regenerates a lock below it leaves it, where that install read it as
+    // edited: pnpm drops from pnpm-workspace.yaml the entries of packages the lock no longer holds
+    private String pruned(ExecutionContext ctx, ManagedFile file, String edited) {
+        if (!file.rules.mayPruneWorkspaceSettings(edited)) {
+            return edited;
+        }
+        for (Path lock : new TreeMap<>(scan.lockToPackage).keySet()) {
+            if (under(file.path.getParent(), lock) == null) {
+                continue;
+            }
+            Path importer = importerOf(ctx, NodeDependencyScan.lockImporters(scan, lock));
+            Regeneration regeneration = importer == null ? null : regeneration(ctx, importer);
+            if (regeneration == null || regeneration.result == null ||
+                !edited.equals(regeneration.packageManagerFiles.get(file.path))) {
+                continue;
+            }
+            for (Map.Entry<String, String> written : regeneration.result.getFiles().entrySet()) {
+                if (lock.resolveSibling(written.getKey()).normalize().equals(file.path)) {
+                    return written.getValue();
+                }
+            }
+        }
+        return edited;
     }
 
     // the importer whose regeneration the lock takes: the first that edits its own manifest, else the last whose
@@ -798,7 +825,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (file != null && captured(path) == null) {
             NodeCatalogs output = output(file, at.equals(base(ctx, file)) ? file.current() :
                     file.replay(file.read(at)));
-            return output == null ? at : output.print();
+            return pruned(ctx, file, output == null ? at : output.print());
         }
         if (captured(path) != null) {
             return editedManifest(path, at);
@@ -906,7 +933,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Set<Path> readFiles = new HashSet<>(files.getManifests().keySet());
         readFiles.addAll(files.getPackageManagerFiles().keySet());
         readFiles.addAll(edited.keySet());
-        Regeneration r = new Regeneration(inputs, result, files.getPackageManager(), readFiles);
+        Map<Path, String> packageManagerFiles = new HashMap<>(files.getPackageManagerFiles());
+        packageManagerFiles.putAll(edited);
+        Regeneration r = new Regeneration(inputs, result, files.getPackageManager(), readFiles, packageManagerFiles);
         regenerations.put(importer, r);
         return r;
     }
@@ -1400,6 +1429,27 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
 
         /**
+         * Whether {@link #scannedDeclarations()} hold, in any scope, a package matching one of {@code globs}; true
+         * when {@code globs} is null.
+         */
+        public boolean declaresAMatch(@Nullable List<String> globs) {
+            if (globs == null) {
+                return true;
+            }
+            for (String glob : globs) {
+                Pattern pattern = PackageJsonHelper.compileGlobPattern(glob);
+                for (Map<String, String> declared : scannedDeclarations().values()) {
+                    for (String name : declared.keySet()) {
+                        if (pattern.matcher(name).matches()) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        /**
          * The catalogs the manifest's package manager reads for it, as the recipes before this one left them, with
          * the edits decided so far; throws Rejected, with corepack's message, for a spec corepack rejects.
          */
@@ -1556,15 +1606,20 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         final LockFileRegeneration.@Nullable Result result;
         final Set<Path> readFiles;
 
+        // the package-manager files it read, as edited
+        final Map<Path, String> packageManagerFiles;
+
         // the package manager that installs the manifest where its marker names another; null for the marker's
         final @Nullable PackageManager installs;
 
         Regeneration(List<Object> inputs, LockFileRegeneration.@Nullable Result result,
-                     @Nullable PackageManager installs, Set<Path> readFiles) {
+                     @Nullable PackageManager installs, Set<Path> readFiles,
+                     Map<Path, String> packageManagerFiles) {
             this.inputs = inputs;
             this.result = result;
             this.installs = installs;
             this.readFiles = readFiles;
+            this.packageManagerFiles = packageManagerFiles;
         }
     }
 

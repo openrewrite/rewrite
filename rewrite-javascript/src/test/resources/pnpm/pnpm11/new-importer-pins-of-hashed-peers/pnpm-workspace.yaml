@@ -1,0 +1,7 @@
+packages:
+  - app
+  - first
+  - second
+  - new
+resolvePeersFromWorkspaceRoot: false
+peersSuffixMaxLength: 1

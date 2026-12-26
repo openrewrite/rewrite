@@ -147,7 +147,10 @@ public class PomToModelConverter {
         dependency.setGroupId(groupId);
         dependency.setArtifactId(artifactId);
         dependency.setVersion(version);
-        dependency.setType(type);
+        // Maven's model defaults the type to jar, which dependency collection relies on.
+        if (type != null) {
+            dependency.setType(type);
+        }
         dependency.setClassifier(classifier);
         dependency.setScope(scope);
         dependency.setOptional(optional);

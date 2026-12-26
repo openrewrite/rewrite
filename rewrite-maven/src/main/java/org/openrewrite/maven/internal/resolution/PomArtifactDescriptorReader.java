@@ -70,6 +70,11 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         Set<String> visited = new LinkedHashSet<>();
         Artifact artifact = request.getArtifact();
         while (true) {
+            // Put the concrete version in the graph, because the jar is downloaded using the version in the graph.
+            if (RepositoryPomReader.isMetaVersion(artifact.getVersion())) {
+                artifact = concreteVersion(pomReader, artifact, repositories);
+                result.setArtifact(artifact);
+            }
             String g = artifact.getGroupId(), a = artifact.getArtifactId(), v = artifact.getVersion();
             if (!visited.add(g + ':' + a + ':' + artifact.getBaseVersion())) {
                 return failInvalid(cc, session, request, result, artifact,
@@ -94,6 +99,8 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
                     xml, syntheticRequested(g, a, v), cc.getSettings(), cc.getReactor(), cc.getCtx());
             cc.getServedBy().putAll(pomReader.getServedBy());
             cc.getServedBy().putAll(outcome.getServedBy());
+            cc.getReactorPoms().putAll(pomReader.getReactorPoms());
+            cc.getReactorPoms().putAll(outcome.getReactorPoms());
             if (!outcome.isSuccess()) {
                 Throwable failure = requireNonNull(outcome.getFailure());
                 // Maven always fails on a parent or BOM it cannot download. An invalid model, like one with a cycle,
@@ -116,6 +123,17 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
             result.addRelocation(artifact);
             artifact = relocate(artifact, relocation);
             result.setArtifact(artifact);
+        }
+    }
+
+    /** The artifact at the version {@code RELEASE} or {@code LATEST} stands for, or as it is when none is found. */
+    private static Artifact concreteVersion(RepositoryPomReader pomReader, Artifact artifact,
+                                            List<MavenRepository> repositories) {
+        try {
+            return artifact.setVersion(pomReader.resolveHighestMatchingVersion(
+                    artifact.getGroupId(), artifact.getArtifactId(), artifact.getVersion(), repositories));
+        } catch (UnresolvableModelException e) {
+            return artifact; // the pom read reports the failure
         }
     }
 
@@ -181,7 +199,7 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         for (org.apache.maven.model.Dependency d : model.getDependencies()) {
             declared.add(new GroupArtifact(d.getGroupId() == null ? "" : d.getGroupId(), d.getArtifactId()));
         }
-        cc.getDeclaredDependencies().putIfAbsent(gav, declared);
+        cc.getDeclaredDependencies().put(gav, declared);
     }
 
     // --- helpers ---------------------------------------------------------------------------------------------------

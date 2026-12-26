@@ -51,8 +51,8 @@ public class DependencyGraphMapper {
 
     public Map<Scope, List<ResolvedDependency>> map(CollectedGraph outcome, ResolvedPom resolvedPom,
                                                     Pom requested, ExecutionContext ctx) throws MavenDownloadingExceptions {
-        Index index = new Index(outcome.getServedBy(), outcome.getDeclaredDependencies(), pomCache,
-                MavenExecutionContextView.view(ctx).getPinnedSnapshotVersions());
+        Index index = new Index(outcome.getServedBy(), outcome.getDeclaredDependencies(), outcome.getReactorPoms(),
+                pomCache, MavenExecutionContextView.view(ctx).getPinnedSnapshotVersions());
         List<Dependency> requestedDependencies = resolvedPom.getRequestedDependencies();
 
         Map<Scope, List<ResolvedDependency>> result = new LinkedHashMap<>();
@@ -344,8 +344,8 @@ public class DependencyGraphMapper {
         List<GroupArtifact> exclusions = new ArrayList<>(own.size() + inherited.size());
         for (GroupArtifact exclusion : own) {
             exclusions.add(new GroupArtifact(
-                    requireNonNull(interpolateIfPlaceholder(declaringLineage, exclusion.getGroupId())),
-                    requireNonNull(interpolateIfPlaceholder(declaringLineage, exclusion.getArtifactId()))));
+                    interpolateIfPlaceholder(declaringLineage, exclusion.getGroupId()),
+                    interpolateIfPlaceholder(declaringLineage, exclusion.getArtifactId())));
         }
         exclusions.addAll(inherited);
         return exclusions;
@@ -592,15 +592,19 @@ public class DependencyGraphMapper {
         private final Map<GroupArtifactVersion, MavenRepository> repositoryByGav = new HashMap<>();
         private final Map<GroupArtifactVersion, ResolvedGroupArtifactVersion> keyByGav = new HashMap<>();
         private final Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
+        private final Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
         private final MavenPomCache pomCache;
         private final Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
         // A dependency is built into a node once for each scope it is in
         private final Map<GroupArtifactVersion, Optional<Scm>> scmByGav = new HashMap<>();
 
         Index(Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
-              Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies, MavenPomCache pomCache,
+              Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies,
+              Map<ResolvedGroupArtifactVersion, Pom> reactorPoms,
+              MavenPomCache pomCache,
               Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions) {
             this.declaredDependencies = declaredDependencies;
+            this.reactorPoms = reactorPoms;
             this.pomCache = pomCache;
             this.pinnedSnapshotVersions = pinnedSnapshotVersions;
             for (Map.Entry<ResolvedGroupArtifactVersion, MavenRepository> entry : servedBy.entrySet()) {
@@ -689,6 +693,10 @@ public class DependencyGraphMapper {
             ResolvedGroupArtifactVersion key = keyByGav.get(gav);
             if (key == null) {
                 return null;
+            }
+            Pom reactorPom = reactorPoms.get(key);
+            if (reactorPom != null) {
+                return reactorPom;
             }
             try {
                 Optional<Pom> pom = pomCache.getPom(key);

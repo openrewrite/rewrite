@@ -165,6 +165,32 @@ class SerializedLstCompatibilityTest {
         assertThat(mrr.getUserProperties()).isEmpty();
     }
 
+    @Test
+    void storedExclusionWithoutArtifactIdExcludesNothing() throws Exception {
+        // given
+        String json = """
+          {
+            "gav": {"groupId": "test", "artifactId": "direct", "version": "1"},
+            "requested": {
+              "gav": {"groupId": "test", "artifactId": "direct", "version": "1"},
+              "exclusions": [{"groupId": "*", "artifactId": null}]
+            },
+            "dependencies": [{
+              "gav": {"groupId": "test", "artifactId": "nested", "version": "1"},
+              "requested": {"gav": {"groupId": "test", "artifactId": "nested", "version": "1"}},
+              "dependencies": []
+            }]
+          }
+          """;
+
+        // when
+        ResolvedDependency direct = MAPPER.readValue(json, ResolvedDependency.class);
+
+        // then
+        assertThat(direct.findDependency("test", "nested")).isNotNull();
+        assertThat(direct.findDependencies("test", "nested")).hasSize(1);
+    }
+
     /**
      * Regenerates {@code current.json} from the {@code bom-import-single} fixture into
      * {@code build/serialized-lst-capture/}; copy it to {@code src/test/resources/serialized-lsts/}

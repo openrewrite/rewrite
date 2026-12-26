@@ -201,7 +201,7 @@ final class EnvInstaller {
     // createConfigDepResolvers (11.28.6): the release-age policy a config dependency that is no pin resolves under,
     // null before 11.28.6 or without one
     private PackageRequester.@Nullable RequestPackageOptions configDepPolicy(PnpmOptions options) {
-        Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
+        Double minimumReleaseAge = options.getMinimumReleaseAge();
         if (!options.getRelease().resolvesConfigDependenciesUnderMinimumReleaseAge()) {
             return null;
         }
@@ -393,11 +393,6 @@ final class EnvInstaller {
             resolved.put(subdepName, subdepVersion);
         }
         return resolved.isEmpty() ? null : resolved;
-    }
-
-    private static NpmResolver.@Nullable ResolveResult resolveFromNpm(NpmResolver resolver, String name,
-                                                                      String specifier, boolean optional) {
-        return resolveFromNpm(resolver, name, specifier, optional, null);
     }
 
     // createConfigDepResolvers' resolve (11.28.6): under policy, a release-age violation is BAD_CONFIG_DEP
@@ -595,7 +590,7 @@ final class EnvInstaller {
      * running release.
      */
     String maturePnpmVersionForRange(String range, String running, NpmResolver resolver, PnpmOptions options) {
-        Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
+        Double minimumReleaseAge = options.getMinimumReleaseAge();
         if (minimumReleaseAge == null || minimumReleaseAge == 0) {
             return running;
         }

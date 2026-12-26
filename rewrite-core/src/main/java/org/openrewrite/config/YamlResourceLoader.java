@@ -38,6 +38,9 @@ import org.openrewrite.style.Style;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.ScalarNode;
+import org.yaml.snakeyaml.nodes.Tag;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -52,6 +55,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static java.util.Collections.*;
@@ -209,7 +213,7 @@ public class YamlResourceLoader implements ResourceLoader {
     private Collection<Map<String, Object>> loadResources(ResourceType resourceType) {
         return resourceCache.computeIfAbsent(resourceType, rt -> {
             Collection<Map<String, Object>> resources = new ArrayList<>();
-            Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
+            Yaml yaml = new Yaml(new VersionPreservingConstructor());
             for (Object resource : yaml.loadAll(yamlSource)) {
                 if (resource instanceof Map) {
                     @SuppressWarnings("unchecked") Map<String, Object> resourceMap = (Map<String, Object>) resource;
@@ -220,6 +224,25 @@ public class YamlResourceLoader implements ResourceLoader {
             }
             return resources;
         });
+    }
+
+    /**
+     * Reads a decimal number as text where the number would print differently, such as the version {@code 3.10}.
+     */
+    private static class VersionPreservingConstructor extends SafeConstructor {
+        private static final Pattern PLAIN_DECIMAL = Pattern.compile("[0-9]+\\.[0-9]+");
+
+        VersionPreservingConstructor() {
+            super(new LoaderOptions());
+            yamlConstructors.put(Tag.FLOAT, new ConstructYamlFloat() {
+                @Override
+                public Object construct(Node node) {
+                    Object number = super.construct(node);
+                    String text = ((ScalarNode) node).getValue();
+                    return !text.equals(number.toString()) && PLAIN_DECIMAL.matcher(text).matches() ? text : number;
+                }
+            });
+        }
     }
 
     @Override

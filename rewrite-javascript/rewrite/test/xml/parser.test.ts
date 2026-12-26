@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import {RecipeSpec} from "../../src/test";
-import {getAttributeValue, getChildren, getValue, isTag, unescapeXml, withAttributeValue, withName, withValue, xml, Xml, XmlParser} from "../../src/xml";
+import {getAttributeValue, getChildren, getRoot, getValue, isTag, unescapeXml, withAttributeValue, withName, withValue, xml, Xml, XmlParser} from "../../src/xml";
 import {ParseErrorKind} from "../../src/parse-error";
 import {TreePrinters} from "../../src/print";
 import {SourceFile} from "../../src/tree";
@@ -230,12 +230,13 @@ describe("XML parsing", () => {
         const jsp = await parseDocument(source, "home.jsp");
 
         // then
-        expect(jsp.prolog.misc.map(m => m.kind)).toEqual([
+        expect(jsp.prolog.misc).toEqual([]);
+        expect(jsp.roots.map(r => r.kind)).toEqual([
             Xml.Kind.JspDirective, Xml.Kind.JspComment, Xml.Kind.JspDirective, Xml.Kind.JspScriptlet,
-            Xml.Kind.DocTypeDecl
+            Xml.Kind.DocTypeDecl, Xml.Kind.Tag
         ]);
         expect(jsp.prolog.jspDirectives).toEqual([]);
-        const body = getChildren(jsp.root!)[0];
+        const body = getChildren(getRoot(jsp)!)[0];
         expect(body.content!.map(c => c.kind)).toContain(Xml.Kind.JspDirective);
         expect(await TreePrinters.print(jsp)).toEqual(source);
     });
@@ -245,7 +246,7 @@ describe("XML parsing", () => {
         const jsp = await parseDocument(`<p><%-- note --%><%-offset; %></p>`, "index.jsp");
 
         // then
-        expect(jsp.root!.content!.map(c => c.kind)).toEqual([Xml.Kind.JspComment, Xml.Kind.JspScriptlet]);
+        expect(getRoot(jsp)!.content!.map(c => c.kind)).toEqual([Xml.Kind.JspComment, Xml.Kind.JspScriptlet]);
         expect(await TreePrinters.print(jsp)).toEqual(`<p><%-- note --%><%-offset; %></p>`);
     });
 
@@ -254,7 +255,7 @@ describe("XML parsing", () => {
         const document = await parseDocument(`<ul><li class="main">one</li><li>two</li><input disabled="true" name="a"/></ul>`);
         const marked = (x: Xml.Tag | Xml.Attribute | Xml.AttributeValue, kind: string) =>
             ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
-        const [first, second, input] = getChildren(document.root!);
+        const [first, second, input] = getChildren(getRoot(document)!);
         const items = [first, second].map(li => ({...marked(li, Xml.MarkersKind.HtmlImpliedClose), closing: undefined}) as Xml.Tag);
         items[0] = {...items[0], attributes: [{...items[0].attributes[0],
             value: {...items[0].attributes[0].value, quote: "None"}}]};
@@ -262,8 +263,8 @@ describe("XML parsing", () => {
         const boolean = marked(input.attributes[0], Xml.MarkersKind.ImplicitTrue) as Xml.Attribute;
 
         // when
-        const printed = await TreePrinters.print({...document, root: {...document.root!,
-            content: [...items, {...input, attributes: [boolean, unquoted]}]}} as Xml.Document);
+        const printed = await TreePrinters.print({...document, roots: [{...getRoot(document)!,
+            content: [...items, {...input, attributes: [boolean, unquoted]}]}]} as Xml.Document);
 
         // then
         expect(printed).toEqual(`<ul><li class=main>one<li>two<input disabled name=a/></ul>`);
@@ -274,8 +275,8 @@ describe("XML parsing", () => {
         const document = await parseDocument(`<input disabled="true" class="main"/>`);
         const marked = (x: Xml.Attribute | Xml.AttributeValue, kind: string) =>
             ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
-        const [disabled, cls] = document.root!.attributes;
-        const input = {...document.root!, attributes: [
+        const [disabled, cls] = getRoot(document)!.attributes;
+        const input = {...getRoot(document)!, attributes: [
             marked(disabled, Xml.MarkersKind.ImplicitTrue) as Xml.Attribute,
             {...cls, value: {...cls.value, quote: "None"}} as Xml.Attribute
         ]};
@@ -284,7 +285,7 @@ describe("XML parsing", () => {
         const changed = withAttributeValue(withAttributeValue(input, "disabled", "disabled"), "class", "main wide");
 
         // then
-        expect(await TreePrinters.print({...document, root: changed} as Xml.Document))
+        expect(await TreePrinters.print({...document, roots: [changed]} as Xml.Document))
             .toEqual(`<input disabled="disabled" class="main wide"/>`);
     });
 
@@ -307,7 +308,7 @@ describe("XML parsing", () => {
     test("renaming an element whose end tag was left off writes the end tag out", async () => {
         // given
         const document = await parseDocument(`<div><p>one</p></div>`);
-        const p = getChildren(document.root!)[0];
+        const p = getChildren(getRoot(document)!)[0];
         const implied = {...p, closing: undefined, markers: {...p.markers,
             markers: [{kind: Xml.MarkersKind.HtmlImpliedClose, id: randomId()}]}} as Xml.Tag;
 
@@ -315,19 +316,8 @@ describe("XML parsing", () => {
         const renamed = withName(implied, "section");
 
         // then
-        expect(await TreePrinters.print({...document, root: {...document.root!, content: [renamed]}} as Xml.Document))
+        expect(await TreePrinters.print({...document, roots: [{...getRoot(document)!, content: [renamed]}]} as Xml.Document))
             .toEqual(`<div><section>one</section></div>`);
-    });
-
-    test("a JSP fragment with several top-level elements is plain text", async () => {
-        // when
-        const sourceFile = await parse(`<div>a</div>\n<div>b</div>`, "fragment.jsp");
-
-        // then
-        expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
-        const failure = sourceFile.markers.markers.find(m => m.kind === "org.openrewrite.ParseExceptionResult") as any;
-        expect(failure?.parserType).toEqual("XmlParser");
-        expect(failure?.message).toContain("Content after the root element at line 2, column 1");
     });
 
     test("content after the root element of strict XML is a parse error", async () => {
@@ -418,7 +408,7 @@ describe("XML parsing", () => {
         // then
         expect(document.prefix).toEqual("  ");
         expect(document.prolog.misc[0].prefix).toEqual("\n");
-        const root = document.root!;
+        const root = getRoot(document)!;
         expect(root.prefix).toEqual("\n");
         expect(root.attributes[0]).toMatchObject({prefix: " ", beforeEquals: " ", value: {prefix: " ", value: "1"}});
         expect(root.beforeTagDelimiterPrefix).toEqual("  ");
@@ -438,7 +428,7 @@ describe("XML parsing", () => {
         const document = await parseDocument(`<root><a/><b></b></root>`);
 
         // then
-        const [a, b] = getChildren(document.root!);
+        const [a, b] = getChildren(getRoot(document)!);
         expect(a.content).toBeUndefined();
         expect(a.closing).toBeUndefined();
         expect(b.content).toEqual([]);
@@ -450,11 +440,19 @@ describe("XML parsing", () => {
         const document = await parseDocument(`<root a="x&amp;y"><v>1&lt;2</v><v/><w>t</w></root>`);
 
         // then
-        expect(getAttributeValue(document.root!, "a")).toEqual("x&amp;y");
-        expect(getChildren(document.root!, "v")).toHaveLength(2);
-        expect(getValue(getChildren(document.root!, "v")[0])).toEqual("1<2");
-        expect(getValue(getChildren(document.root!, "w")[0])).toEqual("t");
-        expect(document.root!.content!.every(isTag)).toBe(true);
+        expect(getAttributeValue(getRoot(document)!, "a")).toEqual("x&amp;y");
+        expect(getChildren(getRoot(document)!, "v")).toHaveLength(2);
+        expect(getValue(getChildren(getRoot(document)!, "v")[0])).toEqual("1<2");
+        expect(getValue(getChildren(getRoot(document)!, "w")[0])).toEqual("t");
+        expect(getRoot(document)!.content!.every(isTag)).toBe(true);
+    });
+
+    test("tag value keeps the whitespace around entities", async () => {
+        // when
+        const document = await parseDocument(`<root><v>Orders &amp; Returns</v><v> 1 &lt; 2 &gt; 0 </v><v>&lt; &gt;</v><v>&amp;</v><v><![CDATA[&lt;]]></v><v><![CDATA[&lt;]]> x</v></root>`);
+
+        // then
+        expect(getChildren(getRoot(document)!, "v").map(getValue)).toEqual(["Orders & Returns", "1 < 2 > 0", "< >", "&", "&lt;", "&lt; x"]);
     });
 
     test("HTML void elements only in HTML-like files", async () => {
@@ -463,10 +461,22 @@ describe("XML parsing", () => {
         const notJsp = await parse(`<p><br></p>`, "index.xml");
 
         // then
-        const br = getChildren(jsp.root!)[0];
+        const br = getChildren(getRoot(jsp)!)[0];
         expect(br.markers.markers.map(m => m.kind)).toEqual([Xml.MarkersKind.HtmlVoidElement]);
         expect(await TreePrinters.print(jsp)).toEqual(`<p><br></p>`);
         expect(notJsp.kind).toEqual(ParseErrorKind);
+    });
+
+    test("tag file is parsed as HTML", async () => {
+        // when
+        const tag = await parseDocument(`<%@ tag body-content="scriptless" %>
+<label><input type="text"><jsp:doBody/></label>
+`, "WEB-INF/tags/field.tag");
+
+        // then
+        expect(tag.roots.map(r => r.kind)).toEqual([Xml.Kind.JspDirective, Xml.Kind.Tag]);
+        const input = getChildren(getRoot(tag)!)[0];
+        expect(input.markers.markers.map(m => m.kind)).toEqual([Xml.MarkersKind.HtmlVoidElement]);
     });
 
     test("frame is an HTML void element", async () => {
@@ -480,7 +490,7 @@ describe("XML parsing", () => {
 
         // then
         for (const document of [jsp, html]) {
-            const frames = getChildren(getChildren(document.root!)[0]);
+            const frames = getChildren(getChildren(getRoot(document)!)[0]);
             expect(frames.map(f => f.name)).toEqual(["frame", "frame"]);
             expect(frames.map(f => f.markers.markers.map(m => m.kind)))
                 .toEqual([[Xml.MarkersKind.HtmlVoidElement], [Xml.MarkersKind.HtmlVoidElement]]);
@@ -494,10 +504,10 @@ describe("XML parsing", () => {
         const jsp = await parseDocument(`<p><br></p>`, "index.jsp");
 
         // when
-        const br = withValue(getChildren(jsp.root!)[0], "x");
+        const br = withValue(getChildren(getRoot(jsp)!)[0], "x");
 
         // then
-        expect(await TreePrinters.print({...jsp, root: {...jsp.root, content: [br]}} as Xml.Document))
+        expect(await TreePrinters.print({...jsp, roots: [{...getRoot(jsp)!, content: [br]}]} as Xml.Document))
             .toEqual(`<p><br>x</br></p>`);
     });
 
@@ -513,11 +523,11 @@ describe("XML parsing", () => {
         const documents = await Promise.all(sources.map(s => parseDocument(s)));
 
         // then
-        expect(documents.map(d => [d.root, d.prefix, d.prolog.misc.map(m => m.prefix), d.eof])).toEqual([
-            [undefined, "", [], ""],
-            [undefined, "   \n", [], ""],
-            [undefined, "", [""], "\n"],
-            [undefined, "  ", ["  \n  "], "\n\n"],
+        expect(documents.map(d => [d.roots, d.prefix, d.prolog.misc.map(m => m.prefix), d.eof])).toEqual([
+            [[], "", [], ""],
+            [[], "   \n", [], ""],
+            [[], "", [""], "\n"],
+            [[], "  ", ["  \n  "], "\n\n"],
         ]);
         expect(await Promise.all(documents.map(d => TreePrinters.print(d)))).toEqual(sources);
     });
@@ -557,8 +567,157 @@ describe("XML parsing", () => {
         expect(XmlParser.accept("src/App.csproj")).toBe(true);
         expect(XmlParser.accept("Web.Release.config")).toBe(true);
         expect(XmlParser.accept("nuget.config")).toBe(true);
-        expect(XmlParser.accept("index.html")).toBe(false);
+        expect(XmlParser.accept("src/main/webapp/.wmproject.properties")).toBe(true);
+        expect(XmlParser.accept("WEB-INF/tags/layout.tag")).toBe(true);
+        expect(XmlParser.accept("application.properties")).toBe(false);
+        expect(XmlParser.accept("src/app/a.component.html")).toBe(true);
+        expect(XmlParser.accept("INDEX.HTM")).toBe(true);
+        expect(XmlParser.accept("WEB-INF/header.jspf")).toBe(true);
         expect(XmlParser.accept("other.config")).toBe(false);
         expect(XmlParser.accept(".xml")).toBe(false);
+    });
+});
+
+describe("HTML parsing", () => {
+
+    async function parseHtml(text: string, sourcePath: string = "a.component.html"): Promise<Xml.Document> {
+        const document = await parseDocument(text, sourcePath);
+        expect(await TreePrinters.print(document)).toEqual(text);
+        return document;
+    }
+
+    function kindsAndText(content: Xml.Content[] | undefined): string[] {
+        return content!.map(c => c.kind === Xml.Kind.CharData ? c.text : isTag(c) ? `<${c.name}>` : c.kind);
+    }
+
+    test("Angular attribute names", async () => {
+        const names = ["[input]", "(output)", "[(ngModel)]", "*ngIf", "[@slide]", "@click", ":prop", "[class.a-b]"];
+        const document = await parseHtml(`<my-comp ${names.map(n => `${n}="x"`).join(" ")} #ref></my-comp>`);
+        expect(getRoot(document)!.attributes.map(a => a.key.name)).toEqual([...names, "#ref"]);
+    });
+
+    test("attributes without a value read as true", async () => {
+        const document = await parseHtml(`<input  disabled   name="q" readonly/>`);
+        expect(getRoot(document)!.attributes).toMatchObject([
+            {prefix: "  ", key: {name: "disabled"}, beforeEquals: "", value: {quote: "Double", value: "true"},
+                markers: {markers: [{kind: Xml.MarkersKind.ImplicitTrue}]}},
+            {prefix: "   ", key: {name: "name"}, value: {value: "q"}, markers: {markers: []}},
+            {prefix: " ", key: {name: "readonly"}, markers: {markers: [{kind: Xml.MarkersKind.ImplicitTrue}]}}
+        ]);
+    });
+
+    test("unquoted attribute values", async () => {
+        const document = await parseHtml(`<a class=main id = x-1 href=/a/b?c=d&e=f/>link</a>`);
+        expect(getRoot(document)!.attributes.map(a => [a.value.quote, a.value.value]))
+            .toEqual([["None", "main"], ["None", "x-1"], ["None", "/a/b?c=d&e=f/"]]);
+    });
+
+    test("less than and ampersands in attribute values", async () => {
+        const document = await parseHtml(`<p *ngIf="a < b && c" title='x < y'></p>`);
+        expect(getRoot(document)!.attributes.map(a => a.value.value)).toEqual(["a < b && c", "x < y"]);
+    });
+
+    test("all top-level content is in the roots", async () => {
+        const document = await parseHtml(`<!-- c -->\nHello <b>dear</b>\n<i>world</i>!\n`);
+        expect(kindsAndText(document.roots)).toEqual([Xml.Kind.Comment, "Hello", "<b>", "<i>", "!"]);
+        expect(document.roots[3].prefix).toEqual("\n");
+        expect(document.eof).toEqual("");
+        expect(document.prolog.misc).toEqual([]);
+    });
+
+    test("several top-level elements of a JSP fragment", async () => {
+        const document = await parseHtml(`<div>a</div>\n<div>b</div>\n`, "fragment.jspf");
+        expect(kindsAndText(document.roots)).toEqual(["<div>", "<div>"]);
+        expect(document.eof).toEqual("\n");
+    });
+
+    test("control flow blocks are text around the elements in them", async () => {
+        const document = await parseHtml(`@if (a < b) {\n  <p>x</p>\n} @else {\n  y\n}\n@let z = a && b;\n`);
+        expect(kindsAndText(document.roots))
+            .toEqual(["@if (a", "< b) {", "<p>", "} @else {\n  y\n}\n@let z = a", "&", "& b;"]);
+    });
+
+    test("less than and ampersands that begin no markup are text", async () => {
+        const document = await parseHtml(`<p>x <- y, 1 <2 &amp; Tom & Jerry &copy 1 </3 <!foo> &×;</p>`);
+        expect(kindsAndText(getRoot(document)!.content))
+            .toEqual(["x", "<- y, 1", "<2", "&amp;", "Tom", "& Jerry", "&copy 1", "</3", "<!foo>", "&", "×;"]);
+    });
+
+    test.each(["script", "style", "SCRIPT"])("the content of %s is text up to its end tag", async name => {
+        const text = `if (a<b && c > d) { x = "</p><!-- n -->&amp;<%= y %>"; }`;
+        const document = await parseHtml(`<${name}>\n${text}\n</${name}>`);
+        expect(getRoot(document)!.content).toMatchObject([{prefix: "\n", text, afterText: "\n"}]);
+    });
+
+    test.each(["title", "textarea"])("the content of %s is text and references", async name => {
+        const document = await parseHtml(`<${name}>a <b> &lt; c & d</${name}>`);
+        expect(kindsAndText(getRoot(document)!.content)).toEqual(["a <b>", "&lt;", "c & d"]);
+    });
+
+    test("elements whose end tag was left off", async () => {
+        const document = await parseHtml(`<ul>\n  <li>a\n  <li><p>b\n</ul>\n<p>c\n<div>d</div>\n<p>e\n`);
+
+        const ul = getRoot(document)!;
+        expect(kindsAndText(document.roots)).toEqual(["<ul>", "<p>", "<div>", "<p>"]);
+        expect(getChildren(ul)).toMatchObject([
+            {prefix: "\n  ", closing: undefined, content: [{text: "a", afterText: ""}],
+                markers: {markers: [{kind: Xml.MarkersKind.HtmlImpliedClose}]}},
+            {prefix: "\n  ", closing: undefined, content: [{name: "p", content: [{text: "b", afterText: ""}]}]}
+        ]);
+        expect(ul.closing!.prefix).toEqual("\n");
+        expect(document.roots.map(r => r.prefix)).toEqual(["", "\n", "\n", "\n"]);
+        expect(document.eof).toEqual("\n");
+    });
+
+    test("a nested list stays inside its list item", async () => {
+        const document = await parseHtml(`<ul><li>a<ul><li>b</ul><li>c</ul>`);
+        const items = getChildren(getRoot(document)!);
+        expect(items.map(i => i.name)).toEqual(["li", "li"]);
+        expect(getChildren(items[0]).map(i => i.name)).toEqual(["ul"]);
+    });
+
+    test("table parts whose end tags were left off are siblings", async () => {
+        const document = await parseHtml(`<table><caption>R<colgroup><col><tbody><tr><td>1<td>2<tr><td>3</table>`);
+        const [caption, colgroup, tbody] = getChildren(getRoot(document)!);
+        expect([caption, colgroup, tbody].map(t => t.name)).toEqual(["caption", "colgroup", "tbody"]);
+        expect(getChildren(tbody).map(tr => getChildren(tr).length)).toEqual([2, 1]);
+    });
+
+    test("a void element with its own end tag", async () => {
+        const document = await parseHtml(`<p><br></br><br></p>`);
+        const [closed, unclosed] = getChildren(getRoot(document)!);
+        expect(closed.closing!.name).toEqual("br");
+        expect(unclosed.markers.markers.map(m => m.kind)).toEqual([Xml.MarkersKind.HtmlVoidElement]);
+    });
+
+    test("misnested end tags that still balance", async () => {
+        const document = await parseHtml(`<div><b><i>x</b></i></div>`);
+        expect(getChildren(getRoot(document)!).map(t => [t.name, t.closing!.name])).toEqual([["b", "i"]]);
+    });
+
+    test.each([
+        `<p>one</p>\n</div>\n<p>two</p>`,
+        `<html><body><a href=x /></a></body></html>`,
+        `<p>a</p><!-- unterminated`
+    ])("markup that closes no open element makes %j plain text", async source => {
+        const sourceFile = await parse(source, "a.html");
+        expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
+        expect(await TreePrinters.print(sourceFile)).toEqual(source);
+        const failure = sourceFile.markers.markers.find(m => m.kind === "org.openrewrite.ParseExceptionResult") as any;
+        expect(failure?.parserType).toEqual("XmlParser");
+        expect(failure?.message).toContain("Markup that closes no open element at line");
+    });
+
+    test.each([
+        [`<div>`, "Unclosed element <div> at line 1, column 1"],
+        [`<table><tr><td><label><details>x</label></td></tr></table>`, "Mismatched closing tag </label> for <details>"],
+        [`<script>x`, "Unclosed element <script>"],
+        [`<a b= >x</a>`, "Expected a value for attribute b"],
+        [`<a "b">x</a>`, "Expected '>'"],
+        [`<a b="c>x</a>`, "Malformed value of attribute b"]
+    ])("reports %j as a parse error", async (source, message) => {
+        const sourceFile = await parse(source, "a.html");
+        expect(sourceFile.kind).toEqual(ParseErrorKind);
+        expect((sourceFile.markers.markers[0] as any).message).toContain(message);
     });
 });

@@ -156,12 +156,12 @@
 
 - imageName: ubuntu
   tagPatterns: [plucky, "plucky-*", "25.04", "25.04.*"]
-  eolDate: "2026-01-17"
+  eolDate: "2026-01-15"
   suggestedReplacement: plucky (26.04)
 
 - imageName: ubuntu
   tagPatterns: [questing, "questing-*", "25.10", "25.10.*"]
-  eolDate: "2026-07-01"
+  eolDate: "2026-07-09"
   suggestedReplacement: plucky (26.04)
 
 - imageName: alpine

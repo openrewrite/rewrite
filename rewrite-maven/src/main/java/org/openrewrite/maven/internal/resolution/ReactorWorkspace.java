@@ -31,6 +31,7 @@ import org.apache.maven.repository.internal.MavenWorkspaceReader;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.repository.WorkspaceRepository;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.maven.tree.Pom;
@@ -45,6 +46,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -54,24 +56,35 @@ import java.util.function.Function;
  */
 public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelResolver {
 
+    @Getter
     private final Map<Path, Pom> projectPoms;
     private final Map<Pom, Path> pathByPom;
     private final Map<GroupArtifactVersion, Pom> projectPomsByGav;
 
     /**
-     * The current XML of the pom at a path. It gives {@code null} for a pom with no XML, which
-     * {@link PomToModelConverter} converts instead.
+     * The XML printed from a reactor pom. It gives {@code null} for a pom with no XML, which
+     * {@link PomToModelConverter} converts instead. It takes the pom a lookup matched, so the XML read always agrees
+     * with the pom that lookups such as {@link #findReactorPom} return.
      */
-    private final Function<Path, byte @Nullable []> pomXmlSource;
+    private final Function<Pom, byte @Nullable []> pomXmlSource;
 
     private final ModelReader modelReader = new DefaultModelReader();
     private final Map<Path, Model> modelCache = new HashMap<>();
+
+    /** Each reactor pom a lookup has matched, by its path. */
+    private final Map<Path, Pom> served = new ConcurrentHashMap<>();
+
+    /** Coordinates that missed this workspace, so a cache hit is rejected if another workspace has them. */
+    private final Set<GroupArtifactVersion> missed = ConcurrentHashMap.newKeySet();
+
+    /** Group/artifact pairs queried via {@link #findVersions(Artifact)}. */
+    private final Set<GroupArtifact> versionLookups = ConcurrentHashMap.newKeySet();
 
     /** A count that goes up each time the poms change. Caches put it in their keys. */
     @Getter
     private volatile int epoch;
 
-    public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Path, byte @Nullable []> pomXmlSource) {
+    public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Pom, byte @Nullable []> pomXmlSource) {
         this(projectPoms, pomXmlSource, 0);
     }
 
@@ -79,7 +92,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
      * @param initialEpoch the starting {@code epoch}. A workspace made after a re-resolution continues the count, so
      * caches keyed on the epoch never serve a model from before the change.
      */
-    public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Path, byte @Nullable []> pomXmlSource, int initialEpoch) {
+    public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Pom, byte @Nullable []> pomXmlSource, int initialEpoch) {
         this.projectPoms = projectPoms;
         this.pomXmlSource = pomXmlSource;
         this.epoch = initialEpoch;
@@ -103,13 +116,64 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
 
     /** The reactor {@link Pom} that matches these coordinates, or {@code null} when none does. */
     public @Nullable Pom findReactorPom(@Nullable String groupId, @Nullable String artifactId, @Nullable String version) {
-        return match(groupId, artifactId, version);
+        Pom pom = match(groupId, artifactId, version);
+        if (pom == null && groupId != null && artifactId != null && version != null) {
+            pom = serve(matchRange(groupId, artifactId, version));
+        }
+        return pom;
     }
 
     /** Call when the poms change. It raises the epoch and drops cached models, so the next build reads the new XML. */
     public synchronized void bumpEpoch() {
         epoch++;
         modelCache.clear();
+    }
+
+    /**
+     * Frees the cached models and deletes the files they were read from. Call it only once no build uses this
+     * workspace. {@link #servedSamePoms} does not need them.
+     */
+    public synchronized void releaseModels() {
+        for (Model model : modelCache.values()) {
+            if (model.getPomFile() != null) {
+                //noinspection ResultOfMethodCallIgnored
+                model.getPomFile().delete();
+            }
+        }
+        modelCache.clear();
+    }
+
+    /**
+     * Whether {@code otherProjectPoms} would answer every reactor lookup this workspace performed identically —
+     * matching the same pom at every served path, and still missing every coordinate that missed here.
+     */
+    public boolean servedSamePoms(Map<Path, Pom> otherProjectPoms) {
+        for (Map.Entry<Path, Pom> entry : served.entrySet()) {
+            Pom current = otherProjectPoms.get(entry.getKey());
+            if (current != entry.getValue() && !entry.getValue().equals(current)) {
+                return false;
+            }
+        }
+        if ((!missed.isEmpty() || !versionLookups.isEmpty()) &&
+                otherProjectPoms != this.projectPoms && !otherProjectPoms.equals(this.projectPoms)) {
+            ReactorWorkspace probe = new ReactorWorkspace(otherProjectPoms, p -> null, epoch);
+            if (!otherProjectPoms.isEmpty()) {
+                for (GroupArtifactVersion gav : missed) {
+                    if (probe.findMatch(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()) != null ||
+                            (gav.getGroupId() != null && gav.getArtifactId() != null && gav.getVersion() != null &&
+                                    probe.matchRange(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()) != null)) {
+                        return false;
+                    }
+                }
+            }
+            for (GroupArtifact ga : versionLookups) {
+                if (!versionsFor(ga.getGroupId(), ga.getArtifactId())
+                        .equals(probe.versionsFor(ga.getGroupId(), ga.getArtifactId()))) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     @Override
@@ -133,16 +197,21 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
 
     @Override
     public List<String> findVersions(Artifact artifact) {
+        versionLookups.add(new GroupArtifact(artifact.getGroupId(), artifact.getArtifactId()));
+        return new ArrayList<>(versionsFor(artifact.getGroupId(), artifact.getArtifactId()));
+    }
+
+    private Set<String> versionsFor(@Nullable String groupId, @Nullable String artifactId) {
         Set<String> versions = new LinkedHashSet<>();
         for (Map.Entry<GroupArtifactVersion, Pom> entry : projectPomsByGav.entrySet()) {
             GroupArtifactVersion gav = entry.getKey();
-            if (Objects.equals(gav.getGroupId(), artifact.getGroupId()) &&
-                Objects.equals(gav.getArtifactId(), artifact.getArtifactId()) &&
+            if (Objects.equals(gav.getGroupId(), groupId) &&
+                Objects.equals(gav.getArtifactId(), artifactId) &&
                 gav.getVersion() != null) {
                 versions.add(gav.getVersion());
             }
         }
-        return new ArrayList<>(versions);
+        return versions;
     }
 
     @Override
@@ -158,7 +227,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     public @Nullable Model resolveRawModel(String groupId, String artifactId, String versionId) {
         Pom pom = match(groupId, artifactId, versionId);
         if (pom == null) {
-            pom = matchRange(groupId, artifactId, versionId);
+            pom = serve(matchRange(groupId, artifactId, versionId));
         }
         return pom == null ? null : readModel(pom);
     }
@@ -211,8 +280,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
         if (pom == null) {
             return null;
         }
-        Path path = pathByPom.get(pom);
-        byte[] bytes = path == null ? null : pomXmlSource.apply(path);
+        byte[] bytes = pomXmlSource.apply(pom);
         if (bytes != null) {
             return bytes;
         }
@@ -228,6 +296,24 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
      * then equal the pom's raw version, as written or with the pom's properties filled in.
      */
     private @Nullable Pom match(@Nullable String groupId, @Nullable String artifactId, @Nullable String version) {
+        Pom matched = serve(findMatch(groupId, artifactId, version));
+        if (matched == null && artifactId != null) {
+            missed.add(new GroupArtifactVersion(groupId, artifactId, version));
+        }
+        return matched;
+    }
+
+    private @Nullable Pom serve(@Nullable Pom pom) {
+        if (pom != null) {
+            Path path = pathByPom.get(pom);
+            if (path != null) {
+                served.put(path, pom);
+            }
+        }
+        return pom;
+    }
+
+    private @Nullable Pom findMatch(@Nullable String groupId, @Nullable String artifactId, @Nullable String version) {
         Pom exact = projectPomsByGav.get(new GroupArtifactVersion(groupId, artifactId, version));
         if (exact != null) {
             return exact;
@@ -260,7 +346,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
             Model cached = modelCache.get(path);
             return cached == null ? null : cached.clone();
         }
-        byte[] bytes = pomXmlSource.apply(path);
+        byte[] bytes = pomXmlSource.apply(pom);
         Model model = null;
         try {
             if (bytes != null) {
@@ -273,7 +359,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
                 source.setModelId(EffectivePomMapper.rawId(model));
                 source.setLocation(path.toString());
                 // The model builder reads a workspace parent from model.getPomFile(), so the XML needs a real file.
-                // The model cache writes it once per epoch.
+                // The model cache writes it once per workspace and epoch.
                 model.setPomFile(materialize(bytes));
             } else {
                 // A Pom.builder() pom has no XML. Convert it, then print it to a file for the same reason.

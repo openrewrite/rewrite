@@ -460,7 +460,7 @@ public class RawPom {
                             (resolvedGroupId == null ? " groupId" : "") +
                             (resolvedVersion == null ? " version" : "") +
                             " for " + new GroupArtifactVersion(resolvedGroupId, artifactId, resolvedVersion) +
-                            (repo == null ? "" : " (from " + repo.getUri() + ")"));
+                            (repo == null ? "" : " (from " + UriPasswords.redact(repo.getUri()) + ")"));
         }
 
         Pom.PomBuilder builder = Pom.builder()
