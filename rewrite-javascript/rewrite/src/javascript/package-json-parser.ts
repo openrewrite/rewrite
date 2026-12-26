@@ -658,16 +658,14 @@ export class PackageJsonParser extends Parser {
             // Example: @babel+helper-module-transforms@7.28.3_@babel+core@7.28.5
             //   -> name: @babel/helper-module-transforms, version: 7.28.3
 
-            // First, strip peer dependency context (everything after first _)
-            const underscoreIndex = entry.name.indexOf('_');
-            const mainPart = underscoreIndex > 0 ? entry.name.substring(0, underscoreIndex) : entry.name;
-
-            // Now parse name@version from the main part
-            const atIndex = mainPart.lastIndexOf('@');
+            // A name can contain _, such as string_decoder, so peer context is only stripped after the version's @
+            const atIndex = entry.name.indexOf('@', 1);
             if (atIndex <= 0) return;
 
-            let name = mainPart.substring(0, atIndex);
-            const version = mainPart.substring(atIndex + 1);
+            let name = entry.name.substring(0, atIndex);
+            const versionAndPeers = entry.name.substring(atIndex + 1);
+            const underscoreIndex = versionAndPeers.indexOf('_');
+            const version = underscoreIndex > 0 ? versionAndPeers.substring(0, underscoreIndex) : versionAndPeers;
 
             // pnpm encodes @ as + in scoped packages: @scope+name -> @scope/name
             if (name.startsWith('@') && name.includes('+')) {
