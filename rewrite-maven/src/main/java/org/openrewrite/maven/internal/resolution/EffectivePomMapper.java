@@ -101,16 +101,17 @@ public class EffectivePomMapper {
                 .build();
         resolved = withInterpolatedGav(resolved);
         return resolved.withScm(ScmInheritance.effectiveScm(
-                declaringPoms(lineage, rootModelId, requested, servedBy), resolved::getValue));
+                declaringPoms(lineage, rootModelId, requested, servedBy, reactorPoms), resolved::getValue));
     }
 
     // The pom and its parent poms, nearest first. The super POM, and a parent whose parsed pom cannot be found, are
     // left out.
     private List<Pom> declaringPoms(List<String> lineage, String rootModelId, Pom requested,
-                                    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
+                                    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+                                    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
         List<Pom> poms = new ArrayList<>(lineage.size());
         for (String id : lineage) {
-            Pom pom = declaringPom(id, rootModelId, requested, servedBy);
+            Pom pom = declaringPom(id, rootModelId, requested, servedBy, reactorPoms);
             if (pom != null) {
                 poms.add(pom);
             }
