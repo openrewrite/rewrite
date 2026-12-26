@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static java.util.Collections.emptyList;
 
@@ -61,7 +62,7 @@ public class PoetryLockParser {
         try {
             lock = PoetryLockReader.parse(content);
         } catch (PoetryLockFormatException e) {
-            return emptyList();
+            return PythonResolutionLinker.buildGraph(packagesOfAnyLockVersion(content));
         }
 
         List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>(lock.getPackages().size());
@@ -78,5 +79,59 @@ public class PoetryLockParser {
                     source != null ? source.getUrl() : null, depNames));
         }
         return PythonResolutionLinker.buildGraph(packages);
+    }
+
+    /**
+     * The packages of a lock that {@link PoetryLockReader} does not read, which is every lock Poetry wrote before
+     * release 2.0. That reader takes only the lock-version the engine can write back. Resolution needs far less:
+     * each package's name, version and source, and the names it depends on, which every lock-version writes alike.
+     */
+    private static List<PythonResolutionLinker.UnlinkedPackage> packagesOfAnyLockVersion(String content) {
+        List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>();
+        String[] lines = content.replace("\r\n", "\n").split("\n", -1);
+        int[] pos = {0};
+        try {
+            Map<String, Object> current = null;
+            String source = null;
+            List<String> dependencyNames = new ArrayList<>();
+            while (skipToTableHeader(lines, pos)) {
+                String header = lines[pos[0]++].trim();
+                Map<String, Object> table = MachineTomlReader.readKeyValues(lines, pos);
+                if ("[[package]]".equals(header)) {
+                    addPackage(packages, current, source, dependencyNames);
+                    current = table;
+                    source = null;
+                    dependencyNames = new ArrayList<>();
+                } else if ("[package.dependencies]".equals(header)) {
+                    dependencyNames.addAll(table.keySet());
+                } else if ("[package.source]".equals(header) && table.get("url") instanceof String) {
+                    source = (String) table.get("url");
+                }
+            }
+            addPackage(packages, current, source, dependencyNames);
+            return packages;
+        } catch (MachineTomlException e) {
+            return emptyList();
+        }
+    }
+
+    /**
+     * Whether a table follows. What stands between two tables, such as the rest of a table that a blank line
+     * divides, is passed over, where {@link MachineTomlReader#nextTableHeader} fails on it.
+     */
+    private static boolean skipToTableHeader(String[] lines, int[] pos) {
+        while (pos[0] < lines.length && !lines[pos[0]].startsWith("[")) {
+            pos[0]++;
+        }
+        return pos[0] < lines.length;
+    }
+
+    private static void addPackage(List<PythonResolutionLinker.UnlinkedPackage> packages, @Nullable Map<String, Object> pkg,
+                                   @Nullable String source, List<String> dependencyNames) {
+        if (pkg != null && pkg.get("name") instanceof String) {
+            Object version = pkg.get("version");
+            packages.add(new PythonResolutionLinker.UnlinkedPackage((String) pkg.get("name"),
+                    version instanceof String ? (String) version : null, source, dependencyNames));
+        }
     }
 }
