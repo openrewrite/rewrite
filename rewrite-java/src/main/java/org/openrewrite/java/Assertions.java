@@ -31,6 +31,7 @@ import org.openrewrite.java.search.FindMissingTypes;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.test.SourceSpec;
 import org.openrewrite.test.SourceSpecs;
 import org.openrewrite.test.TypeValidation;
@@ -318,12 +319,7 @@ public class Assertions {
             List<JavaType.FullyQualified> sourceTypes = new ArrayList<>();
             for (SourceFile sf : sourceFiles) {
                 if (sf instanceof JavaSourceFile) {
-                    for (J.ClassDeclaration classDecl : ((JavaSourceFile) sf).getClasses()) {
-                        JavaType.FullyQualified type = classDecl.getType();
-                        if (type != null) {
-                            sourceTypes.add(type);
-                        }
-                    }
+                    addDeclaredTypes(((JavaSourceFile) sf).getClasses(), sourceTypes);
                 }
             }
             for (int i = 0; i < sourceFiles.size(); i++) {
@@ -342,6 +338,18 @@ public class Assertions {
                   sf.getMarkers().computeByType(ss, (orig, upd) -> upd)));
             }
         };
+    }
+
+    private static void addDeclaredTypes(List<? extends Statement> statements, List<JavaType.FullyQualified> types) {
+        for (Statement statement : statements) {
+            if (statement instanceof J.ClassDeclaration) {
+                J.ClassDeclaration classDecl = (J.ClassDeclaration) statement;
+                if (classDecl.getType() != null) {
+                    types.add(classDecl.getType());
+                }
+                addDeclaredTypes(classDecl.getBody().getStatements(), types);
+            }
+        }
     }
 
     public static JavaVersion javaVersion(int version) {

@@ -21,8 +21,10 @@ import org.openrewrite.config.RecipeDescriptor;
 import org.openrewrite.internal.InMemoryDiffEntry;
 import org.openrewrite.jgit.lib.FileMode;
 import org.openrewrite.marker.DeserializationError;
+import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.RecipesThatMadeChanges;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.marker.SourceSet;
 import org.openrewrite.quark.Quark;
 import org.openrewrite.remote.Remote;
 
@@ -35,7 +37,6 @@ import static java.util.Collections.emptyList;
 import static java.util.Collections.emptySet;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
-import static org.openrewrite.Tree.randomId;
 
 public class Result {
     /**
@@ -83,16 +84,25 @@ public class Result {
     }
 
     public Result(@Nullable SourceFile before, SourceFile after) {
-        this(before, after, after.getMarkers()
-                .findFirst(RecipesThatMadeChanges.class)
-                .orElseGet(() -> after.getMarkers()
-                        .findFirst(DeserializationError.class)
-                        .map(m -> new RecipesThatMadeChanges(randomId(), emptyList()))
-                        .orElseThrow(() -> new UnknownSourceFileChangeException(
-                                after,
-                                explainWhatChanged(before, after)
-                        )))
-                .getRecipes());
+        this(before, after, recipesThatMadeChanges(before, after));
+    }
+
+    private static Collection<List<Recipe>> recipesThatMadeChanges(@Nullable SourceFile before, SourceFile after) {
+        Optional<RecipesThatMadeChanges> recipes = after.getMarkers().findFirst(RecipesThatMadeChanges.class);
+        if (recipes.isPresent()) {
+            return recipes.get().getRecipes();
+        }
+        if (after.getMarkers().findFirst(DeserializationError.class).isPresent()) {
+            return emptyList();
+        }
+        // The run records no recipe for an update of the source set alone. Whether that is all the edit did isn't to be
+        // seen here: where the two were read from disk, one can have markers that a reader put on it, such as a style.
+        if (before != null &&
+            before.getMarkers().findFirst(SourceSet.class).orElse(null) != after.getMarkers().findFirst(SourceSet.class).orElse(null) &&
+            isLocalAndHasNoChanges(before, after)) {
+            return emptyList();
+        }
+        throw new UnknownSourceFileChangeException(after, explainWhatChanged(before, after));
     }
 
     private static String explainWhatChanged(@Nullable SourceFile before, SourceFile after) {
@@ -264,6 +274,34 @@ public class Result {
     @Override
     public String toString() {
         return diff();
+    }
+
+    /**
+     * Whether an edit only updated the {@link SourceSet} marker of a file, and the file keeps its path and prints the
+     * same. The marker describes what surrounds the file, and every file of the source set has it, so this is no change
+     * of the file: it has no result, and no recipe is recorded to have changed it. Recipes that run on the file after
+     * the edit read the updated marker.
+     */
+    @Incubating(since = "8.144.0")
+    public static boolean onlyUpdatesSourceSet(@Nullable SourceFile before, @Nullable SourceFile after) {
+        if (before == null || after == null || before == after) {
+            return false;
+        }
+        List<Marker> markersBefore = before.getMarkers().getMarkers();
+        List<Marker> markersAfter = after.getMarkers().getMarkers();
+        if (markersBefore.size() != markersAfter.size()) {
+            return false;
+        }
+        boolean updated = false;
+        for (int i = 0; i < markersBefore.size(); i++) {
+            if (markersBefore.get(i) != markersAfter.get(i)) {
+                if (!(markersBefore.get(i) instanceof SourceSet && markersAfter.get(i) instanceof SourceSet)) {
+                    return false;
+                }
+                updated = true;
+            }
+        }
+        return updated && isLocalAndHasNoChanges(before, after);
     }
 
     /**

@@ -29,6 +29,7 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.Opcodes;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Heavyweight;
+import org.openrewrite.Incubating;
 import org.openrewrite.PathUtils;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.internal.JavaTypeFactory;
@@ -250,6 +251,40 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
     }
 
     /**
+     * Rename types on this source set's classpath, as those that the repository itself declares. What a dependency
+     * provides, by the gavToTypes mapping, keeps its name there.
+     *
+     * @param renamed the new fully qualified name by old one, where a nested type has a {@code $} before its own
+     * @return a new JavaSourceSet with the types renamed, or this instance if it lists none of them
+     */
+    @Incubating(since = "8.144.0")
+    public JavaSourceSet renameTypes(Map<String, String> renamed) {
+        if (renamed.isEmpty()) {
+            return this;
+        }
+        List<JavaType.FullyQualified> newClasspath = new ArrayList<>(getClasspath().size());
+        Set<String> kept = new HashSet<>();
+        for (JavaType.FullyQualified type : getClasspath()) {
+            if (!renamed.containsKey(type.getFullyQualifiedName())) {
+                kept.add(type.getFullyQualifiedName());
+            }
+        }
+        boolean changed = false;
+        for (JavaType.FullyQualified type : getClasspath()) {
+            String newName = renamed.get(type.getFullyQualifiedName());
+            if (newName == null) {
+                newClasspath.add(type);
+            } else {
+                changed = true;
+                if (kept.add(newName)) {
+                    newClasspath.add(JavaType.ShallowClass.build(newName));
+                }
+            }
+        }
+        return changed ? withClasspath(newClasspath) : this;
+    }
+
+    /**
      * Apply a transformation to the {@link JavaSourceSet} marker on a source file and replace it if changed.
      *
      * @param sf        the source file to update
@@ -263,7 +298,7 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
         }
         JavaSourceSet updated = transform.apply(maybeSourceSet.get());
         if (updated != maybeSourceSet.get()) {
-            return sf.withMarkers(sf.getMarkers().setByType(updated));
+            return replaceOnSourceFile(sf, maybeSourceSet.get(), updated);
         }
         return sf;
     }
@@ -290,14 +325,20 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
             if (cached == maybeSourceSet.get()) {
                 return sf;
             }
-            return sf.withMarkers(sf.getMarkers().setByType(cached));
+            return replaceOnSourceFile(sf, maybeSourceSet.get(), cached);
         }
         JavaSourceSet updated = transform.apply(maybeSourceSet.get());
         if (updated != maybeSourceSet.get()) {
             cache.put(cacheKey, updated);
-            return sf.withMarkers(sf.getMarkers().setByType(updated));
+            return replaceOnSourceFile(sf, maybeSourceSet.get(), updated);
         }
         return sf;
+    }
+
+    // Not Markers#setByType, which adds a second marker where the two are of different classes, as a marker that reads
+    // its classpath lazily and a copy of it with another classpath may be
+    private static SourceFile replaceOnSourceFile(SourceFile sf, JavaSourceSet current, JavaSourceSet updated) {
+        return sf.withMarkers(sf.getMarkers().map(m -> m == current ? updated : m));
     }
 
     /**
