@@ -23,9 +23,12 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.python.PythonPackageIndex;
 import org.openrewrite.python.internal.Hashing;
+import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.LockFileRegeneration.Failure;
+import org.openrewrite.python.internal.LockFileRegeneration.Kind;
 import org.openrewrite.python.internal.LockFileRegeneration.Reason;
 import org.openrewrite.python.internal.LockFileRegeneration.Result;
+import org.openrewrite.python.internal.LockInputs;
 import org.openrewrite.python.internal.index.DistFilename;
 import org.openrewrite.python.internal.index.Environment;
 import org.openrewrite.python.internal.index.IndexDiscovery;
@@ -46,7 +49,6 @@ import org.openrewrite.python.internal.pep508.MarkerEnvironment;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
-import org.openrewrite.toml.tree.TomlValue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -64,6 +66,7 @@ import java.util.TreeSet;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.singletonList;
+import static java.util.Objects.requireNonNull;
 import static java.util.Collections.singletonMap;
 
 /**
@@ -92,19 +95,10 @@ public final class PipenvLockEngine {
 
     public static Result regenerate(String pipfileContent, @Nullable String originalPipfileContent,
                                     @Nullable String oldLockContent, ExecutionContext ctx) {
-        if (oldLockContent == null) {
-            return Result.failure(new Failure(Reason.RESOLUTION_REQUIRED, null, null,
-                    "No existing Pipfile.lock; locking from scratch requires full dependency resolution, " +
-                            "which the native engine does not yet support"));
-        }
-
-        Map<String, Object> lock;
-        try {
-            lock = PipfileLockWriter.read(oldLockContent);
-        } catch (IllegalArgumentException e) {
-            return Result.failure(new Failure(Reason.MALFORMED_LOCK, null, null,
-                    "Existing Pipfile.lock could not be parsed: " + e.getMessage()));
-        }
+        // Parsed best-effort: a null or unparseable original falls back to whole-Pipfile reconciliation.
+        Toml.Document originalPipfile = originalPipfileContent == null ? null :
+                parsePipfile(originalPipfileContent, new String[1]);
+        LockInputs<PipfileProjection> original = originalPipfile == null ? null : inputs(originalPipfile);
 
         String[] parseError = new String[1];
         Toml.Document pipfile = parsePipfile(pipfileContent, parseError);
@@ -113,16 +107,38 @@ public final class PipenvLockEngine {
             if (parseError[0] != null && !parseError[0].isEmpty()) {
                 detail += ": " + parseError[0];
             }
-            return Result.failure(new Failure(Reason.MALFORMED_MANIFEST, null, null, detail));
+            return regenerate(LockInputs.unreadable(detail), original, oldLockContent, ctx);
+        }
+        return regenerate(inputs(pipfile), original, oldLockContent, ctx);
+    }
+
+    public static LockInputs<PipfileProjection> inputs(Toml.Document pipfile) {
+        return LockInputs.of(PipfileProjection.of(pipfile));
+    }
+
+    public static Result regenerate(LockInputs<PipfileProjection> edited, @Nullable LockInputs<PipfileProjection> original,
+                                    @Nullable String oldLockContent, ExecutionContext ctx) {
+        if (oldLockContent == null) {
+            return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
+                    "No existing Pipfile.lock; locking from scratch requires full dependency resolution, " +
+                            "which the native engine does not yet support"));
         }
 
-        // Parsed best-effort: a null or unparseable original falls back to whole-Pipfile
-        // reconciliation. The edited Pipfile already parsed above, so this rarely fails.
-        Toml.Document originalPipfile = originalPipfileContent == null ? null :
-                parsePipfile(originalPipfileContent, new String[1]);
+        Map<String, Object> lock;
+        try {
+            lock = PipfileLockWriter.read(oldLockContent);
+        } catch (IllegalArgumentException e) {
+            return Result.failure(new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, null, null,
+                    "Existing Pipfile.lock could not be parsed: " + e.getMessage()));
+        }
+
+        if (edited.getProjection() == null) {
+            return Result.failure(requireNonNull(edited.getFailure()));
+        }
 
         try {
-            return new Run(pipfile, originalPipfile, lock, oldLockContent, ctx).regenerate();
+            return new Run(edited.getProjection(), original == null ? null : original.getProjection(),
+                    lock, oldLockContent, ctx).regenerate();
         } catch (PythonIndexException e) {
             return Result.failure(indexFailure(null, e));
         }
@@ -158,7 +174,8 @@ public final class PipenvLockEngine {
             default:
                 reason = Reason.INDEX_UNREACHABLE;
         }
-        return new Failure(reason, packageName, e.getIndexUrl(), e.getMessage());
+        return new Failure(reason == Reason.PACKAGE_NOT_FOUND ? Kind.PM_REJECTS : Kind.CANNOT_KNOW,
+                reason, packageName, e.getIndexUrl(), e.getMessage());
     }
 
     /**
@@ -198,7 +215,7 @@ public final class PipenvLockEngine {
     }
 
     private static final class Run {
-        private final Toml.Document pipfile;
+        private final PipfileProjection pipfile;
         private final Map<String, Object> lock;
         private final String newline;
         private final HttpSender http;
@@ -214,7 +231,7 @@ public final class PipenvLockEngine {
         // whole Pipfile. When non-null, entries the recipe left untouched are preserved as-is
         // so pre-existing Pipfile/lock drift in an unrelated package can't abort the edit.
         private final @Nullable Set<String> changedPackages;
-        private final Toml.@Nullable Document originalPipfile;
+        private final @Nullable PipfileProjection originalPipfile;
         // The pre-edit declarations by lock category, when the original Pipfile is known
         private final @Nullable Map<String, Map<String, PipfileEntry>> originalCategories;
         // The edited declarations by lock category
@@ -227,7 +244,7 @@ public final class PipenvLockEngine {
         private final Map<String, @Nullable CoreMetadata> pinnedMetadata = new HashMap<>();
 
         @SuppressWarnings("unchecked")
-        Run(Toml.Document pipfile, Toml.@Nullable Document originalPipfile, Map<String, Object> lock,
+        Run(PipfileProjection pipfile, @Nullable PipfileProjection originalPipfile, Map<String, Object> lock,
             String oldLockContent, ExecutionContext ctx) {
             this.pipfile = pipfile;
             this.originalPipfile = originalPipfile;
@@ -244,7 +261,7 @@ public final class PipenvLockEngine {
             this.lockMetaSources = sources instanceof List ? (List<Map<String, Object>>) sources : null;
             this.indexes = IndexDiscovery.discover(ctx, pipfile, lockMetaSources, Environment.SYSTEM);
 
-            Map<String, Object> pipfileRequires = tableToMap(findTable("requires"));
+            Map<String, Object> pipfileRequires = literals(pipfile.getRequires());
             Object lockRequires = lockMeta.get("requires");
             Map<String, Object> oldRequires = lockRequires instanceof Map ?
                     (Map<String, Object>) lockRequires : emptyMap();
@@ -263,13 +280,13 @@ public final class PipenvLockEngine {
             // refreshing the hash over that drift would let `pipenv install --deploy` accept a lock missing what the
             // Pipfile declares
             if (originalPipfile != null && recordedHash() != null && recordedVariant() == null) {
-                return Result.failure(new Failure(Reason.RESOLUTION_REQUIRED, null, null,
+                return Result.failure(new Failure(Kind.PM_REJECTS, Reason.RESOLUTION_REQUIRED, null, null,
                         "Pipfile.lock is out of date with the Pipfile before the edit (its _meta.hash records another " +
                                 "Pipfile); pipenv would relock that drift, which the native engine does not reproduce"));
             }
             Map<String, Map<String, PipfileEntry>> pipfileCategories = readPipfileCategories(pipfile);
             if (pipfileCategories == null) {
-                return Result.failure(new Failure(Reason.UNSUPPORTED_ENTRY_TYPE, null, null,
+                return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, null, null,
                         "Pipfile contains a dependency entry the native engine cannot represent"));
             }
             declaredCategories = pipfileCategories;
@@ -285,6 +302,7 @@ public final class PipenvLockEngine {
                 return Result.failure(pinFailure);
             }
 
+            Map<String, String> defaultPins = pins("default");
             List<String> notes = new ArrayList<>();
             for (Edit edit : edits) {
                 Failure failure;
@@ -307,11 +325,22 @@ public final class PipenvLockEngine {
                 }
             }
 
+            Failure split = moveDevelopWithDefault(defaultPins);
+            if (split != null) {
+                return Result.failure(split);
+            }
+
             if (!resolved.isEmpty()) {
                 notes.add("MINIMAL_CHANGE: pinned " + String.join(", ", resolved) + " at the newest versions their " +
                         "requirements accept and left every other entry as it was, where pipenv would re-resolve them");
             }
-            rebuildMeta(pipfileCategories.keySet());
+            PipfileLockHash.HashVariant variant = hashVariant();
+            if (variant == null) {
+                return Result.failure(new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, null, null,
+                        "The Pipfile has a package name that is not in its normalized form, which Pipenv hashes as written " +
+                                "before 2026.4 and normalized since, and Pipfile.lock does not show which wrote it"));
+            }
+            rebuildMeta(pipfileCategories.keySet(), variant);
             String content = PipfileLockWriter.write(lock, newline);
             return Result.success(content, notes.isEmpty() ? null : String.join("; ", notes));
         }
@@ -320,35 +349,21 @@ public final class PipenvLockEngine {
          * Reads [packages]/[dev-packages]/custom category tables keyed by lock category name.
          * Returns null when an entry value cannot be interpreted.
          */
-        private static @Nullable Map<String, Map<String, PipfileEntry>> readPipfileCategories(Toml.Document pipfile) {
+        private static @Nullable Map<String, Map<String, PipfileEntry>> readPipfileCategories(PipfileProjection pipfile) {
             Map<String, Map<String, PipfileEntry>> categories = new LinkedHashMap<>();
-            for (TomlValue value : pipfile.getValues()) {
-                if (!(value instanceof Toml.Table)) {
+            for (Map.Entry<String, Map<String, ManifestValue>> table : pipfile.getCategories().entrySet()) {
+                if (NON_CATEGORY_TABLES.contains(table.getKey())) {
                     continue;
                 }
-                Toml.Table table = (Toml.Table) value;
-                Toml.Identifier name = table.getName();
-                if (name == null || NON_CATEGORY_TABLES.contains(name.getName())) {
-                    continue;
-                }
-                String lockCategory = lockCategoryName(name.getName());
                 Map<String, PipfileEntry> entries = new LinkedHashMap<>();
-                for (Toml inner : table.getValues()) {
-                    if (!(inner instanceof Toml.KeyValue)) {
-                        continue;
-                    }
-                    Toml.KeyValue kv = (Toml.KeyValue) inner;
-                    if (!(kv.getKey() instanceof Toml.Identifier)) {
-                        return null;
-                    }
-                    String key = ((Toml.Identifier) kv.getKey()).getName();
-                    PipfileEntry entry = readEntry(key, kv.getValue());
+                for (Map.Entry<String, ManifestValue> kv : table.getValue().entrySet()) {
+                    PipfileEntry entry = readEntry(kv.getKey(), kv.getValue());
                     if (entry == null) {
                         return null;
                     }
-                    entries.put(key, entry);
+                    entries.put(kv.getKey(), entry);
                 }
-                categories.put(lockCategory, entries);
+                categories.put(lockCategoryName(table.getKey()), entries);
             }
             return categories;
         }
@@ -359,7 +374,8 @@ public final class PipenvLockEngine {
          * when the original is unavailable or unrepresentable, in which case the whole Pipfile
          * is reconciled against the lock (the historical behavior).
          */
-        private static @Nullable Set<String> changedPackages(Toml.@Nullable Document original, Toml.Document edited) {
+        private static @Nullable Set<String> changedPackages(@Nullable PipfileProjection original,
+                                                             PipfileProjection edited) {
             if (original == null) {
                 return null;
             }
@@ -385,7 +401,7 @@ public final class PipenvLockEngine {
          * extras, markers, and index. Aggregating (rather than last-category-wins) matters because
          * {@code computeEdits} reconciles per category, so a change in any one must mark the package.
          */
-        private static @Nullable Map<String, String> declarationSignatures(Toml.Document pipfile) {
+        private static @Nullable Map<String, String> declarationSignatures(PipfileProjection pipfile) {
             Map<String, Map<String, PipfileEntry>> categories = readPipfileCategories(pipfile);
             if (categories == null) {
                 return null;
@@ -420,55 +436,42 @@ public final class PipenvLockEngine {
             return pipfileTable;
         }
 
-        private static @Nullable PipfileEntry readEntry(String key, Toml value) {
+        private static @Nullable PipfileEntry readEntry(String key, ManifestValue value) {
             PipfileEntry entry = new PipfileEntry(key);
-            if (value instanceof Toml.Literal) {
-                Object v = ((Toml.Literal) value).getValue();
-                if (!(v instanceof String)) {
+            if (!(value instanceof ManifestValue.Table)) {
+                if (value.asString() == null) {
                     return null;
                 }
-                entry.constraint = (String) v;
+                entry.constraint = value.asString();
                 return entry;
             }
-            if (!(value instanceof Toml.Table)) {
-                return null;
-            }
             entry.inlineTable = true;
-            for (Toml inner : ((Toml.Table) value).getValues()) {
-                if (!(inner instanceof Toml.KeyValue)) {
-                    continue;
-                }
-                Toml.KeyValue kv = (Toml.KeyValue) inner;
-                if (!(kv.getKey() instanceof Toml.Identifier)) {
-                    return null;
-                }
-                String innerKey = ((Toml.Identifier) kv.getKey()).getName();
+            for (Map.Entry<String, ManifestValue> kv : ((ManifestValue.Table) value).getEntries().entrySet()) {
+                String innerKey = kv.getKey();
+                ManifestValue v = kv.getValue();
                 if (UNSUPPORTED_ENTRY_KEYS.contains(innerKey)) {
                     entry.unsupported = true;
                 } else if ("version".equals(innerKey)) {
-                    String v = literalString(kv.getValue());
-                    if (v == null) {
+                    if (v.asString() == null) {
                         return null;
                     }
-                    entry.constraint = v;
-                } else if ("extras".equals(innerKey) && kv.getValue() instanceof Toml.Array) {
+                    entry.constraint = v.asString();
+                } else if ("extras".equals(innerKey) && v instanceof ManifestValue.Array) {
                     List<String> extras = new ArrayList<>();
-                    for (Toml element : ((Toml.Array) kv.getValue()).getValues()) {
-                        String extra = literalString(element);
-                        if (extra != null) {
-                            extras.add(extra);
+                    for (ManifestValue element : ((ManifestValue.Array) v).getValues()) {
+                        if (element.asString() != null) {
+                            extras.add(element.asString());
                         }
                     }
                     entry.extras = extras;
                 } else if ("markers".equals(innerKey)) {
-                    entry.markers = literalString(kv.getValue());
+                    entry.markers = v.asString();
                 } else if (MARKER_KEYS.contains(innerKey)) {
-                    String v = literalString(kv.getValue());
-                    if (v != null) {
-                        entry.markerKeys.put(innerKey, v);
+                    if (v.asString() != null) {
+                        entry.markerKeys.put(innerKey, v.asString());
                     }
                 } else if ("index".equals(innerKey)) {
-                    entry.indexName = literalString(kv.getValue());
+                    entry.indexName = v.asString();
                 }
             }
             return entry;
@@ -491,7 +494,7 @@ public final class PipenvLockEngine {
                     String lockKey = lockKeysByCanonical.get(canonical);
                     if (lockKey == null) {
                         if (entry.unsupported) {
-                            return new Failure(Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
+                            return new Failure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
                                     "VCS/path/file/editable entries cannot be locked by the native engine");
                         }
                         edits.add(new Edit(lockCategory, entry, null, Edit.Kind.ADD));
@@ -503,23 +506,23 @@ public final class PipenvLockEngine {
                         if (entry.unsupported) {
                             continue; // both sides VCS/path/file/editable: pass through
                         }
-                        return new Failure(Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
                                 "Existing lock entry is a VCS/path/file/editable pin; re-targeting it to a " +
                                         "version constraint is not supported by the native engine");
                     }
                     if (entry.unsupported) {
-                        return new Failure(Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.UNSUPPORTED_ENTRY_TYPE, entry.keyAsWritten, null,
                                 "Changing a versioned entry to a VCS/path/file/editable entry is not " +
                                         "supported by the native engine");
                     }
                     PythonVersion pinnedVersion = PythonVersion.parse(pinned);
                     if (pinnedVersion == null) {
-                        return new Failure(Reason.MALFORMED_LOCK, entry.keyAsWritten, null,
+                        return new Failure(Kind.PM_REJECTS, Reason.MALFORMED_LOCK, entry.keyAsWritten, null,
                                 "Locked version " + pinned + " is not a valid PEP 440 version");
                     }
                     PythonVersionSpecifierSet constraint = parseConstraint(entry.constraint);
                     if (constraint == null) {
-                        return new Failure(Reason.RESOLUTION_REQUIRED, entry.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, entry.keyAsWritten, null,
                                 "Unparseable version constraint: " + entry.constraint);
                     }
                     if (!constraint.contains(pinnedVersion, true)) {
@@ -563,7 +566,7 @@ public final class PipenvLockEngine {
          * (from the simple listing) must admit the new Python.
          */
         private @Nullable Failure validatePinsAgainstRequires(List<Edit> edits) {
-            String newPython = stringOrNull(tableToMap(findTable("requires")).get("python_version"));
+            String newPython = stringOrNull(literals(pipfile.getRequires()).get("python_version"));
             if (newPython == null) {
                 return null;
             }
@@ -621,7 +624,7 @@ public final class PipenvLockEngine {
                 }
             }
             if (!violations.isEmpty()) {
-                return new Failure(Reason.PIN_EXCLUDED_BY_PYTHON,
+                return new Failure(Kind.CANNOT_KNOW, Reason.PIN_EXCLUDED_BY_PYTHON,
                         violatingPackages.size() == 1 ? violatingPackages.get(0) : null,
                         null,
                         "Pinned versions incompatible with python_version " + newPython + ": " +
@@ -768,7 +771,7 @@ public final class PipenvLockEngine {
             PipfileEntry entry = edit.entry;
             PythonVersionSpecifierSet constraint = parseConstraint(entry.constraint);
             if (constraint == null) {
-                return new Failure(Reason.RESOLUTION_REQUIRED, entry.keyAsWritten, null,
+                return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, entry.keyAsWritten, null,
                         "Unparseable version constraint: " + entry.constraint);
             }
             // a pin an earlier edit's closure added answers to the packages that edit moved as well
@@ -797,7 +800,7 @@ public final class PipenvLockEngine {
             String pkg = entry.keyAsWritten;
             PythonVersionSpecifierSet constraint = parseConstraint(entry.constraint);
             if (constraint == null) {
-                return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                         "Unparseable version constraint: " + entry.constraint);
             }
 
@@ -817,7 +820,7 @@ public final class PipenvLockEngine {
             Map<PythonVersion, List<PackageFile>> byVersion = groupByVersion(listing, pkg);
             PythonVersion selected = selectVersion(byVersion, constraint);
             if (selected == null) {
-                return new Failure(Reason.RESOLUTION_CONFLICT, pkg, index.getUrl(),
+                return new Failure(Kind.PM_REJECTS, Reason.RESOLUTION_CONFLICT, pkg, index.getUrl(),
                         explainNoVersion(byVersion, constraint, entry.constraint, index.getUrl()));
             }
             List<PackageFile> files = byVersion.get(selected);
@@ -837,7 +840,7 @@ public final class PipenvLockEngine {
             String versionString = selected.toString();
             List<String> hashes = collectHashes(pkg, index, versionString, files);
             if (hashes == null) {
-                return new Failure(Reason.HASH_UNAVAILABLE, pkg, index.getUrl(),
+                return new Failure(Kind.CANNOT_KNOW, Reason.HASH_UNAVAILABLE, pkg, index.getUrl(),
                         "The index lists a file of " + pkg + " " + versionString +
                                 " without a sha256 digest, and it could not be downloaded to hash");
             }
@@ -892,24 +895,24 @@ public final class PipenvLockEngine {
                     return result;
                 }
                 if (sdist == null) {
-                    result.failure = new Failure(Reason.INDEX_UNREACHABLE, pkg, index.getUrl(),
+                    result.failure = new Failure(Kind.CANNOT_KNOW, Reason.INDEX_UNREACHABLE, pkg, index.getUrl(),
                             "Could not fetch dependency metadata for " + wheel.getFilename());
                     return result;
                 }
             }
             if (sdist == null) {
-                result.failure = new Failure(Reason.RESOLUTION_CONFLICT, pkg, index.getUrl(),
+                result.failure = new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_CONFLICT, pkg, index.getUrl(),
                         "No wheel or sdist distribution available");
                 return result;
             }
             CoreMetadata metadata = SdistMetadataReader.read(http, sdist.getUrl());
             if (metadata == null) {
-                result.failure = new Failure(Reason.DYNAMIC_SDIST_METADATA, pkg, index.getUrl(),
+                result.failure = new Failure(Kind.CANNOT_KNOW, Reason.DYNAMIC_SDIST_METADATA, pkg, index.getUrl(),
                         "Could not read PKG-INFO from " + sdist.getFilename());
                 return result;
             }
             if (!metadata.hasStaticRequiresDist()) {
-                result.failure = new Failure(Reason.DYNAMIC_SDIST_METADATA, pkg, index.getUrl(),
+                result.failure = new Failure(Kind.CANNOT_KNOW, Reason.DYNAMIC_SDIST_METADATA, pkg, index.getUrl(),
                         "Sdist metadata of " + sdist.getFilename() + " does not declare static " +
                                 "Requires-Dist (PEP 643); resolving would require executing a build");
                 return result;
@@ -929,14 +932,14 @@ public final class PipenvLockEngine {
             for (String raw : metadata.getRequiresDist()) {
                 Pep508Requirement requirement = Pep508Requirement.parse(raw);
                 if (requirement == null) {
-                    return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                    return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                             "Unparseable requirement of the new version: " + raw);
                 }
                 if (!applies(requirement.getMarker(), extras)) {
                     continue;
                 }
                 if (requirement.getUrl() != null) {
-                    return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                    return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                             "The new version requires a direct URL dependency: " + raw);
                 }
                 String lockKey = canonicalKeys(lockEntries).get(requirement.getCanonicalName());
@@ -961,14 +964,14 @@ public final class PipenvLockEngine {
                 Map<String, Object> depEntry = entryMap(lockEntries.get(lockKey));
                 if (!requirement.getExtras().isEmpty() && !recordedExtras(depEntry).containsAll(
                         canonicalizeAll(requirement.getExtras()))) {
-                    return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                    return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                             "Requirement " + raw + " needs extras the existing pin of " + lockKey +
                                     " was not locked with; delta resolution is not yet supported");
                 }
                 PythonVersion pinnedVersion = PythonVersion.parse(pinnedVersion(depEntry));
                 if (pinnedVersion == null) {
                     if (requirement.getSpecifiers() != null && !requirement.getSpecifiers().isMatchAll()) {
-                        return new Failure(Reason.RESOLUTION_REQUIRED, pkg, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, pkg, null,
                                 "Requirement " + raw + " constrains " + lockKey +
                                         ", which is pinned to a VCS/path/file source");
                     }
@@ -984,10 +987,72 @@ public final class PipenvLockEngine {
             return null;
         }
 
+        private Map<String, String> pins(String category) {
+            Map<String, String> pins = new HashMap<>();
+            if (lock.containsKey(category)) {
+                lockCategory(category).forEach((key, entry) ->
+                        pins.put(Pep508Requirement.canonicalize(key), pinnedVersion(entryMap(entry))));
+            }
+            return pins;
+        }
+
+        /**
+         * Pins each package this run moved in {@code default} at the same version in {@code develop}. pipenv installs
+         * {@code develop} last, so an older pin there would replace the version that the moved packages need.
+         */
+        private @Nullable Failure moveDevelopWithDefault(Map<String, String> before) {
+            Set<String> moved = new HashSet<>();
+            boolean again = lock.containsKey("develop");
+            while (again) {
+                again = false;
+                Map<String, String> pins = pins("default");
+                for (String key : new ArrayList<>(lockCategory("develop").keySet())) {
+                    String canonical = Pep508Requirement.canonicalize(key);
+                    Map<String, Object> entry = entryMap(lockCategory("develop").get(key));
+                    String version = pins.get(canonical);
+                    CoreMetadata metadata = movedMetadata.get(canonical);
+                    if (version == null || version.equals(before.get(canonical)) || metadata == null ||
+                            pinnedVersion(entry) == null || version.equals(pinnedVersion(entry))) {
+                        continue;
+                    }
+                    List<PythonVersionSpecifierSet> constraints = new ArrayList<>();
+                    Failure unreadable = gatherConstraints(canonical, "develop", constraints);
+                    if (unreadable != null) {
+                        return unreadable;
+                    }
+                    PythonVersion pinned = PythonVersion.parse(version);
+                    boolean accepted = moved.add(canonical);
+                    for (PythonVersionSpecifierSet constraint : constraints) {
+                        accepted &= pinned != null && constraint.contains(pinned, true);
+                    }
+                    if (!accepted) {
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, key, null,
+                                "The edit moves " + key + " to " + version + " in default, which the requirements on it " +
+                                        "in develop do not accept, and pipenv installs both");
+                    }
+                    Map<String, Object> source = entryMap(lockCategory("default").get(
+                            canonicalKeys(lockCategory("default")).get(canonical)));
+                    Map<String, Object> newEntry = new LinkedHashMap<>(entry);
+                    newEntry.put("version", source.get("version"));
+                    newEntry.put("hashes", source.get("hashes"));
+                    PipfileEntry declared = declaredCategories.getOrDefault("develop", emptyMap()).get(key);
+                    applyMarkers(newEntry, declared != null ? declared : new PipfileEntry(key), metadata.getRequiresPython());
+                    lockCategory("develop").put(key, newEntry);
+                    resolved.add(canonical);
+                    Failure closure = ensureClosure(key, metadata, recordedExtrasList(entry), "develop", new HashSet<>());
+                    if (closure != null) {
+                        return closure;
+                    }
+                    again = true;
+                }
+            }
+            return null;
+        }
+
         /** Moves a transitive pin to the newest version every live requirement on it accepts. */
         private @Nullable Failure movePin(String lockKey, String category, Set<String> moving) {
             if (moving.contains(Pep508Requirement.canonicalize(lockKey))) {
-                return new Failure(Reason.RESOLUTION_REQUIRED, lockKey, null,
+                return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, lockKey, null,
                         "Moving " + lockKey + " again within one cascade would need backtracking, which the " +
                                 "native engine does not do");
             }
@@ -1029,7 +1094,7 @@ public final class PipenvLockEngine {
                 }
             }
             if (selected == null) {
-                return new Failure(Reason.RESOLUTION_CONFLICT, lockKey, index.getUrl(),
+                return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_CONFLICT, lockKey, index.getUrl(),
                         "No installable version of " + lockKey + " satisfies every requirement on it in the lock");
             }
             List<PackageFile> files = byVersion.get(selected);
@@ -1039,7 +1104,7 @@ public final class PipenvLockEngine {
             }
             List<String> hashes = collectHashes(lockKey, index, selected.toString(), files);
             if (hashes == null) {
-                return new Failure(Reason.HASH_UNAVAILABLE, lockKey, index.getUrl(),
+                return new Failure(Kind.CANNOT_KNOW, Reason.HASH_UNAVAILABLE, lockKey, index.getUrl(),
                         "The index lists a file of " + lockKey + " " + selected +
                                 " without a sha256 digest, and it could not be downloaded to hash");
             }
@@ -1080,7 +1145,7 @@ public final class PipenvLockEngine {
                 if (Pep508Requirement.canonicalize(declared.keyAsWritten).equals(canonical)) {
                     PythonVersionSpecifierSet constraint = parseConstraint(declared.constraint);
                     if (constraint == null) {
-                        return new Failure(Reason.RESOLUTION_REQUIRED, declared.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, declared.keyAsWritten, null,
                                 "Unparseable version constraint: " + declared.constraint);
                     }
                     constraints.add(constraint);
@@ -1104,7 +1169,7 @@ public final class PipenvLockEngine {
                 if (Pep508Requirement.canonicalize(declared.keyAsWritten).equals(canonical)) {
                     PythonVersionSpecifierSet constraint = parseConstraint(declared.constraint);
                     if (constraint == null) {
-                        return new Failure(Reason.RESOLUTION_REQUIRED, declared.keyAsWritten, null,
+                        return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, declared.keyAsWritten, null,
                                 "Unparseable version constraint: " + declared.constraint);
                     }
                     constraints.add(constraint);
@@ -1122,7 +1187,7 @@ public final class PipenvLockEngine {
                     if (pinnedVersion(otherEntry) == null || PythonVersion.parse(pinnedVersion(otherEntry)) == null) {
                         continue; // a VCS/path pin has no fetchable metadata
                     }
-                    return new Failure(Reason.RESOLUTION_REQUIRED, other.getKey(), null,
+                    return new Failure(Kind.CANNOT_KNOW, Reason.RESOLUTION_REQUIRED, other.getKey(), null,
                             "Metadata of " + other.getKey() + " could not be read to bound " + canonical);
                 }
                 for (String raw : metadata.getRequiresDist()) {
@@ -1554,18 +1619,16 @@ public final class PipenvLockEngine {
             return files != null ? files : emptyList();
         }
 
-        private void rebuildMeta(Set<String> pipfileCategories) {
+        private void rebuildMeta(Set<String> pipfileCategories, PipfileLockHash.HashVariant variant) {
             List<Map<String, Object>> pipfileSources = readPipfileSources(pipfile);
-            String hash = PipfileLockHash.hash(pipfile,
-                    pipfileSources.isEmpty() ? lockMetaSources : null,
-                    hashVariant());
+            String hash = PipfileLockHash.hash(pipfile, pipfileSources.isEmpty() ? lockMetaSources : null, variant);
 
             Map<String, Object> hashMap = new LinkedHashMap<>();
             hashMap.put("sha256", hash);
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("hash", hashMap);
             meta.put("pipfile-spec", 6L);
-            meta.put("requires", tableToMap(findTable("requires")));
+            meta.put("requires", literals(pipfile.getRequires()));
             if (!pipfileSources.isEmpty()) {
                 meta.put("sources", pipfileSources);
             } else if (lockMetaSources != null) {
@@ -1587,10 +1650,19 @@ public final class PipenvLockEngine {
             }
         }
 
-        // the recorded hash tells which pipenv wrote the lock, and legacy wins when it matches neither
-        private PipfileLockHash.HashVariant hashVariant() {
-            PipfileLockHash.HashVariant variant = recordedVariant();
-            return variant == null ? PipfileLockHash.HashVariant.LEGACY : variant;
+        /**
+         * The variant the lock's own pipenv writes, or null when the lock fits either and they differ after the edit.
+         */
+        private PipfileLockHash.@Nullable HashVariant hashVariant() {
+            if (hashesAlike(pipfile)) {
+                return PipfileLockHash.HashVariant.CANONICAL;
+            }
+            return originalPipfile == null || hashesAlike(originalPipfile) ? null : recordedVariant();
+        }
+
+        private static boolean hashesAlike(PipfileProjection pipfile) {
+            return PipfileLockHash.hash(pipfile, null, PipfileLockHash.HashVariant.LEGACY)
+                    .equals(PipfileLockHash.hash(pipfile, null, PipfileLockHash.HashVariant.CANONICAL));
         }
 
         private @Nullable String recordedHash() {
@@ -1616,18 +1688,10 @@ public final class PipenvLockEngine {
          * [[source]] entries as written (env placeholders unexpanded), with pipenv's
          * defaults populated: name from the URL host, verify_ssl from the URL scheme.
          */
-        private static List<Map<String, Object>> readPipfileSources(Toml.Document pipfile) {
+        private static List<Map<String, Object>> readPipfileSources(PipfileProjection pipfile) {
             List<Map<String, Object>> sources = new ArrayList<>();
-            for (TomlValue value : pipfile.getValues()) {
-                if (!(value instanceof Toml.Table)) {
-                    continue;
-                }
-                Toml.Table table = (Toml.Table) value;
-                Toml.Identifier name = table.getName();
-                if (name == null || !"source".equals(name.getName())) {
-                    continue;
-                }
-                Map<String, Object> source = tableToMap(table);
+            for (ManifestValue.Table table : pipfile.getSources()) {
+                Map<String, Object> source = literals(table.getEntries());
                 String url = stringOrNull(source.get("url"));
                 if (url == null) {
                     continue;
@@ -1661,35 +1725,17 @@ public final class PipenvLockEngine {
             return rest.isEmpty() ? "source" : rest;
         }
 
-        @SuppressWarnings("SameParameterValue")
-        private Toml.@Nullable Table findTable(String name) {
-            for (TomlValue value : pipfile.getValues()) {
-                if (value instanceof Toml.Table) {
-                    Toml.Table table = (Toml.Table) value;
-                    if (table.getName() != null && name.equals(table.getName().getName())) {
-                        return table;
-                    }
-                }
-            }
-            return null;
-        }
-
-        private static Map<String, Object> tableToMap(Toml.@Nullable Table table) {
+        /**
+         * A table's string, boolean and integer values, which is what pipenv writes to {@code _meta}.
+         */
+        private static Map<String, Object> literals(@Nullable Map<String, ManifestValue> table) {
             Map<String, Object> map = new LinkedHashMap<>();
-            if (table == null) {
-                return map;
-            }
-            for (Toml value : table.getValues()) {
-                if (!(value instanceof Toml.KeyValue)) {
-                    continue;
-                }
-                Toml.KeyValue kv = (Toml.KeyValue) value;
-                if (!(kv.getKey() instanceof Toml.Identifier)) {
-                    continue;
-                }
-                Object v = kv.getValue() instanceof Toml.Literal ? ((Toml.Literal) kv.getValue()).getValue() : null;
-                if (v instanceof String || v instanceof Boolean || v instanceof Long) {
-                    map.put(((Toml.Identifier) kv.getKey()).getName(), v);
+            if (table != null) {
+                for (Map.Entry<String, ManifestValue> kv : table.entrySet()) {
+                    Object v = kv.getValue().toJava();
+                    if (v instanceof String || v instanceof Boolean || v instanceof Long) {
+                        map.put(kv.getKey(), v);
+                    }
                 }
             }
             return map;
@@ -1787,10 +1833,6 @@ public final class PipenvLockEngine {
 
         private static @Nullable String stringOrNull(@Nullable Object value) {
             return value instanceof String ? (String) value : null;
-        }
-
-        private static @Nullable String literalString(Toml value) {
-            return value instanceof Toml.Literal ? stringOrNull(((Toml.Literal) value).getValue()) : null;
         }
     }
 }

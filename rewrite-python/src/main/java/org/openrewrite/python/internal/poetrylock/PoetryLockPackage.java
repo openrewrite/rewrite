@@ -25,7 +25,7 @@ import java.util.Map;
 
 /**
  * One {@code [[package]]} entry. Scalar keys are emitted first in the order name, version,
- * description, optional, python-versions, groups, markers, files, develop; then the sub-tables
+ * description, category, optional, python-versions, groups, markers, files, develop; then the sub-tables
  * {@code [package.dependencies]}, {@code [package.extras]}, {@code [package.source]}.
  */
 @Value
@@ -35,9 +35,15 @@ public class PoetryLockPackage {
     String name;
     String version;
     String description;
+
+    /** {@code main} or {@code dev}, which Poetry before 1.5 writes. */
+    @Nullable String category;
+
     boolean optional;
     String pythonVersions;
-    List<String> groups;
+
+    /** Null in a lock from Poetry before 2.0, which also records no markers here. */
+    @Nullable List<String> groups;
 
     /** Package-level environment marker, single-string form (mutually exclusive with {@link #groupMarkers}). */
     @Nullable String marker;

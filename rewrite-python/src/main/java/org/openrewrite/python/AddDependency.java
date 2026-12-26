@@ -19,22 +19,16 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.json.tree.Json;
-import org.openrewrite.marker.Markup;
-import org.openrewrite.python.internal.LockFileRegeneration;
-import org.openrewrite.python.internal.PyProjectHelper;
+import org.openrewrite.python.internal.PythonDependencyEdits;
 import org.openrewrite.python.search.UsesImport;
+import org.openrewrite.python.table.PythonDependencyEditsDeclined;
 import org.openrewrite.python.table.PythonLockRegenerationFailures;
 import org.openrewrite.python.trait.PythonDependencyFile;
-import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 
 import static java.util.Collections.singletonMap;
 
@@ -49,6 +43,7 @@ import static java.util.Collections.singletonMap;
 public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
 
     transient PythonLockRegenerationFailures lockRegenerationFailures = new PythonLockRegenerationFailures(this);
+    transient PythonDependencyEditsDeclined editsDeclined = new PythonDependencyEditsDeclined(this);
 
     @Option(displayName = "Package name",
             description = "The PyPI package name to add.",
@@ -65,14 +60,15 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     @Option(displayName = "Scope",
             description = "The dependency scope to add to. For pyproject.toml this targets a specific TOML section. " +
                     "For requirements files, `null` matches all files, empty string matches only `requirements.txt`, " +
-                    "and a value like `dev` matches `requirements-dev.txt`. Defaults to `project.dependencies`.",
+                    "and a value like `dev` matches `requirements-dev.txt`. Defaults to `project.dependencies`, or to " +
+                    "`tool.poetry.dependencies` in a project that Poetry takes them from.",
             example = "project.dependencies",
             required = false)
     @Nullable
     String scope;
 
     @Option(displayName = "Group name",
-            description = "The group name, required when scope is `project.optional-dependencies` or `dependency-groups`.",
+            description = "The group name, required when scope is `project.optional-dependencies`, `dependency-groups` or `tool.poetry.group`.",
             example = "dev",
             required = false)
     @Nullable
@@ -92,7 +88,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     @Override
     public Validated<Object> validate() {
         Validated<Object> v = super.validate();
-        if ("project.optional-dependencies".equals(scope) || "dependency-groups".equals(scope)) {
+        if ("project.optional-dependencies".equals(scope) || "dependency-groups".equals(scope) || "tool.poetry.group".equals(scope)) {
             v = v.and(Validated.required("groupName", groupName));
         }
         return v;
@@ -122,10 +118,14 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     }
 
     static class Accumulator {
-        final Map<Path, ProjectState> projects = new HashMap<>();
-        final Map<Path, Path> lockToDeps = new HashMap<>();
+        final PythonDependencyEdits edits;
+        final Set<Path> projectDirs = new HashSet<>();
         final Set<Path> filesUsing = new HashSet<>();
         @Nullable Set<Path> projectDirsUsing;
+
+        Accumulator(PythonDependencyEdits edits) {
+            this.edits = edits;
+        }
 
         /**
          * Directories of the dependency files whose projects import {@link AddDependency#onlyIfUsing}.
@@ -133,12 +133,6 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
          */
         Set<Path> projectDirsUsing() {
             if (projectDirsUsing == null) {
-                Set<Path> projectDirs = new HashSet<>();
-                for (Map.Entry<Path, ProjectState> e : projects.entrySet()) {
-                    if (e.getValue().hasDepsFile) {
-                        projectDirs.add(dirOf(e.getKey()));
-                    }
-                }
                 projectDirsUsing = new HashSet<>();
                 for (Path file : filesUsing) {
                     for (Path dir = dirOf(file); ; dir = dirOf(dir)) {
@@ -161,22 +155,10 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
         return parent == null ? Paths.get("") : parent;
     }
 
-    static class ProjectState {
-        boolean hasDepsFile;
-
-        /**
-         * The edit of the deps file as scanned, used when its lock file is visited first.
-         */
-        PyProjectHelper.@Nullable DepsEdit capturedEdit;
-        @Nullable String capturedLockContent;
-        boolean computed;
-        LockFileRegeneration.@Nullable Result regenResult;
-        boolean failureRecorded;
-    }
-
     @Override
     public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator();
+        return new Accumulator(new PythonDependencyEdits(this,
+                PythonDependencyEdits.rows(lockRegenerationFailures, editsDeclined, packageName), this::decide));
     }
 
     @Override
@@ -200,41 +182,10 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
                     acc.filesUsing.add(sourcePath);
                 }
 
-                if (tree instanceof Toml.Document && sourcePath.endsWith("uv.lock")) {
-                    Path depsPath = PyProjectHelper.correspondingPyprojectPath(sourcePath);
-                    ProjectState ps = acc.projects.computeIfAbsent(depsPath, k -> new ProjectState());
-                    ps.capturedLockContent = ((Toml.Document) tree).printAll();
-                    acc.lockToDeps.put(sourcePath, depsPath);
-                    return tree;
-                }
-                if (tree instanceof Toml.Document && sourcePath.endsWith("poetry.lock")) {
-                    Path depsPath = PyProjectHelper.correspondingPyprojectPath(sourcePath);
-                    ProjectState ps = acc.projects.computeIfAbsent(depsPath, k -> new ProjectState());
-                    ps.capturedLockContent = ((Toml.Document) tree).printAll();
-                    acc.lockToDeps.put(sourcePath, depsPath);
-                    return tree;
-                }
-                if (tree instanceof Toml.Document && sourcePath.endsWith("pdm.lock")) {
-                    Path depsPath = PyProjectHelper.correspondingPyprojectPath(sourcePath);
-                    ProjectState ps = acc.projects.computeIfAbsent(depsPath, k -> new ProjectState());
-                    ps.capturedLockContent = ((Toml.Document) tree).printAll();
-                    acc.lockToDeps.put(sourcePath, depsPath);
-                    return tree;
-                }
-                if (tree instanceof Json.Document && sourcePath.endsWith("Pipfile.lock")) {
-                    Path depsPath = PyProjectHelper.correspondingPipfilePath(sourcePath);
-                    ProjectState ps = acc.projects.computeIfAbsent(depsPath, k -> new ProjectState());
-                    ps.capturedLockContent = ((Json.Document) tree).printAll();
-                    acc.lockToDeps.put(sourcePath, depsPath);
-                    return tree;
-                }
-
-                PythonDependencyFile trait = matcher.get(getCursor()).orElse(null);
-                if (trait != null) {
-                    ProjectState ps = acc.projects.computeIfAbsent(sourcePath, k -> new ProjectState());
-                    ps.hasDepsFile = true;
-                    ps.capturedEdit = matchesAddDependency(trait) ?
-                            PyProjectHelper.DepsEdit.of(trait, addition()) : null;
+                acc.edits.scan(getCursor(), ctx);
+                PythonDependencyFile file = matcher.get(getCursor()).orElse(null);
+                if (file != null) {
+                    acc.projectDirs.add(dirOf(sourcePath));
                 }
                 return tree;
             }
@@ -242,113 +193,31 @@ public class AddDependency extends ScanningRecipe<AddDependency.Accumulator> {
     }
 
     private boolean isUsing(Accumulator acc, Path depsPath) {
-        return onlyIfUsing == null || acc.projectDirsUsing().contains(dirOf(depsPath));
+        return onlyIfUsing == null || acc.projectDirsUsing().contains(dirOf(depsPath)) || acc.edits.leftEarlier(depsPath);
     }
 
-    private boolean matchesAddDependency(PythonDependencyFile trait) {
-        return PyProjectHelper.findDependencyInScope(
-                trait.getMarker(), packageName, scope, groupName) == null;
-    }
-
-    private Function<PythonDependencyFile, PythonDependencyFile> addition() {
-        String ver = version != null ? version : "";
-        Map<String, String> additions = singletonMap(packageName, ver);
-        return t -> t.withAddedDependencies(additions, scope, groupName);
+    private void decide(PythonDependencyEdits.Decision decision) {
+        if (!decision.getManifest().declares(packageName, scope, groupName) &&
+            decision.getManifest().whyNotEdited(packageName, scope, groupName) == null) {
+            String why = decision.getManifest().whyNotDeclared(packageName, null, scope);
+            decision.editManifest(version != null ? version : "",
+                    (m, constraint) -> m.withAddedDependencies(singletonMap(packageName, constraint), scope, groupName),
+                    why != null ? why : decision.getManifest().whyNotAdded(scope, groupName));
+        }
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            final PythonDependencyFile.Matcher matcher = new PythonDependencyFile.Matcher();
-
-            @Override
-            public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                if (!(tree instanceof SourceFile)) {
-                    return tree;
-                }
-                SourceFile sourceFile = (SourceFile) tree;
-                Path sourcePath = sourceFile.getSourcePath();
-
-                ProjectState ps = acc.projects.get(sourcePath);
-                if (ps != null && isUsing(acc, sourcePath)) {
-                    PythonDependencyFile trait = matcher.get(getCursor()).orElse(null);
-                    SourceFile modified = trait != null && (ps.computed || matchesAddDependency(trait)) ?
-                            edit(ps, trait, ctx) : null;
-                    if (modified != null) {
-                        SourceFile out = modified;
-                        if (ps.regenResult != null && !ps.regenResult.isSuccess()) {
-                            recordFailure(ctx, ps, sourcePath);
-                            out = Markup.warn(out, new RuntimeException(
-                                    "lock regeneration failed: " + ps.regenResult.getErrorMessage()));
-                        }
-                        PyProjectHelper.putLiveDeps(ctx, sourcePath, modified.printAll(), ps.regenResult);
-                        return out;
-                    }
-                }
-
-                Path depsPath = acc.lockToDeps.get(sourcePath);
-                if (depsPath == null || !isUsing(acc, depsPath)) {
-                    return tree;
-                }
-                ProjectState lockPs = acc.projects.get(depsPath);
-                if (lockPs == null) {
-                    return tree;
-                }
-                if (!lockPs.computed) {
-                    PyProjectHelper.DepsEdit depsEdit = lockPs.capturedEdit;
-                    SourceFile depsTree = PyProjectHelper.getLiveDepsTree(ctx, depsPath);
-                    if (depsTree != null) {
-                        Cursor synth = new Cursor(new Cursor(null, Cursor.ROOT_VALUE), depsTree);
-                        PythonDependencyFile trait = matcher.get(synth).orElse(null);
-                        depsEdit = trait != null && matchesAddDependency(trait) ?
-                                PyProjectHelper.DepsEdit.of(trait, addition()) : null;
-                    }
-                    if (depsEdit != null) {
-                        lockPs.computed = true;
-                        lockPs.regenResult = depsEdit.regenerate(lockPs.capturedLockContent, ctx);
-                        PyProjectHelper.putLiveDeps(ctx, depsPath, depsEdit.getModifiedContent(), lockPs.regenResult);
-                    }
-                }
-                if (lockPs.regenResult != null) {
-                    if (lockPs.regenResult.isSuccess()) {
-                        String lockContent = lockPs.regenResult.getLockFileContent();
-                        if (tree instanceof Toml.Document) {
-                            return PyProjectHelper.reparseToml((Toml.Document) tree, lockContent);
-                        }
-                        if (tree instanceof Json.Document) {
-                            return PyProjectHelper.reparseJson((Json.Document) tree, lockContent);
-                        }
-                    } else {
-                        recordFailure(ctx, lockPs, depsPath);
-                        return Markup.warn(sourceFile, new RuntimeException(
-                                "lock regeneration failed: " + lockPs.regenResult.getErrorMessage()));
-                    }
-                }
-                return tree;
-            }
-
-            private @Nullable SourceFile edit(ProjectState ps, PythonDependencyFile trait, ExecutionContext ctx) {
-                if (ps.computed) {
-                    return PyProjectHelper.edit(trait, addition(), ps.regenResult);
-                }
-                PyProjectHelper.EditAndRegenerateResult r =
-                        PyProjectHelper.editAndRegenerate(trait, addition(), ps.capturedLockContent, ctx);
-                if (r.isChanged()) {
-                    ps.computed = true;
-                    ps.regenResult = r.getRegenResult();
-                }
-                return r.getModifiedDepsFile();
-            }
-        };
+        return acc.edits.visitor(manifest -> isUsing(acc, manifest));
     }
 
-    private void recordFailure(ExecutionContext ctx, ProjectState ps, Path depsPath) {
-        if (ps.failureRecorded || ps.regenResult == null) {
-            return;
-        }
-        ps.failureRecorded = true;
-        LockFileRegeneration.insertFailureRow(ctx, lockRegenerationFailures, depsPath, ps.regenResult, packageName);
+    @Override
+    public boolean causesAnotherCycle() {
+        return PythonDependencyEdits.needsAnotherCycle();
     }
 
+    @Override
+    public void onComplete(ExecutionContext ctx) {
+        PythonDependencyEdits.reportUnresolvedDeferrals(ctx);
+    }
 }

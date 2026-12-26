@@ -30,6 +30,54 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
     PythonResolutionResult getMarker();
 
     /**
+     * Whether the file declares {@code packageName} where a {@code with...} method given the same scope edits it.
+     *
+     * @param scope     the scope to look in, or {@code null} for all of them
+     * @param groupName required for a scope that has groups
+     */
+    default boolean declares(String packageName, @Nullable String scope, @Nullable String groupName) {
+        return PyProjectHelper.findDependencyInScope(getMarker(), packageName, scope, groupName) != null;
+    }
+
+    /**
+     * Why the file's declaration of {@code packageName} can't be edited, or {@code null} when it can or there is none.
+     */
+    default @Nullable String whyNotEdited(String packageName, @Nullable String scope, @Nullable String groupName) {
+        return null;
+    }
+
+    /**
+     * Why the file can't declare {@code packageName}, or {@code null} when it can.
+     *
+     * @param insteadOf the package whose declaration it would replace, or {@code null} for an addition
+     * @param scope     the scope to declare it in, or {@code null} for every one that declares {@code insteadOf}
+     */
+    default @Nullable String whyNotDeclared(String packageName, @Nullable String insteadOf, @Nullable String scope) {
+        return null;
+    }
+
+    /**
+     * Why {@link #withAddedDependencies} leaves the file as it is.
+     */
+    default String whyNotAdded(@Nullable String scope, @Nullable String groupName) {
+        return "it declares no " + (scope == null ? "project.dependencies" : scope) + (groupName == null ? "" : "." + groupName) + " to add to";
+    }
+
+    /**
+     * Whether a dependency added in the default scope goes to {@code [tool.poetry.dependencies]}.
+     */
+    default boolean addsToPoetryTable() {
+        return false;
+    }
+
+    /**
+     * Why the file can't raise {@code packageName} to {@code newVersion}, or {@code null} when it can or needn't.
+     */
+    default @Nullable String whyNotUpgraded(String packageName, String newVersion, @Nullable String scope) {
+        return null;
+    }
+
+    /**
      * Upgrade version constraints for dependencies in the specified scope.
      *
      * @param upgrades  package name → new version
@@ -44,9 +92,10 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
      * @param additions package name → version constraint (e.g. {@code "2.0"} or {@code ">=2.0"})
      * @param scope     the TOML scope (e.g. {@code "project.optional-dependencies"},
      *                  {@code "dependency-groups"}), or {@code null} for the default
-     *                  ({@code [project].dependencies})
-     * @param groupName required when scope is {@code "project.optional-dependencies"}
-     *                  or {@code "dependency-groups"}, otherwise {@code null}
+     *                  ({@code [project].dependencies}, or {@code [tool.poetry.dependencies]} where Poetry
+     *                  takes the main dependencies from there)
+     * @param groupName required when scope is {@code "project.optional-dependencies"},
+     *                  {@code "dependency-groups"} or {@code "tool.poetry.group"}, otherwise {@code null}
      */
     PythonDependencyFile withAddedDependencies(Map<String, String> additions, @Nullable String scope, @Nullable String groupName);
 
@@ -72,7 +121,8 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
     PythonDependencyFile withRemovedDependencies(Set<String> packageNames, @Nullable String scope, @Nullable String groupName);
 
     /**
-     * Change a dependency to a different package.
+     * Change a dependency to a different package. Where the new one is already declared beside it, that declaration
+     * stays, raised to {@code newVersion} when it starts lower, and the old one goes.
      *
      * @param oldPackageName the current package name
      * @param newPackageName the new package name
@@ -81,6 +131,48 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
      * @param groupName      required for {@code "project.optional-dependencies"} or {@code "dependency-groups"}
      */
     PythonDependencyFile withChangedDependency(String oldPackageName, String newPackageName, @Nullable String newVersion, @Nullable String scope, @Nullable String groupName);
+
+    /**
+     * Whether a requirement that {@link #withReplacedDependency} edits is of {@code packageName}.
+     */
+    boolean lists(String packageName);
+
+    /**
+     * Declare another package wherever this one is declared, with the markers of each declaration but not its extras.
+     * A list or table that declares the new package already only drops the old one. A requirements file exported from
+     * a whole environment gets the new package beside the old, which another package it lists may need.
+     *
+     * @param newPackageName null to remove the package
+     * @param newVersion     null for any version
+     * @param belowPython    declare the new package only for Pythons before this one, such as {@code 3.11}
+     */
+    default PythonDependencyFile withReplacedDependency(String packageName, @Nullable String newPackageName,
+                                                        @Nullable String newVersion, @Nullable String belowPython) {
+        return withRequirementEdit(RequirementEdit.replace(packageName, newPackageName, newVersion, belowPython));
+    }
+
+    /**
+     * Declare another package beside each declaration of this one, for a project that still uses both.
+     *
+     * @param newVersion  null for any version
+     * @param belowPython declare the new package only for Pythons before this one, such as {@code 3.11}
+     */
+    default PythonDependencyFile withDependencyBeside(String packageName, String newPackageName,
+                                                      @Nullable String newVersion, @Nullable String belowPython) {
+        return withRequirementEdit(RequirementEdit.addBeside(packageName, newPackageName, newVersion, belowPython));
+    }
+
+    /**
+     * Limit each declaration of a package to Pythons before {@code belowPython}, such as {@code 3.11}.
+     */
+    default PythonDependencyFile withPythonBelow(String packageName, String belowPython) {
+        return withRequirementEdit(RequirementEdit.limit(packageName, belowPython));
+    }
+
+    /**
+     * Make an edit from {@link #withReplacedDependency}, {@link #withDependencyBeside} or {@link #withPythonBelow}.
+     */
+    PythonDependencyFile withRequirementEdit(RequirementEdit edit);
 
     /**
      * Add search result markers for vulnerable dependencies.
@@ -100,50 +192,16 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
      * starts at or above it (see {@link PyProjectHelper#startsAtOrAbove}), so an
      * upgrade never lowers the minimum version. The version is normalized via
      * {@link PyProjectHelper#normalizeVersionConstraint(String)}, so both
-     * {@code "2.31.0"} and {@code ">=2.31.0"} are accepted.
+     * {@code "2.31.0"} and {@code ">=2.31.0"} are accepted. One that it can't
+     * normalize leaves {@code spec} unchanged.
      */
     static String rewritePep508Spec(String spec, String packageName, String newVersion) {
-        int nameEnd = packageName.length();
-
-        // Skip extras like [security]
-        if (nameEnd < spec.length() && spec.charAt(nameEnd) == '[') {
-            int extrasEnd = spec.indexOf(']', nameEnd);
-            if (extrasEnd >= 0) {
-                nameEnd = extrasEnd + 1;
-            }
-        }
-
-        int semiIdx = spec.indexOf(';', nameEnd);
-        int constraintEnd = semiIdx >= 0 ? semiIdx : spec.length();
-        String prefix = spec.substring(0, nameEnd);
-        String constraint = spec.substring(nameEnd, constraintEnd);
-        String marker = semiIdx >= 0 ? spec.substring(semiIdx) : "";
+        int constraintStart = PythonDependency.constraintStart(spec, packageName);
+        int semiIdx = spec.indexOf(';', constraintStart);
+        String constraint = spec.substring(constraintStart, semiIdx >= 0 ? semiIdx : spec.length());
         String newConstraint = PyProjectHelper.normalizeVersionConstraint(newVersion);
-
-        // No change when the version is already the target, ignoring whitespace.
-        if (constraint.replaceAll("\\s+", "").equals(newConstraint) ||
-                PyProjectHelper.startsAtOrAbove(constraint, newConstraint)) {
-            return spec;
-        }
-
-        // Same operator, single clause: swap only the version, keeping all whitespace.
-        // java.util.regex.Matcher is qualified to avoid the trait's own nested Matcher.
-        java.util.regex.Matcher current = SINGLE_CLAUSE.matcher(constraint.trim());
-        java.util.regex.Matcher target = SINGLE_CLAUSE.matcher(newConstraint);
-        if (current.matches() && target.matches() && current.group(1).equals(target.group(1))) {
-            int versionStart = constraint.indexOf(current.group(1)) + current.group(1).length();
-            while (versionStart < constraint.length() && Character.isWhitespace(constraint.charAt(versionStart))) {
-                versionStart++;
-            }
-            return prefix + constraint.substring(0, versionStart) + target.group(2) + marker;
-        }
-
-        // Otherwise keep the leading whitespace before the constraint and emit the new one.
-        int lead = 0;
-        while (lead < constraint.length() && Character.isWhitespace(constraint.charAt(lead))) {
-            lead++;
-        }
-        return prefix + constraint.substring(0, lead) + newConstraint + marker;
+        return newConstraint == null || PyProjectHelper.startsAtOrAbove(constraint, newVersion) ? spec :
+                PythonDependency.withPep508Version(spec, packageName, newConstraint);
     }
 
     Pattern SINGLE_CLAUSE = Pattern.compile("(===|==|>=|<=|!=|~=|>|<)\\s*(\\S+)");
@@ -175,6 +233,22 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
         private final RequirementsFile.Matcher reqMatcher = new RequirementsFile.Matcher();
         private final PyProjectFile.Matcher pyprojectMatcher = new PyProjectFile.Matcher();
         private final PipfileFile.Matcher pipfileMatcher = new PipfileFile.Matcher();
+        private final SetupPyFile.Matcher setupPyMatcher = new SetupPyFile.Matcher();
+        private final SetupCfgFile.Matcher setupCfgMatcher = new SetupCfgFile.Matcher();
+        private final ToxIniFile.Matcher toxIniMatcher = new ToxIniFile.Matcher();
+        private boolean everyFile;
+
+        /**
+         * Match every file that lists requirements, whether or not the parser resolved them, and those of setuptools
+         * and tox too.
+         */
+        public Matcher everyFile() {
+            everyFile = true;
+            reqMatcher.unresolved();
+            pyprojectMatcher.unresolved();
+            pipfileMatcher.unresolved();
+            return this;
+        }
 
         @Override
         protected @Nullable PythonDependencyFile test(Cursor cursor) {
@@ -186,7 +260,16 @@ public interface PythonDependencyFile extends Trait<SourceFile> {
             if (r != null) {
                 return r;
             }
-            return pipfileMatcher.test(cursor);
+            r = pipfileMatcher.test(cursor);
+            if (r != null || !everyFile) {
+                return r;
+            }
+            r = setupPyMatcher.test(cursor);
+            if (r != null) {
+                return r;
+            }
+            r = setupCfgMatcher.test(cursor);
+            return r != null ? r : toxIniMatcher.test(cursor);
         }
     }
 }

@@ -22,19 +22,18 @@ import org.openrewrite.json.JsonParser;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.python.PipfileParser;
 import org.openrewrite.python.internal.pep440.PythonVersionSpecifierSet;
+import org.openrewrite.python.internal.pep508.Pep508Requirement;
+import org.openrewrite.python.internal.poetrylock.PoetryConstraint;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.marker.PythonResolutionResult.Dependency;
-import org.openrewrite.python.trait.PythonDependencyFile;
 import org.openrewrite.toml.TomlParser;
 import org.openrewrite.toml.tree.Toml;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
 
+import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 
 /**
@@ -46,28 +45,41 @@ public class PyProjectHelper {
     /**
      * Normalize a version constraint so it is valid PEP 508. When the value
      * does not start with a comparison operator ({@code >=}, {@code <=}, etc.)
-     * we default to {@code >=}.
+     * we default to {@code >=}. What that leaves invalid is read as Poetry's
+     * syntax, so {@code ^2.0} is {@code >=2.0,<3.0} and {@code *} is empty.
+     *
+     * @return null when no single PEP 508 constraint says the same
      */
-    public static String normalizeVersionConstraint(String version) {
+    public static @Nullable String normalizeVersionConstraint(String version) {
         String trimmed = version.trim();
         if (trimmed.isEmpty()) {
             return trimmed;
         }
         char first = trimmed.charAt(0);
-        if (first == '>' || first == '<' || first == '=' || first == '!' || first == '~') {
-            return trimmed;
+        String constraint = first == '>' || first == '<' || first == '=' || first == '!' || first == '~' ?
+                trimmed : ">=" + trimmed;
+        // the version can come with a marker, as in ">=2.0; python_version < '3.9'"
+        if (PythonVersionSpecifierSet.parse(constraint) != null || Pep508Requirement.parse("name" + constraint) != null) {
+            return constraint;
         }
-        return ">=" + trimmed;
+        return "*".equals(trimmed) ? "" : PoetryConstraint.toPep440(trimmed);
     }
 
     /**
      * Whether a declared version constraint already starts at or above {@code newVersion}, so that
-     * replacing it would lower the minimum version. An empty or unparseable constraint does not.
+     * replacing it would lower the minimum version. An empty or unparseable constraint does not. PEP 508 allows
+     * parentheses around it, which Poetry writes.
      */
     public static boolean startsAtOrAbove(String constraint, String newVersion) {
-        PythonVersionSpecifierSet current = PythonVersionSpecifierSet.parse(constraint);
-        PythonVersionSpecifierSet target = PythonVersionSpecifierSet.parse(normalizeVersionConstraint(newVersion));
-        return current != null && target != null && current.startsAtOrAbove(target);
+        String bare = constraint.trim();
+        PythonVersionSpecifierSet current = PythonVersionSpecifierSet.parse(
+                bare.startsWith("(") && bare.endsWith(")") ? bare.substring(1, bare.length() - 1) : bare);
+        String asked = normalizeVersionConstraint(newVersion);
+        int marker = asked == null ? -1 : asked.indexOf(';');
+        PythonVersionSpecifierSet target = PythonVersionSpecifierSet.parse(marker < 0 ? asked : asked.substring(0, marker));
+        // at the same version, there is still the marker to write
+        return current != null && target != null && current.startsAtOrAbove(target) &&
+               (marker < 0 || !target.startsAtOrAbove(current));
     }
 
     /**
@@ -94,7 +106,7 @@ public class PyProjectHelper {
         int end = 0;
         while (end < trimmed.length()) {
             char c = trimmed.charAt(end);
-            if (c == '[' || c == '>' || c == '<' || c == '=' || c == '!' || c == '~' || c == ';' || c == ' ' || c == '@') {
+            if (c == '[' || c == '(' || c == '>' || c == '<' || c == '=' || c == '!' || c == '~' || c == ';' || c == ' ' || c == '@') {
                 break;
             }
             end++;
@@ -148,7 +160,7 @@ public class PyProjectHelper {
         return original;
     }
 
-    private static Toml.@Nullable Document parseToml(Path sourcePath, String content) {
+    static Toml.@Nullable Document parseToml(Path sourcePath, String content) {
         TomlParser parser = new TomlParser();
         Parser.Input input = Parser.Input.fromString(sourcePath, content);
         List<SourceFile> parsed = new ArrayList<>();
@@ -178,7 +190,13 @@ public class PyProjectHelper {
                 // parseProject may have taken it from another of the project's manifests, which the edit leaves alone
                 newMarker = newMarker.withRequiresPython(existing.getRequiresPython());
             }
-            return depsFile.withMarkers(depsFile.getMarkers().setByType(newMarker.withId(existing.getId())));
+            if (newMarker.getPackageManager() == null) {
+                // a manifest with no [tool.uv] doesn't name uv, which the parser knew from the uv.lock beside it
+                newMarker = newMarker.withPackageManager(existing.getPackageManager());
+            }
+            newMarker = newMarker.withId(existing.getId());
+            // the marker holds nothing of Poetry's own tables, so an edit of those can leave it as it was
+            return newMarker.equals(existing) ? depsFile : depsFile.withMarkers(depsFile.getMarkers().setByType(newMarker));
         }
         return depsFile;
     }
@@ -186,7 +204,7 @@ public class PyProjectHelper {
     /**
      * Derive a pyproject.toml or Pipfile marker from the document's content alone, or {@code null} for other files.
      */
-    private static @Nullable PythonResolutionResult createMarker(SourceFile depsFile) {
+    public static @Nullable PythonResolutionResult createMarker(SourceFile depsFile) {
         if (depsFile instanceof Toml.Document) {
             Toml.Document doc = (Toml.Document) depsFile;
             Path sourcePath = doc.getSourcePath();
@@ -199,287 +217,36 @@ public class PyProjectHelper {
         return null;
     }
 
+    static List<PythonResolutionResult.ResolvedDependency> parseResolvedDependencies(
+            PythonResolutionResult.PackageManager packageManager, String lockContent) {
+        switch (packageManager) {
+            case Uv:
+                return UvLockParser.parse(lockContent);
+            case Poetry:
+                return PoetryLockParser.parse(lockContent);
+            case Pdm:
+                return PdmLockParser.parse(lockContent);
+            case Pipenv:
+                return PipfileLockParser.parse(lockContent);
+            default:
+                return emptyList();
+        }
+    }
+
     /**
-     * Overlay resolved-dependency information from regenerated lock content onto
-     * the source file's existing {@link PythonResolutionResult} marker. Dispatches
-     * on the marker's package manager (uv → {@link UvLockParser}; pipenv →
-     * {@link PipfileLockParser}). Returns the source file unchanged if there is no
-     * marker, no recognised package manager, or the lock content has no resolved
-     * dependencies.
+     * Link the packages a lock resolves to the declarations in the manifest's marker.
      */
-    public static SourceFile applyResolvedDependencies(SourceFile depsFile, String regeneratedLockContent) {
+    static SourceFile withResolvedDependencies(SourceFile depsFile,
+                                               List<PythonResolutionResult.ResolvedDependency> resolved) {
         PythonResolutionResult existing = depsFile.getMarkers()
                 .findFirst(PythonResolutionResult.class).orElse(null);
-        if (existing == null || existing.getPackageManager() == null) {
+        if (existing == null || existing.getPackageManager() == null || resolved.isEmpty()) {
             return depsFile;
         }
-        List<PythonResolutionResult.ResolvedDependency> resolved;
-        PythonResolutionResult overlaid;
-        switch (existing.getPackageManager()) {
-            case Uv:
-                resolved = UvLockParser.parse(regeneratedLockContent);
-                if (resolved.isEmpty()) {
-                    return depsFile;
-                }
-                overlaid = PythonResolutionLinker.applyPyproject(existing, resolved,
-                        PythonResolutionResult.PackageManager.Uv);
-                break;
-            case Poetry:
-                resolved = PoetryLockParser.parse(regeneratedLockContent);
-                if (resolved.isEmpty()) {
-                    return depsFile;
-                }
-                overlaid = PythonResolutionLinker.applyPyproject(existing, resolved,
-                        PythonResolutionResult.PackageManager.Poetry);
-                break;
-            case Pdm:
-                resolved = PdmLockParser.parse(regeneratedLockContent);
-                if (resolved.isEmpty()) {
-                    return depsFile;
-                }
-                overlaid = PythonResolutionLinker.applyPyproject(existing, resolved,
-                        PythonResolutionResult.PackageManager.Pdm);
-                break;
-            case Pipenv:
-                resolved = PipfileLockParser.parse(regeneratedLockContent);
-                if (resolved.isEmpty()) {
-                    return depsFile;
-                }
-                overlaid = PythonResolutionLinker.applyPipfile(existing, resolved);
-                break;
-            default:
-                return depsFile;
-        }
-        return depsFile.withMarkers(depsFile.getMarkers().setByType(overlaid.withId(existing.getId())));
-    }
-
-    /**
-     * ExecutionContext key for the {@link LiveDepsInCycle} that holds the
-     * latest chain-modified deps file for each project path. Recipes write to this
-     * after applying their edit so that subsequent recipes (or the same recipe's
-     * lock-file visit when lock is visited before deps) can read the up-to-date
-     * deps file.
-     */
-    private static final String LIVE_DEPS = "org.openrewrite.python.liveDeps";
-
-    /// The chain-modified deps files of one cycle. The next cycle scans the deps files as this one left them, including
-    /// edits by recipes that don't publish here, so it starts empty instead of building on these.
-    private static final class LiveDepsInCycle {
-        @Nullable
-        Object cycle;
-
-        final Map<Path, LiveDeps> byPath = new HashMap<>();
-
-        Map<Path, LiveDeps> byPath(ExecutionContext ctx) {
-            Object current = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
-            if (cycle != current) {
-                cycle = current;
-                byPath.clear();
-            }
-            return byPath;
-        }
-    }
-
-    /**
-     * A chain-modified deps file kept as its text and the lock regenerated with it, from which its tree is rebuilt.
-     */
-    @lombok.Value
-    private static class LiveDeps {
-        String content;
-        @Nullable String lockContent;
-    }
-
-    /**
-     * Rebuild the latest known chain-modified deps tree for a given pyproject.toml
-     * or Pipfile from the shared {@link ExecutionContext} side channel, or return
-     * {@code null} if no recipe has written one yet.
-     */
-    public static @Nullable SourceFile getLiveDepsTree(ExecutionContext ctx, Path depsPath) {
-        LiveDepsInCycle liveDeps = ctx.getMessage(LIVE_DEPS);
-        LiveDeps live = liveDeps == null ? null : liveDeps.byPath(ctx).get(depsPath);
-        if (live == null) {
-            return null;
-        }
-        Toml.Document doc = parseToml(depsPath, live.getContent());
-        if (doc == null) {
-            return null;
-        }
-        PythonResolutionResult marker = createMarker(doc);
-        if (marker == null) {
-            return null;
-        }
-        SourceFile depsTree = doc.withMarkers(doc.getMarkers().add(marker));
-        return live.getLockContent() == null ? depsTree : applyResolvedDependencies(depsTree, live.getLockContent());
-    }
-
-    /**
-     * Publish the current chain-modified deps file for a given path to the shared
-     * {@link ExecutionContext} side channel. Subsequent recipes — and lock-file
-     * visits within the same recipe pass that arrive after this one — read this
-     * to apply their edit on top of prior recipes' modifications.
-     *
-     * @param depsContent the edited deps file's text, without any markup added to report a failure
-     * @param regen       the lock regeneration that went with the edit, or {@code null}
-     */
-    public static void putLiveDeps(ExecutionContext ctx, Path depsPath, String depsContent,
-                                   LockFileRegeneration.@Nullable Result regen) {
-        LiveDepsInCycle liveDeps = ctx.computeMessageIfAbsent(LIVE_DEPS, k -> new LiveDepsInCycle());
-        liveDeps.byPath(ctx).put(depsPath, new LiveDeps(depsContent,
-                regen != null && regen.isSuccess() ? regen.getLockFileContent() : null));
-    }
-
-    /**
-     * Apply a recipe-specific trait edit to a deps tree, refresh its marker, and
-     * regenerate the lock file. Used by deps-file visits, which obtain the trait
-     * from the framework's live cursor, when the lock file has not been visited yet.
-     *
-     * @param trait               the trait wrapping the deps tree to edit
-     * @param editFn              applies the recipe-specific edit (e.g.
-     *                            {@code t -> t.withAddedDependencies(...)})
-     * @param capturedLockContent the lock content captured during scanning, or
-     *                            {@code null} when no lock file was seen
-     * @return a result describing what changed
-     */
-    public static EditAndRegenerateResult editAndRegenerate(
-            PythonDependencyFile trait,
-            Function<PythonDependencyFile, PythonDependencyFile> editFn,
-            @Nullable String capturedLockContent) {
-        return editAndRegenerate(trait, editFn, capturedLockContent, new InMemoryExecutionContext());
-    }
-
-    public static EditAndRegenerateResult editAndRegenerate(
-            PythonDependencyFile trait,
-            Function<PythonDependencyFile, PythonDependencyFile> editFn,
-            @Nullable String capturedLockContent,
-            ExecutionContext ctx) {
-        SourceFile modified = applyEdit(trait, editFn);
-        if (modified == null) {
-            return EditAndRegenerateResult.unchanged();
-        }
-        String originalDepsContent = ((SourceFile) trait.getTree()).printAll();
-        LockFileRegeneration.Result regen = capturedLockContent == null ? null
-                : regenerateLockContent(modified, originalDepsContent, capturedLockContent, ctx);
-        return EditAndRegenerateResult.changed(applyRegeneratedLock(modified, regen), regen);
-    }
-
-    /**
-     * Apply a recipe-specific trait edit to a deps tree whose lock file was visited
-     * and regenerated first, refresh its marker and overlay that regeneration.
-     *
-     * @return the edited deps tree, or {@code null} when the edit changes nothing
-     */
-    public static @Nullable SourceFile edit(PythonDependencyFile trait,
-                                            Function<PythonDependencyFile, PythonDependencyFile> editFn,
-                                            LockFileRegeneration.@Nullable Result regen) {
-        SourceFile modified = applyEdit(trait, editFn);
-        return modified == null ? null : applyRegeneratedLock(modified, regen);
-    }
-
-    private static @Nullable SourceFile applyEdit(PythonDependencyFile trait,
-                                                  Function<PythonDependencyFile, PythonDependencyFile> editFn) {
-        PythonDependencyFile updated = editFn.apply(trait);
-        return updated.getTree() == trait.getTree() ? null : refreshMarker((SourceFile) updated.getTree());
-    }
-
-    private static SourceFile applyRegeneratedLock(SourceFile modified, LockFileRegeneration.@Nullable Result regen) {
-        if (regen != null && regen.isSuccess() && regen.getLockFileContent() != null) {
-            return applyResolvedDependencies(modified, regen.getLockFileContent());
-        }
-        return modified;
-    }
-
-    /**
-     * A recipe's edit of a deps file as text, which is what regenerating its lock file
-     * needs when the lock file is visited before the deps file.
-     */
-    @lombok.Value
-    public static class DepsEdit {
-        String originalContent;
-        String modifiedContent;
-        PythonResolutionResult.@Nullable PackageManager packageManager;
-
-        /**
-         * Apply a recipe-specific trait edit to a deps tree, or return {@code null} when it changes nothing.
-         */
-        public static @Nullable DepsEdit of(PythonDependencyFile trait,
-                                            Function<PythonDependencyFile, PythonDependencyFile> editFn) {
-            SourceFile modified = applyEdit(trait, editFn);
-            if (modified == null) {
-                return null;
-            }
-            PythonResolutionResult marker = modified.getMarkers()
-                    .findFirst(PythonResolutionResult.class).orElse(null);
-            return new DepsEdit(((SourceFile) trait.getTree()).printAll(), modified.printAll(),
-                    marker == null ? null : marker.getPackageManager());
-        }
-
-        /**
-         * Regenerate the lock file for this edit, or return {@code null} when there is no
-         * lock content or no regeneration adapter for the package manager.
-         */
-        public LockFileRegeneration.@Nullable Result regenerate(@Nullable String capturedLockContent,
-                                                                ExecutionContext ctx) {
-            LockFileRegeneration regen = LockFileRegeneration.forPackageManager(packageManager);
-            if (regen == null || capturedLockContent == null) {
-                return null;
-            }
-            return regen.regenerate(modifiedContent, originalContent, capturedLockContent, ctx);
-        }
-    }
-
-    @lombok.Value
-    public static class EditAndRegenerateResult {
-        @Nullable SourceFile modifiedDepsFile;
-        LockFileRegeneration.@Nullable Result regenResult;
-
-        public boolean isChanged() {
-            return modifiedDepsFile != null;
-        }
-
-        public static EditAndRegenerateResult unchanged() {
-            return new EditAndRegenerateResult(null, null);
-        }
-
-        public static EditAndRegenerateResult changed(
-                SourceFile modified, LockFileRegeneration.@Nullable Result regen) {
-            return new EditAndRegenerateResult(modified, regen);
-        }
-    }
-
-    /**
-     * Regenerate the lock file for a dependencies-file source by dispatching to the
-     * package manager indicated by its {@link PythonResolutionResult} marker.
-     * Returns {@code null} when the source has no marker, no package manager, or
-     * no regeneration adapter for that package manager.
-     */
-    public static LockFileRegeneration.@Nullable Result regenerateLockContent(
-            SourceFile depsFile, @Nullable String capturedLockContent) {
-        return regenerateLockContent(depsFile, capturedLockContent, new InMemoryExecutionContext());
-    }
-
-    public static LockFileRegeneration.@Nullable Result regenerateLockContent(
-            SourceFile depsFile, @Nullable String capturedLockContent, ExecutionContext ctx) {
-        return regenerateLockContent(depsFile, null, capturedLockContent, ctx);
-    }
-
-    /**
-     * @param originalDepsContent the pre-edit dependencies-file content, or {@code null}; lets the
-     *                            engine reconcile only the packages the edit changed (see
-     *                            {@link LockFileRegeneration#regenerate}).
-     */
-    public static LockFileRegeneration.@Nullable Result regenerateLockContent(
-            SourceFile depsFile, @Nullable String originalDepsContent,
-            @Nullable String capturedLockContent, ExecutionContext ctx) {
-        PythonResolutionResult marker = depsFile.getMarkers()
-                .findFirst(PythonResolutionResult.class).orElse(null);
-        if (marker == null) {
-            return null;
-        }
-        LockFileRegeneration regen = LockFileRegeneration.forPackageManager(marker.getPackageManager());
-        if (regen == null) {
-            return null;
-        }
-        return regen.regenerate(depsFile.printAll(), originalDepsContent, capturedLockContent, ctx);
+        PythonResolutionResult linked = existing.getPackageManager() == PythonResolutionResult.PackageManager.Pipenv ?
+                PythonResolutionLinker.applyPipfile(existing, resolved) :
+                PythonResolutionLinker.applyPyproject(existing, resolved, existing.getPackageManager());
+        return depsFile.withMarkers(depsFile.getMarkers().setByType(linked.withId(existing.getId())));
     }
 
     /**

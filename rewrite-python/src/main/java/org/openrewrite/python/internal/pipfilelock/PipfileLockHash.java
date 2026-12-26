@@ -17,9 +17,9 @@ package org.openrewrite.python.internal.pipfilelock;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.python.internal.Hashing;
+import org.openrewrite.python.internal.ManifestValue;
 import org.openrewrite.python.internal.pep508.Pep508Requirement;
 import org.openrewrite.toml.tree.Toml;
-import org.openrewrite.toml.tree.TomlValue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -72,39 +72,48 @@ public final class PipfileLockHash {
     public static String hash(Toml.Document pipfile,
                               @Nullable List<Map<String, Object>> fallbackSources,
                               HashVariant variant) {
+        return hash(PipfileProjection.of(pipfile), fallbackSources, variant);
+    }
+
+    /**
+     * @see #hash(Toml.Document, List, HashVariant)
+     */
+    @SuppressWarnings("unchecked")
+    public static String hash(PipfileProjection pipfile,
+                              @Nullable List<Map<String, Object>> fallbackSources,
+                              HashVariant variant) {
         List<Map<String, Object>> sources = new ArrayList<>();
-        Map<String, Object> requires = new LinkedHashMap<>();
+        for (ManifestValue.Table source : pipfile.getSources()) {
+            sources.add((Map<String, Object>) source.toJava());
+        }
+        Map<String, Object> requires = pipfile.getRequires() != null ?
+                ManifestValue.toJava(pipfile.getRequires()) : new LinkedHashMap<>();
         Map<String, Object> defaultPackages = new LinkedHashMap<>();
         Map<String, Object> developPackages = new LinkedHashMap<>();
         Map<String, Map<String, Object>> customCategories = new LinkedHashMap<>();
-
-        for (TomlValue value : pipfile.getValues()) {
-            if (!(value instanceof Toml.Table)) {
-                continue;
-            }
-            Toml.Table table = (Toml.Table) value;
-            Toml.Identifier name = table.getName();
-            if (name == null) {
-                continue;
-            }
-            switch (name.getName()) {
-                case "source":
-                    sources.add(tableToMap(table));
-                    break;
-                case "requires":
-                    requires = tableToMap(table);
-                    break;
+        for (Map.Entry<String, Map<String, ManifestValue>> category : pipfile.getCategories().entrySet()) {
+            Map<String, Object> body = ManifestValue.toJava(category.getValue());
+            switch (category.getKey()) {
                 case "packages":
-                    defaultPackages = tableToMap(table);
+                    defaultPackages = body;
                     break;
                 case "dev-packages":
-                    developPackages = tableToMap(table);
+                    developPackages = body;
                     break;
                 default:
-                    if (!NON_CATEGORY_TABLES.contains(name.getName())) {
-                        customCategories.put(name.getName(), tableToMap(table));
+                    if (!NON_CATEGORY_TABLES.contains(category.getKey())) {
+                        customCategories.put(category.getKey(), body);
                     }
             }
+        }
+        for (Map<String, Object> source : sources) {
+            requireJsonValues(source);
+        }
+        requireJsonValues(requires);
+        requireJsonValues(defaultPackages);
+        requireJsonValues(developPackages);
+        for (Map<String, Object> category : customCategories.values()) {
+            requireJsonValues(category);
         }
 
         if (sources.isEmpty()) {
@@ -131,6 +140,23 @@ public final class PipfileLockHash {
         return Hashing.sha256Hex(CanonicalJsonEmitter.emit(data).getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * pipenv hashes JSON, so a TOML float or date has no form it would write.
+     */
+    private static void requireJsonValues(@Nullable Object value) {
+        if (value instanceof Map) {
+            for (Object v : ((Map<?, ?>) value).values()) {
+                requireJsonValues(v);
+            }
+        } else if (value instanceof List) {
+            for (Object v : (List<?>) value) {
+                requireJsonValues(v);
+            }
+        } else if (!(value instanceof String || value instanceof Boolean || value instanceof Long)) {
+            throw new IllegalArgumentException("Unsupported TOML literal in Pipfile: " + value);
+        }
+    }
+
     private static Map<String, Object> defaultSource() {
         Map<String, Object> source = new LinkedHashMap<>();
         source.put("name", "pypi");
@@ -152,43 +178,5 @@ public final class PipfileLockHash {
             canonicalized.put(canonicalize(entry.getKey()), entry.getValue());
         }
         return canonicalized;
-    }
-
-    private static Map<String, Object> tableToMap(Toml.Table table) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        for (Toml value : table.getValues()) {
-            if (!(value instanceof Toml.KeyValue)) {
-                continue;
-            }
-            Toml.KeyValue kv = (Toml.KeyValue) value;
-            if (!(kv.getKey() instanceof Toml.Identifier)) {
-                continue;
-            }
-            map.put(((Toml.Identifier) kv.getKey()).getName(), toJava(kv.getValue()));
-        }
-        return map;
-    }
-
-    private static Object toJava(Toml value) {
-        if (value instanceof Toml.Literal) {
-            Object v = ((Toml.Literal) value).getValue();
-            if (v instanceof String || v instanceof Boolean || v instanceof Long) {
-                return v;
-            }
-            throw new IllegalArgumentException("Unsupported TOML literal in Pipfile: " + ((Toml.Literal) value).getSource());
-        }
-        if (value instanceof Toml.Table) {
-            return tableToMap((Toml.Table) value);
-        }
-        if (value instanceof Toml.Array) {
-            List<Object> list = new ArrayList<>();
-            for (Toml element : ((Toml.Array) value).getValues()) {
-                if (!(element instanceof Toml.Empty)) {
-                    list.add(toJava(element));
-                }
-            }
-            return list;
-        }
-        throw new IllegalArgumentException("Unsupported TOML value in Pipfile: " + value.getClass().getSimpleName());
     }
 }

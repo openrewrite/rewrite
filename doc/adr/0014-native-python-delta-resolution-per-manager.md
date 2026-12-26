@@ -5,7 +5,9 @@ Date: 2026-10-20
 ## Status
 
 Proposed. Amended 2026-10-21: Poetry and PDM regenerate through ports of their resolvers, and uv's marker
-algebra becomes a port, following [ADR 0013](0013-lock-regeneration-follows-each-package-manager.md).
+algebra becomes a port, following [ADR 0013](0013-lock-regeneration-follows-each-package-manager.md). Amended by
+[ADR 0019](0019-python-dependency-edits-keep-manifest-and-lock-in-step.md): `poetry.lock` 2.0 is followed and keeps its
+format (Decision 9 refused it), a lock keeps the hash form of the version that wrote it, and refusals carry a kind.
 
 Amends [9. Native Python lock file regeneration](0009-native-python-lock-regeneration.md) (its Phase B) and
 [10. Native uv.lock delta resolution](0010-native-uv-lock-delta-resolution.md). Decides which package managers get a

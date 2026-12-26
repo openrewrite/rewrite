@@ -274,4 +274,31 @@ class ChangeDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void parenthesizedConstraint() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeDependency("requests", "httpx", ">=0.28.1"),
+            new ChangeDependency("tqdm", "rich", null)),
+          pyproject(
+            """
+              [project]
+              name = "myapp"
+              dependencies = [
+                  "requests (>=2.32.3,<3.0.0)",
+                  "tqdm (>=4.67.1,<5.0.0)",
+              ]
+              """,
+            """
+              [project]
+              name = "myapp"
+              dependencies = [
+                  "httpx>=0.28.1",
+                  "rich(>=4.67.1,<5.0.0)",
+              ]
+              """
+          )
+        );
+    }
 }
