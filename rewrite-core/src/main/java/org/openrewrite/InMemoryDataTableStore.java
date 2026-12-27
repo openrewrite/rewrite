@@ -39,59 +39,59 @@ import static java.util.Collections.unmodifiableCollection;
  */
 public class InMemoryDataTableStore implements DataTableStore {
 
-    /**
-     * A bucket holding the representative DataTable instance and its accumulated rows.
-     */
-    private static class Bucket {
-        final DataTable<?> dataTable;
-        final List<Object> rows = synchronizedList(new ArrayList<>());
+  /**
+   * A bucket holding the representative DataTable instance and its accumulated rows.
+   */
+  private static class Bucket {
+    final DataTable<?> dataTable;
+    final List<Object> rows = synchronizedList(new ArrayList<>());
 
-        Bucket(DataTable<?> dataTable) {
-            this.dataTable = dataTable;
-        }
+    Bucket(DataTable<?> dataTable) {
+      this.dataTable = dataTable;
     }
+  }
 
-    private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
 
-    private static String bucketKey(DataTable<?> dataTable) {
-        String group = dataTable.getGroup();
-        return dataTable.getName() + "\0" + (group != null ? group : dataTable.getInstanceName());
+  private static String bucketKey(DataTable<?> dataTable) {
+    String group = dataTable.getGroup();
+    return dataTable.getName() + "\0" + (group != null ? group : dataTable.getInstanceName());
+  }
+
+  @Override
+  public <Row> void insertRow(DataTable<Row> dataTable, ExecutionContext ctx, Row row) {
+    String key = bucketKey(dataTable);
+    Bucket bucket = buckets.computeIfAbsent(key, k -> new Bucket(dataTable));
+    bucket.rows.add(row);
+  }
+
+  @MustBeClosed
+  @Override
+  public Stream<?> getRows(String dataTableName, @Nullable String group) {
+    // Scan for matching bucket
+    for (Bucket bucket : buckets.values()) {
+      if (bucket.dataTable.getName().equals(dataTableName) &&
+        java.util.Objects.equals(bucket.dataTable.getGroup(), group)) {
+        return snapshotRows(bucket);
+      }
     }
+    return Stream.empty();
+  }
 
-    @Override
-    public <Row> void insertRow(DataTable<Row> dataTable, ExecutionContext ctx, Row row) {
-        String key = bucketKey(dataTable);
-        Bucket bucket = buckets.computeIfAbsent(key, k -> new Bucket(dataTable));
-        bucket.rows.add(row);
+  private static Stream<Object> snapshotRows(Bucket bucket) {
+    List<Object> snapshot;
+    synchronized (bucket.rows) {
+      snapshot = new ArrayList<>(bucket.rows);
     }
+    return snapshot.stream();
+  }
 
-    @MustBeClosed
-    @Override
-    public Stream<?> getRows(String dataTableName, @Nullable String group) {
-        // Scan for matching bucket
-        for (Bucket bucket : buckets.values()) {
-            if (bucket.dataTable.getName().equals(dataTableName) &&
-                java.util.Objects.equals(bucket.dataTable.getGroup(), group)) {
-                return snapshotRows(bucket);
-            }
-        }
-        return Stream.empty();
+  @Override
+  public Collection<DataTable<?>> getDataTables() {
+    List<DataTable<?>> result = new ArrayList<>(buckets.size());
+    for (Bucket bucket : buckets.values()) {
+      result.add(bucket.dataTable);
     }
-
-    private static Stream<Object> snapshotRows(Bucket bucket) {
-        List<Object> snapshot;
-        synchronized (bucket.rows) {
-            snapshot = new ArrayList<>(bucket.rows);
-        }
-        return snapshot.stream();
-    }
-
-    @Override
-    public Collection<DataTable<?>> getDataTables() {
-        List<DataTable<?>> result = new ArrayList<>(buckets.size());
-        for (Bucket bucket : buckets.values()) {
-            result.add(bucket.dataTable);
-        }
-        return unmodifiableCollection(result);
-    }
+    return unmodifiableCollection(result);
+  }
 }

@@ -27,44 +27,44 @@ import static org.openrewrite.java.Assertions.java;
 
 class SonarRulesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipeFromResources("org.openrewrite.java.sonar.SonarRules");
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipeFromResources("org.openrewrite.java.sonar.SonarRules");
+  }
 
-    @Test
-    void compositesResolve() {
-        assertThat(Environment.builder().scanRuntimeClasspath().build()
-          .activateRecipes("org.openrewrite.java.sonar.SonarRules")
-          .validateAll())
-          .filteredOn(Validated::isInvalid)
-          .isEmpty();
-    }
+  @Test
+  void compositesResolve() {
+    assertThat(Environment.builder().scanRuntimeClasspath().build()
+      .activateRecipes("org.openrewrite.java.sonar.SonarRules")
+      .validateAll())
+      .filteredOn(Validated::isInvalid)
+      .isEmpty();
+  }
 
-    @DocumentExample
-    @Test
-    void runsSonarRules() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import java.util.List;
-              import java.util.Set;
+  @DocumentExample
+  @Test
+  void runsSonarRules() {
+    rewriteRun(
+      //language=java
+      java(
+        """
+          import java.util.List;
+          import java.util.Set;
 
-              class A {
-                  Set<String> names;
-              }
-              """,
-            """
-              import java.util.Set;
+          class A {
+              Set<String> names;
+          }
+          """,
+        """
+          import java.util.Set;
 
-              class A {
-                  Set<String> names;
-              }
-              """,
-            // keep the trailing newline, which EmptyNewlineAtEndOfFile would otherwise add
-            spec -> spec.noTrim()
-          )
-        );
-    }
+          class A {
+              Set<String> names;
+          }
+          """,
+        // keep the trailing newline, which EmptyNewlineAtEndOfFile would otherwise add
+        spec -> spec.noTrim()
+      )
+    );
+  }
 }

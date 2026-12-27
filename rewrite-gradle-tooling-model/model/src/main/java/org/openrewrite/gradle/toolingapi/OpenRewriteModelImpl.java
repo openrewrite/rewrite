@@ -23,9 +23,10 @@ import java.util.Map;
 
 @Value
 public class OpenRewriteModelImpl implements OpenRewriteModelProxy, Serializable {
-    byte[] gradleProjectBytes;
+  byte[] gradleProjectBytes;
 
-    @Nullable Map<String, byte[]> gradleProjectsByPathBytes;
+  @Nullable
+  Map<String, byte[]> gradleProjectsByPathBytes;
 
-    byte @Nullable [] gradleSettingsBytes;
+  byte @Nullable [] gradleSettingsBytes;
 }

@@ -33,9 +33,9 @@ import java.util.UUID;
 @Value
 @With
 public class FunctionApplication implements Marker {
-    UUID id;
+  UUID id;
 
-    public static FunctionApplication create() {
-        return new FunctionApplication(UUID.randomUUID());
-    }
+  public static FunctionApplication create() {
+    return new FunctionApplication(UUID.randomUUID());
+  }
 }

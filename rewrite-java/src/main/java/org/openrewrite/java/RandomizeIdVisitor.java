@@ -22,8 +22,8 @@ import static org.openrewrite.Tree.randomId;
 
 public class RandomizeIdVisitor<P> extends JavaIsoVisitor<P> {
 
-    @Override
-    public @Nullable J postVisit(J tree, P p) {
-        return tree.withId(randomId());
-    }
+  @Override
+  public @Nullable J postVisit(J tree, P p) {
+    return tree.withId(randomId());
+  }
 }

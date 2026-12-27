@@ -24,54 +24,54 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.xml.Assertions.xml;
 
 class XsltTransformationTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void transformFromParameter() {
-        @Language("xml")
-        String xslt = StringUtils.readFully(XsltTransformationTest.class
-          .getResourceAsStream("/org/openrewrite/xml/XsltTransformationTest.xslt"));
+  @DocumentExample
+  @Test
+  void transformFromParameter() {
+    @Language("xml")
+    String xslt = StringUtils.readFully(XsltTransformationTest.class
+      .getResourceAsStream("/org/openrewrite/xml/XsltTransformationTest.xslt"));
 
-        rewriteRun(
-          spec -> spec.recipe(new XsltTransformation(xslt, null, "**/*.xml")),
-          xml(
-            """
-              <configuration>
-                  <activeRecipes>
-                      <recipe>org.openrewrite.java.cleanup.UnnecessaryThrows</recipe>
-                  </activeRecipes>
-              </configuration>
-              """,
-            """
-              <configuration>
-                  <activeRecipes>
-                      <activeRecipe>org.openrewrite.java.cleanup.UnnecessaryThrows</activeRecipe>
-                  </activeRecipes>
-              </configuration>
-              """
-          )
-        );
-    }
+    rewriteRun(
+      spec -> spec.recipe(new XsltTransformation(xslt, null, "**/*.xml")),
+      xml(
+        """
+          <configuration>
+              <activeRecipes>
+                  <recipe>org.openrewrite.java.cleanup.UnnecessaryThrows</recipe>
+              </activeRecipes>
+          </configuration>
+          """,
+        """
+          <configuration>
+              <activeRecipes>
+                  <activeRecipe>org.openrewrite.java.cleanup.UnnecessaryThrows</activeRecipe>
+              </activeRecipes>
+          </configuration>
+          """
+      )
+    );
+  }
 
-    @Test
-    void transformFromClasspathResource() {
-        rewriteRun(
-          spec -> spec.recipe(new XsltTransformation(null, "/org/openrewrite/xml/XsltTransformationTest.xslt", "**/*.xml")),
-          xml(
-            """
-              <configuration>
-                  <activeRecipes>
-                      <recipe>org.openrewrite.java.cleanup.UnnecessaryThrows</recipe>
-                  </activeRecipes>
-              </configuration>
-              """,
-            """
-              <configuration>
-                  <activeRecipes>
-                      <activeRecipe>org.openrewrite.java.cleanup.UnnecessaryThrows</activeRecipe>
-                  </activeRecipes>
-              </configuration>
-              """
-          )
-        );
-    }
+  @Test
+  void transformFromClasspathResource() {
+    rewriteRun(
+      spec -> spec.recipe(new XsltTransformation(null, "/org/openrewrite/xml/XsltTransformationTest.xslt", "**/*.xml")),
+      xml(
+        """
+          <configuration>
+              <activeRecipes>
+                  <recipe>org.openrewrite.java.cleanup.UnnecessaryThrows</recipe>
+              </activeRecipes>
+          </configuration>
+          """,
+        """
+          <configuration>
+              <activeRecipes>
+                  <activeRecipe>org.openrewrite.java.cleanup.UnnecessaryThrows</activeRecipe>
+              </activeRecipes>
+          </configuration>
+          """
+      )
+    );
+  }
 }

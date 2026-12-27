@@ -24,27 +24,27 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class FindFieldsOfTypeTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void findsKotlinFieldWithoutThrowing() {
-        rewriteRun(
-          spec -> spec.recipe(new FindFieldsOfType("java.util.ArrayList", false)),
-          kotlin(
-            """
-              import java.io.File
+  @DocumentExample
+  @Test
+  void findsKotlinFieldWithoutThrowing() {
+    rewriteRun(
+      spec -> spec.recipe(new FindFieldsOfType("java.util.ArrayList", false)),
+      kotlin(
+        """
+          import java.io.File
 
-              class Checksum {
-                  val files: ArrayList<File> = arrayListOf()
-              }
-              """,
-            """
-              import java.io.File
+          class Checksum {
+              val files: ArrayList<File> = arrayListOf()
+          }
+          """,
+        """
+          import java.io.File
 
-              class Checksum {
-                  /*~~>*/val files: ArrayList<File> = arrayListOf()
-              }
-              """
-          )
-        );
-    }
+          class Checksum {
+              /*~~>*/val files: ArrayList<File> = arrayListOf()
+          }
+          """
+      )
+    );
+  }
 }

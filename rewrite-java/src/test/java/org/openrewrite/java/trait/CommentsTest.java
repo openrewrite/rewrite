@@ -29,169 +29,169 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings("NullableProblems")
 class CommentsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void commentToMethod() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  return Comments.of(getCursor()).comment(" TODO: revisit");
+  @DocumentExample
+  @Test
+  void commentToMethod() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          return Comments.of(getCursor()).comment(" TODO: revisit");
+        }
+      })),
+      java(
+        """
+          class Test {
+              void foo() {
               }
-          })),
-          java(
-            """
-              class Test {
-                  void foo() {
-                  }
+          }
+          """,
+        """
+          class Test {
+              // TODO: revisit
+              void foo() {
               }
-              """,
-            """
-              class Test {
-                  // TODO: revisit
-                  void foo() {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void commentIsIdempotent() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  return Comments.of(getCursor()).comment(" once");
+  @Test
+  void commentIsIdempotent() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          return Comments.of(getCursor()).comment(" once");
+        }
+      })),
+      java(
+        """
+          class Test {
+              // once
+              void foo() {
               }
-          })),
-          java(
-            """
-              class Test {
-                  // once
-                  void foo() {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addBlockComment() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  return Comments.of(getCursor()).multilineComment(" generated ");
+  @Test
+  void addBlockComment() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          return Comments.of(getCursor()).multilineComment(" generated ");
+        }
+      })),
+      java(
+        """
+          class Test {
+              void foo() {
               }
-          })),
-          java(
-            """
-              class Test {
-                  void foo() {
-                  }
+          }
+          """,
+        """
+          class Test {
+              /* generated */
+              void foo() {
               }
-              """,
-            """
-              class Test {
-                  /* generated */
-                  void foo() {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void editExistingComment() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  return Comments.of(getCursor()).replaceComment(" old", " new");
+  @Test
+  void editExistingComment() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          return Comments.of(getCursor()).replaceComment(" old", " new");
+        }
+      })),
+      java(
+        """
+          class Test {
+              // old
+              void foo() {
               }
-          })),
-          java(
-            """
-              class Test {
-                  // old
-                  void foo() {
-                  }
+          }
+          """,
+        """
+          class Test {
+              // new
+              void foo() {
               }
-              """,
-            """
-              class Test {
-                  // new
-                  void foo() {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeComment() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  return Comments.of(getCursor()).removeComment(" remove me");
+  @Test
+  void removeComment() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          return Comments.of(getCursor()).removeComment(" remove me");
+        }
+      })),
+      java(
+        """
+          class Test {
+              // remove me
+              void foo() {
               }
-          })),
-          java(
-            """
-              class Test {
-                  // remove me
-                  void foo() {
-                  }
+          }
+          """,
+        """
+          class Test {
+              void foo() {
               }
-              """,
-            """
-              class Test {
-                  void foo() {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void lineCommentOnElementSharingALineWithItsParent() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                  return Comments.of(getCursor()).comment(" TODO: revisit");
+  @Test
+  void lineCommentOnElementSharingALineWithItsParent() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          return Comments.of(getCursor()).comment(" TODO: revisit");
+        }
+      })),
+      java(
+        """
+          class Test {
+              void foo() {
+                  int i = bar();
               }
-          })),
-          java(
-            """
-              class Test {
-                  void foo() {
-                      int i = bar();
-                  }
-                  int bar() {
-                      return 0;
-                  }
+              int bar() {
+                  return 0;
               }
-              """,
-            """
-              class Test {
-                  void foo() {
-                      int i = // TODO: revisit
-                              bar();
-                  }
-                  int bar() {
-                      return 0;
-                  }
+          }
+          """,
+        """
+          class Test {
+              void foo() {
+                  int i = // TODO: revisit
+                          bar();
               }
-              """
-          )
-        );
-    }
+              int bar() {
+                  return 0;
+              }
+          }
+          """
+      )
+    );
+  }
 }

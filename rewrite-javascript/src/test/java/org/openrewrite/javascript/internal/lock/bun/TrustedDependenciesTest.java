@@ -28,31 +28,31 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TrustedDependenciesTest {
 
-    private static List<String> order(int listed, String... installed) {
-        TrustedDependencies<String> found = new TrustedDependencies<>();
-        found.ensureTotalCapacity(listed);
-        for (String name : installed) {
-            found.put(Wyhash11.stringHash(name), name);
-        }
-        return found.values();
+  private static List<String> order(int listed, String... installed) {
+    TrustedDependencies<String> found = new TrustedDependencies<>();
+    found.ensureTotalCapacity(listed);
+    for (String name : installed) {
+      found.put(Wyhash11.stringHash(name), name);
     }
+    return found.values();
+  }
 
-    @Test
-    void fourListedThreeInstalled() {
-        assertThat(order(4, "debug", "is-number", "ms", "ms")).containsExactly("ms", "debug", "is-number");
-    }
+  @Test
+  void fourListedThreeInstalled() {
+    assertThat(order(4, "debug", "is-number", "ms", "ms")).containsExactly("ms", "debug", "is-number");
+  }
 
-    @Test
-    void capacityFollowsTheWholeList() {
-        assertThat(order(9, "camelcase", "ms", "safe-buffer")).containsExactly("ms", "safe-buffer", "camelcase");
-        assertThat(order(3, "camelcase", "ms", "safe-buffer")).containsExactly("safe-buffer", "ms", "camelcase");
-    }
+  @Test
+  void capacityFollowsTheWholeList() {
+    assertThat(order(9, "camelcase", "ms", "safe-buffer")).containsExactly("ms", "safe-buffer", "camelcase");
+    assertThat(order(3, "camelcase", "ms", "safe-buffer")).containsExactly("safe-buffer", "ms", "camelcase");
+  }
 
-    @Test
-    void twelveListedAndInstalled() {
-        assertThat(order(12, "arrify", "balanced-match", "camelcase", "has-flag", "inherits", "is-buffer", "is-number",
-          "is-plain-obj", "isarray", "ms", "path-key", "safe-buffer"))
-          .isEqualTo(Arrays.asList("balanced-match", "ms", "is-buffer", "arrify", "inherits", "path-key", "safe-buffer",
-            "has-flag", "isarray", "camelcase", "is-number", "is-plain-obj"));
-    }
+  @Test
+  void twelveListedAndInstalled() {
+    assertThat(order(12, "arrify", "balanced-match", "camelcase", "has-flag", "inherits", "is-buffer", "is-number",
+      "is-plain-obj", "isarray", "ms", "path-key", "safe-buffer"))
+      .isEqualTo(Arrays.asList("balanced-match", "ms", "is-buffer", "arrify", "inherits", "path-key", "safe-buffer",
+        "has-flag", "isarray", "camelcase", "is-number", "is-plain-obj"));
+  }
 }

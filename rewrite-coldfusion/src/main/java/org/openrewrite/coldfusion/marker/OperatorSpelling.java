@@ -29,6 +29,6 @@ import java.util.UUID;
 @Value
 @With
 public class OperatorSpelling implements Marker {
-    UUID id;
-    String text;
+  UUID id;
+  String text;
 }

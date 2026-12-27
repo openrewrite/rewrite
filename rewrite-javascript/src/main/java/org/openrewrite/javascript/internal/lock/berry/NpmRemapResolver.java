@@ -27,53 +27,53 @@ import static org.openrewrite.javascript.internal.lock.berry.NpmHttpUtils.PROTOC
  */
 final class NpmRemapResolver implements Resolver {
 
-    @Override
-    public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        if (!descriptor.range.startsWith(PROTOCOL)) {
-            return false;
-        }
-        return StructUtils.tryParseDescriptor(descriptor.range.substring(PROTOCOL.length()), true) != null;
+  @Override
+  public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    if (!descriptor.range.startsWith(PROTOCOL)) {
+      return false;
     }
+    return StructUtils.tryParseDescriptor(descriptor.range.substring(PROTOCOL.length()), true) != null;
+  }
 
-    @Override
-    public boolean supportsLocator(Locator locator, ResolveOptions opts) {
-        return false;
-    }
+  @Override
+  public boolean supportsLocator(Locator locator, ResolveOptions opts) {
+    return false;
+  }
 
-    @Override
-    public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
-        throw new JsError(JsError.ERROR, "Unreachable");
-    }
+  @Override
+  public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
+    throw new JsError(JsError.ERROR, "Unreachable");
+  }
 
-    @Override
-    public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
-        return descriptor;
-    }
+  @Override
+  public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
+    return descriptor;
+  }
 
-    private static Descriptor nextDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        return opts.getProject().configuration.normalizeDependency(
-                StructUtils.parseDescriptor(descriptor.range.substring(PROTOCOL.length()), true));
-    }
+  private static Descriptor nextDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    return opts.getProject().configuration.normalizeDependency(
+      StructUtils.parseDescriptor(descriptor.range.substring(PROTOCOL.length()), true));
+  }
 
-    @Override
-    public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
-        return opts.getResolver().getResolutionDependencies(nextDescriptor(descriptor, opts), opts);
-    }
+  @Override
+  public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
+    return opts.getResolver().getResolutionDependencies(nextDescriptor(descriptor, opts), opts);
+  }
 
-    @Override
-    public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
-                                       ResolveOptions opts) {
-        return opts.getResolver().getCandidates(nextDescriptor(descriptor, opts), dependencies, opts);
-    }
+  @Override
+  public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
+    ResolveOptions opts) {
+    return opts.getResolver().getCandidates(nextDescriptor(descriptor, opts), dependencies, opts);
+  }
 
-    @Override
-    public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
-                                    List<Locator> locators, ResolveOptions opts) {
-        return opts.getResolver().getSatisfying(nextDescriptor(descriptor, opts), dependencies, locators, opts);
-    }
+  @Override
+  public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
+    List<Locator> locators, ResolveOptions opts) {
+    return opts.getResolver().getSatisfying(nextDescriptor(descriptor, opts), dependencies, locators, opts);
+  }
 
-    @Override
-    public Package resolve(Locator locator, ResolveOptions opts) {
-        throw new JsError(JsError.ERROR, "Unreachable");
-    }
+  @Override
+  public Package resolve(Locator locator, ResolveOptions opts) {
+    throw new JsError(JsError.ERROR, "Unreachable");
+  }
 }

@@ -24,31 +24,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class EnvironmentTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/616")
-    @Test
-    void canLoadRecipeWithZeroArgsConstructorAndPrimaryConstructor() {
-        var env = Environment.builder().scanRuntimeClasspath().build();
-        var recipe = env.activateRecipes(MixedConstructorRecipe.class.getCanonicalName());
-        assertThat(recipe).isNotNull();
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/616")
+  @Test
+  void canLoadRecipeWithZeroArgsConstructorAndPrimaryConstructor() {
+    var env = Environment.builder().scanRuntimeClasspath().build();
+    var recipe = env.activateRecipes(MixedConstructorRecipe.class.getCanonicalName());
+    assertThat(recipe).isNotNull();
+  }
 
-    @Test
-    void listCategoryDescriptors() {
-        var env = Environment.builder().scanRuntimeClasspath().build();
-        var categoryDescriptors = env.listCategoryDescriptors();
-        assertThat(categoryDescriptors).isNotEmpty();
-    }
+  @Test
+  void listCategoryDescriptors() {
+    var env = Environment.builder().scanRuntimeClasspath().build();
+    var categoryDescriptors = env.listCategoryDescriptors();
+    assertThat(categoryDescriptors).isNotEmpty();
+  }
 
-    @Test
-    void listStyles() {
-        var env = Environment.builder().scanRuntimeClasspath().build();
-        var styles = env.listStyles();
-        var intelliJStyle = styles.stream()
-          .filter(s -> s.getName().equals(IntelliJ.defaults().getName()))
-          .findAny()
-          .orElseThrow();
-        assertThat(intelliJStyle)
-          .as("Environment should be able to find and activate the IntelliJ IDEA style")
-          .isNotNull();
-    }
+  @Test
+  void listStyles() {
+    var env = Environment.builder().scanRuntimeClasspath().build();
+    var styles = env.listStyles();
+    var intelliJStyle = styles.stream()
+      .filter(s -> s.getName().equals(IntelliJ.defaults().getName()))
+      .findAny()
+      .orElseThrow();
+    assertThat(intelliJStyle)
+      .as("Environment should be able to find and activate the IntelliJ IDEA style")
+      .isNotNull();
+  }
 }

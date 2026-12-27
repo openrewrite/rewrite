@@ -36,75 +36,75 @@ import static java.util.stream.Collectors.toSet;
 @EqualsAndHashCode(callSuper = false)
 @Value
 public class FindAnnotations extends Recipe {
-    /**
-     * An annotation pattern, expressed as a method pattern.
-     * See {@link AnnotationMatcher} for syntax.
-     */
-    @Option(displayName = "Annotation pattern",
-            description = "An annotation pattern, expressed as a method pattern.",
-            example = "@java.lang.SuppressWarnings(\"deprecation\")")
-    String annotationPattern;
+  /**
+   * An annotation pattern, expressed as a method pattern.
+   * See {@link AnnotationMatcher} for syntax.
+   */
+  @Option(displayName = "Annotation pattern",
+    description = "An annotation pattern, expressed as a method pattern.",
+    example = "@java.lang.SuppressWarnings(\"deprecation\")")
+  String annotationPattern;
 
-    @Option(displayName = "Match on meta annotations",
-            description = "When enabled, matches on meta annotations of the annotation pattern.",
-            required = false)
-    @Nullable
-    Boolean matchMetaAnnotations;
+  @Option(displayName = "Match on meta annotations",
+    description = "When enabled, matches on meta annotations of the annotation pattern.",
+    required = false)
+  @Nullable
+  Boolean matchMetaAnnotations;
 
-    String displayName = "Find annotations";
+  String displayName = "Find annotations";
 
-    String description = "Find all annotations matching the annotation pattern.";
+  String description = "Find all annotations matching the annotation pattern.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        AnnotationMatcher annotationMatcher = new AnnotationMatcher(annotationPattern, matchMetaAnnotations);
-        TreeVisitor<?, ExecutionContext> precondition = new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J preVisit(J tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                for (JavaType type : cu.getTypesInUse().getTypesInUse()) {
-                    if (annotationMatcher.matchesAnnotationOrMetaAnnotation(TypeUtils.asFullyQualified(type))) {
-                        return SearchResult.found(cu);
-                    }
-                }
-                return tree;
-            }
-        };
-
-        // In meta-annotation mode the matched type need not literally appear in a file (it can be
-        // reached transitively), so only require the annotation type's use when matching directly.
-        if (!Boolean.TRUE.equals(matchMetaAnnotations)) {
-            precondition = Preconditions.and(new UsesType<>(annotationMatcher.getAnnotationName(), true), precondition);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    AnnotationMatcher annotationMatcher = new AnnotationMatcher(annotationPattern, matchMetaAnnotations);
+    TreeVisitor<?, ExecutionContext> precondition = new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J preVisit(J tree, ExecutionContext ctx) {
+        stopAfterPreVisit();
+        JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+        for (JavaType type : cu.getTypesInUse().getTypesInUse()) {
+          if (annotationMatcher.matchesAnnotationOrMetaAnnotation(TypeUtils.asFullyQualified(type))) {
+            return SearchResult.found(cu);
+          }
         }
+        return tree;
+      }
+    };
 
-        return Preconditions.check(precondition,
-                new JavaIsoVisitor<ExecutionContext>() {
-                    @Override
-                    public J.Annotation visitAnnotation(J.Annotation annotation, ExecutionContext ctx) {
-                        J.Annotation a = super.visitAnnotation(annotation, ctx);
-                        if (annotationMatcher.matches(annotation)) {
-                            a = SearchResult.found(a);
-                        }
-                        return a;
-                    }
-                }
-        );
+    // In meta-annotation mode the matched type need not literally appear in a file (it can be
+    // reached transitively), so only require the annotation type's use when matching directly.
+    if (!Boolean.TRUE.equals(matchMetaAnnotations)) {
+      precondition = Preconditions.and(new UsesType<>(annotationMatcher.getAnnotationName(), true), precondition);
     }
 
-    public static Set<J.Annotation> find(J j, String annotationPattern) {
-        return find(j, annotationPattern, false);
-    }
+    return Preconditions.check(precondition,
+      new JavaIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.Annotation visitAnnotation(J.Annotation annotation, ExecutionContext ctx) {
+          J.Annotation a = super.visitAnnotation(annotation, ctx);
+          if (annotationMatcher.matches(annotation)) {
+            a = SearchResult.found(a);
+          }
+          return a;
+        }
+      }
+    );
+  }
 
-    public static Set<J.Annotation> find(J j, String annotationPattern, boolean matchMetaAnnotations) {
-        return TreeVisitor.collect(
-                        new FindAnnotations(annotationPattern, matchMetaAnnotations).getVisitor(),
-                        j,
-                        new HashSet<>()
-                )
-                .stream()
-                .filter(J.Annotation.class::isInstance)
-                .map(J.Annotation.class::cast)
-                .collect(toSet());
-    }
+  public static Set<J.Annotation> find(J j, String annotationPattern) {
+    return find(j, annotationPattern, false);
+  }
+
+  public static Set<J.Annotation> find(J j, String annotationPattern, boolean matchMetaAnnotations) {
+    return TreeVisitor.collect(
+      new FindAnnotations(annotationPattern, matchMetaAnnotations).getVisitor(),
+      j,
+      new HashSet<>()
+    )
+    .stream()
+      .filter(J.Annotation.class::isInstance)
+      .map(J.Annotation.class::cast)
+      .collect(toSet());
+  }
 }

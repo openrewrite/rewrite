@@ -23,16 +23,16 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.marker.SearchResult;
 
 public class IsSettingsGradle<P> extends TreeVisitor<Tree, P> {
-    @Override
-    public @Nullable Tree preVisit(@NonNull Tree tree, P p) {
-        stopAfterPreVisit();
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) tree;
-            if (cu.getSourcePath().toString().endsWith("settings.gradle") ||
-                    cu.getSourcePath().toString().endsWith("settings.gradle.kts")) {
-                return SearchResult.found(cu);
-            }
-        }
-        return tree;
+  @Override
+  public @Nullable Tree preVisit(@NonNull Tree tree, P p) {
+    stopAfterPreVisit();
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) tree;
+      if (cu.getSourcePath().toString().endsWith("settings.gradle") ||
+        cu.getSourcePath().toString().endsWith("settings.gradle.kts")) {
+        return SearchResult.found(cu);
+      }
     }
+    return tree;
+  }
 }

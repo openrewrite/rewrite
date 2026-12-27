@@ -36,195 +36,195 @@ import static java.util.stream.Collectors.toList;
 @RequiredArgsConstructor
 public class VersionRequirement {
 
-    private final VersionSpec versionSpec;
+  private final VersionSpec versionSpec;
 
-    @Nullable
-    private volatile transient String selected;
+  @Nullable
+  private volatile transient String selected;
+
+  @Override
+  public String toString() {
+    return versionSpec.toString();
+  }
+
+  public static VersionRequirement fromVersion(String requested) {
+    return new VersionRequirement(VersionSpec.build(requested));
+  }
+
+  interface VersionSpec {
+    static VersionSpec build(String requested) {
+      if ("LATEST".equals(requested)) {
+        return DynamicVersion.LATEST;
+      } else if ("RELEASE".equals(requested)) {
+        return DynamicVersion.RELEASE;
+      } else if (requested.contains("[") || requested.contains("(")) {
+        // for things like the profile activation block of where the range is unclosed but maven still handles it, e.g.
+        // https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.12.0-rc2/jackson-databind-2.12.0-rc2.pom
+        if (!(requested.contains("]") || requested.contains(")"))) {
+          requested += "]";
+        }
+
+        VersionRangeParser parser = new VersionRangeParser(new CommonTokenStream(new VersionRangeLexer(
+          CharStreams.fromString(requested))));
+
+        parser.removeErrorListeners();
+        parser.addErrorListener(new PrintingErrorListener());
+
+        return new VersionRangeParserBaseVisitor<VersionSpec>() {
+          @Override
+          public VersionSpec visitVersionRequirement(VersionRangeParser.VersionRequirementContext ctx) {
+            return new RangeSet(ctx.range().stream()
+              .map(range -> {
+                Version lower, upper;
+                if (range.bounds().boundedLower() != null) {
+                  Iterator<TerminalNode> versionIter = range.bounds().boundedLower().Version().iterator();
+                  lower = versionIter.hasNext() ? toVersion(versionIter.next()) : null;
+                  upper = versionIter.hasNext() ? toVersion(versionIter.next()) : null;
+                } else if (range.bounds().unboundedLower() != null) {
+                  TerminalNode upperVersionNode = range.bounds().unboundedLower().Version();
+                  lower = null;
+                  upper = upperVersionNode != null ? toVersion(upperVersionNode) : null;
+                } else {
+                  lower = toVersion(range.bounds().exactly().Version());
+                  upper = toVersion(range.bounds().exactly().Version());
+                }
+                return new Range(
+                  range.CLOSED_RANGE_OPEN() != null, lower,
+                  range.CLOSED_RANGE_CLOSE() != null, upper
+                );
+              })
+              .collect(toList())
+            );
+          }
+
+          private Version toVersion(TerminalNode version) {
+            return new Version(version.getText());
+          }
+        }.visit(parser.versionRequirement());
+      }
+      return new SoftRequirement(requested);
+    }
+  }
+
+  @Data
+  private static class SoftRequirement implements VersionSpec {
+    final String version;
 
     @Override
     public String toString() {
-        return versionSpec.toString();
+      return "Soft version='" + version + "'";
+    }
+  }
+
+  private enum DynamicVersion implements VersionSpec {
+    LATEST,
+    RELEASE;
+
+    public boolean matches(Version version) {
+      return this == LATEST || !version.toString().endsWith("-SNAPSHOT");
     }
 
-    public static VersionRequirement fromVersion(String requested) {
-        return new VersionRequirement(VersionSpec.build(requested));
+    @Override
+    public String toString() {
+      return "Dynamic='" + name() + "'";
     }
 
-    interface VersionSpec {
-        static VersionSpec build(String requested) {
-            if ("LATEST".equals(requested)) {
-                return DynamicVersion.LATEST;
-            } else if ("RELEASE".equals(requested)) {
-                return DynamicVersion.RELEASE;
-            } else if (requested.contains("[") || requested.contains("(")) {
-                // for things like the profile activation block of where the range is unclosed but maven still handles it, e.g.
-                // https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.12.0-rc2/jackson-databind-2.12.0-rc2.pom
-                if (!(requested.contains("]") || requested.contains(")"))) {
-                    requested += "]";
-                }
+  }
 
-                VersionRangeParser parser = new VersionRangeParser(new CommonTokenStream(new VersionRangeLexer(
-                        CharStreams.fromString(requested))));
+  @Value
+  private static class RangeSet implements VersionSpec {
+    List<Range> ranges;
 
-                parser.removeErrorListeners();
-                parser.addErrorListener(new PrintingErrorListener());
-
-                return new VersionRangeParserBaseVisitor<VersionSpec>() {
-                    @Override
-                    public VersionSpec visitVersionRequirement(VersionRangeParser.VersionRequirementContext ctx) {
-                        return new RangeSet(ctx.range().stream()
-                                .map(range -> {
-                                    Version lower, upper;
-                                    if (range.bounds().boundedLower() != null) {
-                                        Iterator<TerminalNode> versionIter = range.bounds().boundedLower().Version().iterator();
-                                        lower = versionIter.hasNext() ? toVersion(versionIter.next()) : null;
-                                        upper = versionIter.hasNext() ? toVersion(versionIter.next()) : null;
-                                    } else if (range.bounds().unboundedLower() != null) {
-                                        TerminalNode upperVersionNode = range.bounds().unboundedLower().Version();
-                                        lower = null;
-                                        upper = upperVersionNode != null ? toVersion(upperVersionNode) : null;
-                                    } else {
-                                        lower = toVersion(range.bounds().exactly().Version());
-                                        upper = toVersion(range.bounds().exactly().Version());
-                                    }
-                                    return new Range(
-                                            range.CLOSED_RANGE_OPEN() != null, lower,
-                                            range.CLOSED_RANGE_CLOSE() != null, upper
-                                    );
-                                })
-                                .collect(toList())
-                        );
-                    }
-
-                    private Version toVersion(TerminalNode version) {
-                        return new Version(version.getText());
-                    }
-                }.visit(parser.versionRequirement());
-            }
-            return new SoftRequirement(requested);
+    public boolean matches(Version version) {
+      for (Range range : ranges) {
+        boolean lowerMatches = true;
+        if (range.lower != null) {
+          int lowComp = range.lower.compareTo(version);
+          lowerMatches = lowComp == 0 ? range.lowerClosed : lowComp < 0;
         }
+        if (!lowerMatches) {
+          return false;
+        }
+
+        boolean upperMatches = true;
+        if (range.upper != null) {
+          int upperComp = range.upper.compareTo(version);
+          upperMatches = upperComp == 0 ? range.upperClosed : upperComp > 0;
+        }
+        if (upperMatches) {
+          return true;
+        }
+      }
+      return false;
     }
 
-    @Data
-    private static class SoftRequirement implements VersionSpec {
-        final String version;
+    @Override
+    public String toString() {
+      return ranges.stream().map(Range::toString).collect(joining(",", "RangeSet={", "}"));
+    }
+  }
 
-        @Override
-        public String toString() {
-            return "Soft version='" + version + "'";
+  @Value
+  private static class Range {
+    boolean lowerClosed;
+
+    @Nullable
+    Version lower;
+
+    boolean upperClosed;
+
+    @Nullable
+    Version upper;
+
+    @Override
+    public String toString() {
+      return (lowerClosed ? "[" : "(") + lower + "," + upper +
+        (upperClosed ? ']' : ')');
+    }
+  }
+
+  public @Nullable String resolve(DownloadOperation<Iterable<String>> availableVersions) throws MavenDownloadingException {
+    if (selected == null) {
+      selected = cacheResolved(availableVersions);
+    }
+    return selected;
+  }
+
+  private @Nullable String cacheResolved(DownloadOperation<Iterable<String>> availableVersions) throws MavenDownloadingException {
+    if (versionSpec instanceof SoftRequirement) {
+      return ((SoftRequirement) versionSpec).version;
+    }
+    VersionSpec hardRequirement = versionSpec;
+    Version latest = null;
+    for (String availableVersion : availableVersions.call()) {
+      Version version;
+      try {
+        version = new Version(availableVersion);
+      } catch (IllegalArgumentException e) {
+        continue;
+      }
+
+      if ((hardRequirement instanceof DynamicVersion && ((DynamicVersion) hardRequirement).matches(version)) ||
+        (hardRequirement instanceof RangeSet && ((RangeSet) hardRequirement).matches(version))) {
+
+        if (latest == null || version.compareTo(latest) > 0) {
+          latest = version;
         }
+      }
     }
 
-    private enum DynamicVersion implements VersionSpec {
-        LATEST,
-        RELEASE;
-
-        public boolean matches(Version version) {
-            return this == LATEST || !version.toString().endsWith("-SNAPSHOT");
-        }
-
-        @Override
-        public String toString() {
-            return "Dynamic='" + name() + "'";
-        }
-
+    if (latest == null) {
+      // No version matches the hard requirement.
+      return null;
     }
 
-    @Value
-    private static class RangeSet implements VersionSpec {
-        List<Range> ranges;
+    return latest.toString();
+  }
 
-        public boolean matches(Version version) {
-            for (Range range : ranges) {
-                boolean lowerMatches = true;
-                if (range.lower != null) {
-                    int lowComp = range.lower.compareTo(version);
-                    lowerMatches = lowComp == 0 ? range.lowerClosed : lowComp < 0;
-                }
-                if (!lowerMatches) {
-                    return false;
-                }
-
-                boolean upperMatches = true;
-                if (range.upper != null) {
-                    int upperComp = range.upper.compareTo(version);
-                    upperMatches = upperComp == 0 ? range.upperClosed : upperComp > 0;
-                }
-                if (upperMatches) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        @Override
-        public String toString() {
-            return ranges.stream().map(Range::toString).collect(joining(",", "RangeSet={", "}"));
-        }
+  private static class PrintingErrorListener extends BaseErrorListener {
+    @Override
+    public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
+      int line, int charPositionInLine, String msg, RecognitionException e) {
+      System.out.printf("Syntax error at line %d:%d %s%n", line, charPositionInLine, msg);
     }
-
-    @Value
-    private static class Range {
-        boolean lowerClosed;
-
-        @Nullable
-        Version lower;
-
-        boolean upperClosed;
-
-        @Nullable
-        Version upper;
-
-        @Override
-        public String toString() {
-            return (lowerClosed ? "[" : "(") + lower + "," + upper +
-                    (upperClosed ? ']' : ')');
-        }
-    }
-
-    public @Nullable String resolve(DownloadOperation<Iterable<String>> availableVersions) throws MavenDownloadingException {
-        if (selected == null) {
-            selected = cacheResolved(availableVersions);
-        }
-        return selected;
-    }
-
-    private @Nullable String cacheResolved(DownloadOperation<Iterable<String>> availableVersions) throws MavenDownloadingException {
-        if (versionSpec instanceof SoftRequirement) {
-            return ((SoftRequirement) versionSpec).version;
-        }
-        VersionSpec hardRequirement = versionSpec;
-        Version latest = null;
-        for (String availableVersion : availableVersions.call()) {
-            Version version;
-            try {
-                version = new Version(availableVersion);
-            } catch (IllegalArgumentException e) {
-                continue;
-            }
-
-            if ((hardRequirement instanceof DynamicVersion && ((DynamicVersion) hardRequirement).matches(version)) ||
-                (hardRequirement instanceof RangeSet && ((RangeSet) hardRequirement).matches(version))) {
-
-                if (latest == null || version.compareTo(latest) > 0) {
-                    latest = version;
-                }
-            }
-        }
-
-        if (latest == null) {
-            // No version matches the hard requirement.
-            return null;
-        }
-
-        return latest.toString();
-    }
-
-    private static class PrintingErrorListener extends BaseErrorListener {
-        @Override
-        public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
-                                int line, int charPositionInLine, String msg, RecognitionException e) {
-            System.out.printf("Syntax error at line %d:%d %s%n", line, charPositionInLine, msg);
-        }
-    }
+  }
 }

@@ -28,125 +28,125 @@ import java.util.function.Predicate;
 
 public interface SourceFile extends Tree {
 
-    /**
-     * Does this source file represented as an LST, when printed, produce a byte-for-byte identical
-     * result to the original input source file?
-     *
-     * @param input The input source.
-     * @return <code>true</code> if the parse-to-print loop is idempotent, <code>false</code> otherwise.
-     */
-    default boolean printEqualsInput(Parser.Input input, ExecutionContext ctx) {
-        String printed = printAll();
-        Charset charset = getCharset();
-        String readFromInput;
-        if (charset != null) {
-            readFromInput = StringUtils.readFully(input.getSource(ctx), charset);
-        } else {
-            readFromInput = StringUtils.readFully(input.getSource(ctx));
-        }
-
-        // Restore BOM if the source file originally had one
-        // should be in sync with the BOM restore logic in Tree.print()
-        try {
-            if (!(this instanceof Quark) &&
-                !(this instanceof Binary) &&
-                isCharsetBomMarked() &&
-                !readFromInput.isEmpty() &&
-                readFromInput.charAt(0) != '\uFEFF'
-            ) {
-                readFromInput = '\uFEFF' + readFromInput;
-            }
-        } catch (UnsupportedOperationException e) {
-            // Defensive fallback for any other SourceFile implementations that don't support charset operations
-        }
-
-        return printed.equals(readFromInput);
+  /**
+   * Does this source file represented as an LST, when printed, produce a byte-for-byte identical
+   * result to the original input source file?
+   *
+   * @param input The input source.
+   * @return <code>true</code> if the parse-to-print loop is idempotent, <code>false</code> otherwise.
+   */
+  default boolean printEqualsInput(Parser.Input input, ExecutionContext ctx) {
+    String printed = printAll();
+    Charset charset = getCharset();
+    String readFromInput;
+    if (charset != null) {
+      readFromInput = StringUtils.readFully(input.getSource(ctx), charset);
+    } else {
+      readFromInput = StringUtils.readFully(input.getSource(ctx));
     }
 
-    /**
-     * @return An absolute or relative file path.
-     */
-    Path getSourcePath();
-
-    <T extends SourceFile> T withSourcePath(Path path);
-
-    @Nullable
-    Charset getCharset();
-
-    <T extends SourceFile> T withCharset(Charset charset);
-
-    boolean isCharsetBomMarked();
-
-    <T extends SourceFile> T withCharsetBomMarked(boolean marked);
-
-    @Nullable
-    Checksum getChecksum();
-
-    <T extends SourceFile> T withChecksum(@Nullable Checksum checksum);
-
-    @Nullable
-    FileAttributes getFileAttributes();
-
-    <T extends SourceFile> T withFileAttributes(@Nullable FileAttributes fileAttributes);
-
-    default <P> byte[] printAllAsBytes(P p) {
-        return printAll(p).getBytes(getCharset() == null ? StandardCharsets.UTF_8 : getCharset());
+    // Restore BOM if the source file originally had one
+    // should be in sync with the BOM restore logic in Tree.print()
+    try {
+      if (!(this instanceof Quark) &&
+        !(this instanceof Binary) &&
+        isCharsetBomMarked() &&
+        !readFromInput.isEmpty() &&
+        readFromInput.charAt(0) != '\uFEFF'
+      ) {
+        readFromInput = '\uFEFF' + readFromInput;
+      }
+    } catch (UnsupportedOperationException e) {
+      // Defensive fallback for any other SourceFile implementations that don't support charset operations
     }
 
-    default byte[] printAllAsBytes() {
-        return printAllAsBytes(0);
-    }
+    return printed.equals(readFromInput);
+  }
 
-    default <P> String printAll(P p) {
-        return printAll(new PrintOutputCapture<>(p));
-    }
+  /**
+   * @return An absolute or relative file path.
+   */
+  Path getSourcePath();
 
-    default <P> String printAll(PrintOutputCapture<P> out) {
-        return print(new Cursor(null, "root"), out);
-    }
+  <T extends SourceFile> T withSourcePath(Path path);
 
-    default String printAll() {
-        return printAll(0);
-    }
+  @Nullable
+  Charset getCharset();
 
-    default <P> String printAllTrimmed(P p) {
-        return printTrimmed(p, new Cursor(null, "root"));
-    }
+  <T extends SourceFile> T withCharset(Charset charset);
 
-    default String printAllTrimmed() {
-        return printAllTrimmed(0);
-    }
+  boolean isCharsetBomMarked();
 
-    @Override
-    default <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
-        throw new UnsupportedOperationException("SourceFile implementations should override this method");
-    }
+  <T extends SourceFile> T withCharsetBomMarked(boolean marked);
 
-    @Incubating(since = "8.2.0")
-    default <S, T extends S> T service(Class<S> service) {
-        throw new UnsupportedOperationException("Service " + service + " not supported");
-    }
+  @Nullable
+  Checksum getChecksum();
 
-    /**
-     * A measure of the size of the AST by count of number of AST nodes or some other similar measure. Because perfect referential
-     * uniqueness is space inefficient, this weight will always be approximate and is best used for comparative size between two ASTs
-     * rather than an absolute measure.
-     *
-     * @param uniqueIdentity A means of only counting referentially equal AST nodes once. In performance sensitive situations
+  <T extends SourceFile> T withChecksum(@Nullable Checksum checksum);
+
+  @Nullable
+  FileAttributes getFileAttributes();
+
+  <T extends SourceFile> T withFileAttributes(@Nullable FileAttributes fileAttributes);
+
+  default <P> byte[] printAllAsBytes(P p) {
+    return printAll(p).getBytes(getCharset() == null ? StandardCharsets.UTF_8 : getCharset());
+  }
+
+  default byte[] printAllAsBytes() {
+    return printAllAsBytes(0);
+  }
+
+  default <P> String printAll(P p) {
+    return printAll(new PrintOutputCapture<>(p));
+  }
+
+  default <P> String printAll(PrintOutputCapture<P> out) {
+    return print(new Cursor(null, "root"), out);
+  }
+
+  default String printAll() {
+    return printAll(0);
+  }
+
+  default <P> String printAllTrimmed(P p) {
+    return printTrimmed(p, new Cursor(null, "root"));
+  }
+
+  default String printAllTrimmed() {
+    return printAllTrimmed(0);
+  }
+
+  @Override
+  default <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+    throw new UnsupportedOperationException("SourceFile implementations should override this method");
+  }
+
+  @Incubating(since = "8.2.0")
+  default <S, T extends S> T service(Class<S> service) {
+    throw new UnsupportedOperationException("Service " + service + " not supported");
+  }
+
+  /**
+   * A measure of the size of the AST by count of number of AST nodes or some other similar measure. Because perfect referential
+   * uniqueness is space inefficient, this weight will always be approximate and is best used for comparative size between two ASTs
+   * rather than an absolute measure.
+   *
+   * @param uniqueIdentity A means of only counting referentially equal AST nodes once. In performance sensitive situations
      *                       this should use a probabilistic set membership data structure.
-     * @return The weight of the AST.
-     */
-    default long getWeight(Predicate<Object> uniqueIdentity) {
-        AtomicInteger n = new AtomicInteger();
-        new TreeVisitor<Tree, AtomicInteger>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, AtomicInteger atomicInteger) {
-                if (tree != null) {
-                    n.incrementAndGet();
-                }
-                return super.visit(tree, atomicInteger);
-            }
-        }.visit(this, n);
-        return n.get();
-    }
+   * @return The weight of the AST.
+   */
+  default long getWeight(Predicate<Object> uniqueIdentity) {
+    AtomicInteger n = new AtomicInteger();
+    new TreeVisitor<Tree, AtomicInteger>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, AtomicInteger atomicInteger) {
+        if (tree != null) {
+          n.incrementAndGet();
+        }
+        return super.visit(tree, atomicInteger);
+      }
+    }.visit(this, n);
+    return n.get();
+  }
 }

@@ -24,55 +24,55 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ChangeAnnotationAttributeNameTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void changeAnnotationAttributes() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeAnnotationAttributeName(
-              "org.junit.jupiter.api.Tag",
-              "value",
-              "newValue"
-            ))
-            .parser(KotlinParser.builder().classpath("junit-jupiter-api")),
-          //language=kotlin
-          kotlin(
-            """
-              package sample
+  @DocumentExample
+  @Test
+  void changeAnnotationAttributes() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeAnnotationAttributeName(
+        "org.junit.jupiter.api.Tag",
+        "value",
+        "newValue"
+      ))
+        .parser(KotlinParser.builder().classpath("junit-jupiter-api")),
+      //language=kotlin
+      kotlin(
+        """
+          package sample
 
-              import org.junit.jupiter.api.Tag
-              import org.junit.jupiter.api.Tags
+          import org.junit.jupiter.api.Tag
+          import org.junit.jupiter.api.Tags
 
-              class SampleTest {
+          class SampleTest {
 
-                  @Tags(
-                      value = [
-                          Tag(value = "Sample01"),
-                          Tag(value = "Sample02"),
-                      ]
-                  )
-                  fun run() {
-                  }
+              @Tags(
+                  value = [
+                      Tag(value = "Sample01"),
+                      Tag(value = "Sample02"),
+                  ]
+              )
+              fun run() {
               }
-              """,
-            """
-              package sample
+          }
+          """,
+        """
+          package sample
 
-              import org.junit.jupiter.api.Tag
-              import org.junit.jupiter.api.Tags
+          import org.junit.jupiter.api.Tag
+          import org.junit.jupiter.api.Tags
 
-              class SampleTest {
+          class SampleTest {
 
-                  @Tags(
-                      value = [
-                          Tag(newValue = "Sample01"),
-                          Tag(newValue = "Sample02"),
-                      ]
-                  )
-                  fun run() {
-                  }
+              @Tags(
+                  value = [
+                      Tag(newValue = "Sample01"),
+                      Tag(newValue = "Sample02"),
+                  ]
+              )
+              fun run() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

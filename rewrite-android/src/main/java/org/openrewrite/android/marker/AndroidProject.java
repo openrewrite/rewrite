@@ -48,118 +48,118 @@ import static org.openrewrite.Tree.randomId;
 @Builder
 public class AndroidProject implements Marker, Serializable {
 
-    @With
-    @Builder.Default
-    UUID id = randomId();
+  @With
+  @Builder.Default
+  UUID id = randomId();
 
-    /**
-     * The full Gradle plugin ID that triggered Android handling
-     * ({@code com.android.application}, {@code com.android.library},
-     * {@code com.android.test}, {@code com.android.dynamic-feature},
-     * {@code com.android.asset-pack}, {@code com.android.asset-pack-bundle},
-     * {@code com.android.fused-library}, {@code com.android.kmp.library}, ...).
-     * Stored as a string rather than an enum so new AGP plugin variants are never
-     * silently dropped on ingest.
-     */
-    @With
-    String pluginId;
+  /**
+   * The full Gradle plugin ID that triggered Android handling
+   * ({@code com.android.application}, {@code com.android.library},
+   * {@code com.android.test}, {@code com.android.dynamic-feature},
+   * {@code com.android.asset-pack}, {@code com.android.asset-pack-bundle},
+   * {@code com.android.fused-library}, {@code com.android.kmp.library}, ...).
+   * Stored as a string rather than an enum so new AGP plugin variants are never
+   * silently dropped on ingest.
+   */
+  @With
+  String pluginId;
 
-    /**
-     * The AGP version resolved at ingest. Read from
-     * {@code com.android.builder.model.Version.ANDROID_GRADLE_PLUGIN_VERSION}; if
-     * that class is unavailable, falls back to the plugin jar's
-     * {@code META-INF/MANIFEST.MF} {@code Implementation-Version}.
-     */
-    @With
-    String agpVersion;
+  /**
+   * The AGP version resolved at ingest. Read from
+   * {@code com.android.builder.model.Version.ANDROID_GRADLE_PLUGIN_VERSION}; if
+   * that class is unavailable, falls back to the plugin jar's
+   * {@code META-INF/MANIFEST.MF} {@code Implementation-Version}.
+   */
+  @With
+  String agpVersion;
 
-    /**
-     * AGP 7+ {@code android.namespace}. Null for older projects, which fall back to
-     * the {@code package} attribute on the merged AndroidManifest.
-     */
-    @With
-    @Nullable
-    String namespace;
+  /**
+   * AGP 7+ {@code android.namespace}. Null for older projects, which fall back to
+   * the {@code package} attribute on the merged AndroidManifest.
+   */
+  @With
+  @Nullable
+  String namespace;
 
-    /**
-     * {@code defaultConfig.applicationId}. Null for library and other non-application
-     * plugin types where no application ID is configured.
-     */
-    @With
-    @Nullable
-    String applicationId;
+  /**
+   * {@code defaultConfig.applicationId}. Null for library and other non-application
+   * plugin types where no application ID is configured.
+   */
+  @With
+  @Nullable
+  String applicationId;
 
-    @With
-    @Builder.Default
-    AndroidSdkVersions sdkVersions = new AndroidSdkVersions(null, null, null);
+  @With
+  @Builder.Default
+  AndroidSdkVersions sdkVersions = new AndroidSdkVersions(null, null, null);
 
-    @With
-    @Builder.Default
-    AndroidBuildFeatures buildFeatures = new AndroidBuildFeatures(
-            false, false, false, false, false, false, false);
+  @With
+  @Builder.Default
+  AndroidBuildFeatures buildFeatures = new AndroidBuildFeatures(
+    false, false, false, false, false, false, false);
 
-    @With
-    @Builder.Default
-    List<AndroidBuildType> buildTypes = emptyList();
+  @With
+  @Builder.Default
+  List<AndroidBuildType> buildTypes = emptyList();
 
-    @With
-    @Builder.Default
-    List<AndroidProductFlavor> productFlavors = emptyList();
+  @With
+  @Builder.Default
+  List<AndroidProductFlavor> productFlavors = emptyList();
 
-    @With
-    @Builder.Default
-    List<AndroidVariant> variants = emptyList();
+  @With
+  @Builder.Default
+  List<AndroidVariant> variants = emptyList();
 
-    @With
-    @Builder.Default
-    List<AndroidSourceSet> sourceSets = emptyList();
+  @With
+  @Builder.Default
+  List<AndroidSourceSet> sourceSets = emptyList();
 
-    public AndroidSdkVersions getSdkVersions() {
-        // Forward-compat shim for LSTs serialized before this field existed.
-        //noinspection ConstantValue
-        if (sdkVersions == null) {
-            return new AndroidSdkVersions(null, null, null);
-        }
-        return sdkVersions;
+  public AndroidSdkVersions getSdkVersions() {
+    // Forward-compat shim for LSTs serialized before this field existed.
+    //noinspection ConstantValue
+    if (sdkVersions == null) {
+      return new AndroidSdkVersions(null, null, null);
     }
+    return sdkVersions;
+  }
 
-    public AndroidBuildFeatures getBuildFeatures() {
-        //noinspection ConstantValue
-        if (buildFeatures == null) {
-            return new AndroidBuildFeatures(false, false, false, false, false, false, false);
-        }
-        return buildFeatures;
+  public AndroidBuildFeatures getBuildFeatures() {
+    //noinspection ConstantValue
+    if (buildFeatures == null) {
+      return new AndroidBuildFeatures(false, false, false, false, false, false, false);
     }
+    return buildFeatures;
+  }
 
-    public List<AndroidBuildType> getBuildTypes() {
-        //noinspection ConstantValue
-        if (buildTypes == null) {
-            return emptyList();
-        }
-        return buildTypes;
+  public List<AndroidBuildType> getBuildTypes() {
+    //noinspection ConstantValue
+    if (buildTypes == null) {
+      return emptyList();
     }
+    return buildTypes;
+  }
 
-    public List<AndroidProductFlavor> getProductFlavors() {
-        //noinspection ConstantValue
-        if (productFlavors == null) {
-            return emptyList();
-        }
-        return productFlavors;
+  public List<AndroidProductFlavor> getProductFlavors() {
+    //noinspection ConstantValue
+    if (productFlavors == null) {
+      return emptyList();
     }
+    return productFlavors;
+  }
 
-    public List<AndroidVariant> getVariants() {
-        //noinspection ConstantValue
-        if (variants == null) {
-            return emptyList();
-        }
-        return variants;
+  public List<AndroidVariant> getVariants() {
+    //noinspection ConstantValue
+    if (variants == null) {
+      return emptyList();
     }
+    return variants;
+  }
 
-    public List<AndroidSourceSet> getSourceSets() {
-        //noinspection ConstantValue
-        if (sourceSets == null) {
-            return emptyList();
-        }
-        return sourceSets;
+  public List<AndroidSourceSet> getSourceSets() {
+    //noinspection ConstantValue
+    if (sourceSets == null) {
+      return emptyList();
     }
+    return sourceSets;
+  }
 }

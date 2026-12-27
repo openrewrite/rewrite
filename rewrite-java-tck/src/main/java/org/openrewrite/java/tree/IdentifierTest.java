@@ -22,17 +22,17 @@ import static org.openrewrite.java.Assertions.java;
 
 class IdentifierTest implements RewriteTest {
 
-    @Test
-    void referToField() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  Integer n = 0;
-                  Integer m = n;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void referToField() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              Integer n = 0;
+              Integer m = n;
+          }
+          """
+      )
+    );
+  }
 }

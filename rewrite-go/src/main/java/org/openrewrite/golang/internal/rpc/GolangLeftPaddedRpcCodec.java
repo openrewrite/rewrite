@@ -26,25 +26,25 @@ import org.openrewrite.rpc.RpcSendQueue;
 @SuppressWarnings("rawtypes")
 public class GolangLeftPaddedRpcCodec extends DynamicDispatchRpcCodec<JLeftPadded> {
 
-    @Override
-    public String getSourceFileType() {
-        return Go.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Go.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends JLeftPadded> getType() {
-        return JLeftPadded.class;
-    }
+  @Override
+  public Class<? extends JLeftPadded> getType() {
+    return JLeftPadded.class;
+  }
 
-    @Override
-    public void rpcSend(JLeftPadded after, RpcSendQueue q) {
-        //noinspection unchecked
-        new GolangSender().visitLeftPadded(after, q);
-    }
+  @Override
+  public void rpcSend(JLeftPadded after, RpcSendQueue q) {
+    //noinspection unchecked
+    new GolangSender().visitLeftPadded(after, q);
+  }
 
-    @Override
-    public JLeftPadded rpcReceive(JLeftPadded before, RpcReceiveQueue q) {
-        //noinspection unchecked
-        return new GolangReceiver().visitLeftPadded(before, q);
-    }
+  @Override
+  public JLeftPadded rpcReceive(JLeftPadded before, RpcReceiveQueue q) {
+    //noinspection unchecked
+    return new GolangReceiver().visitLeftPadded(before, q);
+  }
 }

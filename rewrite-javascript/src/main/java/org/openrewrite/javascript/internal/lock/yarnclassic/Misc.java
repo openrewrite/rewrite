@@ -20,18 +20,18 @@ package org.openrewrite.javascript.internal.lock.yarnclassic;
  */
 final class Misc {
 
-    private Misc() {
-    }
+  private Misc() {
+  }
 
-    static int sortAlpha(String a, String b) {
-        int shortLen = Math.min(a.length(), b.length());
-        for (int i = 0; i < shortLen; i++) {
-            char aChar = a.charAt(i);
-            char bChar = b.charAt(i);
-            if (aChar != bChar) {
-                return aChar - bChar;
-            }
-        }
-        return a.length() - b.length();
+  static int sortAlpha(String a, String b) {
+    int shortLen = Math.min(a.length(), b.length());
+    for (int i = 0; i < shortLen; i++) {
+      char aChar = a.charAt(i);
+      char bChar = b.charAt(i);
+      if (aChar != bChar) {
+        return aChar - bChar;
+      }
     }
+    return a.length() - b.length();
+  }
 }

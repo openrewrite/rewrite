@@ -23,92 +23,92 @@ import static org.openrewrite.properties.Assertions.properties;
 
 class CreatePropertiesFileTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void hasCreatedPropertiesFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreatePropertiesFile(
-            "test/test.properties",
-            """
-              # This is a comment
-              x.y=z
-              """,
-            null
-          )),
-          properties(
-            doesNotExist(),
-            """
-              # This is a comment
-              x.y=z
-              """,
-            spec -> spec.path("test/test.properties")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void hasCreatedPropertiesFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreatePropertiesFile(
+        "test/test.properties",
+        """
+          # This is a comment
+          x.y=z
+          """,
+        null
+      )),
+      properties(
+        doesNotExist(),
+        """
+          # This is a comment
+          x.y=z
+          """,
+        spec -> spec.path("test/test.properties")
+      )
+    );
+  }
 
-    @Test
-    void hasOverwrittenFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreatePropertiesFile(
-            "test/test.properties",
-            "after=true",
-            true
-          )),
-          properties(
-            "test.property=test",
-            "after=true",
-            spec -> spec.path("test/test.properties")
-          )
-        );
-    }
+  @Test
+  void hasOverwrittenFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreatePropertiesFile(
+        "test/test.properties",
+        "after=true",
+        true
+      )),
+      properties(
+        "test.property=test",
+        "after=true",
+        spec -> spec.path("test/test.properties")
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExistingFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreatePropertiesFile(
-            "test/test.properties",
-            "a.property=value",
-            false
-          )),
-          properties(
-            "test.property=test",
-            spec -> spec.path("test/test.properties")
-          )
-        );
-    }
+  @Test
+  void shouldNotChangeExistingFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreatePropertiesFile(
+        "test/test.properties",
+        "a.property=value",
+        false
+      )),
+      properties(
+        "test.property=test",
+        spec -> spec.path("test/test.properties")
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExistingFileWhenOverwriteNull() {
-        rewriteRun(
-          spec -> spec.recipe(new CreatePropertiesFile(
-            "test/test.properties",
-            null,
-            null
-          )),
-          properties(
-            "test.property=test",
-            spec -> spec.path("test/test.properties")
-          )
-        );
-    }
+  @Test
+  void shouldNotChangeExistingFileWhenOverwriteNull() {
+    rewriteRun(
+      spec -> spec.recipe(new CreatePropertiesFile(
+        "test/test.properties",
+        null,
+        null
+      )),
+      properties(
+        "test.property=test",
+        spec -> spec.path("test/test.properties")
+      )
+    );
+  }
 
-    @Test
-    void shouldAddAnotherFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreatePropertiesFile(
-            "test/test-file-2.properties",
-            null,
-            true
-          )),
-          properties(
-            "test.property=test",
-            spec -> spec.path("test/test-file-1.properties")
-          ),
-          properties(
-            doesNotExist(),
-            "",
-            spec -> spec.path("test/test-file-2.properties")
-          )
-        );
-    }
+  @Test
+  void shouldAddAnotherFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreatePropertiesFile(
+        "test/test-file-2.properties",
+        null,
+        true
+      )),
+      properties(
+        "test.property=test",
+        spec -> spec.path("test/test-file-1.properties")
+      ),
+      properties(
+        doesNotExist(),
+        "",
+        spec -> spec.path("test/test-file-2.properties")
+      )
+    );
+  }
 }

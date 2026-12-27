@@ -23,27 +23,27 @@ import org.openrewrite.ipc.http.HttpSender;
  */
 public class Pep658MetadataFetcher {
 
-    private Pep658MetadataFetcher() {
-    }
+  private Pep658MetadataFetcher() {
+  }
 
-    public static @Nullable CoreMetadata fetch(HttpSender http, String fileUrl) {
-        try (HttpSender.Response response = http.send(http.get(metadataUrl(fileUrl)).build())) {
-            if (!response.isSuccessful()) {
-                return null;
-            }
-            return MetadataParser.parse(response.getBodyAsBytes());
-        } catch (Exception e) {
-            return null;
-        }
+  public static @Nullable CoreMetadata fetch(HttpSender http, String fileUrl) {
+    try (HttpSender.Response response = http.send(http.get(metadataUrl(fileUrl)).build())) {
+      if (!response.isSuccessful()) {
+        return null;
+      }
+      return MetadataParser.parse(response.getBodyAsBytes());
+    } catch (Exception e) {
+      return null;
     }
+  }
 
-    /**
-     * The {@code .metadata} suffix attaches to the file path, before any query string.
-     */
-    private static String metadataUrl(String fileUrl) {
-        int query = fileUrl.indexOf('?');
-        return query < 0 ?
-                fileUrl + ".metadata" :
-                fileUrl.substring(0, query) + ".metadata" + fileUrl.substring(query);
-    }
+  /**
+   * The {@code .metadata} suffix attaches to the file path, before any query string.
+   */
+  private static String metadataUrl(String fileUrl) {
+    int query = fileUrl.indexOf('?');
+    return query < 0 ?
+      fileUrl + ".metadata" :
+      fileUrl.substring(0, query) + ".metadata" + fileUrl.substring(query);
+  }
 }

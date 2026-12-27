@@ -26,42 +26,42 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class AutodetectDebugTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AutodetectDebug());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AutodetectDebug());
+  }
 
-    @DocumentExample
-    @Test
-    void reportDetectedStyles() {
-        rewriteRun(
-          spec -> spec.dataTable(XmlStyleReport.Row.class, rows -> {
-              assertThat(rows).hasSize(2);
-              assertThat(rows).filteredOn(row -> "pom.xml".equals(row.getName())).singleElement().satisfies(row -> {
-                  assertThat(row.isUseTabCharacter()).isFalse();
-                  assertThat(row.getIndentSize()).isEqualTo(2);
-                  assertThat(row.getIndentCount()).isEqualTo(4);
-                  assertThat(row.getIndentsMatchingOwnStyle()).isEqualTo(4);
-                  assertThat(row.getIndentsMatchingProjectStyle()).isEqualTo(4);
-                  assertThat(row.getContinuationIndentCount()).isEqualTo(1);
-              });
-              assertThat(rows).filteredOn(row -> "Overall Project Style".equals(row.getName())).singleElement()
-                .satisfies(row -> assertThat(row.getIndentSize()).isEqualTo(2));
-          }),
-          xml(
-            """
-              <project>
-                <dependencies>
-                  <dependency
-                      scope="test">
-                    <groupId>org.junit</groupId>
-                  </dependency>
-                </dependencies>
-                <name>app</name>
-              </project>
-              """,
-            spec -> spec.path("pom.xml")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void reportDetectedStyles() {
+    rewriteRun(
+      spec -> spec.dataTable(XmlStyleReport.Row.class, rows -> {
+        assertThat(rows).hasSize(2);
+        assertThat(rows).filteredOn(row -> "pom.xml".equals(row.getName())).singleElement().satisfies(row -> {
+          assertThat(row.isUseTabCharacter()).isFalse();
+          assertThat(row.getIndentSize()).isEqualTo(2);
+          assertThat(row.getIndentCount()).isEqualTo(4);
+          assertThat(row.getIndentsMatchingOwnStyle()).isEqualTo(4);
+          assertThat(row.getIndentsMatchingProjectStyle()).isEqualTo(4);
+          assertThat(row.getContinuationIndentCount()).isEqualTo(1);
+        });
+        assertThat(rows).filteredOn(row -> "Overall Project Style".equals(row.getName())).singleElement()
+          .satisfies(row -> assertThat(row.getIndentSize()).isEqualTo(2));
+      }),
+      xml(
+        """
+          <project>
+            <dependencies>
+              <dependency
+                  scope="test">
+                <groupId>org.junit</groupId>
+              </dependency>
+            </dependencies>
+            <name>app</name>
+          </project>
+          """,
+        spec -> spec.path("pom.xml")
+      )
+    );
+  }
 }

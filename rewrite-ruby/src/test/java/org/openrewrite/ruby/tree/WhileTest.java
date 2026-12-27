@@ -24,56 +24,56 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class WhileTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"while", "until"})
-    void explicitDo(String whileOrUntil) {
-        rewriteRun(
-          ruby(
-            """
-              %s true do
-                  puts "Hello"
-              end
-              """.formatted(whileOrUntil)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"while", "until"})
+  void explicitDo(String whileOrUntil) {
+    rewriteRun(
+      ruby(
+        """
+          %s true do
+              puts "Hello"
+          end
+          """.formatted(whileOrUntil)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"while", "until"})
-    void noDo(String whileOrUntil) {
-        rewriteRun(
-          ruby(
-            """
-              %s true
-                  puts "Hello"
-              end
-              """.formatted(whileOrUntil)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"while", "until"})
+  void noDo(String whileOrUntil) {
+    rewriteRun(
+      ruby(
+        """
+          %s true
+              puts "Hello"
+          end
+          """.formatted(whileOrUntil)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"while", "until"})
-    void whileModifier(String whileOrUntil) {
-        rewriteRun(
-          ruby(
-            """
-              puts "Hello" %s true
-              """.formatted(whileOrUntil)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"while", "until"})
+  void whileModifier(String whileOrUntil) {
+    rewriteRun(
+      ruby(
+        """
+          puts "Hello" %s true
+          """.formatted(whileOrUntil)
+      )
+    );
+  }
 
-    @Test
-    void beginEndWhileModifier() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                  puts "Hello"
-              end while true
-              """
-          )
-        );
-    }
+  @Test
+  void beginEndWhileModifier() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+              puts "Hello"
+          end while true
+          """
+      )
+    );
+  }
 }

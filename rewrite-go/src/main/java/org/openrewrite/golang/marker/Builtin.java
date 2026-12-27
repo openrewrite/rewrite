@@ -32,15 +32,15 @@ import java.util.UUID;
 @Value
 @With
 public class Builtin implements Marker, RpcCodec<Builtin> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(Builtin after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(Builtin after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public Builtin rpcReceive(Builtin before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public Builtin rpcReceive(Builtin before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

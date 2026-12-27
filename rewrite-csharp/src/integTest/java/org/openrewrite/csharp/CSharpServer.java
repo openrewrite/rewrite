@@ -24,15 +24,15 @@ import java.nio.file.Path;
  */
 public final class CSharpServer {
 
-    private CSharpServer() {
-    }
+  private CSharpServer() {
+  }
 
-    public static Path entry() {
-        Path assembly = CSharpPrinterParityTest.csharpDir().resolve("OpenRewrite.Tool/bin/Debug/net10.0/OpenRewrite.Tool.dll");
-        if (!Files.exists(assembly)) {
-            throw new IllegalStateException("No C# RPC server at " + assembly +
-                                            "; build it with ./gradlew :rewrite-csharp:csharpBuild");
-        }
-        return assembly;
+  public static Path entry() {
+    Path assembly = CSharpPrinterParityTest.csharpDir().resolve("OpenRewrite.Tool/bin/Debug/net10.0/OpenRewrite.Tool.dll");
+    if (!Files.exists(assembly)) {
+      throw new IllegalStateException("No C# RPC server at " + assembly +
+        "; build it with ./gradlew :rewrite-csharp:csharpBuild");
     }
+    return assembly;
+  }
 }

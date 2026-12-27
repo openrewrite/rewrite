@@ -32,71 +32,71 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class ReservedTest implements RewriteTest {
 
-    @Test
-    void ranges() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                reserved 1 to 10, 25, 12 to 20;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void ranges() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            reserved 1 to 10, 25, 12 to 20;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void reservedRangeValues() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                reserved 1 to 10, 25, 12 to 20;
-              }
-              """,
-            spec -> spec.beforeRecipe(protoDoc -> {
-                List<String> ranges = TreeVisitor.collect(new ProtoVisitor<>() {
-                    @Override
-                    public Proto visitRange(Range range, ExecutionContext ctx) {
-                        return SearchResult.found(range);
-                    }
-                }, protoDoc, new ArrayList<>(), Range.class, r -> r.getFrom().getValue() + "->" +
-                                                                  Optional.ofNullable(r.getTo()).map(Proto.Constant::getValue).orElse("null"));
+  @Test
+  void reservedRangeValues() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            reserved 1 to 10, 25, 12 to 20;
+          }
+          """,
+        spec -> spec.beforeRecipe(protoDoc -> {
+          List<String> ranges = TreeVisitor.collect(new ProtoVisitor<>() {
+            @Override
+            public Proto visitRange(Range range, ExecutionContext ctx) {
+              return SearchResult.found(range);
+            }
+          }, protoDoc, new ArrayList<>(), Range.class, r -> r.getFrom().getValue() + "->" +
+            Optional.ofNullable(r.getTo()).map(Proto.Constant::getValue).orElse("null"));
 
-                assertThat(ranges).containsExactly("1->10", "25->null", "12->20");
-            }))
-        );
-    }
+          assertThat(ranges).containsExactly("1->10", "25->null", "12->20");
+        }))
+    );
+  }
 
-    @Test
-    void inEnum() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              enum MyEnum {
-                FIRST = 0;
-                reserved 2, 9 to 11, 40 to max;
-                reserved "SECOND";
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void inEnum() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          enum MyEnum {
+            FIRST = 0;
+            reserved 2, 9 to 11, 40 to max;
+            reserved "SECOND";
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void stringLiterals() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                reserved "1" , '10' ;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void stringLiterals() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            reserved "1" , '10' ;
+          }
+          """
+      )
+    );
+  }
 }

@@ -39,26 +39,26 @@ import static java.util.Collections.emptyList;
 @AllArgsConstructor(onConstructor_ = {@JsonCreator})
 public class AndroidSourceSet implements Serializable {
 
-    String name;
+  String name;
 
-    List<String> javaSrcDirs;
+  List<String> javaSrcDirs;
 
-    List<String> kotlinSrcDirs;
+  List<String> kotlinSrcDirs;
 
-    List<String> resDirs;
+  List<String> resDirs;
 
-    @Nullable
-    String manifestFile;
+  @Nullable
+  String manifestFile;
 
-    public List<String> getJavaSrcDirs() {
-        return javaSrcDirs == null ? emptyList() : javaSrcDirs;
-    }
+  public List<String> getJavaSrcDirs() {
+    return javaSrcDirs == null ? emptyList() : javaSrcDirs;
+  }
 
-    public List<String> getKotlinSrcDirs() {
-        return kotlinSrcDirs == null ? emptyList() : kotlinSrcDirs;
-    }
+  public List<String> getKotlinSrcDirs() {
+    return kotlinSrcDirs == null ? emptyList() : kotlinSrcDirs;
+  }
 
-    public List<String> getResDirs() {
-        return resDirs == null ? emptyList() : resDirs;
-    }
+  public List<String> getResDirs() {
+    return resDirs == null ? emptyList() : resDirs;
+  }
 }

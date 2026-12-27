@@ -27,64 +27,64 @@ import org.openrewrite.hcl.tree.Hcl;
 import org.openrewrite.style.Style;
 
 public class AutoFormatVisitor<P> extends HclVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public AutoFormatVisitor() {
-        this(null);
+  public AutoFormatVisitor() {
+    this(null);
+  }
+
+  public AutoFormatVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public @Nullable Hcl preVisit(Hcl tree, P p) {
+    stopAfterPreVisit();
+    Cursor cursor = getCursor().getParentOrThrow();
+    Hcl.ConfigFile cf = getCursor().firstEnclosingOrThrow(Hcl.ConfigFile.class);
+
+    Hcl t = new NormalizeFormatVisitor<>().visit(tree, p, cursor.fork());
+
+    t = new BracketsVisitor<>(Style.from(BracketsStyle.class, cf, () -> BracketsStyle.DEFAULT), stopAfter)
+      .visit(t, p, cursor.fork());
+
+    t = new TabsAndIndentsVisitor<>(Style.from(TabsAndIndentsStyle.class, cf, () -> TabsAndIndentsStyle.DEFAULT), stopAfter)
+      .visit(t, p, cursor.fork());
+
+    t = new SpacesVisitor<>(Style.from(SpacesStyle.class, cf, () -> SpacesStyle.DEFAULT), stopAfter)
+      .visit(t, p, cursor.fork());
+
+    t = new BlankLinesVisitor<>(Style.from(BlankLinesStyle.class, cf, () -> BlankLinesStyle.DEFAULT), stopAfter)
+      .visit(t, p, cursor.fork());
+
+    if (t instanceof Hcl.ConfigFile) {
+      t = visitConfigFile((Hcl.ConfigFile) t, p);
     }
 
-    public AutoFormatVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+    return t;
+  }
 
-    @Override
-    public @Nullable Hcl preVisit(Hcl tree, P p) {
-        stopAfterPreVisit();
-        Cursor cursor = getCursor().getParentOrThrow();
-        Hcl.ConfigFile cf = getCursor().firstEnclosingOrThrow(Hcl.ConfigFile.class);
+  @Override
+  public Hcl visitConfigFile(Hcl.ConfigFile cf, P p) {
+    FormattingListener.beforeFormat(cf, stopAfter, getCursor());
+    Hcl.ConfigFile t = (Hcl.ConfigFile) new RemoveTrailingWhitespaceVisitor<>().visit(cf, p);
 
-        Hcl t = new NormalizeFormatVisitor<>().visit(tree, p, cursor.fork());
+    t = (Hcl.ConfigFile) new NormalizeFormatVisitor<>().visit(t, p);
 
-        t = new BracketsVisitor<>(Style.from(BracketsStyle.class, cf, () -> BracketsStyle.DEFAULT), stopAfter)
-                .visit(t, p, cursor.fork());
+    t = (Hcl.ConfigFile) new BracketsVisitor<>(Style.from(BracketsStyle.class, cf, () -> BracketsStyle.DEFAULT), stopAfter)
+      .visit(t, p);
 
-        t = new TabsAndIndentsVisitor<>(Style.from(TabsAndIndentsStyle.class, cf, () -> TabsAndIndentsStyle.DEFAULT), stopAfter)
-                .visit(t, p, cursor.fork());
+    t = (Hcl.ConfigFile) new TabsAndIndentsVisitor<>(Style.from(TabsAndIndentsStyle.class, cf, () -> TabsAndIndentsStyle.DEFAULT), stopAfter)
+      .visit(t, p);
 
-        t = new SpacesVisitor<>(Style.from(SpacesStyle.class, cf, () -> SpacesStyle.DEFAULT), stopAfter)
-                .visit(t, p, cursor.fork());
+    t = (Hcl.ConfigFile) new SpacesVisitor<>(Style.from(SpacesStyle.class, cf, () -> SpacesStyle.DEFAULT), stopAfter)
+      .visit(t, p);
 
-        t = new BlankLinesVisitor<>(Style.from(BlankLinesStyle.class, cf, () -> BlankLinesStyle.DEFAULT), stopAfter)
-                .visit(t, p, cursor.fork());
+    t = (Hcl.ConfigFile) new BlankLinesVisitor<>(Style.from(BlankLinesStyle.class, cf, () -> BlankLinesStyle.DEFAULT), stopAfter)
+      .visit(t, p);
 
-        if (t instanceof Hcl.ConfigFile) {
-            t = visitConfigFile((Hcl.ConfigFile) t, p);
-        }
-
-        return t;
-    }
-
-    @Override
-    public Hcl visitConfigFile(Hcl.ConfigFile cf, P p) {
-        FormattingListener.beforeFormat(cf, stopAfter, getCursor());
-        Hcl.ConfigFile t = (Hcl.ConfigFile) new RemoveTrailingWhitespaceVisitor<>().visit(cf, p);
-
-        t = (Hcl.ConfigFile) new NormalizeFormatVisitor<>().visit(t, p);
-
-        t = (Hcl.ConfigFile) new BracketsVisitor<>(Style.from(BracketsStyle.class, cf, () -> BracketsStyle.DEFAULT), stopAfter)
-                .visit(t, p);
-
-        t = (Hcl.ConfigFile) new TabsAndIndentsVisitor<>(Style.from(TabsAndIndentsStyle.class, cf, () -> TabsAndIndentsStyle.DEFAULT), stopAfter)
-                .visit(t, p);
-
-        t = (Hcl.ConfigFile) new SpacesVisitor<>(Style.from(SpacesStyle.class, cf, () -> SpacesStyle.DEFAULT), stopAfter)
-                .visit(t, p);
-
-        t = (Hcl.ConfigFile) new BlankLinesVisitor<>(Style.from(BlankLinesStyle.class, cf, () -> BlankLinesStyle.DEFAULT), stopAfter)
-                .visit(t, p);
-
-        assert t != null;
-        return t;
-    }
+    assert t != null;
+    return t;
+  }
 }

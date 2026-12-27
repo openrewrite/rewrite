@@ -40,14 +40,14 @@ import org.openrewrite.kotlin.tree.K;
  */
 public class RemoveAnnotationKotlinMixin extends KotlinIsoVisitor<ExecutionContext> {
 
-    @Override
-    public K.CompilationUnit visitCompilationUnit(K.CompilationUnit cu, ExecutionContext ctx) {
-        K.CompilationUnit c = super.visitCompilationUnit(cu, ctx);
-        if (c.getAnnotations().size() < cu.getAnnotations().size()) {
-            AutoFormatService service = c.service(AutoFormatService.class);
-            c = (K.CompilationUnit) service.normalizeFormatVisitor(null).visitNonNull(c, ctx);
-            c = (K.CompilationUnit) service.blankLinesVisitor(c, null).visitNonNull(c, ctx);
-        }
-        return c;
+  @Override
+  public K.CompilationUnit visitCompilationUnit(K.CompilationUnit cu, ExecutionContext ctx) {
+    K.CompilationUnit c = super.visitCompilationUnit(cu, ctx);
+    if (c.getAnnotations().size() < cu.getAnnotations().size()) {
+      AutoFormatService service = c.service(AutoFormatService.class);
+      c = (K.CompilationUnit) service.normalizeFormatVisitor(null).visitNonNull(c, ctx);
+      c = (K.CompilationUnit) service.blankLinesVisitor(c, null).visitNonNull(c, ctx);
     }
+    return c;
+  }
 }

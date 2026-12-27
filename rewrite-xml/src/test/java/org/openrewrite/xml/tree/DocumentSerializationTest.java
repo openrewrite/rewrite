@@ -32,95 +32,95 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class DocumentSerializationTest implements RewriteTest {
 
-    private static final ObjectMapper LST_MAPPER = lstMapper();
+  private static final ObjectMapper LST_MAPPER = lstMapper();
 
-    @Test
-    void xmlDocumentIsSerializedWithItsRootAsBefore() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <!-- header -->
-              <project><artifactId>a</artifactId></project>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                JsonNode json = LST_MAPPER.valueToTree(doc);
-                assertThat(json.has("root")).isTrue();
-                assertThat(json.has("roots")).isFalse();
+  @Test
+  void xmlDocumentIsSerializedWithItsRootAsBefore() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!-- header -->
+          <project><artifactId>a</artifactId></project>
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          JsonNode json = LST_MAPPER.valueToTree(doc);
+          assertThat(json.has("root")).isTrue();
+          assertThat(json.has("roots")).isFalse();
 
-                Xml.Document read = roundTrip(json);
-                assertThat(read.getRoot().getName()).isEqualTo("project");
-                assertThat(read.getRoots()).containsExactly(read.getRoot());
-                assertThat(read.printAll()).isEqualTo(doc.printAll());
-            })
-          )
-        );
+          Xml.Document read = roundTrip(json);
+          assertThat(read.getRoot().getName()).isEqualTo("project");
+          assertThat(read.getRoots()).containsExactly(read.getRoot());
+          assertThat(read.printAll()).isEqualTo(doc.printAll());
+        })
+      )
+    );
+  }
+
+  @Test
+  void pageWithSeveralTopLevelNodesIsSerializedWithItsRoots() {
+    rewriteRun(
+      jsp(
+        """
+          <%@ page contentType="text/html" %>
+          <jsp:useBean id="account" class="x.Account"/>
+          <html><body/></html>
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          JsonNode json = LST_MAPPER.valueToTree(doc);
+          assertThat(json.has("root")).isFalse();
+          assertThat(json.get("roots")).hasSize(3);
+
+          Xml.Document read = roundTrip(json);
+          assertThat(read.getRoot().getName()).isEqualTo("jsp:useBean");
+          assertThat(read.getRoots()).hasSize(3);
+          assertThat(read.printAll()).isEqualTo(doc.printAll());
+        })
+      )
+    );
+  }
+
+  @Test
+  void rootsMoveBetweenRootAndRootsAsTheyChange() {
+    rewriteRun(
+      jsp(
+        """
+          <html><body/></html>
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Xml.Tag html = doc.getRoot();
+          assertThat(doc.getRoots()).containsExactly(html);
+
+          Xml.Tag bean = Xml.Tag.build("<jsp:useBean id=\"account\" class=\"x.Account\"/>");
+          Xml.Document withBean = doc.withRoots(List.of(bean, html.withPrefix("\n")));
+          assertThat(withBean.getRoot()).isSameAs(bean);
+          assertThat(withBean.getRoots()).hasSize(2);
+          assertThat(LST_MAPPER.<JsonNode>valueToTree(withBean).has("root")).isFalse();
+
+          Xml.Document back = withBean.withRoots(List.of(html));
+          assertThat(back.getRoots()).containsExactly(html);
+          assertThat(LST_MAPPER.<JsonNode>valueToTree(back).has("roots")).isFalse();
+          assertThat(back.printAll()).isEqualTo(doc.printAll());
+        })
+      )
+    );
+  }
+
+  private static Xml.Document roundTrip(JsonNode json) {
+    try {
+      return LST_MAPPER.treeToValue(json, Xml.Document.class);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException(e);
     }
+  }
 
-    @Test
-    void pageWithSeveralTopLevelNodesIsSerializedWithItsRoots() {
-        rewriteRun(
-          jsp(
-            """
-              <%@ page contentType="text/html" %>
-              <jsp:useBean id="account" class="x.Account"/>
-              <html><body/></html>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                JsonNode json = LST_MAPPER.valueToTree(doc);
-                assertThat(json.has("root")).isFalse();
-                assertThat(json.get("roots")).hasSize(3);
-
-                Xml.Document read = roundTrip(json);
-                assertThat(read.getRoot().getName()).isEqualTo("jsp:useBean");
-                assertThat(read.getRoots()).hasSize(3);
-                assertThat(read.printAll()).isEqualTo(doc.printAll());
-            })
-          )
-        );
-    }
-
-    @Test
-    void rootsMoveBetweenRootAndRootsAsTheyChange() {
-        rewriteRun(
-          jsp(
-            """
-              <html><body/></html>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Xml.Tag html = doc.getRoot();
-                assertThat(doc.getRoots()).containsExactly(html);
-
-                Xml.Tag bean = Xml.Tag.build("<jsp:useBean id=\"account\" class=\"x.Account\"/>");
-                Xml.Document withBean = doc.withRoots(List.of(bean, html.withPrefix("\n")));
-                assertThat(withBean.getRoot()).isSameAs(bean);
-                assertThat(withBean.getRoots()).hasSize(2);
-                assertThat(LST_MAPPER.<JsonNode>valueToTree(withBean).has("root")).isFalse();
-
-                Xml.Document back = withBean.withRoots(List.of(html));
-                assertThat(back.getRoots()).containsExactly(html);
-                assertThat(LST_MAPPER.<JsonNode>valueToTree(back).has("roots")).isFalse();
-                assertThat(back.printAll()).isEqualTo(doc.printAll());
-            })
-          )
-        );
-    }
-
-    private static Xml.Document roundTrip(JsonNode json) {
-        try {
-            return LST_MAPPER.treeToValue(json, Xml.Document.class);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static ObjectMapper lstMapper() {
-        ObjectMapper m = ObjectMappers.propertyBasedMapper(null)
-          .setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        return m.setVisibility(m.getSerializationConfig().getDefaultVisibilityChecker()
-          .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
-          .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
-          .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
-          .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
-    }
+  private static ObjectMapper lstMapper() {
+    ObjectMapper m = ObjectMappers.propertyBasedMapper(null)
+      .setSerializationInclusion(JsonInclude.Include.NON_NULL);
+    return m.setVisibility(m.getSerializationConfig().getDefaultVisibilityChecker()
+      .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
+      .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
+  }
 }

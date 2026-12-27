@@ -24,224 +24,224 @@ import static org.openrewrite.groovy.Assertions.groovy;
 @SuppressWarnings({"GroovyUnusedCatchParameter", "GroovyUnusedAssignment"})
 class TryTest implements RewriteTest {
 
-    @Test
-    void severalCatchBlocks() {
-        rewriteRun(
-          groovy(
-            """
-              try {
-              } catch (RuntimeException e) {
-              } catch (Exception e) {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void severalCatchBlocks() {
+    rewriteRun(
+      groovy(
+        """
+          try {
+          } catch (RuntimeException e) {
+          } catch (Exception e) {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void catchOmittingType() {
-        rewriteRun(
-          groovy(
-            """
-              try {
-              } catch (all) {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void catchOmittingType() {
+    rewriteRun(
+      groovy(
+        """
+          try {
+          } catch (all) {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void modifier() {
-        rewriteRun(
-          groovy(
-            """
-              try {
-              } catch (final RuntimeException e) {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void modifier() {
+    rewriteRun(
+      groovy(
+        """
+          try {
+          } catch (final RuntimeException e) {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tryFinally() {
-        rewriteRun(
-          groovy(
-            """
-              try {
-              } finally {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void tryFinally() {
+    rewriteRun(
+      groovy(
+        """
+          try {
+          } finally {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tryCatchFinally() {
-        rewriteRun(
-          groovy(
-            """
-             try {
-             } catch (Exception e) {
-             } finally {
-                 def a = ""
-             }
-             """
-          )
-        );
-    }
+  @Test
+  void tryCatchFinally() {
+    rewriteRun(
+      groovy(
+        """
+          try {
+          } catch (Exception e) {
+          } finally {
+              def a = ""
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1944")
-    @Test
-    void multiCatch() {
-        rewriteRun(
-          groovy(
-            """
-              try {
-              } catch (IOException | UncheckedIOException e) {
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1944")
+  @Test
+  void multiCatch() {
+    rewriteRun(
+      groovy(
+        """
+          try {
+          } catch (IOException | UncheckedIOException e) {
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1944")
-    @Test
-    void multiCatchThreeTypes() {
-        rewriteRun(
-          groovy(
-            """
-              try {
-              } catch (IOException | UncheckedIOException | IllegalArgumentException e) {
-                  println e.message
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1944")
+  @Test
+  void multiCatchThreeTypes() {
+    rewriteRun(
+      groovy(
+        """
+          try {
+          } catch (IOException | UncheckedIOException | IllegalArgumentException e) {
+              println e.message
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1945")
-    @Test
-    void tryWithResource() {
-        rewriteRun(
-          groovy(
-            """
-              try(ByteArrayInputStream a = new ByteArrayInputStream("".getBytes())) {
-              } catch (Exception e) {
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1945")
+  @Test
+  void tryWithResource() {
+    rewriteRun(
+      groovy(
+        """
+          try(ByteArrayInputStream a = new ByteArrayInputStream("".getBytes())) {
+          } catch (Exception e) {
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1945")
-    @Test
-    void tryWithResources() {
-        rewriteRun(
-          groovy(
-            """
-              try(ByteArrayInputStream a = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream b = new ByteArrayInputStream("".getBytes())) {
-              } catch (Exception e) {
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1945")
+  @Test
+  void tryWithResources() {
+    rewriteRun(
+      groovy(
+        """
+          try(ByteArrayInputStream a = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream b = new ByteArrayInputStream("".getBytes())) {
+          } catch (Exception e) {
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1945")
-    @Test
-    void tryWithResourceAndFinally() {
-        rewriteRun(
-          groovy(
-            """
-              try (ByteArrayInputStream a = new ByteArrayInputStream("".getBytes())) {
-                  def x = a.read()
-              } catch (Exception e) {
-                  println e.message
-              } finally {
-                  println "done"
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1945")
+  @Test
+  void tryWithResourceAndFinally() {
+    rewriteRun(
+      groovy(
+        """
+          try (ByteArrayInputStream a = new ByteArrayInputStream("".getBytes())) {
+              def x = a.read()
+          } catch (Exception e) {
+              println e.message
+          } finally {
+              println "done"
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8040")
-    @Test
-    void tryWithResourcesWithoutCatch() {
-        rewriteRun(
-          groovy(
-            """
-              try(ByteArrayInputStream a = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream b = new ByteArrayInputStream("".getBytes())) {
+  @Issue("https://github.com/openrewrite/rewrite/issues/8040")
+  @Test
+  void tryWithResourcesWithoutCatch() {
+    rewriteRun(
+      groovy(
+        """
+          try(ByteArrayInputStream a = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream b = new ByteArrayInputStream("".getBytes())) {
 
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8040")
-    @Test
-    void tryWithResourcesWithoutCatchNested() {
-        rewriteRun(
-          groovy(
-            """
-              try(ByteArrayInputStream a = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream b = new ByteArrayInputStream("".getBytes())) {
-                            try(ByteArrayInputStream c = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream d = new ByteArrayInputStream("".getBytes())) {
+  @Issue("https://github.com/openrewrite/rewrite/issues/8040")
+  @Test
+  void tryWithResourcesWithoutCatchNested() {
+    rewriteRun(
+      groovy(
+        """
+          try(ByteArrayInputStream a = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream b = new ByteArrayInputStream("".getBytes())) {
+                        try(ByteArrayInputStream c = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream d = new ByteArrayInputStream("".getBytes())) {
 
-                             }
-              }
-              """
-          )
-        );
-    }
+                         }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8040")
-    @Test
-    void tryWithResourceWithoutCatch() {
-        rewriteRun(
-          groovy(
-            """
-              try (ByteArrayInputStream a = new ByteArrayInputStream("".getBytes())) {
-                  def x = a.read()
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/8040")
+  @Test
+  void tryWithResourceWithoutCatch() {
+    rewriteRun(
+      groovy(
+        """
+          try (ByteArrayInputStream a = new ByteArrayInputStream("".getBytes())) {
+              def x = a.read()
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8040")
-    @Test
-    void tryWithResourcesWithoutCatchButFinally() {
-        rewriteRun(
-          groovy(
-            """
-              try (ByteArrayInputStream a = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream b = new ByteArrayInputStream("".getBytes())) {
-              } finally {
-                  println "done"
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/8040")
+  @Test
+  void tryWithResourcesWithoutCatchButFinally() {
+    rewriteRun(
+      groovy(
+        """
+          try (ByteArrayInputStream a = new ByteArrayInputStream("".getBytes()); ByteArrayInputStream b = new ByteArrayInputStream("".getBytes())) {
+          } finally {
+              println "done"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void whitespace() {
-        rewriteRun(
-          groovy(
-            """
-              try     {
+  @Test
+  void whitespace() {
+    rewriteRun(
+      groovy(
+        """
+          try     {
 
-              }    catch(RuntimeException e)      {
+          }    catch(RuntimeException e)      {
 
-              }catch (     final         Exception          e) {
+          }catch (     final         Exception          e) {
 
-              }finally{
-                  // some comment
-              }
-              """
-          )
-        );
-    }
+          }finally{
+              // some comment
+          }
+          """
+      )
+    );
+  }
 }

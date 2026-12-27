@@ -22,19 +22,19 @@ import org.jspecify.annotations.Nullable;
  */
 final class LinkFetcher implements Fetcher {
 
-    @Override
-    public boolean supports(Locator locator, FetchOptions opts) {
-        return locator.reference.startsWith(LinkResolver.PROTOCOL) ||
-               locator.reference.startsWith(PortalResolver.PROTOCOL);
-    }
+  @Override
+  public boolean supports(Locator locator, FetchOptions opts) {
+    return locator.reference.startsWith(LinkResolver.PROTOCOL) ||
+      locator.reference.startsWith(PortalResolver.PROTOCOL);
+  }
 
-    /**
-     * The bindings either fetcher parses before the target, which a soft link has no checksum for.
-     */
-    @Override
-    public @Nullable String fetch(Locator locator, FetchOptions opts) {
-        StructUtils.parseFileStyleRange(locator.reference, locator.reference.startsWith(LinkResolver.PROTOCOL) ?
-                LinkResolver.PROTOCOL : PortalResolver.PROTOCOL);
-        return null;
-    }
+  /**
+   * The bindings either fetcher parses before the target, which a soft link has no checksum for.
+   */
+  @Override
+  public @Nullable String fetch(Locator locator, FetchOptions opts) {
+    StructUtils.parseFileStyleRange(locator.reference, locator.reference.startsWith(LinkResolver.PROTOCOL) ?
+      LinkResolver.PROTOCOL : PortalResolver.PROTOCOL);
+    return null;
+  }
 }

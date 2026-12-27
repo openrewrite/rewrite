@@ -26,28 +26,29 @@ import java.util.function.Consumer;
 
 @CheckReturnValue
 public class Assertions {
-    private Assertions() {}
+  private Assertions() {
+  }
 
-    public static SourceSpecs properties(@Language("properties") @Nullable String before) {
-        return properties(before, s -> {
-        });
-    }
+  public static SourceSpecs properties(@Language("properties") @Nullable String before) {
+    return properties(before, s -> {
+    });
+  }
 
-    public static SourceSpecs properties(@Language("properties") @Nullable String before, Consumer<SourceSpec<Properties.File>> spec) {
-        SourceSpec<Properties.File> properties = new SourceSpec<>(Properties.File.class, null, PropertiesParser.builder(), before, null);
-        spec.accept(properties);
-        return properties;
-    }
+  public static SourceSpecs properties(@Language("properties") @Nullable String before, Consumer<SourceSpec<Properties.File>> spec) {
+    SourceSpec<Properties.File> properties = new SourceSpec<>(Properties.File.class, null, PropertiesParser.builder(), before, null);
+    spec.accept(properties);
+    return properties;
+  }
 
-    public static SourceSpecs properties(@Language("properties") @Nullable String before, @Language("properties") @Nullable String after) {
-        return properties(before, after, s -> {
-        });
-    }
+  public static SourceSpecs properties(@Language("properties") @Nullable String before, @Language("properties") @Nullable String after) {
+    return properties(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs properties(@Language("properties") @Nullable String before, @Language("properties") @Nullable String after,
-                                   Consumer<SourceSpec<Properties.File>> spec) {
-        SourceSpec<Properties.File> properties = new SourceSpec<>(Properties.File.class, null, PropertiesParser.builder(), before, s -> after);
-        spec.accept(properties);
-        return properties;
-    }
+  public static SourceSpecs properties(@Language("properties") @Nullable String before, @Language("properties") @Nullable String after,
+    Consumer<SourceSpec<Properties.File>> spec) {
+    SourceSpec<Properties.File> properties = new SourceSpec<>(Properties.File.class, null, PropertiesParser.builder(), before, s -> after);
+    spec.accept(properties);
+    return properties;
+  }
 }

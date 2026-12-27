@@ -23,22 +23,22 @@ import java.util.UUID;
 import static org.openrewrite.Tree.randomId;
 
 public class JavaVarKeyword implements Marker {
-    private static final JavaVarKeyword INSTANCE = new JavaVarKeyword();
+  private static final JavaVarKeyword INSTANCE = new JavaVarKeyword();
 
-    @Getter
-    private final UUID id;
+  @Getter
+  private final UUID id;
 
-    private JavaVarKeyword() {
-        this.id = randomId();
-    }
+  private JavaVarKeyword() {
+    this.id = randomId();
+  }
 
-    public static JavaVarKeyword build() {
-        return INSTANCE;
-    }
+  public static JavaVarKeyword build() {
+    return INSTANCE;
+  }
 
-    @SuppressWarnings("unchecked")
-    @Override
-    public JavaVarKeyword withId(UUID id) {
-        throw new UnsupportedOperationException();
-    }
+  @SuppressWarnings("unchecked")
+  @Override
+  public JavaVarKeyword withId(UUID id) {
+    throw new UnsupportedOperationException();
+  }
 }

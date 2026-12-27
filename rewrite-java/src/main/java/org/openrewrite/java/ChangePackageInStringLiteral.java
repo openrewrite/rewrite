@@ -26,53 +26,53 @@ import java.util.regex.Pattern;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangePackageInStringLiteral extends Recipe {
-    @Option(displayName = "Old package name",
-            description = "The package name to replace.",
-            example = "com.yourorg.foo")
-    String oldPackageName;
+  @Option(displayName = "Old package name",
+    description = "The package name to replace.",
+    example = "com.yourorg.foo")
+  String oldPackageName;
 
-    @Option(displayName = "New package name",
-            description = "New package name to replace the old package name with.",
-            example = "com.yourorg.bar")
-    String newPackageName;
+  @Option(displayName = "New package name",
+    description = "New package name to replace the old package name with.",
+    example = "com.yourorg.bar")
+  String newPackageName;
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`", oldPackageName, newPackageName);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s` to `%s`", oldPackageName, newPackageName);
+  }
 
-    String displayName = "Rename package name in String literals";
+  String displayName = "Rename package name in String literals";
 
-    String description = "A recipe that will rename a package name in String literals.";
+  String description = "A recipe that will rename a package name in String literals.";
 
-    @Override
-    public Validated<Object> validate() {
-        return Validated.none()
-                .and(Validated.notBlank("oldPackageName", oldPackageName))
-                .and(Validated.required("newPackageName", newPackageName));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return Validated.none()
+      .and(Validated.notBlank("oldPackageName", oldPackageName))
+      .and(Validated.required("newPackageName", newPackageName));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        // Match the package name literally, and only as a whole name: not as part of a longer
-        // dotted name (`org.javax.type`, `javax.typeX`), nor a hyphenated one (`javax.type-api`, `my-javax.type`),
-        // nor a Maven group ID (`javax.type:type-api`), whose new name need not match the new package.
-        Pattern stringLiteralPattern = Pattern.compile(
-                "(?<![\\p{javaJavaIdentifierPart}.-])" + Pattern.quote(oldPackageName) + "(?![\\p{javaJavaIdentifierPart}:-])");
-        String replacement = Matcher.quoteReplacement(newPackageName);
-        return new JavaVisitor<ExecutionContext>() {
-            @Override
-            public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
-                J.Literal lit = literal;
-                if (lit.getValue() instanceof String) {
-                    Matcher matcher = stringLiteralPattern.matcher((String) lit.getValue());
-                    if (matcher.find()) {
-                        lit = lit.withValue(matcher.replaceAll(replacement))
-                                .withValueSource(stringLiteralPattern.matcher(lit.getValueSource()).replaceAll(replacement));
-                    }
-                }
-                return super.visitLiteral(lit, ctx);
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    // Match the package name literally, and only as a whole name: not as part of a longer
+    // dotted name (`org.javax.type`, `javax.typeX`), nor a hyphenated one (`javax.type-api`, `my-javax.type`),
+    // nor a Maven group ID (`javax.type:type-api`), whose new name need not match the new package.
+    Pattern stringLiteralPattern = Pattern.compile(
+      "(?<![\\p{javaJavaIdentifierPart}.-])" + Pattern.quote(oldPackageName) + "(?![\\p{javaJavaIdentifierPart}:-])");
+    String replacement = Matcher.quoteReplacement(newPackageName);
+    return new JavaVisitor<ExecutionContext>() {
+      @Override
+      public J visitLiteral(J.Literal literal, ExecutionContext ctx) {
+        J.Literal lit = literal;
+        if (lit.getValue() instanceof String) {
+          Matcher matcher = stringLiteralPattern.matcher((String) lit.getValue());
+          if (matcher.find()) {
+            lit = lit.withValue(matcher.replaceAll(replacement))
+              .withValueSource(stringLiteralPattern.matcher(lit.getValueSource()).replaceAll(replacement));
+          }
+        }
+        return super.visitLiteral(lit, ctx);
+      }
+    };
+  }
 }

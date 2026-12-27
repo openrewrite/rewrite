@@ -30,36 +30,36 @@ import java.util.List;
 
 public class ParseWarningCollector extends ErrorCollector {
 
-    private final List<ParseWarning> warningMarkers = new ArrayList<>();
-    private final Class<? extends GroovyParser> parserClass;
+  private final List<ParseWarning> warningMarkers = new ArrayList<>();
+  private final Class<? extends GroovyParser> parserClass;
 
-    public ParseWarningCollector(CompilerConfiguration configuration, GroovyParser parser) {
-        super(configuration);
-        this.parserClass = parser.getClass();
+  public ParseWarningCollector(CompilerConfiguration configuration, GroovyParser parser) {
+    super(configuration);
+    this.parserClass = parser.getClass();
+  }
+
+  @Override
+  public void addErrorAndContinue(Message message) throws CompilationFailedException {
+    super.addErrorAndContinue(message);
+
+    Throwable t = null;
+    if (message instanceof SyntaxErrorMessage) {
+      t = ((SyntaxErrorMessage) message).getCause();
+    } else if (message instanceof ExceptionMessage) {
+      t = ((ExceptionMessage) message).getCause();
     }
 
-    @Override
-    public void addErrorAndContinue(Message message) throws CompilationFailedException {
-        super.addErrorAndContinue(message);
-
-        Throwable t = null;
-        if (message instanceof SyntaxErrorMessage) {
-            t = ((SyntaxErrorMessage) message).getCause();
-        } else if (message instanceof ExceptionMessage) {
-            t = ((ExceptionMessage) message).getCause();
-        }
-
-        if (t != null) {
-            warningMarkers.add(new ParseWarning(Tree.randomId(), ExceptionUtils.sanitizeStackTrace(t, parserClass)));
-        }
+    if (t != null) {
+      warningMarkers.add(new ParseWarning(Tree.randomId(), ExceptionUtils.sanitizeStackTrace(t, parserClass)));
     }
+  }
 
-    @Override
-    protected void failIfErrors() throws CompilationFailedException {
-        // don't fail on phase complete
-    }
+  @Override
+  protected void failIfErrors() throws CompilationFailedException {
+    // don't fail on phase complete
+  }
 
-    public List<ParseWarning> getWarningMarkers() {
-        return warningMarkers;
-    }
+  public List<ParseWarning> getWarningMarkers() {
+    return warningMarkers;
+  }
 }

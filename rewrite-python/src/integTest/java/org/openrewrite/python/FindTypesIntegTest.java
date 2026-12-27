@@ -32,57 +32,57 @@ import static org.openrewrite.python.Assertions.python;
 @SuppressWarnings("PyUnresolvedReferences")
 class FindTypesIntegTest implements RewriteTest {
 
-    @AfterEach
-    void after() {
-        PythonRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    PythonRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void findBuiltinStrType() {
-        // Find references to the str type
-        rewriteRun(
-          spec -> spec
-            .recipe(new FindTypes("str", false)),
-          python(
-            """
-              result = "hello".upper()
-              """
-            // FindTypes marks type references in the AST
-          )
-        );
-    }
+  @Test
+  void findBuiltinStrType() {
+    // Find references to the str type
+    rewriteRun(
+      spec -> spec
+        .recipe(new FindTypes("str", false)),
+      python(
+        """
+          result = "hello".upper()
+          """
+      // FindTypes marks type references in the AST
+      )
+    );
+  }
 
-    @Test
-    void findListType() {
-        // Find references to the list type
-        rewriteRun(
-          spec -> spec
-            .recipe(new FindTypes("list", false)),
-          python(
-            """
-              items = [1, 2, 3]
-              items.append(4)
-              """
-          )
-        );
-    }
+  @Test
+  void findListType() {
+    // Find references to the list type
+    rewriteRun(
+      spec -> spec
+        .recipe(new FindTypes("list", false)),
+      python(
+        """
+          items = [1, 2, 3]
+          items.append(4)
+          """
+      )
+    );
+  }
 
-    @Test
-    void findDictType() {
-        // Find references to the dict type
-        rewriteRun(
-          spec -> spec
-            .recipe(new FindTypes("dict", false)),
-          python(
-            """
-              data = {"a": 1}
-              value = data.get("a")
-              """
-          )
-        );
-    }
+  @Test
+  void findDictType() {
+    // Find references to the dict type
+    rewriteRun(
+      spec -> spec
+        .recipe(new FindTypes("dict", false)),
+      python(
+        """
+          data = {"a": 1}
+          value = data.get("a")
+          """
+      )
+    );
+  }
 
-    // Note: FindTypes on module references (like os.path) may require additional
-    // work to handle Python's module structure properly. Currently FindTypes
-    // works on built-in types like str, list, dict.
+  // Note: FindTypes on module references (like os.path) may require additional
+  // work to handle Python's module structure properly. Currently FindTypes
+  // works on built-in types like str, list, dict.
 }

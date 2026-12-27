@@ -24,115 +24,115 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class IsOwaspSuppressionsFileTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new IsOwaspSuppressionsFile());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new IsOwaspSuppressionsFile());
+  }
 
-    @DocumentExample
-    @Test
-    void addsMarkerToFilesWithCorrectXmlns() {
-        rewriteRun(
-                xml("""
-                        <?xml version="1.0" encoding="UTF-8" ?>
-                        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                            <suppress>
-                                <notes>
-                                </notes>
-                            </suppress>
-                        </suppressions>""",
-                        """
-                        <?xml version="1.0" encoding="UTF-8" ?>
-                        <!--~~>--><suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                            <suppress>
-                                <notes>
-                                </notes>
-                            </suppress>
-                        </suppressions>
-                        """,
-                        spec -> spec.path("suppressions.xml")
-                )
-        );
-    }
+  @DocumentExample
+  @Test
+  void addsMarkerToFilesWithCorrectXmlns() {
+    rewriteRun(
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+            <suppress>
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""",
+        """
+          <?xml version="1.0" encoding="UTF-8" ?>
+          <!--~~>--><suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+              <suppress>
+                  <notes>
+                  </notes>
+              </suppress>
+          </suppressions>
+          """,
+        spec -> spec.path("suppressions.xml")
+      )
+    );
+  }
 
-    @Test
-    void doesntAffectFilesWithoutXmlns() {
-        rewriteRun(
-                xml("""
-                        <?xml version="1.0" encoding="UTF-8" ?>
-                        <suppressions>
-                            <suppress>
-                                <notes>
-                                </notes>
-                            </suppress>
-                        </suppressions>""",
-                        spec -> spec.path("suppressions.xml")
-                )
-        );
-    }
+  @Test
+  void doesntAffectFilesWithoutXmlns() {
+    rewriteRun(
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions>
+            <suppress>
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""",
+        spec -> spec.path("suppressions.xml")
+      )
+    );
+  }
 
-    @Test
-    void doesntAffectFilesWithWrongXmlns() {
-        rewriteRun(
-                xml("""
-                        <?xml version="1.0" encoding="UTF-8" ?>
-                        <suppressions xmlns="http://foo.bar/literally-anything-else.xsd">
-                            <suppress>
-                                <notes>
-                                </notes>
-                            </suppress>
-                        </suppressions>""",
-                        spec -> spec.path("suppressions.xml")
-                )
-        );
-    }
+  @Test
+  void doesntAffectFilesWithWrongXmlns() {
+    rewriteRun(
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="http://foo.bar/literally-anything-else.xsd">
+            <suppress>
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""",
+        spec -> spec.path("suppressions.xml")
+      )
+    );
+  }
 
-    @Test
-    void worksEvenWithoutOnePointThree() {
-        rewriteRun(
-                xml("""
-                        <?xml version="1.0" encoding="UTF-8" ?>
-                        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.2.4.xsd">
-                            <suppress>
-                                <notes>
-                                </notes>
-                            </suppress>
-                        </suppressions>""",
-                        """
-                        <?xml version="1.0" encoding="UTF-8" ?>
-                        <!--~~>--><suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.2.4.xsd">
-                            <suppress>
-                                <notes>
-                                </notes>
-                            </suppress>
-                        </suppressions>
-                        """,
-                        spec -> spec.path("suppressions.xml")
-                )
-        );
-    }
+  @Test
+  void worksEvenWithoutOnePointThree() {
+    rewriteRun(
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.2.4.xsd">
+            <suppress>
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""",
+        """
+          <?xml version="1.0" encoding="UTF-8" ?>
+          <!--~~>--><suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.2.4.xsd">
+              <suppress>
+                  <notes>
+                  </notes>
+              </suppress>
+          </suppressions>
+          """,
+        spec -> spec.path("suppressions.xml")
+      )
+    );
+  }
 
-    @Test
-    void changesIfSuppressionsFile() {
-        rewriteRun(
-                xml("""
-                        <?xml version="1.0" encoding="UTF-8" ?>
-                        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.2.4.xsd">
-                            <suppress>
-                                <notes>
-                                </notes>
-                            </suppress>
-                        </suppressions>""",
-                        """
-                        <?xml version="1.0" encoding="UTF-8" ?>
-                        <!--~~>--><suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.2.4.xsd">
-                            <suppress>
-                                <notes>
-                                </notes>
-                            </suppress>
-                        </suppressions>""",
-                        spec -> spec.path("suppressions.xml")
-                )
-        );
-    }
+  @Test
+  void changesIfSuppressionsFile() {
+    rewriteRun(
+      xml("""
+        <?xml version="1.0" encoding="UTF-8" ?>
+        <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.2.4.xsd">
+            <suppress>
+                <notes>
+                </notes>
+            </suppress>
+        </suppressions>""",
+        """
+          <?xml version="1.0" encoding="UTF-8" ?>
+          <!--~~>--><suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.2.4.xsd">
+              <suppress>
+                  <notes>
+                  </notes>
+              </suppress>
+          </suppressions>""",
+        spec -> spec.path("suppressions.xml")
+      )
+    );
+  }
 }

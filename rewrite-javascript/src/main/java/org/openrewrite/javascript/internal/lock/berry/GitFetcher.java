@@ -23,16 +23,16 @@ import org.openrewrite.javascript.internal.lock.CannotKnow;
  */
 final class GitFetcher implements Fetcher {
 
-    @Override
-    public boolean supports(Locator locator, FetchOptions opts) {
-        return GitResolver.isGitUrl(locator.reference);
-    }
+  @Override
+  public boolean supports(Locator locator, FetchOptions opts) {
+    return GitResolver.isGitUrl(locator.reference);
+  }
 
-    @Override
-    public @Nullable String fetch(Locator locator, FetchOptions opts) {
-        return Cache.fetchPackageFromCache(locator, () -> {
-            throw new CannotKnow("the checksum of " + StructUtils.stringifyLocator(locator) + " (Yarn packs the " +
-                                 "git repository's tree)");
-        }, opts.getProject());
-    }
+  @Override
+  public @Nullable String fetch(Locator locator, FetchOptions opts) {
+    return Cache.fetchPackageFromCache(locator, () -> {
+      throw new CannotKnow("the checksum of " + StructUtils.stringifyLocator(locator) + " (Yarn packs the " +
+        "git repository's tree)");
+    }, opts.getProject());
+  }
 }

@@ -27,5 +27,5 @@ import java.util.UUID;
 @Value
 @With
 public class LeadingBrace implements Marker {
-    UUID id;
+  UUID id;
 }

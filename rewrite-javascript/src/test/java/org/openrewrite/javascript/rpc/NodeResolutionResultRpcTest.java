@@ -38,76 +38,76 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class NodeResolutionResultRpcTest {
 
-    private static final String CYCLIC_LOCK = "{\n" +
-                                              "  \"packages\": {\n" +
-                                              "    \"\": { },\n" +
-                                              "    \"node_modules/a\": { \"version\": \"1.0.0\", \"dependencies\": { \"b\": \"^1.0.0\" } },\n" +
-                                              "    \"node_modules/b\": { \"version\": \"1.0.0\", \"peerDependencies\": { \"a\": \"^1.0.0\" } }\n" +
-                                              "  }\n" +
-                                              "}";
+  private static final String CYCLIC_LOCK = "{\n" +
+    "  \"packages\": {\n" +
+    "    \"\": { },\n" +
+    "    \"node_modules/a\": { \"version\": \"1.0.0\", \"dependencies\": { \"b\": \"^1.0.0\" } },\n" +
+    "    \"node_modules/b\": { \"version\": \"1.0.0\", \"peerDependencies\": { \"a\": \"^1.0.0\" } }\n" +
+    "  }\n" +
+    "}";
 
-    @Test
-    void roundTripCyclicGraph() {
-        LockFileParser.ParseResult parsed = LockFileParser.parse(CYCLIC_LOCK);
-        NodeResolutionResult marker = new NodeResolutionResult(UUID.randomUUID(), "my-app", "1.0.0", null,
-                "package.json", null,
-                singletonList(new Dependency("a", "^1.0.0", parsed.getTopLevel().get("a"))),
-                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
-                new ArrayList<>(parsed.getAll()),
-                null, null, null);
+  @Test
+  void roundTripCyclicGraph() {
+    LockFileParser.ParseResult parsed = LockFileParser.parse(CYCLIC_LOCK);
+    NodeResolutionResult marker = new NodeResolutionResult(UUID.randomUUID(), "my-app", "1.0.0", null,
+      "package.json", null,
+      singletonList(new Dependency("a", "^1.0.0", parsed.getTopLevel().get("a"))),
+      new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
+      new ArrayList<>(parsed.getAll()),
+      null, null, null);
 
-        NodeResolutionResult received = sendAndReceive(marker);
+    NodeResolutionResult received = sendAndReceive(marker);
 
-        ResolvedDependency a = received.getDependencies().get(0).getResolved();
-        assertThat(a).isNotNull();
-        assertThat(a.getName()).isEqualTo("a");
-        ResolvedDependency b = a.getDependencies().get(0).getResolved();
-        assertThat(b).isNotNull();
+    ResolvedDependency a = received.getDependencies().get(0).getResolved();
+    assertThat(a).isNotNull();
+    assertThat(a.getName()).isEqualTo("a");
+    ResolvedDependency b = a.getDependencies().get(0).getResolved();
+    assertThat(b).isNotNull();
 
-        Dependency backEdge = b.getPeerDependencies().get(0);
-        assertThat(backEdge.getName())
-                .as("the dependency closing the cycle must carry its own state, not a blank placeholder")
-                .isEqualTo("a");
-        assertThat(backEdge.getResolved())
-                .as("the back-reference closing the cycle must resolve to the same instance")
-                .isSameAs(a);
+    Dependency backEdge = b.getPeerDependencies().get(0);
+    assertThat(backEdge.getName())
+      .as("the dependency closing the cycle must carry its own state, not a blank placeholder")
+      .isEqualTo("a");
+    assertThat(backEdge.getResolved())
+      .as("the back-reference closing the cycle must resolve to the same instance")
+      .isSameAs(a);
+  }
+
+  @Test
+  void roundTripOverrides() {
+    // given
+    Map<String, Object> overrides = Map.of(
+      "overrides", Map.of("ms", "2.1.3", "debug", Map.of(".", "2.6.9", "ms", "2.1.2")),
+      "resolutions", Map.of("**/ms", "2.1.3"));
+    NodeResolutionResult marker = new NodeResolutionResult(UUID.randomUUID(), "my-app", "1.0.0", null,
+      "package.json", null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
+      new ArrayList<>(), new ArrayList<>(), null, null, null).withOverrides(overrides);
+
+    // when
+    NodeResolutionResult received = sendAndReceive(marker);
+
+    // then
+    assertThat(received.getOverrides()).isEqualTo(overrides);
+  }
+
+  private static NodeResolutionResult sendAndReceive(NodeResolutionResult marker) {
+    Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
+    RpcSendQueue sq = new RpcSendQueue(1_000_000, batches::addLast, new IdentityHashMap<>(), null, false);
+    sq.send(marker, null, null);
+    sq.flush();
+
+    // The wire carries a UUID as a string, as the transport's JSON encoding would.
+    List<RpcObjectData> all = new ArrayList<>();
+    while (!batches.isEmpty()) {
+      for (RpcObjectData data : batches.removeFirst()) {
+        all.add(data.getValue() instanceof UUID ?
+          new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false) :
+          data);
+      }
     }
+    Deque<List<RpcObjectData>> drain = new ArrayDeque<>();
+    drain.add(all);
 
-    @Test
-    void roundTripOverrides() {
-        // given
-        Map<String, Object> overrides = Map.of(
-                "overrides", Map.of("ms", "2.1.3", "debug", Map.of(".", "2.6.9", "ms", "2.1.2")),
-                "resolutions", Map.of("**/ms", "2.1.3"));
-        NodeResolutionResult marker = new NodeResolutionResult(UUID.randomUUID(), "my-app", "1.0.0", null,
-                "package.json", null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
-                new ArrayList<>(), new ArrayList<>(), null, null, null).withOverrides(overrides);
-
-        // when
-        NodeResolutionResult received = sendAndReceive(marker);
-
-        // then
-        assertThat(received.getOverrides()).isEqualTo(overrides);
-    }
-
-    private static NodeResolutionResult sendAndReceive(NodeResolutionResult marker) {
-        Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
-        RpcSendQueue sq = new RpcSendQueue(1_000_000, batches::addLast, new IdentityHashMap<>(), null, false);
-        sq.send(marker, null, null);
-        sq.flush();
-
-        // The wire carries a UUID as a string, as the transport's JSON encoding would.
-        List<RpcObjectData> all = new ArrayList<>();
-        while (!batches.isEmpty()) {
-            for (RpcObjectData data : batches.removeFirst()) {
-                all.add(data.getValue() instanceof UUID ?
-                        new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false) :
-                        data);
-            }
-        }
-        Deque<List<RpcObjectData>> drain = new ArrayDeque<>();
-        drain.add(all);
-
-        return new RpcReceiveQueue(new HashMap<>(), drain::removeFirst, null, null).receive(null);
-    }
+    return new RpcReceiveQueue(new HashMap<>(), drain::removeFirst, null, null).receive(null);
+  }
 }

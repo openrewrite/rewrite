@@ -22,85 +22,85 @@ import org.openrewrite.xml.style.TabsAndIndentsStyle;
 import org.openrewrite.xml.tree.Xml;
 
 public class TabsAndIndentsVisitor<P> extends XmlIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    private final TabsAndIndentsStyle style;
+  private final TabsAndIndentsStyle style;
 
-    public TabsAndIndentsVisitor(TabsAndIndentsStyle style) {
-        this(style, null);
-    }
+  public TabsAndIndentsVisitor(TabsAndIndentsStyle style) {
+    this(style, null);
+  }
 
-    public TabsAndIndentsVisitor(TabsAndIndentsStyle style, @Nullable Tree stopAfter) {
-        this.style = style;
-        this.stopAfter = stopAfter;
-    }
+  public TabsAndIndentsVisitor(TabsAndIndentsStyle style, @Nullable Tree stopAfter) {
+    this.style = style;
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public Xml preVisit(Xml tree, P p) {
-        Xml x = super.preVisit(tree, p);
-        if (x != null) {
-            String prefix = x.getPrefix();
-            if (prefix.contains("\n")) {
-                int indentMultiple = (int) getCursor().getPathAsStream().filter(Xml.Tag.class::isInstance).count() - 1;
-                boolean attributeContinuation = x instanceof Xml.Attribute;
-                boolean docTypeContinuation = isDocTypeContinuation(x);
-                if (!attributeContinuation && (getCursor().getValue() instanceof Xml.Attribute ||
-                        getCursor().getValue() instanceof Xml.CharData ||
-                        getCursor().getValue() instanceof Xml.Comment ||
-                        getCursor().getValue() instanceof Xml.ProcessingInstruction ||
-                        docTypeContinuation)) {
-                    indentMultiple++;
-                }
-                if (docTypeContinuation) {
-                    indentMultiple = Math.max(indentMultiple, 1);
-                }
+  @Override
+  public Xml preVisit(Xml tree, P p) {
+    Xml x = super.preVisit(tree, p);
+    if (x != null) {
+      String prefix = x.getPrefix();
+      if (prefix.contains("\n")) {
+        int indentMultiple = (int) getCursor().getPathAsStream().filter(Xml.Tag.class::isInstance).count() - 1;
+        boolean attributeContinuation = x instanceof Xml.Attribute;
+        boolean docTypeContinuation = isDocTypeContinuation(x);
+        if (!attributeContinuation && (getCursor().getValue() instanceof Xml.Attribute ||
+          getCursor().getValue() instanceof Xml.CharData ||
+          getCursor().getValue() instanceof Xml.Comment ||
+          getCursor().getValue() instanceof Xml.ProcessingInstruction ||
+          docTypeContinuation)) {
+          indentMultiple++;
+        }
+        if (docTypeContinuation) {
+          indentMultiple = Math.max(indentMultiple, 1);
+        }
 
-                StringBuilder shiftedPrefixBuilder = new StringBuilder(prefix.substring(0, prefix.lastIndexOf('\n') + 1));
-                for (int i = 0; i < indentMultiple; i++) {
-                    if(style.getUseTabCharacter()) {
-                        shiftedPrefixBuilder.append("\t");
-                    } else {
-                        int indentSize = docTypeContinuation ? style.getContinuationIndentSize() : style.getIndentSize();
-                        for(int j = 0; j < indentSize; j++) {
-                            shiftedPrefixBuilder.append(" ");
-                        }
-                    }
-                }
-                if (attributeContinuation) {
-                    String continuationIndent = style.getUseTabCharacter() ? "\t" : " ";
-                    for (int i = 0; i < style.getContinuationIndentSize(); i++) {
-                        shiftedPrefixBuilder.append(continuationIndent);
-                    }
-                }
-
-                String shiftedPrefix = shiftedPrefixBuilder.toString();
-                if (!shiftedPrefix.equals(prefix)) {
-                    return x.withPrefix(shiftedPrefix);
-                }
+        StringBuilder shiftedPrefixBuilder = new StringBuilder(prefix.substring(0, prefix.lastIndexOf('\n') + 1));
+        for (int i = 0; i < indentMultiple; i++) {
+          if (style.getUseTabCharacter()) {
+            shiftedPrefixBuilder.append("\t");
+          } else {
+            int indentSize = docTypeContinuation ? style.getContinuationIndentSize() : style.getIndentSize();
+            for (int j = 0; j < indentSize; j++) {
+              shiftedPrefixBuilder.append(" ");
             }
+          }
         }
-        return x;
-    }
-
-    private boolean isDocTypeContinuation(Xml x) {
-        return x instanceof Xml.Ident &&
-                getCursor().getPathAsStream().anyMatch(Xml.DocTypeDecl.class::isInstance);
-    }
-
-    @Override
-    public @Nullable Xml postVisit(Xml tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
+        if (attributeContinuation) {
+          String continuationIndent = style.getUseTabCharacter() ? "\t" : " ";
+          for (int i = 0; i < style.getContinuationIndentSize(); i++) {
+            shiftedPrefixBuilder.append(continuationIndent);
+          }
         }
-        return super.postVisit(tree, p);
-    }
 
-    @Override
-    public @Nullable Xml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null || WhitespaceSensitiveContent.contains(tree, getCursor())) {
-            return (Xml) tree;
+        String shiftedPrefix = shiftedPrefixBuilder.toString();
+        if (!shiftedPrefix.equals(prefix)) {
+          return x.withPrefix(shiftedPrefix);
         }
-        return super.visit(tree, p);
+      }
     }
+    return x;
+  }
+
+  private boolean isDocTypeContinuation(Xml x) {
+    return x instanceof Xml.Ident &&
+      getCursor().getPathAsStream().anyMatch(Xml.DocTypeDecl.class::isInstance);
+  }
+
+  @Override
+  public @Nullable Xml postVisit(Xml tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
+    }
+    return super.postVisit(tree, p);
+  }
+
+  @Override
+  public @Nullable Xml visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null || WhitespaceSensitiveContent.contains(tree, getCursor())) {
+      return (Xml) tree;
+    }
+    return super.visit(tree, p);
+  }
 }

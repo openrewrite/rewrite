@@ -31,87 +31,87 @@ import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.obj;
  */
 class CatalogsTest {
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, @Nullable Map<String, @Nullable Object>> catalogs(String json) {
-        return (Map<String, @Nullable Map<String, @Nullable Object>>) (Map<?, ?>) obj(json);
-    }
+  @SuppressWarnings("unchecked")
+  private static Map<String, @Nullable Map<String, @Nullable Object>> catalogs(String json) {
+    return (Map<String, @Nullable Map<String, @Nullable Object>>) (Map<?, ?>) obj(json);
+  }
 
-    @Test
-    void combinesImplicitDefaultAndNamedCatalogs() {
-        assertThat(json(Catalogs.getCatalogsFromWorkspaceManifest(obj(
-          "{'catalog':{'foo':'^1.0.0'},'catalogs':{'bar':{'baz':'^2.0.0'}}}"))))
-          .isEqualTo("{'default':{'foo':'^1.0.0'},'bar':{'baz':'^2.0.0'}}");
-    }
+  @Test
+  void combinesImplicitDefaultAndNamedCatalogs() {
+    assertThat(json(Catalogs.getCatalogsFromWorkspaceManifest(obj(
+      "{'catalog':{'foo':'^1.0.0'},'catalogs':{'bar':{'baz':'^2.0.0'}}}"))))
+      .isEqualTo("{'default':{'foo':'^1.0.0'},'bar':{'baz':'^2.0.0'}}");
+  }
 
-    @Test
-    void combinesExplicitDefaultAndNamedCatalogs() {
-        assertThat(json(Catalogs.getCatalogsFromWorkspaceManifest(obj(
-          "{'catalogs':{'default':{'foo':'^1.0.0'},'bar':{'baz':'^2.0.0'}}}"))))
-          .isEqualTo("{'default':{'foo':'^1.0.0'},'bar':{'baz':'^2.0.0'}}");
-    }
+  @Test
+  void combinesExplicitDefaultAndNamedCatalogs() {
+    assertThat(json(Catalogs.getCatalogsFromWorkspaceManifest(obj(
+      "{'catalogs':{'default':{'foo':'^1.0.0'},'bar':{'baz':'^2.0.0'}}}"))))
+      .isEqualTo("{'default':{'foo':'^1.0.0'},'bar':{'baz':'^2.0.0'}}");
+  }
 
-    @Test
-    void throwsIfDefaultCatalogIsDefinedMultipleTimes() {
-        assertThatThrownBy(() -> Catalogs.getCatalogsFromWorkspaceManifest(obj(
-          "{'catalog':{'bar':'^2.0.0'},'catalogs':{'default':{'foo':'^1.0.0'}}}")))
-          .hasMessageContaining("The 'default' catalog was defined multiple times");
-    }
+  @Test
+  void throwsIfDefaultCatalogIsDefinedMultipleTimes() {
+    assertThatThrownBy(() -> Catalogs.getCatalogsFromWorkspaceManifest(obj(
+      "{'catalog':{'bar':'^2.0.0'},'catalogs':{'default':{'foo':'^1.0.0'}}}")))
+      .hasMessageContaining("The 'default' catalog was defined multiple times");
+  }
 
-    @Test
-    void parseCatalogProtocol() {
-        assertThat(Catalogs.parseCatalogProtocol("catalog:foo")).isEqualTo("foo");
-        assertThat(Catalogs.parseCatalogProtocol("catalog:bar")).isEqualTo("bar");
-        assertThat(Catalogs.parseCatalogProtocol("^1.0.0")).isNull();
-        assertThat(Catalogs.parseCatalogProtocol("catalog:default")).isEqualTo("default");
-        assertThat(Catalogs.parseCatalogProtocol("catalog:")).isEqualTo("default");
-    }
+  @Test
+  void parseCatalogProtocol() {
+    assertThat(Catalogs.parseCatalogProtocol("catalog:foo")).isEqualTo("foo");
+    assertThat(Catalogs.parseCatalogProtocol("catalog:bar")).isEqualTo("bar");
+    assertThat(Catalogs.parseCatalogProtocol("^1.0.0")).isNull();
+    assertThat(Catalogs.parseCatalogProtocol("catalog:default")).isEqualTo("default");
+    assertThat(Catalogs.parseCatalogProtocol("catalog:")).isEqualTo("default");
+  }
 
-    @Test
-    void resolvesTheDefaultCatalog() {
-        Map<String, @Nullable Map<String, @Nullable Object>> catalogs = catalogs("{'default':{'foo':'1.0.0'}}");
-        assertThat(Catalogs.resolveFromCatalog(catalogs, "foo", "catalog:"))
-          .isEqualTo(new Catalogs.Resolution("found", "default", "1.0.0", null));
-        assertThat(Catalogs.resolveFromCatalog(catalogs, "foo", "catalog:default"))
-          .isEqualTo(new Catalogs.Resolution("found", "default", "1.0.0", null));
-    }
+  @Test
+  void resolvesTheDefaultCatalog() {
+    Map<String, @Nullable Map<String, @Nullable Object>> catalogs = catalogs("{'default':{'foo':'1.0.0'}}");
+    assertThat(Catalogs.resolveFromCatalog(catalogs, "foo", "catalog:"))
+      .isEqualTo(new Catalogs.Resolution("found", "default", "1.0.0", null));
+    assertThat(Catalogs.resolveFromCatalog(catalogs, "foo", "catalog:default"))
+      .isEqualTo(new Catalogs.Resolution("found", "default", "1.0.0", null));
+  }
 
-    @Test
-    void resolvesNamedCatalog() {
-        assertThat(Catalogs.resolveFromCatalog(catalogs("{'foo':{'bar':'1.0.0'}}"), "bar", "catalog:foo"))
-          .isEqualTo(new Catalogs.Resolution("found", "foo", "1.0.0", null));
-    }
+  @Test
+  void resolvesNamedCatalog() {
+    assertThat(Catalogs.resolveFromCatalog(catalogs("{'foo':{'bar':'1.0.0'}}"), "bar", "catalog:foo"))
+      .isEqualTo(new Catalogs.Resolution("found", "foo", "1.0.0", null));
+  }
 
-    @Test
-    void returnsUnusedForSpecifierNotUsingCatalogProtocol() {
-        assertThat(Catalogs.resolveFromCatalog(catalogs("{'foo':{'bar':'1.0.0'}}"), "bar", "^2.0.0").getType())
-          .isEqualTo("unused");
-    }
+  @Test
+  void returnsUnusedForSpecifierNotUsingCatalogProtocol() {
+    assertThat(Catalogs.resolveFromCatalog(catalogs("{'foo':{'bar':'1.0.0'}}"), "bar", "^2.0.0").getType())
+      .isEqualTo("unused");
+  }
 
-    private static String error(String catalogsJson, String alias, String bareSpecifier) {
-        Catalogs.Resolution result = Catalogs.resolveFromCatalog(catalogs(catalogsJson), alias, bareSpecifier);
-        assertThat(result.getType()).isEqualTo("misconfiguration");
-        return result.getError().getMessage();
-    }
+  private static String error(String catalogsJson, String alias, String bareSpecifier) {
+    Catalogs.Resolution result = Catalogs.resolveFromCatalog(catalogs(catalogsJson), alias, bareSpecifier);
+    assertThat(result.getType()).isEqualTo("misconfiguration");
+    return result.getError().getMessage();
+  }
 
-    @Test
-    void misconfiguration() {
-        assertThat(error("{'foo':{'bar':'1.0.0'}}", "bar", "catalog:"))
-          .isEqualTo("No catalog entry 'bar' was found for catalog 'default'.");
-        assertThat(error("{'foo':{'bar':'1.0.0'}}", "bar", "catalog:baz"))
-          .isEqualTo("No catalog entry 'bar' was found for catalog 'baz'.");
-        assertThat(error("{'foo':{'bar':'1.0.0'}}", "foo", "catalog:foo"))
-          .isEqualTo("No catalog entry 'foo' was found for catalog 'foo'.");
-        assertThat(error("{'foo':{'bar':'catalog:foo'}}", "bar", "catalog:foo"))
-          .isEqualTo("Found invalid catalog entry using the catalog protocol recursively. The entry for 'bar' in " +
-                     "catalog 'foo' is invalid.");
-        assertThat(error("{'foo':{'bar':'workspace:*'}}", "bar", "catalog:foo"))
-          .isEqualTo("The workspace protocol cannot be used as a catalog value. The entry for 'bar' in catalog 'foo' " +
-                     "is invalid.");
-        assertThat(error("{'foo':{'bar':'file:./bar.tgz'}}", "bar", "catalog:foo"))
-          .isEqualTo("The entry for 'bar' in catalog 'foo' declares a dependency using the 'file' protocol. " +
-                     "This is not yet supported, but may be in a future version of pnpm.");
-        assertThat(error("{'foo':{'bar':'link:./bar'}}", "bar", "catalog:foo"))
-          .isEqualTo("The entry for 'bar' in catalog 'foo' declares a dependency using the 'link' protocol. " +
-                     "This is not yet supported, but may be in a future version of pnpm.");
-    }
+  @Test
+  void misconfiguration() {
+    assertThat(error("{'foo':{'bar':'1.0.0'}}", "bar", "catalog:"))
+      .isEqualTo("No catalog entry 'bar' was found for catalog 'default'.");
+    assertThat(error("{'foo':{'bar':'1.0.0'}}", "bar", "catalog:baz"))
+      .isEqualTo("No catalog entry 'bar' was found for catalog 'baz'.");
+    assertThat(error("{'foo':{'bar':'1.0.0'}}", "foo", "catalog:foo"))
+      .isEqualTo("No catalog entry 'foo' was found for catalog 'foo'.");
+    assertThat(error("{'foo':{'bar':'catalog:foo'}}", "bar", "catalog:foo"))
+      .isEqualTo("Found invalid catalog entry using the catalog protocol recursively. The entry for 'bar' in " +
+        "catalog 'foo' is invalid.");
+    assertThat(error("{'foo':{'bar':'workspace:*'}}", "bar", "catalog:foo"))
+      .isEqualTo("The workspace protocol cannot be used as a catalog value. The entry for 'bar' in catalog 'foo' " +
+        "is invalid.");
+    assertThat(error("{'foo':{'bar':'file:./bar.tgz'}}", "bar", "catalog:foo"))
+      .isEqualTo("The entry for 'bar' in catalog 'foo' declares a dependency using the 'file' protocol. " +
+        "This is not yet supported, but may be in a future version of pnpm.");
+    assertThat(error("{'foo':{'bar':'link:./bar'}}", "bar", "catalog:foo"))
+      .isEqualTo("The entry for 'bar' in catalog 'foo' declares a dependency using the 'link' protocol. " +
+        "This is not yet supported, but may be in a future version of pnpm.");
+  }
 }

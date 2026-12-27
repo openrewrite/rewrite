@@ -34,15 +34,15 @@ import java.util.UUID;
 @Value
 @With
 public class GivenConditionArrow implements Marker {
-    UUID id;
+  UUID id;
 
-    @Nullable
-    Space beforeNameColon;
+  @Nullable
+  Space beforeNameColon;
 
-    @Nullable
-    Space beforeTypeParametersArrow;
+  @Nullable
+  Space beforeTypeParametersArrow;
 
-    public static GivenConditionArrow create(@Nullable Space beforeNameColon, @Nullable Space beforeTypeParametersArrow) {
-        return new GivenConditionArrow(Tree.randomId(), beforeNameColon, beforeTypeParametersArrow);
-    }
+  public static GivenConditionArrow create(@Nullable Space beforeNameColon, @Nullable Space beforeTypeParametersArrow) {
+    return new GivenConditionArrow(Tree.randomId(), beforeNameColon, beforeTypeParametersArrow);
+  }
 }

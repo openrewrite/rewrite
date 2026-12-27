@@ -27,5 +27,5 @@ import java.util.UUID;
 @Value
 @With
 public class ExplicitDo implements Marker {
-    UUID id;
+  UUID id;
 }

@@ -26,306 +26,306 @@ import static org.openrewrite.ruby.Assertions.ruby;
  */
 public class StatementSeparatorTest implements RewriteTest {
 
-    @Test
-    void statementsOnOneLine() {
-        rewriteRun(
-          ruby(
-            """
-              a; b; c
-              """
-          )
-        );
-    }
+  @Test
+  void statementsOnOneLine() {
+    rewriteRun(
+      ruby(
+        """
+          a; b; c
+          """
+      )
+    );
+  }
 
-    @Test
-    void noSpaceAroundSeparator() {
-        rewriteRun(
-          ruby(
-            """
-              a;b
-              """
-          )
-        );
-    }
+  @Test
+  void noSpaceAroundSeparator() {
+    rewriteRun(
+      ruby(
+        """
+          a;b
+          """
+      )
+    );
+  }
 
-    @Test
-    void spaceBeforeSeparator() {
-        rewriteRun(
-          ruby(
-            """
-              a ; b
-              """
-          )
-        );
-    }
+  @Test
+  void spaceBeforeSeparator() {
+    rewriteRun(
+      ruby(
+        """
+          a ; b
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingSeparator() {
-        rewriteRun(
-          ruby(
-            """
-              a;
-              b;
-              """
-          )
-        );
-    }
+  @Test
+  void trailingSeparator() {
+    rewriteRun(
+      ruby(
+        """
+          a;
+          b;
+          """
+      )
+    );
+  }
 
-    @Test
-    void repeatedSeparators() {
-        rewriteRun(
-          ruby(
-            """
-              a;;b
-              ;
-              c ;;
-              """
-          )
-        );
-    }
+  @Test
+  void repeatedSeparators() {
+    rewriteRun(
+      ruby(
+        """
+          a;;b
+          ;
+          c ;;
+          """
+      )
+    );
+  }
 
-    @Test
-    void separatorAfterMethodHeader() {
-        rewriteRun(
-          ruby(
-            """
-              def to_s; name end
-              """
-          )
-        );
-    }
+  @Test
+  void separatorAfterMethodHeader() {
+    rewriteRun(
+      ruby(
+        """
+          def to_s; name end
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyMethodBody() {
-        rewriteRun(
-          ruby(
-            """
-              def x; end
-              """
-          )
-        );
-    }
+  @Test
+  void emptyMethodBody() {
+    rewriteRun(
+      ruby(
+        """
+          def x; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyMethodBodyWithParameters() {
-        rewriteRun(
-          ruby(
-            """
-              def x(a, b); end
-              """
-          )
-        );
-    }
+  @Test
+  void emptyMethodBodyWithParameters() {
+    rewriteRun(
+      ruby(
+        """
+          def x(a, b); end
+          """
+      )
+    );
+  }
 
-    @Test
-    void separatorsThroughoutMethodBody() {
-        rewriteRun(
-          ruby(
-            """
-              def compute(a); b = a * 2; b + 1; end
-              """
-          )
-        );
-    }
+  @Test
+  void separatorsThroughoutMethodBody() {
+    rewriteRun(
+      ruby(
+        """
+          def compute(a); b = a * 2; b + 1; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void classBody() {
-        rewriteRun(
-          ruby(
-            """
-              class Permission < Base; end
-              """
-          )
-        );
-    }
+  @Test
+  void classBody() {
+    rewriteRun(
+      ruby(
+        """
+          class Permission < Base; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void classBodyWithStatements() {
-        rewriteRun(
-          ruby(
-            """
-              class Permission; attr_reader :name; def to_s; name end; end
-              """
-          )
-        );
-    }
+  @Test
+  void classBodyWithStatements() {
+    rewriteRun(
+      ruby(
+        """
+          class Permission; attr_reader :name; def to_s; name end; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void moduleBody() {
-        rewriteRun(
-          ruby(
-            """
-              module Empty; end
-              """
-          )
-        );
-    }
+  @Test
+  void moduleBody() {
+    rewriteRun(
+      ruby(
+        """
+          module Empty; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void singletonClassBody() {
-        rewriteRun(
-          ruby(
-            """
-              class << self; def zero; 0 end; end
-              """
-          )
-        );
-    }
+  @Test
+  void singletonClassBody() {
+    rewriteRun(
+      ruby(
+        """
+          class << self; def zero; 0 end; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void classMethodBody() {
-        rewriteRun(
-          ruby(
-            """
-              def self.up; add_column :users, :admin, :boolean end
-              """
-          )
-        );
-    }
+  @Test
+  void classMethodBody() {
+    rewriteRun(
+      ruby(
+        """
+          def self.up; add_column :users, :admin, :boolean end
+          """
+      )
+    );
+  }
 
-    @Test
-    void ifBody() {
-        rewriteRun(
-          ruby(
-            """
-              if x; y end
-              """
-          )
-        );
-    }
+  @Test
+  void ifBody() {
+    rewriteRun(
+      ruby(
+        """
+          if x; y end
+          """
+      )
+    );
+  }
 
-    @Test
-    void ifElseBody() {
-        rewriteRun(
-          ruby(
-            """
-              if x; y; else; z; end
-              """
-          )
-        );
-    }
+  @Test
+  void ifElseBody() {
+    rewriteRun(
+      ruby(
+        """
+          if x; y; else; z; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void unlessBody() {
-        rewriteRun(
-          ruby(
-            """
-              unless x; y end
-              """
-          )
-        );
-    }
+  @Test
+  void unlessBody() {
+    rewriteRun(
+      ruby(
+        """
+          unless x; y end
+          """
+      )
+    );
+  }
 
-    @Test
-    void whileBody() {
-        rewriteRun(
-          ruby(
-            """
-              while x; y end
-              """
-          )
-        );
-    }
+  @Test
+  void whileBody() {
+    rewriteRun(
+      ruby(
+        """
+          while x; y end
+          """
+      )
+    );
+  }
 
-    @Test
-    void untilBody() {
-        rewriteRun(
-          ruby(
-            """
-              until x; y; end
-              """
-          )
-        );
-    }
+  @Test
+  void untilBody() {
+    rewriteRun(
+      ruby(
+        """
+          until x; y; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void forBody() {
-        rewriteRun(
-          ruby(
-            """
-              for i in list; p i; end
-              """
-          )
-        );
-    }
+  @Test
+  void forBody() {
+    rewriteRun(
+      ruby(
+        """
+          for i in list; p i; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void blockBody() {
-        rewriteRun(
-          ruby(
-            """
-              list.each do |i|; p i; end
-              list.each { |i|; p i }
-              """
-          )
-        );
-    }
+  @Test
+  void blockBody() {
+    rewriteRun(
+      ruby(
+        """
+          list.each do |i|; p i; end
+          list.each { |i|; p i }
+          """
+      )
+    );
+  }
 
-    @Test
-    void beginBody() {
-        rewriteRun(
-          ruby(
-            """
-              begin; a; end
-              """
-          )
-        );
-    }
+  @Test
+  void beginBody() {
+    rewriteRun(
+      ruby(
+        """
+          begin; a; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void rescueBody() {
-        rewriteRun(
-          ruby(
-            """
-              begin; a; rescue StandardError => e; b; ensure; c; end
-              """
-          )
-        );
-    }
+  @Test
+  void rescueBody() {
+    rewriteRun(
+      ruby(
+        """
+          begin; a; rescue StandardError => e; b; ensure; c; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void caseBody() {
-        rewriteRun(
-          ruby(
-            """
-              case x; when 1; "one"; when 2 then "two"; else; "many"; end
-              """
-          )
-        );
-    }
+  @Test
+  void caseBody() {
+    rewriteRun(
+      ruby(
+        """
+          case x; when 1; "one"; when 2 then "two"; else; "many"; end
+          """
+      )
+    );
+  }
 
-    @Test
-    void separatorAfterComment() {
-        rewriteRun(
-          ruby(
-            """
-              a # trailing
-              ; b
-              """
-          )
-        );
-    }
+  @Test
+  void separatorAfterComment() {
+    rewriteRun(
+      ruby(
+        """
+          a # trailing
+          ; b
+          """
+      )
+    );
+  }
 
-    @Test
-    void lambdaBody() {
-        rewriteRun(
-          ruby(
-            """
-              f = ->(x) { p x; x + 1 }
-              """
-          )
-        );
-    }
+  @Test
+  void lambdaBody() {
+    rewriteRun(
+      ruby(
+        """
+          f = ->(x) { p x; x + 1 }
+          """
+      )
+    );
+  }
 
-    @Test
-    void beginEndBlocks() {
-        rewriteRun(
-          ruby(
-            """
-              BEGIN { a; b }
-              END { c; d }
-              """
-          )
-        );
-    }
+  @Test
+  void beginEndBlocks() {
+    rewriteRun(
+      ruby(
+        """
+          BEGIN { a; b }
+          END { c; d }
+          """
+      )
+    );
+  }
 }

@@ -29,183 +29,183 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class GitIgnoreTest {
 
-    @Test
-    void untrackedGitIgnoredFileIsIgnored(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void untrackedGitIgnoredFileIsIgnored(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve(".gitignore"), "generated.txt\n");
-            writeFile(tempDir.resolve("generated.txt"), "untracked content");
+      writeFile(tempDir.resolve(".gitignore"), "generated.txt\n");
+      writeFile(tempDir.resolve("generated.txt"), "untracked content");
 
-            git.add().addFilepattern(".gitignore").call();
-            git.commit().setMessage("initial").call();
+      git.add().addFilepattern(".gitignore").call();
+      git.commit().setMessage("initial").call();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, "generated.txt"))
-                    .as("untracked gitignored file should be ignored")
-                    .isTrue();
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, "generated.txt"))
+        .as("untracked gitignored file should be ignored")
+        .isTrue();
     }
+  }
 
-    @Test
-    void trackedGitIgnoredFileIsNotIgnored(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void trackedGitIgnoredFileIsNotIgnored(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve("tracked-ignored.txt"), "content");
-            git.add().addFilepattern("tracked-ignored.txt").call();
-            git.commit().setMessage("initial").call();
+      writeFile(tempDir.resolve("tracked-ignored.txt"), "content");
+      git.add().addFilepattern("tracked-ignored.txt").call();
+      git.commit().setMessage("initial").call();
 
-            writeFile(tempDir.resolve(".gitignore"), "tracked-ignored.txt\n");
-            git.add().addFilepattern(".gitignore").call();
-            git.commit().setMessage("add gitignore").call();
+      writeFile(tempDir.resolve(".gitignore"), "tracked-ignored.txt\n");
+      git.add().addFilepattern(".gitignore").call();
+      git.commit().setMessage("add gitignore").call();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, "tracked-ignored.txt"))
-                    .as("tracked gitignored file should NOT be ignored")
-                    .isFalse();
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, "tracked-ignored.txt"))
+        .as("tracked gitignored file should NOT be ignored")
+        .isFalse();
     }
+  }
 
-    @Test
-    void normalTrackedFileIsNotIgnored(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void normalTrackedFileIsNotIgnored(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve("normal.txt"), "content");
-            git.add().addFilepattern("normal.txt").call();
-            git.commit().setMessage("initial").call();
+      writeFile(tempDir.resolve("normal.txt"), "content");
+      git.add().addFilepattern("normal.txt").call();
+      git.commit().setMessage("initial").call();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, "normal.txt"))
-                    .as("normal tracked file should NOT be ignored")
-                    .isFalse();
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, "normal.txt"))
+        .as("normal tracked file should NOT be ignored")
+        .isFalse();
     }
+  }
 
-    @Test
-    void untrackedFileInGitIgnoredDirectoryIsIgnored(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void untrackedFileInGitIgnoredDirectoryIsIgnored(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve(".gitignore"), "generated/\n");
-            writeFile(tempDir.resolve("generated/output.txt"), "untracked content");
+      writeFile(tempDir.resolve(".gitignore"), "generated/\n");
+      writeFile(tempDir.resolve("generated/output.txt"), "untracked content");
 
-            git.add().addFilepattern(".gitignore").call();
-            git.commit().setMessage("initial").call();
+      git.add().addFilepattern(".gitignore").call();
+      git.commit().setMessage("initial").call();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, "generated/output.txt"))
-                    .as("untracked file in gitignored directory should be ignored")
-                    .isTrue();
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, "generated/output.txt"))
+        .as("untracked file in gitignored directory should be ignored")
+        .isTrue();
     }
+  }
 
-    @Test
-    void trackedFileInGitIgnoredDirectoryIsNotIgnored(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void trackedFileInGitIgnoredDirectoryIsNotIgnored(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve("generated/output.txt"), "tracked content");
-            git.add().addFilepattern("generated/output.txt").call();
-            git.commit().setMessage("initial").call();
+      writeFile(tempDir.resolve("generated/output.txt"), "tracked content");
+      git.add().addFilepattern("generated/output.txt").call();
+      git.commit().setMessage("initial").call();
 
-            writeFile(tempDir.resolve(".gitignore"), "generated/\n");
-            git.add().addFilepattern(".gitignore").call();
-            git.commit().setMessage("add gitignore").call();
+      writeFile(tempDir.resolve(".gitignore"), "generated/\n");
+      git.add().addFilepattern(".gitignore").call();
+      git.commit().setMessage("add gitignore").call();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, "generated/output.txt"))
-                    .as("tracked file in gitignored directory should NOT be ignored")
-                    .isFalse();
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, "generated/output.txt"))
+        .as("tracked file in gitignored directory should NOT be ignored")
+        .isFalse();
     }
+  }
 
-    @Test
-    void deeplyNestedTrackedFileInGitIgnoredPathIsNotIgnored(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void deeplyNestedTrackedFileInGitIgnoredPathIsNotIgnored(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve("src/main/java/com/example/Generated.java"),
-                    "package com.example;\npublic class Generated {}");
-            git.add().addFilepattern("src/main/java/com/example/Generated.java").call();
-            git.commit().setMessage("initial").call();
+      writeFile(tempDir.resolve("src/main/java/com/example/Generated.java"),
+        "package com.example;\npublic class Generated {}");
+      git.add().addFilepattern("src/main/java/com/example/Generated.java").call();
+      git.commit().setMessage("initial").call();
 
-            writeFile(tempDir.resolve(".gitignore"), "src/main/java/com/example/Generated.java\n");
-            git.add().addFilepattern(".gitignore").call();
-            git.commit().setMessage("add gitignore").call();
+      writeFile(tempDir.resolve(".gitignore"), "src/main/java/com/example/Generated.java\n");
+      git.add().addFilepattern(".gitignore").call();
+      git.commit().setMessage("add gitignore").call();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, "src/main/java/com/example/Generated.java"))
-                    .as("tracked Java source matching gitignore should NOT be ignored")
-                    .isFalse();
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, "src/main/java/com/example/Generated.java"))
+        .as("tracked Java source matching gitignore should NOT be ignored")
+        .isFalse();
     }
+  }
 
-    @Test
-    void pathOverloadNormalizesPlatformSeparators(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void pathOverloadNormalizesPlatformSeparators(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve(".gitignore"), "untracked.txt\n");
-            writeFile(tempDir.resolve("untracked.txt"), "content");
+      writeFile(tempDir.resolve(".gitignore"), "untracked.txt\n");
+      writeFile(tempDir.resolve("untracked.txt"), "content");
 
-            git.add().addFilepattern(".gitignore").call();
-            git.commit().setMessage("initial").call();
+      git.add().addFilepattern(".gitignore").call();
+      git.commit().setMessage("initial").call();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, Path.of("untracked.txt")))
-                    .as("Path overload should work the same as String overload")
-                    .isTrue();
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, Path.of("untracked.txt")))
+        .as("Path overload should work the same as String overload")
+        .isTrue();
     }
+  }
 
-    @Test
-    void emptyPathIsNotIgnored(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void emptyPathIsNotIgnored(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve("file.txt"), "content");
-            git.add().addFilepattern("file.txt").call();
-            git.commit().setMessage("initial").call();
+      writeFile(tempDir.resolve("file.txt"), "content");
+      git.add().addFilepattern("file.txt").call();
+      git.commit().setMessage("initial").call();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, "")).isFalse();
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, "/")).isFalse();
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, "")).isFalse();
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, "/")).isFalse();
     }
+  }
 
-    @Test
-    void dirCacheOverloadMatchesTwoArgOverload(@TempDir Path tempDir) throws Exception {
-        try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
-            Repository repo = git.getRepository();
+  @Test
+  void dirCacheOverloadMatchesTwoArgOverload(@TempDir Path tempDir) throws Exception {
+    try (Git git = Git.init().setDirectory(tempDir.toFile()).call()) {
+      Repository repo = git.getRepository();
 
-            writeFile(tempDir.resolve("generated.txt"), "untracked content");
+      writeFile(tempDir.resolve("generated.txt"), "untracked content");
 
-            writeFile(tempDir.resolve("tracked-ignored.txt"), "content");
-            git.add().addFilepattern("tracked-ignored.txt").call();
+      writeFile(tempDir.resolve("tracked-ignored.txt"), "content");
+      git.add().addFilepattern("tracked-ignored.txt").call();
 
-            writeFile(tempDir.resolve("normal.txt"), "content");
-            git.add().addFilepattern("normal.txt").call();
-            git.commit().setMessage("initial").call();
+      writeFile(tempDir.resolve("normal.txt"), "content");
+      git.add().addFilepattern("normal.txt").call();
+      git.commit().setMessage("initial").call();
 
-            writeFile(tempDir.resolve(".gitignore"), "generated.txt\ntracked-ignored.txt\n");
-            git.add().addFilepattern(".gitignore").call();
-            git.commit().setMessage("add gitignore").call();
+      writeFile(tempDir.resolve(".gitignore"), "generated.txt\ntracked-ignored.txt\n");
+      git.add().addFilepattern(".gitignore").call();
+      git.commit().setMessage("add gitignore").call();
 
-            DirCache dirCache = repo.readDirCache();
+      DirCache dirCache = repo.readDirCache();
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, dirCache, "generated.txt"))
-                    .as("ignored + untracked file should be ignored via DirCache overload")
-                    .isTrue()
-                    .isEqualTo(GitIgnore.isIgnoredAndUntracked(repo, "generated.txt"));
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, dirCache, "generated.txt"))
+        .as("ignored + untracked file should be ignored via DirCache overload")
+        .isTrue()
+        .isEqualTo(GitIgnore.isIgnoredAndUntracked(repo, "generated.txt"));
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, dirCache, "tracked-ignored.txt"))
-                    .as("ignored but tracked file should NOT be ignored via DirCache overload")
-                    .isFalse()
-                    .isEqualTo(GitIgnore.isIgnoredAndUntracked(repo, "tracked-ignored.txt"));
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, dirCache, "tracked-ignored.txt"))
+        .as("ignored but tracked file should NOT be ignored via DirCache overload")
+        .isFalse()
+        .isEqualTo(GitIgnore.isIgnoredAndUntracked(repo, "tracked-ignored.txt"));
 
-            assertThat(GitIgnore.isIgnoredAndUntracked(repo, dirCache, "normal.txt"))
-                    .as("non-ignored file should NOT be ignored via DirCache overload")
-                    .isFalse()
-                    .isEqualTo(GitIgnore.isIgnoredAndUntracked(repo, "normal.txt"));
-        }
+      assertThat(GitIgnore.isIgnoredAndUntracked(repo, dirCache, "normal.txt"))
+        .as("non-ignored file should NOT be ignored via DirCache overload")
+        .isFalse()
+        .isEqualTo(GitIgnore.isIgnoredAndUntracked(repo, "normal.txt"));
     }
+  }
 
-    private static void writeFile(Path path, String content) throws Exception {
-        Files.createDirectories(path.getParent());
-        Files.write(path, content.getBytes(StandardCharsets.UTF_8));
-    }
+  private static void writeFile(Path path, String content) throws Exception {
+    Files.createDirectories(path.getParent());
+    Files.write(path, content.getBytes(StandardCharsets.UTF_8));
+  }
 }

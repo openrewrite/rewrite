@@ -26,22 +26,22 @@ import org.openrewrite.style.Style;
 
 public class Spaces extends Recipe {
 
-    @Getter
-    final String displayName = "Spaces";
+  @Getter
+  final String displayName = "Spaces";
 
-    @Getter
-    final String description = "Format whitespace in HCL code.";
+  @Getter
+  final String description = "Format whitespace in HCL code.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new SpacesFromCompilationUnitStyle();
+  }
+
+  private static class SpacesFromCompilationUnitStyle extends HclIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new SpacesFromCompilationUnitStyle();
+    public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile cf, ExecutionContext ctx) {
+      SpacesStyle style = Style.from(SpacesStyle.class, cf, () -> SpacesStyle.DEFAULT);
+      return (Hcl.ConfigFile) new SpacesVisitor<>(style).visitNonNull(cf, ctx);
     }
-
-    private static class SpacesFromCompilationUnitStyle extends HclIsoVisitor<ExecutionContext> {
-        @Override
-        public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile cf, ExecutionContext ctx) {
-            SpacesStyle style = Style.from(SpacesStyle.class, cf, () -> SpacesStyle.DEFAULT);
-            return (Hcl.ConfigFile) new SpacesVisitor<>(style).visitNonNull(cf, ctx);
-        }
-    }
+  }
 }

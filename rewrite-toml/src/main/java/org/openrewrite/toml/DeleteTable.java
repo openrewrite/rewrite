@@ -32,50 +32,50 @@ import java.util.List;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class DeleteTable extends Recipe {
-    @Option(displayName = "Table name",
-            description = "The name of the TOML table to delete. Its subtables, such as `[dependencies.serde]` for `dependencies`, are deleted with it.",
-            example = "dependencies")
-    String tableName;
+  @Option(displayName = "Table name",
+    description = "The name of the TOML table to delete. Its subtables, such as `[dependencies.serde]` for `dependencies`, are deleted with it.",
+    example = "dependencies")
+  String tableName;
 
-    String displayName = "Delete TOML table";
+  String displayName = "Delete TOML table";
 
-    String description = "Delete a TOML table and its subtables.";
+  String description = "Delete a TOML table and its subtables.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        List<String> deleted = TomlKeyParts.split(tableName);
-        return new TomlVisitor<ExecutionContext>() {
-            @Override
-            public Toml visitDocument(Toml.Document document, ExecutionContext ctx) {
-                Toml.Document doc = (Toml.Document) super.visitDocument(document, ctx);
-                if (doc != document) {
-                    doc = doc.withValues(ListUtils.mapFirst(doc.getValues(), first -> {
-                        TomlValue originalFirst = document.getValues().get(0);
-                        if (first != originalFirst) {
-                            return first.withPrefix(originalFirst.getPrefix());
-                        }
-                        return first;
-                    }));
-                }
-                return doc;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    List<String> deleted = TomlKeyParts.split(tableName);
+    return new TomlVisitor<ExecutionContext>() {
+      @Override
+      public Toml visitDocument(Toml.Document document, ExecutionContext ctx) {
+        Toml.Document doc = (Toml.Document) super.visitDocument(document, ctx);
+        if (doc != document) {
+          doc = doc.withValues(ListUtils.mapFirst(doc.getValues(), first -> {
+            TomlValue originalFirst = document.getValues().get(0);
+            if (first != originalFirst) {
+              return first.withPrefix(originalFirst.getPrefix());
             }
+            return first;
+          }));
+        }
+        return doc;
+      }
 
-            @Override
-            public @Nullable Toml visitTable(Toml.Table table, ExecutionContext ctx) {
-                Toml.Table t = (Toml.Table) super.visitTable(table, ctx);
-                if (isTheTableOrUnderIt(t)) {
-                    return null;
-                }
-                return t;
-            }
+      @Override
+      public @Nullable Toml visitTable(Toml.Table table, ExecutionContext ctx) {
+        Toml.Table t = (Toml.Table) super.visitTable(table, ctx);
+        if (isTheTableOrUnderIt(t)) {
+          return null;
+        }
+        return t;
+      }
 
-            private boolean isTheTableOrUnderIt(Toml.Table t) {
-                if (t.getName() == null) {
-                    return false;
-                }
-                List<String> parts = TomlKeyParts.of(t.getName());
-                return TomlKeyParts.startsWith(parts, deleted);
-            }
-        };
-    }
+      private boolean isTheTableOrUnderIt(Toml.Table t) {
+        if (t.getName() == null) {
+          return false;
+        }
+        List<String> parts = TomlKeyParts.of(t.getName());
+        return TomlKeyParts.startsWith(parts, deleted);
+      }
+    };
+  }
 }

@@ -25,37 +25,37 @@ import org.openrewrite.java.tree.J;
 @JsonIgnoreType
 public class TypeMappings extends DataTable<TypeMappings.Row> {
 
-    public TypeMappings(Recipe recipe) {
-        super(recipe,
-                "Type mapping",
-                "The types mapped to `J` trees.");
-    }
+  public TypeMappings(Recipe recipe) {
+    super(recipe,
+      "Type mapping",
+      "The types mapped to `J` trees.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Compilation unit class name",
-                description = "The root compilation unit class name containing the mapping.")
-        String compilationUnitName;
+  @Value
+  public static class Row {
+    @Column(displayName = "Compilation unit class name",
+      description = "The root compilation unit class name containing the mapping.")
+    String compilationUnitName;
 
-        @Column(displayName = "Tree class name",
-                description = "The simple class name of the `J` element.")
-        String treeName;
+    @Column(displayName = "Tree class name",
+      description = "The simple class name of the `J` element.")
+    String treeName;
 
-        @Column(displayName = "Java type class name",
-                description = "The simple class name of the `JavaType`.")
-        String typeName;
+    @Column(displayName = "Java type class name",
+      description = "The simple class name of the `JavaType`.")
+    String typeName;
 
-        @Column(displayName = "Count",
-                description = "The number of times this tree and type pair occurred in a repository.")
-        Integer count;
+    @Column(displayName = "Count",
+      description = "The number of times this tree and type pair occurred in a repository.")
+    Integer count;
 
-        /**
-         * When {@link #typeName} is null, this is the nearest non-null {@link J} type
-         * in the cursor stack.
-         */
-        @Column(displayName = "Nearest non-null tree class name",
-                description = "The simple class name of the nearest non-null `J` element when " +
-                              "`typeName` is null.")
-        String nearestNonNullTreeName;
-    }
+    /**
+     * When {@link #typeName} is null, this is the nearest non-null {@link J} type
+     * in the cursor stack.
+     */
+    @Column(displayName = "Nearest non-null tree class name",
+      description = "The simple class name of the nearest non-null `J` element when " +
+        "`typeName` is null.")
+    String nearestNonNullTreeName;
+  }
 }

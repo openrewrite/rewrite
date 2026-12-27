@@ -27,47 +27,47 @@ import org.openrewrite.style.NamedStyles;
 import java.util.List;
 
 public class AutoFormatVisitor<P> extends GroovyIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    @SuppressWarnings("unused")
-    public AutoFormatVisitor() {
-        this(null);
+  @SuppressWarnings("unused")
+  public AutoFormatVisitor() {
+    this(null);
+  }
+
+  public AutoFormatVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public J visit(@Nullable Tree tree, P p, Cursor cursor) {
+    if (tree == null) {
+      tree = cursor.getValue();
     }
+    JavaSourceFile cu = (tree instanceof JavaSourceFile) ?
+      (JavaSourceFile) tree :
+      cursor.firstEnclosingOrThrow(JavaSourceFile.class);
 
-    public AutoFormatVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+    List<NamedStyles> activeStyles = cu.getMarkers().findAll(NamedStyles.class);
 
-    @Override
-    public J visit(@Nullable Tree tree, P p, Cursor cursor) {
-        if (tree == null) {
-            tree = cursor.getValue();
-        }
-        JavaSourceFile cu = (tree instanceof JavaSourceFile) ?
-                (JavaSourceFile) tree :
-                cursor.firstEnclosingOrThrow(JavaSourceFile.class);
+    tree = new OmitParenthesesForLastArgumentLambdaVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
 
-        List<NamedStyles> activeStyles = cu.getMarkers().findAll(NamedStyles.class);
+    // Format the tree in multiple passes to visitors that "enlarge" the space (Eg. first spaces, then wrapping, then indents...)
+    J t = new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
+    t = new SpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new WrappingAndBracesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new NormalizeTabsOrSpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new TabsAndIndentsVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(t, p, cursor.fork());
 
-        tree = new OmitParenthesesForLastArgumentLambdaVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
+    // With the updated tree, overwrite the original space with the newly computed space
+    tree = new MergeSpacesVisitor(activeStyles).visitNonNull(tree, t, cursor.fork());
 
-        // Format the tree in multiple passes to visitors that "enlarge" the space (Eg. first spaces, then wrapping, then indents...)
-        J t = new NormalizeFormatVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
-        t = new SpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new WrappingAndBracesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new NormalizeTabsOrSpacesVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new TabsAndIndentsVisitor<>(activeStyles, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new MinimumViableSpacingVisitor<>(stopAfter).visitNonNull(t, p, cursor.fork());
+    // Then apply formatting that applies on line-endings / #lines / ...
+    tree = new BlankLinesVisitor<>(activeStyles, stopAfter).visitNonNull(tree, p, cursor.fork());
+    tree = new NormalizeLineBreaksVisitor<>(activeStyles, cu, stopAfter).visitNonNull(tree, p, cursor.fork());
+    tree = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
 
-        // With the updated tree, overwrite the original space with the newly computed space
-        tree = new MergeSpacesVisitor(activeStyles).visitNonNull(tree, t, cursor.fork());
-
-        // Then apply formatting that applies on line-endings / #lines / ...
-        tree = new BlankLinesVisitor<>(activeStyles, stopAfter).visitNonNull(tree, p, cursor.fork());
-        tree = new NormalizeLineBreaksVisitor<>(activeStyles, cu, stopAfter).visitNonNull(tree, p, cursor.fork());
-        tree = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(tree, p, cursor.fork());
-
-        return (J) tree;
-    }
+    return (J) tree;
+  }
 }

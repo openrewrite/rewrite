@@ -34,107 +34,107 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class MoveContentToFile extends ScanningRecipe<MoveContentToFile.Scanned> {
-    @Option(displayName = "Content path",
-            description = "A JSONPath expression specifying the block to move.",
-            example = "$.provider")
-    String contentPath;
+  @Option(displayName = "Content path",
+    description = "A JSONPath expression specifying the block to move.",
+    example = "$.provider")
+  String contentPath;
 
-    @Option(displayName = "From path",
-            description = "The source path of the file from which content is being moved.",
-            example = "from.tf")
-    String fromPath;
+  @Option(displayName = "From path",
+    description = "The source path of the file from which content is being moved.",
+    example = "from.tf")
+  String fromPath;
 
-    @Option(displayName = "To path",
-            description = "The source path of the file to move the content to.",
-            example = "to.tf")
-    String destinationPath;
+  @Option(displayName = "To path",
+    description = "The source path of the file to move the content to.",
+    example = "to.tf")
+  String destinationPath;
 
-    String displayName = "Move content to another file";
+  String displayName = "Move content to another file";
 
-    String description = "Move content to another HCL file, deleting it in the original file.";
+  String description = "Move content to another HCL file, deleting it in the original file.";
 
-    static class Scanned {
-        /**
-         * The block to move, printed without the whitespace before it.
-         */
-        @Nullable
-        String toMove;
+  static class Scanned {
+    /**
+     * The block to move, printed without the whitespace before it.
+     */
+    @Nullable
+    String toMove;
 
-        Space toMovePrefix = Space.EMPTY;
+    Space toMovePrefix = Space.EMPTY;
 
-        boolean destinationExists;
-    }
+    boolean destinationExists;
+  }
 
-    @Override
-    public Scanned getInitialValue(ExecutionContext ctx) {
-        return new Scanned();
-    }
+  @Override
+  public Scanned getInitialValue(ExecutionContext ctx) {
+    return new Scanned();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Scanned acc) {
-        JsonPathMatcher pathMatcher = new JsonPathMatcher(contentPath);
-        Path from = Paths.get(fromPath);
-        Path dest = Paths.get(destinationPath);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Scanned acc) {
+    JsonPathMatcher pathMatcher = new JsonPathMatcher(contentPath);
+    Path from = Paths.get(fromPath);
+    Path dest = Paths.get(destinationPath);
 
-        return new HclIsoVisitor<ExecutionContext>() {
-            @Override
-            public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile configFile, ExecutionContext ctx) {
-                if (configFile.getSourcePath().equals(from)) {
-                    return super.visitConfigFile(configFile, ctx);
-                } else if (configFile.getSourcePath().equals(dest)) {
-                    acc.destinationExists = true;
-                }
-                return configFile;
-            }
-
-            @Override
-            public BodyContent visitBodyContent(BodyContent bodyContent, ExecutionContext ctx) {
-                BodyContent b = super.visitBodyContent(bodyContent, ctx);
-                if (pathMatcher.matches(getCursor())) {
-                    acc.toMove = bodyContent.withPrefix(Space.EMPTY).print(getCursor().getParentOrThrow());
-                    acc.toMovePrefix = bodyContent.getPrefix();
-                }
-                return b;
-            }
-        };
-    }
-
-    @Override
-    public Collection<Hcl.ConfigFile> generate(Scanned acc, ExecutionContext ctx) {
-        if (acc.destinationExists || acc.toMove == null) {
-            return emptyList();
+    return new HclIsoVisitor<ExecutionContext>() {
+      @Override
+      public Hcl.ConfigFile visitConfigFile(Hcl.ConfigFile configFile, ExecutionContext ctx) {
+        if (configFile.getSourcePath().equals(from)) {
+          return super.visitConfigFile(configFile, ctx);
+        } else if (configFile.getSourcePath().equals(dest)) {
+          acc.destinationExists = true;
         }
-        return singletonList(parse(acc.toMove).withSourcePath(Paths.get(destinationPath)));
+        return configFile;
+      }
+
+      @Override
+      public BodyContent visitBodyContent(BodyContent bodyContent, ExecutionContext ctx) {
+        BodyContent b = super.visitBodyContent(bodyContent, ctx);
+        if (pathMatcher.matches(getCursor())) {
+          acc.toMove = bodyContent.withPrefix(Space.EMPTY).print(getCursor().getParentOrThrow());
+          acc.toMovePrefix = bodyContent.getPrefix();
+        }
+        return b;
+      }
+    };
+  }
+
+  @Override
+  public Collection<Hcl.ConfigFile> generate(Scanned acc, ExecutionContext ctx) {
+    if (acc.destinationExists || acc.toMove == null) {
+      return emptyList();
     }
+    return singletonList(parse(acc.toMove).withSourcePath(Paths.get(destinationPath)));
+  }
 
-    private static Hcl.ConfigFile parse(String hcl) {
-        return HclParser.builder().build().parse(hcl)
-                .findFirst()
-                .map(Hcl.ConfigFile.class::cast)
-                .orElseThrow(() -> new IllegalArgumentException("Could not parse as HCL"));
-    }
+  private static Hcl.ConfigFile parse(String hcl) {
+    return HclParser.builder().build().parse(hcl)
+      .findFirst()
+      .map(Hcl.ConfigFile.class::cast)
+      .orElseThrow(() -> new IllegalArgumentException("Could not parse as HCL"));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Scanned acc) {
-        JsonPathMatcher pathMatcher = new JsonPathMatcher(contentPath);
-        Path from = Paths.get(fromPath);
-        Path dest = Paths.get(destinationPath);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Scanned acc) {
+    JsonPathMatcher pathMatcher = new JsonPathMatcher(contentPath);
+    Path from = Paths.get(fromPath);
+    Path dest = Paths.get(destinationPath);
 
-        return Preconditions.check(acc.toMove != null, new HclIsoVisitor<ExecutionContext>() {
+    return Preconditions.check(acc.toMove != null, new HclIsoVisitor<ExecutionContext>() {
 
-            @Override
-            public @Nullable BodyContent visitBodyContent(BodyContent bodyContent, ExecutionContext ctx) {
-                BodyContent b = super.visitBodyContent(bodyContent, ctx);
-                Path sourcePath = getCursor().firstEnclosingOrThrow(Hcl.ConfigFile.class).getSourcePath();
-                if (sourcePath.equals(from) && pathMatcher.matches(getCursor())) {
-                    // delete the block from the original file
-                    //noinspection ConstantConditions
-                    return null;
-                } else if (sourcePath.equals(dest) && pathMatcher.matches(getCursor())) {
-                    return parse(requireNonNull(acc.toMove)).getBody().get(0).withPrefix(acc.toMovePrefix);
-                }
-                return b;
-            }
-        });
-    }
+      @Override
+      public @Nullable BodyContent visitBodyContent(BodyContent bodyContent, ExecutionContext ctx) {
+        BodyContent b = super.visitBodyContent(bodyContent, ctx);
+        Path sourcePath = getCursor().firstEnclosingOrThrow(Hcl.ConfigFile.class).getSourcePath();
+        if (sourcePath.equals(from) && pathMatcher.matches(getCursor())) {
+          // delete the block from the original file
+          //noinspection ConstantConditions
+          return null;
+        } else if (sourcePath.equals(dest) && pathMatcher.matches(getCursor())) {
+          return parse(requireNonNull(acc.toMove)).getBody().get(0).withPrefix(acc.toMovePrefix);
+        }
+        return b;
+      }
+    });
+  }
 }

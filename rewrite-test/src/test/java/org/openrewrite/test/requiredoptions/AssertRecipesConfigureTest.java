@@ -20,8 +20,8 @@ import org.openrewrite.test.RewriteTest;
 
 class AssertRecipesConfigureTest implements RewriteTest {
 
-    @Test
-    void skipsImperativeRecipesWithRequiredOptions() {
-        assertRecipesConfigure();
-    }
+  @Test
+  void skipsImperativeRecipesWithRequiredOptions() {
+    assertRecipesConfigure();
+  }
 }

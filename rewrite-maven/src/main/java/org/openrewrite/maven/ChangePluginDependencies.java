@@ -35,76 +35,76 @@ import static org.openrewrite.xml.FilterTagChildrenVisitor.filterChildren;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangePluginDependencies extends Recipe {
-    private static final XPathMatcher PLUGINS_MATCHER = new XPathMatcher("/project/build/plugins");
+  private static final XPathMatcher PLUGINS_MATCHER = new XPathMatcher("/project/build/plugins");
 
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
-            example = "org.openrewrite.maven")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
+    example = "org.openrewrite.maven")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
-            example = "rewrite-maven-plugin")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
+    example = "rewrite-maven-plugin")
+  String artifactId;
 
-    @Option(displayName = "Dependencies",
-            description = "Plugin dependencies provided as dependency coordinates of format \"groupId:artifactId:version\". " +
-                          "When supplying multiple coordinates separate them with \",\". " +
-                          "Supplying `null` will remove any existing plugin dependencies.",
-            example = "org.openrewrite.recipe:rewrite-spring:1.0.0, org.openrewrite.recipe:rewrite-testing-frameworks:1.0.0",
-            required = false)
-    @Nullable
-    String dependencies;
+  @Option(displayName = "Dependencies",
+    description = "Plugin dependencies provided as dependency coordinates of format \"groupId:artifactId:version\". " +
+      "When supplying multiple coordinates separate them with \",\". " +
+      "Supplying `null` will remove any existing plugin dependencies.",
+    example = "org.openrewrite.recipe:rewrite-spring:1.0.0, org.openrewrite.recipe:rewrite-testing-frameworks:1.0.0",
+    required = false)
+  @Nullable
+  String dependencies;
 
-    String displayName = "Change Maven plugin dependencies";
+  String displayName = "Change Maven plugin dependencies";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("for `%s:%s`", groupId, artifactId);
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("for `%s:%s`", groupId, artifactId);
+  }
+
+  String description = "Applies the specified dependencies to a Maven plugin. Will not add the plugin if it does not already exist in the pom.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    Xml.Tag dependenciesTag;
+    if (dependencies == null) {
+      dependenciesTag = null;
+    } else {
+      dependenciesTag = Xml.Tag.build(
+        "<dependencies>\n" +
+          Arrays.stream(dependencies.split(","))
+            .map(String::trim)
+            .map(gav -> {
+              String[] gavs = gav.split(":");
+              return "<dependency>\n<groupId>" + gavs[0] + "</groupId>\n<artifactId>" + gavs[1] +
+                "</artifactId>\n<version>" + gavs[2] + "</version>\n</dependency>";
+            }).collect(joining("\n")) +
+          "\n</dependencies>\n");
     }
-
-    String description = "Applies the specified dependencies to a Maven plugin. Will not add the plugin if it does not already exist in the pom.";
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        Xml.Tag dependenciesTag;
-        if (dependencies == null) {
-            dependenciesTag = null;
-        } else {
-            dependenciesTag = Xml.Tag.build(
-                    "<dependencies>\n" +
-                    Arrays.stream(dependencies.split(","))
-                            .map(String::trim)
-                            .map(gav -> {
-                                String[] gavs = gav.split(":");
-                                return "<dependency>\n<groupId>" + gavs[0] + "</groupId>\n<artifactId>" + gavs[1] +
-                                       "</artifactId>\n<version>" + gavs[2] + "</version>\n</dependency>";
-                            }).collect(joining("\n")) +
-                    "\n</dependencies>\n");
-        }
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag plugins = (Xml.Tag) super.visitTag(tag, ctx);
-                if (PLUGINS_MATCHER.matches(getCursor())) {
-                    Optional<Xml.Tag> maybePlugin = plugins.getChildren().stream()
-                            .filter(plugin ->
-                                    "plugin".equals(plugin.getName()) &&
-                                    groupId.equals(plugin.getChildValue("groupId").orElse(null)) &&
-                                    artifactId.equals(plugin.getChildValue("artifactId").orElse(null))
-                            )
-                            .findAny();
-                    if (maybePlugin.isPresent()) {
-                        Xml.Tag plugin = maybePlugin.get();
-                        if (dependencies == null) {
-                            plugins = filterChildren(plugins, plugin, child -> !(child instanceof Xml.Tag && "dependencies".equals(((Xml.Tag) child).getName())));
-                        } else {
-                            plugins = addOrUpdateChild(plugins, plugin, dependenciesTag, getCursor().getParentOrThrow());
-                        }
-                    }
-                }
-                return plugins;
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag plugins = (Xml.Tag) super.visitTag(tag, ctx);
+        if (PLUGINS_MATCHER.matches(getCursor())) {
+          Optional<Xml.Tag> maybePlugin = plugins.getChildren().stream()
+            .filter(plugin ->
+              "plugin".equals(plugin.getName()) &&
+                groupId.equals(plugin.getChildValue("groupId").orElse(null)) &&
+                artifactId.equals(plugin.getChildValue("artifactId").orElse(null))
+            )
+            .findAny();
+          if (maybePlugin.isPresent()) {
+            Xml.Tag plugin = maybePlugin.get();
+            if (dependencies == null) {
+              plugins = filterChildren(plugins, plugin, child -> !(child instanceof Xml.Tag && "dependencies".equals(((Xml.Tag) child).getName())));
+            } else {
+              plugins = addOrUpdateChild(plugins, plugin, dependenciesTag, getCursor().getParentOrThrow());
             }
-        };
-    }
+          }
+        }
+        return plugins;
+      }
+    };
+  }
 }

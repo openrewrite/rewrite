@@ -42,61 +42,61 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class BigIntLiteralRpcTest {
 
-    private static final String SOURCE_FILE_TYPE = JS.CompilationUnit.class.getName();
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final String SOURCE_FILE_TYPE = JS.CompilationUnit.class.getName();
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    @Test
-    void bigIntValueTravelsAsItsDecimalText() {
-        // given
-        BigInteger value = new BigInteger("123456789012345678901234567890");
-        J.Literal literal = new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, value,
-                "123456789012345678901234567890n", null, JavaType.Primitive.Long);
+  @Test
+  void bigIntValueTravelsAsItsDecimalText() {
+    // given
+    BigInteger value = new BigInteger("123456789012345678901234567890");
+    J.Literal literal = new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, value,
+      "123456789012345678901234567890n", null, JavaType.Primitive.Long);
 
-        // when
-        List<RpcObjectData> wire = send(literal);
-        J.Literal received = receive(wire);
+    // when
+    List<RpcObjectData> wire = send(literal);
+    J.Literal received = receive(wire);
 
-        // then
-        assertThat(wire).extracting(RpcObjectData::getValue).contains("123456789012345678901234567890");
-        assertThat(received.getValue()).isEqualTo(value);
-        assertThat(received.getValueSource()).isEqualTo("123456789012345678901234567890n");
+    // then
+    assertThat(wire).extracting(RpcObjectData::getValue).contains("123456789012345678901234567890");
+    assertThat(received.getValue()).isEqualTo(value);
+    assertThat(received.getValueSource()).isEqualTo("123456789012345678901234567890n");
+  }
+
+  @Test
+  void numericValueOfAnotherLiteralTakesTheBoxClassOfItsType() {
+    // given
+    J.Literal literal = new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, 31,
+      "0x1f", null, JavaType.Primitive.Double);
+
+    // when
+    J.Literal received = receive(send(literal));
+
+    // then
+    assertThat(received.getValue()).isEqualTo(31.0);
+  }
+
+  private static List<RpcObjectData> send(J.Literal literal) {
+    Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
+    RpcSendQueue sq = new RpcSendQueue(1_000_000, batches::addLast, new IdentityHashMap<>(), SOURCE_FILE_TYPE, false);
+    sq.send(literal, null, null);
+    sq.flush();
+    List<RpcObjectData> all = new ArrayList<>();
+    batches.forEach(batch -> batch.forEach(data -> all.add(new RpcObjectData(data.getState(), data.getValueType(),
+      overJson(data.getValue()), data.getRef(), false))));
+    return all;
+  }
+
+  private static @Nullable Object overJson(@Nullable Object value) {
+    try {
+      return value == null ? null : MAPPER.readValue(MAPPER.writeValueAsString(value), Object.class);
+    } catch (JsonProcessingException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    @Test
-    void numericValueOfAnotherLiteralTakesTheBoxClassOfItsType() {
-        // given
-        J.Literal literal = new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, 31,
-                "0x1f", null, JavaType.Primitive.Double);
-
-        // when
-        J.Literal received = receive(send(literal));
-
-        // then
-        assertThat(received.getValue()).isEqualTo(31.0);
-    }
-
-    private static List<RpcObjectData> send(J.Literal literal) {
-        Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
-        RpcSendQueue sq = new RpcSendQueue(1_000_000, batches::addLast, new IdentityHashMap<>(), SOURCE_FILE_TYPE, false);
-        sq.send(literal, null, null);
-        sq.flush();
-        List<RpcObjectData> all = new ArrayList<>();
-        batches.forEach(batch -> batch.forEach(data -> all.add(new RpcObjectData(data.getState(), data.getValueType(),
-                overJson(data.getValue()), data.getRef(), false))));
-        return all;
-    }
-
-    private static @Nullable Object overJson(@Nullable Object value) {
-        try {
-            return value == null ? null : MAPPER.readValue(MAPPER.writeValueAsString(value), Object.class);
-        } catch (JsonProcessingException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    private static J.Literal receive(List<RpcObjectData> wire) {
-        Deque<List<RpcObjectData>> drain = new ArrayDeque<>();
-        drain.add(wire);
-        return new RpcReceiveQueue(new HashMap<>(), drain::removeFirst, SOURCE_FILE_TYPE, null).receive(null);
-    }
+  private static J.Literal receive(List<RpcObjectData> wire) {
+    Deque<List<RpcObjectData>> drain = new ArrayDeque<>();
+    drain.add(wire);
+    return new RpcReceiveQueue(new HashMap<>(), drain::removeFirst, SOURCE_FILE_TYPE, null).receive(null);
+  }
 }

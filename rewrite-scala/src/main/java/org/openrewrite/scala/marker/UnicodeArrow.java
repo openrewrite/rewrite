@@ -35,9 +35,9 @@ import java.util.UUID;
 @Value
 @With
 public class UnicodeArrow implements Marker {
-    UUID id;
+  UUID id;
 
-    public static UnicodeArrow create() {
-        return new UnicodeArrow(Tree.randomId());
-    }
+  public static UnicodeArrow create() {
+    return new UnicodeArrow(Tree.randomId());
+  }
 }

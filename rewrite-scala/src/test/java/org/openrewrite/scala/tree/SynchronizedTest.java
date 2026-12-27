@@ -22,90 +22,90 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class SynchronizedTest implements RewriteTest {
 
-    @Test
-    void synchronizedBlock() {
-        rewriteRun(
-            scala(
-                """
-                class Counter {
-                  private var count = 0
+  @Test
+  void synchronizedBlock() {
+    rewriteRun(
+      scala(
+        """
+          class Counter {
+            private var count = 0
 
-                  def increment(): Unit = synchronized {
-                    count += 1
-                  }
-                }
-                """
-            )
-        );
-    }
+            def increment(): Unit = synchronized {
+              count += 1
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void synchronizedWithExplicitMonitor() {
-        rewriteRun(
-            scala(
-                """
-                class SharedResource {
-                  private val lock = new Object()
-                  private var data = 0
+  @Test
+  void synchronizedWithExplicitMonitor() {
+    rewriteRun(
+      scala(
+        """
+          class SharedResource {
+            private val lock = new Object()
+            private var data = 0
 
-                  def update(value: Int): Unit = lock.synchronized {
-                    data = value
-                  }
-                }
-                """
-            )
-        );
-    }
+            def update(value: Int): Unit = lock.synchronized {
+              data = value
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void synchronizedMethod() {
-        rewriteRun(
-            scala(
-                """
-                class SyncExample {
-                  def syncMethod(): String = synchronized {
-                    "thread-safe"
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void synchronizedMethod() {
+    rewriteRun(
+      scala(
+        """
+          class SyncExample {
+            def syncMethod(): String = synchronized {
+              "thread-safe"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedSynchronized() {
-        rewriteRun(
-            scala(
-                """
-                class NestedSync {
-                  private val lock1 = new Object()
-                  private val lock2 = new Object()
+  @Test
+  void nestedSynchronized() {
+    rewriteRun(
+      scala(
+        """
+          class NestedSync {
+            private val lock1 = new Object()
+            private val lock2 = new Object()
 
-                  def doWork(): Unit = lock1.synchronized {
-                    println("Outer lock")
-                    lock2.synchronized {
-                      println("Inner lock")
-                    }
-                  }
-                }
-                """
-            )
-        );
-    }
+            def doWork(): Unit = lock1.synchronized {
+              println("Outer lock")
+              lock2.synchronized {
+                println("Inner lock")
+              }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void synchronizedWithReturn() {
-        rewriteRun(
-            scala(
-                """
-                class ReturnSync {
-                  def getValue(): Int = synchronized {
-                    if (true) return 42
-                    0
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void synchronizedWithReturn() {
+    rewriteRun(
+      scala(
+        """
+          class ReturnSync {
+            def getValue(): Int = synchronized {
+              if (true) return 42
+              0
+            }
+          }
+          """
+      )
+    );
+  }
 }

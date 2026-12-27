@@ -26,25 +26,25 @@ import org.openrewrite.rpc.RpcSendQueue;
 @SuppressWarnings("rawtypes")
 public class PythonLeftPaddedRpcCodec extends DynamicDispatchRpcCodec<JLeftPadded> {
 
-    @Override
-    public String getSourceFileType() {
-        return Py.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Py.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends JLeftPadded> getType() {
-        return JLeftPadded.class;
-    }
+  @Override
+  public Class<? extends JLeftPadded> getType() {
+    return JLeftPadded.class;
+  }
 
-    @Override
-    public void rpcSend(JLeftPadded after, RpcSendQueue q) {
-        //noinspection unchecked
-        new PythonSender().visitLeftPadded(after, q);
-    }
+  @Override
+  public void rpcSend(JLeftPadded after, RpcSendQueue q) {
+    //noinspection unchecked
+    new PythonSender().visitLeftPadded(after, q);
+  }
 
-    @Override
-    public JLeftPadded rpcReceive(JLeftPadded before, RpcReceiveQueue q) {
-        //noinspection unchecked
-        return new PythonReceiver().visitLeftPadded(before, q);
-    }
+  @Override
+  public JLeftPadded rpcReceive(JLeftPadded before, RpcReceiveQueue q) {
+    //noinspection unchecked
+    return new PythonReceiver().visitLeftPadded(before, q);
+  }
 }

@@ -23,38 +23,38 @@ import org.openrewrite.Recipe;
 
 public class SymbolsTable extends DataTable<SymbolsTable.Row> {
 
-    public SymbolsTable(Recipe recipe) {
-        super(recipe, "Symbols overview",
-                "All symbols (classes, methods, fields) declared in the codebase.");
-    }
+  public SymbolsTable(Recipe recipe) {
+    super(recipe, "Symbols overview",
+      "All symbols (classes, methods, fields) declared in the codebase.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The path to the source file containing this symbol.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The path to the source file containing this symbol.")
+    String sourcePath;
 
-        @Column(displayName = "Symbol kind",
-                description = "The kind of symbol: CLASS, INTERFACE, ENUM, RECORD, ANNOTATION, METHOD, CONSTRUCTOR, or FIELD.")
-        String kind;
+    @Column(displayName = "Symbol kind",
+      description = "The kind of symbol: CLASS, INTERFACE, ENUM, RECORD, ANNOTATION, METHOD, CONSTRUCTOR, or FIELD.")
+    String kind;
 
-        @Column(displayName = "Name",
-                description = "The simple name of the symbol.")
-        String name;
+    @Column(displayName = "Name",
+      description = "The simple name of the symbol.")
+    String name;
 
-        @Nullable
-        @Column(displayName = "Parent type",
-                description = "The fully qualified name of the enclosing type, if any.")
-        String parentFqn;
+    @Nullable
+    @Column(displayName = "Parent type",
+      description = "The fully qualified name of the enclosing type, if any.")
+    String parentFqn;
 
-        @Nullable
-        @Column(displayName = "Signature",
-                description = "For methods: the method signature. For fields: the field type.")
-        String signature;
+    @Nullable
+    @Column(displayName = "Signature",
+      description = "For methods: the method signature. For fields: the field type.")
+    String signature;
 
-        @Nullable
-        @Column(displayName = "Visibility",
-                description = "The access modifier: PUBLIC, PROTECTED, PRIVATE, or PACKAGE_PRIVATE.")
-        String visibility;
-    }
+    @Nullable
+    @Column(displayName = "Visibility",
+      description = "The access modifier: PUBLIC, PROTECTED, PRIVATE, or PACKAGE_PRIVATE.")
+    String visibility;
+  }
 }

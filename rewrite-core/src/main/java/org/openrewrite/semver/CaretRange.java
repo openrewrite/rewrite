@@ -30,202 +30,202 @@ import static org.openrewrite.semver.Semver.isVersion;
  * <a href="https://github.com/npm/node-semver#caret-ranges-123-025-004">Caret ranges</a>.
  */
 public class CaretRange extends LatestRelease {
-    private static final Pattern CARET_RANGE_PATTERN = Pattern.compile("\\^(\\d+)(?:\\.([*xX]|\\d+))?(?:\\.([*xX]|\\d+))?(?:\\.([*xX]|\\d+))?");
+  private static final Pattern CARET_RANGE_PATTERN = Pattern.compile("\\^(\\d+)(?:\\.([*xX]|\\d+))?(?:\\.([*xX]|\\d+))?(?:\\.([*xX]|\\d+))?");
 
-    // The npm caret grammar; unlike CARET_RANGE_PATTERN, no 4th component, wildcards allowed.
-    private static final Pattern NODE_CARET_PATTERN = Pattern.compile("^(?:\\^)" + XRange.XRANGE_PLAIN + "$");
+  // The npm caret grammar; unlike CARET_RANGE_PATTERN, no 4th component, wildcards allowed.
+  private static final Pattern NODE_CARET_PATTERN = Pattern.compile("^(?:\\^)" + XRange.XRANGE_PLAIN + "$");
 
-    private final String upperExclusive;
-    private final String lower;
+  private final String upperExclusive;
+  private final String lower;
 
-    // Non-null in npm mode; evaluation delegates to it.
-    private final @Nullable UnionRange node;
+  // Non-null in npm mode; evaluation delegates to it.
+  private final @Nullable UnionRange node;
 
-    private CaretRange(String lower, String upperExclusive, @Nullable String metadataPattern) {
-        super(metadataPattern);
-        this.lower = lower;
-        this.upperExclusive = upperExclusive;
-        this.node = null;
+  private CaretRange(String lower, String upperExclusive, @Nullable String metadataPattern) {
+    super(metadataPattern);
+    this.lower = lower;
+    this.upperExclusive = upperExclusive;
+    this.node = null;
+  }
+
+  private CaretRange(UnionRange node, @Nullable String metadataPattern) {
+    super(metadataPattern);
+    this.lower = "";
+    this.upperExclusive = "";
+    this.node = node;
+  }
+
+  @Override
+  public boolean isValid(@Nullable String currentVersion, String version) {
+    if (node != null) {
+      return node.isValidVersion(version, getMetadataPattern());
+    }
+    return super.isValid(currentVersion, version) &&
+      super.compare(currentVersion, version, upperExclusive) < 0 &&
+      super.compare(currentVersion, version, lower) >= 0;
+  }
+
+  public static Validated<CaretRange> build(String pattern, @Nullable String metadataPattern) {
+    Matcher matcher = CARET_RANGE_PATTERN.matcher(pattern);
+    if (!matcher.matches()) {
+      return Validated.invalid("caretRange", pattern, "not a caret range");
     }
 
-    private CaretRange(UnionRange node, @Nullable String metadataPattern) {
-        super(metadataPattern);
-        this.lower = "";
-        this.upperExclusive = "";
-        this.node = node;
+    String major = matcher.group(1);
+    String minor = normalizeWildcard(matcher.group(2));
+    String patch = normalizeWildcard(matcher.group(3));
+    String micro = normalizeWildcard(matcher.group(4));
+
+    if ("*".equals(minor) && (matcher.group(3) != null || matcher.group(4) != null)) {
+      return Validated.invalid("caretRange", pattern, "not a caret range: nothing can follow a wildcard");
+    } else if ("*".equals(patch) && (matcher.group(4) != null)) {
+      return Validated.invalid("caretRange", pattern, "not a caret range: nothing can follow a wildcard");
     }
 
-    @Override
-    public boolean isValid(@Nullable String currentVersion, String version) {
-        if (node != null) {
-            return node.isValidVersion(version, getMetadataPattern());
-        }
-        return super.isValid(currentVersion, version) &&
-                super.compare(currentVersion, version, upperExclusive) < 0 &&
-                super.compare(currentVersion, version, lower) >= 0;
+    String lower;
+    String upper;
+
+    if (minor == null) {
+      // A missing patch value will desugar to the number 0, but will allow flexibility
+      // within that value, even if the major and minor versions are both 0.
+      lower = major;
+    } else if (patch == null) {
+      // A missing minor and patch values will desugar to zero, but also allow flexibility
+      // within those values, even if the major version is zero.
+      lower = major + "." + minor;
+    } else if (micro == null) {
+      lower = major + "." + minor + "." + patch;
+    } else {
+      lower = major + "." + minor + "." + patch + "." + micro;
     }
 
-    public static Validated<CaretRange> build(String pattern, @Nullable String metadataPattern) {
-        Matcher matcher = CARET_RANGE_PATTERN.matcher(pattern);
-        if (!matcher.matches()) {
-            return Validated.invalid("caretRange", pattern, "not a caret range");
-        }
-
-        String major = matcher.group(1);
-        String minor = normalizeWildcard(matcher.group(2));
-        String patch = normalizeWildcard(matcher.group(3));
-        String micro = normalizeWildcard(matcher.group(4));
-
-        if ("*".equals(minor) && (matcher.group(3) != null || matcher.group(4) != null)) {
-            return Validated.invalid("caretRange", pattern, "not a caret range: nothing can follow a wildcard");
-        } else if ("*".equals(patch) && (matcher.group(4) != null)) {
-            return Validated.invalid("caretRange", pattern, "not a caret range: nothing can follow a wildcard");
-        }
-
-        String lower;
-        String upper;
-
-        if (minor == null) {
-            // A missing patch value will desugar to the number 0, but will allow flexibility
-            // within that value, even if the major and minor versions are both 0.
-            lower = major;
-        } else if (patch == null) {
-            // A missing minor and patch values will desugar to zero, but also allow flexibility
-            // within those values, even if the major version is zero.
-            lower = major + "." + minor;
-        } else if (micro == null) {
-            lower = major + "." + minor + "." + patch;
-        } else {
-            lower = major + "." + minor + "." + patch + "." + micro;
-        }
-
-        if (minor == null) {
-            upper = Long.toString(parseLong(major) + 1);
-        } else if (patch == null) {
-            if ("0".equals(major)) {
-                upper = "0." + (parseLong(minor) + 1);
-            } else {
-                upper = (parseLong(major) + 1) + ".0";
-            }
-        } else if (micro == null) {
-            if ("0".equals(major)) {
-                upper = "0." + (parseLong(minor) + 1) + ".0";
-            } else {
-                upper = (parseLong(major) + 1) + ".0.0";
-            }
-        } else {
-            if ("0".equals(major)) {
-                upper = "0." + (parseLong(minor) + 1) + ".0.0";
-            } else {
-                upper = (parseLong(major) + 1) + ".0.0.0";
-            }
-        }
-
-        return Validated.valid("caretRange", new CaretRange(lower, upper, metadataPattern));
+    if (minor == null) {
+      upper = Long.toString(parseLong(major) + 1);
+    } else if (patch == null) {
+      if ("0".equals(major)) {
+        upper = "0." + (parseLong(minor) + 1);
+      } else {
+        upper = (parseLong(major) + 1) + ".0";
+      }
+    } else if (micro == null) {
+      if ("0".equals(major)) {
+        upper = "0." + (parseLong(minor) + 1) + ".0";
+      } else {
+        upper = (parseLong(major) + 1) + ".0.0";
+      }
+    } else {
+      if ("0".equals(major)) {
+        upper = "0." + (parseLong(minor) + 1) + ".0.0";
+      } else {
+        upper = (parseLong(major) + 1) + ".0.0.0";
+      }
     }
 
-    private static @Nullable String normalizeWildcard(@Nullable String part) {
-        return "*".equals(part) || "x".equals(part) || "X".equals(part) ? null : part;
+    return Validated.valid("caretRange", new CaretRange(lower, upper, metadataPattern));
+  }
+
+  private static @Nullable String normalizeWildcard(@Nullable String part) {
+    return "*".equals(part) || "x".equals(part) || "X".equals(part) ? null : part;
+  }
+
+  static Validated<VersionComparator> buildNode(String pattern, @Nullable String metadataPattern) {
+    if (!NODE_CARET_PATTERN.matcher(pattern.trim()).matches()) {
+      return Validated.invalid("caretRange", pattern, "not a node caret range");
+    }
+    UnionRange node = UnionRange.parse(pattern);
+    if (node == null) {
+      return Validated.invalid("caretRange", pattern, "not a valid node range");
+    }
+    return Validated.valid("caretRange", new CaretRange(node, metadataPattern));
+  }
+
+  // Port of node-semver range.js replaceCaret; non-caret tokens pass through.
+  static String replaceCaret(String token) {
+    Matcher m = NODE_CARET_PATTERN.matcher(token);
+    if (!m.matches()) {
+      return token;
+    }
+    String mj = m.group(1), mn = m.group(2), p = m.group(3), pr = m.group(4);
+    if (XRange.isX(mj)) {
+      return "";
+    }
+    if (XRange.isX(mn)) {
+      return ">=" + mj + ".0.0 <" + NodeComparand.incr(mj) + ".0.0-0";
+    }
+    if (XRange.isX(p)) {
+      return "0".equals(mj) ?
+        ">=" + mj + "." + mn + ".0 <" + mj + "." + NodeComparand.incr(mn) + ".0-0" :
+        ">=" + mj + "." + mn + ".0 <" + NodeComparand.incr(mj) + ".0.0-0";
+    }
+    if (pr != null) {
+      if ("0".equals(mj)) {
+        return "0".equals(mn) ?
+          ">=" + mj + "." + mn + "." + p + "-" + pr + " <" + mj + "." + mn + "." + NodeComparand.incr(p) + "-0" :
+          ">=" + mj + "." + mn + "." + p + "-" + pr + " <" + mj + "." + NodeComparand.incr(mn) + ".0-0";
+      }
+      return ">=" + mj + "." + mn + "." + p + "-" + pr + " <" + NodeComparand.incr(mj) + ".0.0-0";
+    }
+    if ("0".equals(mj)) {
+      return "0".equals(mn) ?
+        ">=" + mj + "." + mn + "." + p + " <" + mj + "." + mn + "." + NodeComparand.incr(p) + "-0" :
+        ">=" + mj + "." + mn + "." + p + " <" + mj + "." + NodeComparand.incr(mn) + ".0-0";
+    }
+    return ">=" + mj + "." + mn + "." + p + " <" + NodeComparand.incr(mj) + ".0.0-0";
+  }
+
+  @Override
+  public String toString() {
+    return node != null ? node.toString() : super.toString();
+  }
+
+  @Override
+  public int compare(@Nullable String currentVersion, String v1, String v2) {
+    if (node != null) {
+      return ParsedVersion.compareLenient(v1, v2);
+    }
+    Validated<CaretRange> maybeCaretV1 = build(v1, null);
+    Validated<CaretRange> maybeCaretV2 = build(v2, null);
+    if (maybeCaretV1.isValid() && maybeCaretV2.isValid()) {
+      CaretRange caretV1 = requireNonNull(maybeCaretV1.getValue());
+      CaretRange caretV2 = requireNonNull(maybeCaretV2.getValue());
+      int compare = super.compare(currentVersion, caretV1.upperExclusive, caretV2.upperExclusive);
+      if (compare != 0) {
+        return compare;
+      }
+
+      return super.compare(currentVersion, caretV1.lower, caretV2.lower);
+    } else if (maybeCaretV1.isValid()) {
+      if (!isVersion(v2)) {
+        return 1;
+      }
+
+      CaretRange caretV1 = requireNonNull(maybeCaretV1.getValue());
+      int compare = super.compare(currentVersion, caretV1.upperExclusive, v2);
+      if (compare < 0) {
+        return compare;
+      } else if (compare == 0) {
+        return -1;
+      }
+
+      compare = super.compare(currentVersion, caretV1.lower, v2);
+      return Math.max(compare, 0);
+    } else if (maybeCaretV2.isValid()) {
+      if (!isVersion(v1)) {
+        return -1;
+      }
+
+      CaretRange caretV2 = requireNonNull(maybeCaretV2.getValue());
+      int compare = super.compare(currentVersion, v1, caretV2.upperExclusive);
+      if (compare > 0) {
+        return compare;
+      } else if (compare == 0) {
+        return 1;
+      }
+
+      compare = super.compare(currentVersion, v1, caretV2.lower);
+      return Math.min(compare, 0);
     }
 
-    static Validated<VersionComparator> buildNode(String pattern, @Nullable String metadataPattern) {
-        if (!NODE_CARET_PATTERN.matcher(pattern.trim()).matches()) {
-            return Validated.invalid("caretRange", pattern, "not a node caret range");
-        }
-        UnionRange node = UnionRange.parse(pattern);
-        if (node == null) {
-            return Validated.invalid("caretRange", pattern, "not a valid node range");
-        }
-        return Validated.valid("caretRange", new CaretRange(node, metadataPattern));
-    }
-
-    // Port of node-semver range.js replaceCaret; non-caret tokens pass through.
-    static String replaceCaret(String token) {
-        Matcher m = NODE_CARET_PATTERN.matcher(token);
-        if (!m.matches()) {
-            return token;
-        }
-        String mj = m.group(1), mn = m.group(2), p = m.group(3), pr = m.group(4);
-        if (XRange.isX(mj)) {
-            return "";
-        }
-        if (XRange.isX(mn)) {
-            return ">=" + mj + ".0.0 <" + NodeComparand.incr(mj) + ".0.0-0";
-        }
-        if (XRange.isX(p)) {
-            return "0".equals(mj) ?
-                    ">=" + mj + "." + mn + ".0 <" + mj + "." + NodeComparand.incr(mn) + ".0-0" :
-                    ">=" + mj + "." + mn + ".0 <" + NodeComparand.incr(mj) + ".0.0-0";
-        }
-        if (pr != null) {
-            if ("0".equals(mj)) {
-                return "0".equals(mn) ?
-                        ">=" + mj + "." + mn + "." + p + "-" + pr + " <" + mj + "." + mn + "." + NodeComparand.incr(p) + "-0" :
-                        ">=" + mj + "." + mn + "." + p + "-" + pr + " <" + mj + "." + NodeComparand.incr(mn) + ".0-0";
-            }
-            return ">=" + mj + "." + mn + "." + p + "-" + pr + " <" + NodeComparand.incr(mj) + ".0.0-0";
-        }
-        if ("0".equals(mj)) {
-            return "0".equals(mn) ?
-                    ">=" + mj + "." + mn + "." + p + " <" + mj + "." + mn + "." + NodeComparand.incr(p) + "-0" :
-                    ">=" + mj + "." + mn + "." + p + " <" + mj + "." + NodeComparand.incr(mn) + ".0-0";
-        }
-        return ">=" + mj + "." + mn + "." + p + " <" + NodeComparand.incr(mj) + ".0.0-0";
-    }
-
-    @Override
-    public String toString() {
-        return node != null ? node.toString() : super.toString();
-    }
-
-    @Override
-    public int compare(@Nullable String currentVersion, String v1, String v2) {
-        if (node != null) {
-            return ParsedVersion.compareLenient(v1, v2);
-        }
-        Validated<CaretRange> maybeCaretV1 = build(v1, null);
-        Validated<CaretRange> maybeCaretV2 = build(v2, null);
-        if (maybeCaretV1.isValid() && maybeCaretV2.isValid()) {
-            CaretRange caretV1 = requireNonNull(maybeCaretV1.getValue());
-            CaretRange caretV2 = requireNonNull(maybeCaretV2.getValue());
-            int compare = super.compare(currentVersion, caretV1.upperExclusive, caretV2.upperExclusive);
-            if (compare != 0) {
-                return compare;
-            }
-
-            return super.compare(currentVersion, caretV1.lower, caretV2.lower);
-        } else if (maybeCaretV1.isValid()) {
-            if (!isVersion(v2)) {
-                return 1;
-            }
-
-            CaretRange caretV1 = requireNonNull(maybeCaretV1.getValue());
-            int compare = super.compare(currentVersion, caretV1.upperExclusive, v2);
-            if (compare < 0) {
-                return compare;
-            } else if (compare == 0) {
-                return -1;
-            }
-
-            compare = super.compare(currentVersion, caretV1.lower, v2);
-            return Math.max(compare, 0);
-        } else if (maybeCaretV2.isValid()) {
-            if (!isVersion(v1)) {
-                return -1;
-            }
-
-            CaretRange caretV2 = requireNonNull(maybeCaretV2.getValue());
-            int compare = super.compare(currentVersion, v1, caretV2.upperExclusive);
-            if (compare > 0) {
-                return compare;
-            } else if (compare == 0) {
-                return 1;
-            }
-
-            compare = super.compare(currentVersion, v1, caretV2.lower);
-            return Math.min(compare, 0);
-        }
-
-        return super.compare(currentVersion, v1, v2);
-    }
+    return super.compare(currentVersion, v1, v2);
+  }
 }

@@ -23,42 +23,42 @@ import org.openrewrite.xml.tree.Xml;
 
 public class AutodetectGeneralFormatStyle extends XmlVisitor<LineEndingsCount> {
 
-    /**
-     * Makes a best-effort attempt to determine whether windows-style (CRLF) line endings or unix-style (LF) are
-     * more common in the supplied AST.
-     */
-    public static GeneralFormatStyle autodetectGeneralFormatStyle(Xml.Document x) {
-        LineEndingsCount count = new AutodetectGeneralFormatStyle().reduce(x, new LineEndingsCount());
-        if(count.lf >= count.crlf) {
-            return new GeneralFormatStyle(false);
-        } else {
-            return new GeneralFormatStyle(true);
-        }
+  /**
+   * Makes a best-effort attempt to determine whether windows-style (CRLF) line endings or unix-style (LF) are
+   * more common in the supplied AST.
+   */
+  public static GeneralFormatStyle autodetectGeneralFormatStyle(Xml.Document x) {
+    LineEndingsCount count = new AutodetectGeneralFormatStyle().reduce(x, new LineEndingsCount());
+    if (count.lf >= count.crlf) {
+      return new GeneralFormatStyle(false);
+    } else {
+      return new GeneralFormatStyle(true);
     }
+  }
 
-    @Override
-    public @Nullable Xml visit(@Nullable Tree tree, LineEndingsCount count) {
-        if(tree instanceof Xml) {
-            String s = ((Xml) tree).getPrefix();
-            for (int i = 0; i < s.length(); i++) {
-                char current = s.charAt(i);
-                char next = '\0';
-                if(i < s.length() - 1) {
-                    next = s.charAt(i + 1);
-                }
-                if (current == '\r' && next == '\n') {
-                    count.crlf++;
-                    i++; // skip the \n
-                } else if (current == '\n') {
-                    count.lf++;
-                }
-            }
+  @Override
+  public @Nullable Xml visit(@Nullable Tree tree, LineEndingsCount count) {
+    if (tree instanceof Xml) {
+      String s = ((Xml) tree).getPrefix();
+      for (int i = 0; i < s.length(); i++) {
+        char current = s.charAt(i);
+        char next = '\0';
+        if (i < s.length() - 1) {
+          next = s.charAt(i + 1);
         }
-        return super.visit(tree, count);
+        if (current == '\r' && next == '\n') {
+          count.crlf++;
+          i++; // skip the \n
+        } else if (current == '\n') {
+          count.lf++;
+        }
+      }
     }
+    return super.visit(tree, count);
+  }
 }
 
 class LineEndingsCount {
-    public int crlf = 0;
-    public int lf = 0;
+  public int crlf = 0;
+  public int lf = 0;
 }

@@ -25,46 +25,46 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class PrimitiveTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-spring/pull/663")
-    @Test
-    void intZeroValueIsInteger() {
-        rewriteRun(
-          kotlin(
-            """
-              fun foo() {
-                  val bar = 0
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                var foo = (J.MethodDeclaration) cu.getStatements().getFirst();
-                var bar = (J.VariableDeclarations) foo.getBody().getStatements().getFirst();
-                var zero = (J.Literal) bar.getVariables().getFirst().getInitializer();
-                assertThat(zero.getType().getKeyword()).isEqualTo("int");
-                assertThat(zero.getValue()).isInstanceOf(Integer.class);
-            })
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-spring/pull/663")
+  @Test
+  void intZeroValueIsInteger() {
+    rewriteRun(
+      kotlin(
+        """
+          fun foo() {
+              val bar = 0
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          var foo = (J.MethodDeclaration) cu.getStatements().getFirst();
+          var bar = (J.VariableDeclarations) foo.getBody().getStatements().getFirst();
+          var zero = (J.Literal) bar.getVariables().getFirst().getInitializer();
+          assertThat(zero.getType().getKeyword()).isEqualTo("int");
+          assertThat(zero.getValue()).isInstanceOf(Integer.class);
+        })
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-spring/pull/663")
-    @Test
-    void longZeroValueIsLong() {
-        rewriteRun(
-          kotlin(
-            """
-              fun foo() {
-                  val bar = 0L
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                var foo = (J.MethodDeclaration) cu.getStatements().getFirst();
-                var bar = (J.VariableDeclarations) foo.getBody().getStatements().getFirst();
-                var zero = (J.Literal) bar.getVariables().getFirst().getInitializer();
-                assertThat(zero.getType().getKeyword()).isEqualTo("long");
-                assertThat(zero.getValue()).isInstanceOf(Long.class);
-            })
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-spring/pull/663")
+  @Test
+  void longZeroValueIsLong() {
+    rewriteRun(
+      kotlin(
+        """
+          fun foo() {
+              val bar = 0L
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          var foo = (J.MethodDeclaration) cu.getStatements().getFirst();
+          var bar = (J.VariableDeclarations) foo.getBody().getStatements().getFirst();
+          var zero = (J.Literal) bar.getVariables().getFirst().getInitializer();
+          assertThat(zero.getType().getKeyword()).isEqualTo("long");
+          assertThat(zero.getValue()).isInstanceOf(Long.class);
+        })
+      )
+    );
+  }
 
 }

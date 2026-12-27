@@ -21,40 +21,40 @@ import org.openrewrite.Validated;
 
 @Value
 public class LatestMinor implements VersionComparator {
-    @Nullable
-    String metadataPattern;
+  @Nullable
+  String metadataPattern;
 
-    @Override
-    public boolean isValid(@Nullable String currentVersion, String version) {
-        Validated<? extends VersionComparator> validated = currentVersion == null ?
-                LatestRelease.buildLatestRelease("latest.release", metadataPattern) :
-                TildeRange.build("~" + Semver.majorVersion(currentVersion), metadataPattern, true);
+  @Override
+  public boolean isValid(@Nullable String currentVersion, String version) {
+    Validated<? extends VersionComparator> validated = currentVersion == null ?
+      LatestRelease.buildLatestRelease("latest.release", metadataPattern) :
+      TildeRange.build("~" + Semver.majorVersion(currentVersion), metadataPattern, true);
 
-        if (validated.isValid()) {
-            VersionComparator comparator = validated.getValue();
-            if (comparator != null) {
-                return comparator.isValid(currentVersion, version);
-            }
-        }
-        return false;
+    if (validated.isValid()) {
+      VersionComparator comparator = validated.getValue();
+      if (comparator != null) {
+        return comparator.isValid(currentVersion, version);
+      }
+    }
+    return false;
+  }
+
+  @Override
+  public int compare(@Nullable String currentVersion, String v1, String v2) {
+    if (currentVersion == null) {
+      return new LatestRelease(null)
+        .compare(null, v1, v2);
     }
 
-    @Override
-    public int compare(@Nullable String currentVersion, String v1, String v2) {
-        if(currentVersion == null) {
-            return new LatestRelease(null)
-                    .compare(null, v1, v2);
-        }
+    //noinspection ConstantConditions
+    return TildeRange.build("~" + Semver.majorVersion(currentVersion), metadataPattern)
+      .getValue()
+      .compare(currentVersion, v1, v2);
+  }
 
-        //noinspection ConstantConditions
-        return TildeRange.build("~" + Semver.majorVersion(currentVersion), metadataPattern)
-                .getValue()
-                .compare(currentVersion, v1, v2);
-    }
-
-    public static Validated<LatestMinor> build(String toVersion, @Nullable String metadataPattern) {
-        return "latest.minor".equalsIgnoreCase(toVersion) ?
-                Validated.valid("latestMinor", new LatestMinor(metadataPattern)) :
-                Validated.invalid("latestMinor", toVersion, "not latest minor");
-    }
+  public static Validated<LatestMinor> build(String toVersion, @Nullable String metadataPattern) {
+    return "latest.minor".equalsIgnoreCase(toVersion) ?
+      Validated.valid("latestMinor", new LatestMinor(metadataPattern)) :
+      Validated.invalid("latestMinor", toVersion, "not latest minor");
+  }
 }

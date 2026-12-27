@@ -23,26 +23,26 @@ import static org.openrewrite.java.Assertions.java;
 
 class CountLinesTest implements RewriteTest {
 
-    @Test
-    void countsLines() {
-        rewriteRun(
-          java(
-            """
-              package com.whatever;
+  @Test
+  void countsLines() {
+    rewriteRun(
+      java(
+        """
+          package com.whatever;
 
-              import java.util.List;
+          import java.util.List;
 
-              // comments don't count
-              class A {
+          // comments don't count
+          class A {
 
 
-                  List<String> foo() {
-                  }
+              List<String> foo() {
               }
-              """,
-            spec -> spec.afterRecipe(cu ->
-              assertThat(CountLinesVisitor.countLines(cu)).isEqualTo(4))
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.afterRecipe(cu ->
+          assertThat(CountLinesVisitor.countLines(cu)).isEqualTo(4))
+      )
+    );
+  }
 }

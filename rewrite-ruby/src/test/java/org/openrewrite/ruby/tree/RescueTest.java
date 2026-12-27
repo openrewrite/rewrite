@@ -34,394 +34,394 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class RescueTest implements RewriteTest {
 
-    @Test
-    void rescueExceptionUnnamed() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                x = factorial(1)
-              rescue Exception
-                puts "Try again with a value >= 1"
-              end
+  @Test
+  void rescueExceptionUnnamed() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+            x = factorial(1)
+          rescue Exception
+            puts "Try again with a value >= 1"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void iterationRescue() {
-        rewriteRun(
-          ruby(
-            """
-              5.times do |i|
-                puts i
-              rescue Exception
-                puts "Try again with a value >= 1"
-              end
+  @Test
+  void iterationRescue() {
+    rewriteRun(
+      ruby(
+        """
+          5.times do |i|
+            puts i
+          rescue Exception
+            puts "Try again with a value >= 1"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void rescueExceptionUnnamedMultipleStatements() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                x = factorial(1)
-              rescue Exception
-                puts "Try again with a value >= 1"
-                puts "Or try something else"
-              end
+  @Test
+  void rescueExceptionUnnamedMultipleStatements() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+            x = factorial(1)
+          rescue Exception
+            puts "Try again with a value >= 1"
+            puts "Or try something else"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void rescueExceptionNamed() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                x = factorial(1)
-              rescue Exception => ex
-                puts "Try again with a value >= 1"
-              end
+  @Test
+  void rescueExceptionNamed() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+            x = factorial(1)
+          rescue Exception => ex
+            puts "Try again with a value >= 1"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void retry() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                x = factorial(1)
-              rescue Exception
-                retry
-              end
+  @Test
+  void retry() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+            x = factorial(1)
+          rescue Exception
+            retry
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleRescuesWithTypesAndNames() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                x = factorial(1)
-              rescue ArgumentError => ex
-                puts "Try again with a value >= 1"
-              rescue TypeError => ex
-                puts "Try again with an integer"
-              end
+  @Test
+  void multipleRescuesWithTypesAndNames() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+            x = factorial(1)
+          rescue ArgumentError => ex
+            puts "Try again with a value >= 1"
+          rescue TypeError => ex
+            puts "Try again with an integer"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleTypesInOneRescue() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                x = factorial(1)
-              rescue ArgumentError, TypeError => ex
-                puts "Try again"
-              end
+  @Test
+  void multipleTypesInOneRescue() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+            x = factorial(1)
+          rescue ArgumentError, TypeError => ex
+            puts "Try again"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void ensure() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                x = factorial(1)
-              rescue Exception
-                puts "Try again with a value >= 1"
-              ensure
-                puts "Ensured"
-              end
+  @Test
+  void ensure() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+            x = factorial(1)
+          rescue Exception
+            puts "Try again with a value >= 1"
+          ensure
+            puts "Ensured"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void elseClause() {
-        rewriteRun(
-          ruby(
-            """
-              begin
-                x = factorial(1)
-              rescue Exception
-                puts "Try again with a value >= 1"
-              else
-                puts "Else"
-              end
+  @Test
+  void elseClause() {
+    rewriteRun(
+      ruby(
+        """
+          begin
+            x = factorial(1)
+          rescue Exception
+            puts "Try again with a value >= 1"
+          else
+            puts "Else"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    /**
-     * The `begin` is written out even though the enclosing `def` would also supply an `end`.
-     */
-    @Test
-    void explicitBeginInsideMethod() {
-        rewriteRun(
-          ruby(
-            """
-              def deliver_mail(mail)
-                begin
-                  mail.deliver
-                rescue Exception => e
-                  puts e
-                end
-              end
-              """
-          )
-        );
-    }
+  /**
+   * The `begin` is written out even though the enclosing `def` would also supply an `end`.
+   */
+  @Test
+  void explicitBeginInsideMethod() {
+    rewriteRun(
+      ruby(
+        """
+          def deliver_mail(mail)
+            begin
+              mail.deliver
+            rescue Exception => e
+              puts e
+            end
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void rescueOnMethodDef() {
-        rewriteRun(
-          ruby(
-            """
-              def sum(a, b)
-                  a + b
-              rescue Exception
-                  puts "Not reachable"
-              end
+  @Test
+  void rescueOnMethodDef() {
+    rewriteRun(
+      ruby(
+        """
+          def sum(a, b)
+              a + b
+          rescue Exception
+              puts "Not reachable"
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    @Test
-    void rescueOnClassMethod() {
-        rewriteRun(
-          ruby(
-            """
-              def self.get_proxied_source(raw_source)
-                return raw_source
-              rescue Excon::Error::Socket, Excon::Error::Timeout => e
-                raw_source
-                1
-              end
+  @Test
+  void rescueOnClassMethod() {
+    rewriteRun(
+      ruby(
+        """
+          def self.get_proxied_source(raw_source)
+            return raw_source
+          rescue Excon::Error::Socket, Excon::Error::Timeout => e
+            raw_source
+            1
+          end
 
-              content
-              """
-          )
-        );
-    }
+          content
+          """
+      )
+    );
+  }
 
-    /**
-     * The `begin` opening the body belongs to the inner rescue; the method's own rescue has no
-     * `begin` of its own even though one is the first thing in its body.
-     */
-    @Test
-    void explicitBeginFirstInMethodWithRescue() {
-        rewriteRun(
-          ruby(
-            """
-              def signature
-                begin
-                  require "gpgme"
-                rescue LoadError
-                  raise LoadError, "add gpgme"
-                end
+  /**
+   * The `begin` opening the body belongs to the inner rescue; the method's own rescue has no
+   * `begin` of its own even though one is the first thing in its body.
+   */
+  @Test
+  void explicitBeginFirstInMethodWithRescue() {
+    rewriteRun(
+      ruby(
+        """
+          def signature
+            begin
+              require "gpgme"
+            rescue LoadError
+              raise LoadError, "add gpgme"
+            end
 
-                sign
-              rescue Errno::ENOTEMPTY
-                retry
-              ensure
-                cleanup
-              end
-              """
-          )
-        );
-    }
+            sign
+          rescue Errno::ENOTEMPTY
+            retry
+          ensure
+            cleanup
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void explicitBeginFirstInBlockWithRescue() {
-        rewriteRun(
-          ruby(
-            """
-              ips.each do |ip|
-                begin
-                  connect(ip)
-                rescue
-                  nil
-                end
+  @Test
+  void explicitBeginFirstInBlockWithRescue() {
+    rewriteRun(
+      ruby(
+        """
+          ips.each do |ip|
+            begin
+              connect(ip)
+            rescue
+              nil
+            end
 
-                next
-              rescue StandardError
-                retry
-              end
-              """
-          )
-        );
-    }
+            next
+          rescue StandardError
+            retry
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void modifier() {
-        rewriteRun(
-          ruby(
-            """
-              x = Integer(s) rescue nil
-              """
-          )
-        );
-    }
+  @Test
+  void modifier() {
+    rewriteRun(
+      ruby(
+        """
+          x = Integer(s) rescue nil
+          """
+      )
+    );
+  }
 
-    @Test
-    void modifierWithHashFallback() {
-        rewriteRun(
-          ruby(
-            """
-              config = YAML.load_file(path) rescue {}
-              """
-          )
-        );
-    }
+  @Test
+  void modifierWithHashFallback() {
+    rewriteRun(
+      ruby(
+        """
+          config = YAML.load_file(path) rescue {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void modifierInMethodBody() {
-        rewriteRun(
-          ruby(
-            """
-              def load(path)
-                YAML.load_file(path) rescue {}
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void modifierInMethodBody() {
+    rewriteRun(
+      ruby(
+        """
+          def load(path)
+            YAML.load_file(path) rescue {}
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void modifierOnStatement() {
-        rewriteRun(
-          ruby(
-            """
-              do_something rescue nil
-              """
-          )
-        );
-    }
+  @Test
+  void modifierOnStatement() {
+    rewriteRun(
+      ruby(
+        """
+          do_something rescue nil
+          """
+      )
+    );
+  }
 
-    @Test
-    void modifierChainedWithAssignmentOperator() {
-        rewriteRun(
-          ruby(
-            """
-              @count ||= Integer(input) rescue 0
-              """
-          )
-        );
-    }
+  @Test
+  void modifierChainedWithAssignmentOperator() {
+    rewriteRun(
+      ruby(
+        """
+          @count ||= Integer(input) rescue 0
+          """
+      )
+    );
+  }
 
-    /**
-     * Ruby binds at most one name per rescue clause, so a tree carrying two has to fail before
-     * anything is printed rather than emit a second `=>` clause.
-     */
-    @Test
-    void atMostOneVariableName() {
-        Rb.CompilationUnit twoNames = (Rb.CompilationUnit) new RubyIsoVisitor<Integer>() {
-            @Override
-            public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, Integer p) {
-                if (multiVariable.getVariables().size() != 1) {
-                    return multiVariable;
-                }
-                J.VariableDeclarations.NamedVariable second = multiVariable.getVariables().get(0);
-                second = second.withId(Tree.randomId()).withName(second.getName().withSimpleName("e2"));
-                return multiVariable.withVariables(ListUtils.concat(multiVariable.getVariables(), second));
-            }
-        }.visitNonNull(RubyParser.builder().build()
-                .parse("begin\n  x\nrescue Foo => e\n  y\nend\n")
-                .findFirst().orElseThrow(), 0);
+  /**
+   * Ruby binds at most one name per rescue clause, so a tree carrying two has to fail before
+   * anything is printed rather than emit a second `=>` clause.
+   */
+  @Test
+  void atMostOneVariableName() {
+    Rb.CompilationUnit twoNames = (Rb.CompilationUnit) new RubyIsoVisitor<Integer>() {
+      @Override
+      public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, Integer p) {
+        if (multiVariable.getVariables().size() != 1) {
+          return multiVariable;
+        }
+        J.VariableDeclarations.NamedVariable second = multiVariable.getVariables().get(0);
+        second = second.withId(Tree.randomId()).withName(second.getName().withSimpleName("e2"));
+        return multiVariable.withVariables(ListUtils.concat(multiVariable.getVariables(), second));
+      }
+    }.visitNonNull(RubyParser.builder().build()
+      .parse("begin\n  x\nrescue Foo => e\n  y\nend\n")
+      .findFirst().orElseThrow(), 0);
 
-        assertThatThrownBy(twoNames::printAll)
-                .rootCause()
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("at most one variable name in rescue");
-    }
+    assertThatThrownBy(twoNames::printAll)
+      .rootCause()
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("at most one variable name in rescue");
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "begin; work; rescue then retry; end",
-      "begin; work; rescue Error, Other => e then handle(e); end",
-      "begin; work; rescue then; end",
-      "begin; work; rescue Error # header\n then handle; end",
-      "begin; work; rescue then_method; handle; end"
-    })
-    void explicitThen(String source) {
-        rewriteRun(
-          ruby(source + "\n")
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "begin; work; rescue then retry; end",
+    "begin; work; rescue Error, Other => e then handle(e); end",
+    "begin; work; rescue then; end",
+    "begin; work; rescue Error # header\n then handle; end",
+    "begin; work; rescue then_method; handle; end"
+  })
+  void explicitThen(String source) {
+    rewriteRun(
+      ruby(source + "\n")
+    );
+  }
 
-    @Test
-    void editRescueThenBody() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
-                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
-                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
-              }
-          })),
-          ruby(
-            """
-              begin
-                old_api()
-              rescue Error => e then old_api(e)
-              end
-              """,
-            """
-              begin
-                new_api()
-              rescue Error => e then new_api(e)
-              end
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements().getFirst())
-              .isInstanceOfSatisfying(Rb.Rescue.class, rescue ->
-                assertThat(rescue.getTry().getCatches().getFirst().getBody().getMarkers()
-                  .findFirst(ExplicitThen.class)).isPresent()))
-          )
-        );
-    }
+  @Test
+  void editRescueThenBody() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+          J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+          return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+        }
+      })),
+      ruby(
+        """
+          begin
+            old_api()
+          rescue Error => e then old_api(e)
+          end
+          """,
+        """
+          begin
+            new_api()
+          rescue Error => e then new_api(e)
+          end
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements().getFirst())
+          .isInstanceOfSatisfying(Rb.Rescue.class, rescue ->
+            assertThat(rescue.getTry().getCatches().getFirst().getBody().getMarkers()
+              .findFirst(ExplicitThen.class)).isPresent()))
+      )
+    );
+  }
 }

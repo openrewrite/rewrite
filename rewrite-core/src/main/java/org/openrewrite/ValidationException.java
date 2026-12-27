@@ -26,39 +26,39 @@ import static java.util.stream.Collectors.joining;
  * at runtime when one or more properties are invalid.
  */
 public class ValidationException extends RuntimeException {
-    public URI getSource() {
-        return source;
-    }
+  public URI getSource() {
+    return source;
+  }
 
-    public void setSource(URI source) {
-        this.source = source;
-    }
+  public void setSource(URI source) {
+    this.source = source;
+  }
 
-    private URI source;
+  private URI source;
 
-    public ValidationException(Validated<?> validation) {
-        this(validation, null);
-    }
+  public ValidationException(Validated<?> validation) {
+    this(validation, null);
+  }
 
-    public ValidationException(Validated<?> validation, @Nullable URI source) {
-        super(validation.failures().stream()
-                .map(invalid -> invalid.getProperty() + " was '" +
-                        (invalid.getInvalidValue() == null ? "null" : invalid.getInvalidValue()) +
-                        "' but it " + invalid.getMessage())
-                .collect(joining(
-                        "\n",
-                        validation.failures().size() > 1 ? "Multiple validation failures:\n" : "",
-                        ""
-                )));
-        this.source = source;
-    }
+  public ValidationException(Validated<?> validation, @Nullable URI source) {
+    super(validation.failures().stream()
+      .map(invalid -> invalid.getProperty() + " was '" +
+        (invalid.getInvalidValue() == null ? "null" : invalid.getInvalidValue()) +
+        "' but it " + invalid.getMessage())
+      .collect(joining(
+        "\n",
+        validation.failures().size() > 1 ? "Multiple validation failures:\n" : "",
+        ""
+      )));
+    this.source = source;
+  }
 
-    @Override
-    public String getMessage() {
-        if (source != null) {
-            return "Problem parsing rewrite configuration from: " + source + " \n" + super.getMessage();
-        } else {
-            return super.getMessage();
-        }
+  @Override
+  public String getMessage() {
+    if (source != null) {
+      return "Problem parsing rewrite configuration from: " + source + " \n" + super.getMessage();
+    } else {
+      return super.getMessage();
     }
+  }
 }

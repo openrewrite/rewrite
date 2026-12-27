@@ -24,116 +24,116 @@ import static org.openrewrite.python.Assertions.python;
 
 class WhitespaceTest implements RewriteTest {
 
-    @Test
-    void hashbang() {
-        rewriteRun(python(
-          """
-            #!/usr/bin/env python3.6
+  @Test
+  void hashbang() {
+    rewriteRun(python(
+      """
+        #!/usr/bin/env python3.6
 
-            print(42)
-            """
-        ));
-    }
+        print(42)
+        """
+    ));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "",
-      " ",
-      ";",
-      " ;",
-      "; ",
-      "\n",
-      " \n",
-      "\n ",
-      "# comment",
-      " # comment",
-      "# comment ",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "",
+    " ",
+    ";",
+    " ;",
+    "; ",
+    "\n",
+    " \n",
+    "\n ",
+    "# comment",
+    " # comment",
+    "# comment ",
     })
-    void singleStatement(String ending) {
-        rewriteRun(python("print(42)%s".formatted(ending)));
-    }
+  void singleStatement(String ending) {
+    rewriteRun(python("print(42)%s".formatted(ending)));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      ";",
-      " ;",
-      "; ",
-      "\n",
-      " \n",
-      "# comment\n",
-      " # comment\n",
-      "# comment \n",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    ";",
+    " ;",
+    "; ",
+    "\n",
+    " \n",
+    "# comment\n",
+    " # comment\n",
+    "# comment \n",
     })
-    void multiStatement(String ending) {
-        rewriteRun(python("print(42)%sprint(2)".formatted(ending)));
-    }
+  void multiStatement(String ending) {
+    rewriteRun(python("print(42)%sprint(2)".formatted(ending)));
+  }
 
-    @ParameterizedTest
-    @SuppressWarnings("TrailingWhitespacesInTextBlock")
-    @ValueSource(strings = {
-      "",
-      " ",
-      ";",
-      " ;",
-      "; ",
-      "\n",
-      " \n",
-      "\n ",
-      "# comment",
-      " # comment",
-      "# comment ",
-      "\n#comment\n",
-      "\n  #comment\n",
+  @ParameterizedTest
+  @SuppressWarnings("TrailingWhitespacesInTextBlock")
+  @ValueSource(strings = {
+    "",
+    " ",
+    ";",
+    " ;",
+    "; ",
+    "\n",
+    " \n",
+    "\n ",
+    "# comment",
+    " # comment",
+    "# comment ",
+    "\n#comment\n",
+    "\n  #comment\n",
     })
-    void singleLineMultiStatement(String firstLineEnding) {
-        rewriteRun(python(
-          """
+  void singleLineMultiStatement(String firstLineEnding) {
+    rewriteRun(python(
+      """
+        print(42); print(43) ;print(44)%s
+        print(42); print(43) ;print(44) ;
+        """.formatted(firstLineEnding)
+    ));
+  }
+
+  @ParameterizedTest
+  @SuppressWarnings("TrailingWhitespacesInTextBlock")
+  @ValueSource(strings = {
+    "",
+    " ",
+    ";",
+    " ;",
+    "; ",
+    "\n",
+    " \n",
+    "\n ",
+    "# comment",
+    " # comment",
+    "# comment ",
+    "\n#comment\n",
+    "\n #comment\n",
+    "\n  #comment\n",
+    "\n   #comment\n",
+    "\n    #comment\n",
+    })
+  void singleLineMultiStatementInsideBlock(String firstLineEnding) {
+    rewriteRun(python(
+      """
+        def foo():
             print(42); print(43) ;print(44)%s
             print(42); print(43) ;print(44) ;
-            """.formatted(firstLineEnding)
-        ));
-    }
+        """.formatted(firstLineEnding)
+    ));
+  }
 
-    @ParameterizedTest
-    @SuppressWarnings("TrailingWhitespacesInTextBlock")
-    @ValueSource(strings = {
-      "",
-      " ",
-      ";",
-      " ;",
-      "; ",
-      "\n",
-      " \n",
-      "\n ",
-      "# comment",
-      " # comment",
-      "# comment ",
-      "\n#comment\n",
-      "\n #comment\n",
-      "\n  #comment\n",
-      "\n   #comment\n",
-      "\n    #comment\n",
-    })
-    void singleLineMultiStatementInsideBlock(String firstLineEnding) {
-        rewriteRun(python(
-          """
-            def foo():
-                print(42); print(43) ;print(44)%s
-                print(42); print(43) ;print(44) ;
-            """.formatted(firstLineEnding)
-        ));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "", "\n", "\n\n", "\n\n\n"
-    })
-    void eOF(String eofSpace) {
-        rewriteRun(python(
-          """
-            print(1)
-            print(2)
-            print(3)%s""".formatted(eofSpace)
-        ));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "", "\n", "\n\n", "\n\n\n"
+  })
+  void eOF(String eofSpace) {
+    rewriteRun(python(
+      """
+        print(1)
+        print(2)
+        print(3)%s""".formatted(eofSpace)
+    ));
+  }
 }

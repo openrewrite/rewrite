@@ -24,65 +24,65 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class GradleMultiDependencyFilterTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-*", "2.17.0", null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-*", "2.17.0", null));
+  }
 
-    @DocumentExample
-    @Test
-    void upgradesOnlyMatchingDependenciesInVarargs() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
+  @DocumentExample
+  @Test
+  void upgradesOnlyMatchingDependenciesInVarargs() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+            id 'java-library'
+          }
 
-              repositories {
-                mavenCentral()
-              }
+          repositories {
+            mavenCentral()
+          }
 
-              dependencies {
-                implementation(
-                  'com.fasterxml.jackson.core:jackson-databind:2.11.0',
-                  'com.google.guava:guava:29.0-jre',
-                  'com.fasterxml.jackson.core:jackson-core:2.11.0')
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
+          dependencies {
+            implementation(
+              'com.fasterxml.jackson.core:jackson-databind:2.11.0',
+              'com.google.guava:guava:29.0-jre',
+              'com.fasterxml.jackson.core:jackson-core:2.11.0')
+          }
+          """,
+        """
+          plugins {
+            id 'java-library'
+          }
 
-              repositories {
-                mavenCentral()
-              }
+          repositories {
+            mavenCentral()
+          }
 
-              dependencies {
-                implementation(
-                  'com.fasterxml.jackson.core:jackson-databind:2.17.0',
-                  'com.google.guava:guava:29.0-jre',
-                  'com.fasterxml.jackson.core:jackson-core:2.17.0')
-              }
-              """
-          )
-        );
-    }
+          dependencies {
+            implementation(
+              'com.fasterxml.jackson.core:jackson-databind:2.17.0',
+              'com.google.guava:guava:29.0-jre',
+              'com.fasterxml.jackson.core:jackson-core:2.17.0')
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotChangeNonMatchingVarargs() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework", "*", "6.0.0", null)),
-          buildGradle(
-            """
-              dependencies {
-                implementation(
-                  'com.fasterxml.jackson.core:jackson-databind:2.11.0',
-                  'com.google.guava:guava:29.0-jre')
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotChangeNonMatchingVarargs() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework", "*", "6.0.0", null)),
+      buildGradle(
+        """
+          dependencies {
+            implementation(
+              'com.fasterxml.jackson.core:jackson-databind:2.11.0',
+              'com.google.guava:guava:29.0-jre')
+          }
+          """
+      )
+    );
+  }
 }

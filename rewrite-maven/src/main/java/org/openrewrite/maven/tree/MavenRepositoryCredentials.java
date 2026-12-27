@@ -25,27 +25,27 @@ import java.util.Collection;
 @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
 @Data
 public class MavenRepositoryCredentials {
-    String id;
-    String username;
+  String id;
+  String username;
 
-    @ToString.Exclude
-    String password;
+  @ToString.Exclude
+  String password;
 
-    public boolean matches(MavenRepository repository) {
-        return id.equals(repository.getId());
+  public boolean matches(MavenRepository repository) {
+    return id.equals(repository.getId());
+  }
+
+  public static MavenRepository apply(Collection<MavenRepositoryCredentials> credentials, MavenRepository repo) {
+    MavenRepository mapped = repo;
+    for (MavenRepositoryCredentials credential : credentials) {
+      mapped = credential.apply(mapped);
     }
+    return mapped;
+  }
 
-    public static MavenRepository apply(Collection<MavenRepositoryCredentials> credentials, MavenRepository repo) {
-        MavenRepository mapped = repo;
-        for (MavenRepositoryCredentials credential : credentials) {
-            mapped = credential.apply(mapped);
-        }
-        return mapped;
-    }
-
-    public MavenRepository apply(MavenRepository repo) {
-        return matches(repo) ?
-                repo.withUsername(username).withPassword(password) :
-                repo;
-    }
+  public MavenRepository apply(MavenRepository repo) {
+    return matches(repo) ?
+      repo.withUsername(username).withPassword(password) :
+      repo;
+  }
 }

@@ -34,75 +34,75 @@ import static org.openrewrite.python.Assertions.python;
 @SuppressWarnings("PyUnresolvedReferences")
 class ReorderMethodArgumentsIntegTest implements RewriteTest {
 
-    @BeforeEach
-    void before() {
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
-                .log(Path.of("/tmp/python-rpc.log"))
-                .traceRpcMessages()
-        );
-    }
+  @BeforeEach
+  void before() {
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
+      .log(Path.of("/tmp/python-rpc.log"))
+      .traceRpcMessages()
+    );
+  }
 
-    @AfterEach
-    void after() {
-        PythonRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    PythonRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void reorderStringSplitArguments() {
-        // str.split() has signature: def split(sep, maxsplit) -> list[str]
-        // This test reorders arguments from [sep, maxsplit] to [maxsplit, sep]
-        // Note: We don't provide oldParameterNames so the recipe uses the
-        // actual parameter names from the type system, avoiding infinite loops.
-        rewriteRun(
-          spec -> spec
-            .recipe(new ReorderMethodArguments("str split(..)",
-              new String[]{"maxsplit", "sep"},  // new order
-              null,  // let recipe use type's actual parameter names
-              false, false)),
-          python(
-            """
-              parts = "a-b-c".split("-", 1)
-              """,
-            """
-              parts = "a-b-c".split(1, "-")
-              """
-          )
-        );
-    }
+  @Test
+  void reorderStringSplitArguments() {
+    // str.split() has signature: def split(sep, maxsplit) -> list[str]
+    // This test reorders arguments from [sep, maxsplit] to [maxsplit, sep]
+    // Note: We don't provide oldParameterNames so the recipe uses the
+    // actual parameter names from the type system, avoiding infinite loops.
+    rewriteRun(
+      spec -> spec
+        .recipe(new ReorderMethodArguments("str split(..)",
+          new String[]{"maxsplit", "sep"},  // new order
+          null,  // let recipe use type's actual parameter names
+          false, false)),
+      python(
+        """
+          parts = "a-b-c".split("-", 1)
+          """,
+        """
+          parts = "a-b-c".split(1, "-")
+          """
+      )
+    );
+  }
 
-    @Test
-    void noChangeWhenNoMatch() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new ReorderMethodArguments("str nonexistent(..)",
-              new String[]{"b", "a"},
-              new String[]{"a", "b"},
-              false, false)),
-          python(
-            """
-              parts = "hello world".split(" ")
-              """
-            // No change expected
-          )
-        );
-    }
+  @Test
+  void noChangeWhenNoMatch() {
+    rewriteRun(
+      spec -> spec
+        .recipe(new ReorderMethodArguments("str nonexistent(..)",
+          new String[]{"b", "a"},
+          new String[]{"a", "b"},
+          false, false)),
+      python(
+        """
+          parts = "hello world".split(" ")
+          """
+      // No change expected
+      )
+    );
+  }
 
-    @Test
-    void noChangeWhenTypeDiffers() {
-        // list.append should not match str pattern
-        rewriteRun(
-          spec -> spec
-            .recipe(new ReorderMethodArguments("str append(..)",
-              new String[]{"b", "a"},
-              new String[]{"a", "b"},
-              false, false)),
-          python(
-            """
-              items = [1, 2, 3]
-              items.append(4)
-              """
-            // No change expected
-          )
-        );
-    }
+  @Test
+  void noChangeWhenTypeDiffers() {
+    // list.append should not match str pattern
+    rewriteRun(
+      spec -> spec
+        .recipe(new ReorderMethodArguments("str append(..)",
+          new String[]{"b", "a"},
+          new String[]{"a", "b"},
+          false, false)),
+      python(
+        """
+          items = [1, 2, 3]
+          items.append(4)
+          """
+      // No change expected
+      )
+    );
+  }
 }

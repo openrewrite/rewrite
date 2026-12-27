@@ -21,10 +21,10 @@ import lombok.Value;
 
 @Value
 public class VisitResponse {
-    boolean modified;
+  boolean modified;
 
-    @JsonCreator
-    public VisitResponse(@JsonProperty("modified") boolean modified) {
-        this.modified = modified;
-    }
+  @JsonCreator
+  public VisitResponse(@JsonProperty("modified") boolean modified) {
+    this.modified = modified;
+  }
 }

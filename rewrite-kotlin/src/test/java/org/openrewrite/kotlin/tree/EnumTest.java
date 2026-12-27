@@ -23,186 +23,186 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class EnumTest implements RewriteTest {
 
-    @Test
-    void enumEmptyBody() {
-        rewriteRun(
-          kotlin("enum class A")
-        );
-    }
+  @Test
+  void enumEmptyBody() {
+    rewriteRun(
+      kotlin("enum class A")
+    );
+  }
 
-    @Test
-    void enumDefinition() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class A {
-                  /*C0*/ B  /*C1*/   ,  /*C2*//*C3*/C (  )   ,
-                  /*C4*/  D
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void enumDefinition() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class A {
+              /*C0*/ B  /*C1*/   ,  /*C2*//*C3*/C (  )   ,
+              /*C4*/  D
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("RedundantEnumConstructorInvocation")
-    @Test
-    void enumWithInit() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class A {
-                  B /*11*/, /*12*//*13*/C (  )   ,
-                  D
-              }
-              """
-          ),
-          kotlin(
-            """
-              enum class EnumTypeB(val label: String) {
-                  FOO (  "foo"   )
-              }
-              """
-          )
-        );
-    }
+  @SuppressWarnings("RedundantEnumConstructorInvocation")
+  @Test
+  void enumWithInit() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class A {
+              B /*11*/, /*12*//*13*/C (  )   ,
+              D
+          }
+          """
+      ),
+      kotlin(
+        """
+          enum class EnumTypeB(val label: String) {
+              FOO (  "foo"   )
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void innerEnum() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  enum class B {
-                      C
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void semiColon() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class A {
-                  B , C ,
-                  D ;
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void trailingComma() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class A {
-                  B , C ,
-                  D ,  // trailing comma
-                 }
-              """
-          )
-        );
-    }
-
-    @Test
-    void trailingCommaTerminatingSemicolon() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class A {
-                  B , C ,
-                  D , /* trailing comma */ ; /*terminating semicolon*/
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void enumImplementingInterface() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class Test : java.io.Serializable {
-                  FOO   {
-                      fun foo() = print("bar",)
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/307")
-    @Test
-    void enumWithFunction() {
-        rewriteRun(
-          kotlin(
-            """
-              private enum class TargetLanguage {
-                  JAVA,
-                  KOTLIN;
-
-                  fun expectedFile(): String = "foo"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void enumWithAnnotation() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class EnumTypeA {
-                  FOO,
-                  BAR( ),
-                  @Suppress
-                  FUZ
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/400")
-    @Test
-    void enumClassWithParameters() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class Code {
-                  YES
-              }
-              enum class Test ( val arg: Code ) {
-                  FOO ( Code.YES  ) {
-                      // Body is required to reproduce issue
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void noEntriesWithSemicolon() {
-        rewriteRun(
-          kotlin(
-            """
-              enum class A { ; fun f() {} }
+  @Test
+  void innerEnum() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
               enum class B {
-                  /*c*/ ;
-                  companion object
+                  C
               }
-              enum class C { ; }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void semiColon() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class A {
+              B , C ,
+              D ;
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void trailingComma() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class A {
+              B , C ,
+              D ,  // trailing comma
+             }
+          """
+      )
+    );
+  }
+
+  @Test
+  void trailingCommaTerminatingSemicolon() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class A {
+              B , C ,
+              D , /* trailing comma */ ; /*terminating semicolon*/
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void enumImplementingInterface() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class Test : java.io.Serializable {
+              FOO   {
+                  fun foo() = print("bar",)
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/307")
+  @Test
+  void enumWithFunction() {
+    rewriteRun(
+      kotlin(
+        """
+          private enum class TargetLanguage {
+              JAVA,
+              KOTLIN;
+
+              fun expectedFile(): String = "foo"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void enumWithAnnotation() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class EnumTypeA {
+              FOO,
+              BAR( ),
+              @Suppress
+              FUZ
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/400")
+  @Test
+  void enumClassWithParameters() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class Code {
+              YES
+          }
+          enum class Test ( val arg: Code ) {
+              FOO ( Code.YES  ) {
+                  // Body is required to reproduce issue
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void noEntriesWithSemicolon() {
+    rewriteRun(
+      kotlin(
+        """
+          enum class A { ; fun f() {} }
+          enum class B {
+              /*c*/ ;
+              companion object
+          }
+          enum class C { ; }
+          """
+      )
+    );
+  }
 }

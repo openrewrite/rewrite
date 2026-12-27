@@ -26,47 +26,47 @@ import java.util.List;
  */
 @Value
 public class CoreMetadata {
-    String metadataVersion;
-    String name;
-    String version;
+  String metadataVersion;
+  String name;
+  String version;
 
-    /** The {@code Summary} header (one-line description), or {@code null} when absent. */
-    @Nullable
-    String summary;
+  /** The {@code Summary} header (one-line description), or {@code null} when absent. */
+  @Nullable
+  String summary;
 
-    List<String> requiresDist;
+  List<String> requiresDist;
 
-    @Nullable
-    String requiresPython;
+  @Nullable
+  String requiresPython;
 
-    List<String> providesExtra;
+  List<String> providesExtra;
 
-    /**
-     * Lower-cased field names declared {@code Dynamic:} (PEP 643).
-     */
-    List<String> dynamic;
+  /**
+   * Lower-cased field names declared {@code Dynamic:} (PEP 643).
+   */
+  List<String> dynamic;
 
-    /**
-     * PEP 643 trust gate for sdist PKG-INFO: {@code Requires-Dist} is reliable only when
-     * {@code Metadata-Version >= 2.2} and not declared dynamic. Wheel METADATA is always
-     * trusted regardless; callers know which path they came through.
-     */
-    public boolean hasStaticRequiresDist() {
-        String[] parts = metadataVersion.trim().split("\\.");
-        if (parts.length < 2) {
-            return false;
-        }
-        int major;
-        int minor;
-        try {
-            major = Integer.parseInt(parts[0]);
-            minor = Integer.parseInt(parts[1]);
-        } catch (NumberFormatException e) {
-            return false;
-        }
-        if (major < 2 || (major == 2 && minor < 2)) {
-            return false;
-        }
-        return !dynamic.contains("requires-dist");
+  /**
+   * PEP 643 trust gate for sdist PKG-INFO: {@code Requires-Dist} is reliable only when
+   * {@code Metadata-Version >= 2.2} and not declared dynamic. Wheel METADATA is always
+   * trusted regardless; callers know which path they came through.
+   */
+  public boolean hasStaticRequiresDist() {
+    String[] parts = metadataVersion.trim().split("\\.");
+    if (parts.length < 2) {
+      return false;
     }
+    int major;
+    int minor;
+    try {
+      major = Integer.parseInt(parts[0]);
+      minor = Integer.parseInt(parts[1]);
+    } catch (NumberFormatException e) {
+      return false;
+    }
+    if (major < 2 || (major == 2 && minor < 2)) {
+      return false;
+    }
+    return !dynamic.contains("requires-dist");
+  }
 }

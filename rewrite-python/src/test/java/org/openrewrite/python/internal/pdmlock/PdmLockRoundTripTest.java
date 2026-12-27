@@ -26,14 +26,14 @@ import static org.openrewrite.python.internal.pdmlock.PdmLockFixtures.resource;
 
 class PdmLockRoundTripTest {
 
-    static Stream<String> locks() {
-        return Arrays.stream(PdmLockFixtures.ALL_LOCKS);
-    }
+  static Stream<String> locks() {
+    return Arrays.stream(PdmLockFixtures.ALL_LOCKS);
+  }
 
-    @ParameterizedTest
-    @MethodSource("locks")
-    void readWriteByteIdentical(String fixture) {
-        String lock = resource(fixture);
-        assertThat(PdmLockWriter.write(PdmLockReader.parse(lock))).isEqualTo(lock);
-    }
+  @ParameterizedTest
+  @MethodSource("locks")
+  void readWriteByteIdentical(String fixture) {
+    String lock = resource(fixture);
+    assertThat(PdmLockWriter.write(PdmLockReader.parse(lock))).isEqualTo(lock);
+  }
 }

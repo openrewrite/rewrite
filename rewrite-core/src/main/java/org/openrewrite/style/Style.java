@@ -33,23 +33,25 @@ import java.util.function.Supplier;
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
 @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, property = "@c")
 public interface Style {
-    @JsonProperty("@c")
-    default String getJacksonPolymorphicTypeTag() {
-        return getClass().getName();
-    }
+  @JsonProperty("@c")
+  default String getJacksonPolymorphicTypeTag() {
+    return getClass().getName();
+  }
 
-    default Style merge(Style higherPriority) {
-        return StyleHelper.merge(this, higherPriority);
-    }
+  default Style merge(Style higherPriority) {
+    return StyleHelper.merge(this, higherPriority);
+  }
 
-    default Style applyDefaults() { return this; }
+  default Style applyDefaults() {
+    return this;
+  }
 
-    static <S extends Style> @Nullable S from(Class<S> styleClass, SourceFile sf) {
-        return NamedStyles.merge(styleClass, sf.getMarkers().findAll(NamedStyles.class));
-    }
+  static <S extends Style> @Nullable S from(Class<S> styleClass, SourceFile sf) {
+    return NamedStyles.merge(styleClass, sf.getMarkers().findAll(NamedStyles.class));
+  }
 
-    static <S extends Style> S from(Class<S> styleClass, SourceFile sf, Supplier<S> defaultStyle) {
-        S s = from(styleClass, sf);
-        return s == null ? defaultStyle.get() : s;
-    }
+  static <S extends Style> S from(Class<S> styleClass, SourceFile sf, Supplier<S> defaultStyle) {
+    S s = from(styleClass, sf);
+    return s == null ? defaultStyle.get() : s;
+  }
 }

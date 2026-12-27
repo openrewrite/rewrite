@@ -22,17 +22,17 @@ import static org.openrewrite.java.Assertions.java;
 
 class PrimitiveTest implements RewriteTest {
 
-    @Test
-    void primitiveField() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int n = 0;
-                  char c = 'a';
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void primitiveField() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int n = 0;
+              char c = 'a';
+          }
+          """
+      )
+    );
+  }
 }

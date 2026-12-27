@@ -23,20 +23,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class GoCategoryDescriptorTest {
 
-    @Test
-    void golangPackageDisplaysAsGo() {
-        // given
-        Environment environment = Environment.builder()
-                .scanRuntimeClasspath("org.openrewrite.golang")
-                .build();
+  @Test
+  void golangPackageDisplaysAsGo() {
+    // given
+    Environment environment = Environment.builder()
+      .scanRuntimeClasspath("org.openrewrite.golang")
+      .build();
 
-        // when
-        CategoryDescriptor descriptor = environment.listCategoryDescriptors().stream()
-                .filter(d -> "org.openrewrite.golang".equals(d.getPackageName()))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("No category descriptor for org.openrewrite.golang"));
+    // when
+    CategoryDescriptor descriptor = environment.listCategoryDescriptors().stream()
+      .filter(d -> "org.openrewrite.golang".equals(d.getPackageName()))
+      .findFirst()
+      .orElseThrow(() -> new AssertionError("No category descriptor for org.openrewrite.golang"));
 
-        // then
-        assertThat(descriptor.getDisplayName()).isEqualTo("Go");
-    }
+    // then
+    assertThat(descriptor.getDisplayName()).isEqualTo("Go");
+  }
 }

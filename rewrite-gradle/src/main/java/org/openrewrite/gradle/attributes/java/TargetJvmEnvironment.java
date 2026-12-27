@@ -24,31 +24,31 @@ import org.openrewrite.maven.attributes.Attribute;
  * It does however NOT strictly require environments to match, as the general assumption is that Java libraries can also run on environments they are not optimized for.
  */
 public enum TargetJvmEnvironment implements Attribute {
-    /**
-     * An Android environment.
-     */
-    ANDROID,
+  /**
+   * An Android environment.
+   */
+  ANDROID,
 
-    /**
-     * A standard JVM environment (e.g. running on desktop or server machines).
-     */
-    STANDARD_JVM;
+  /**
+   * A standard JVM environment (e.g. running on desktop or server machines).
+   */
+  STANDARD_JVM;
 
-    public static String key() {
-        return "org.gradle.jvm.environment";
+  public static String key() {
+    return "org.gradle.jvm.environment";
+  }
+
+  public static @Nullable TargetJvmEnvironment from(@Nullable String targetJvmEnvironment) {
+    if (targetJvmEnvironment == null) {
+      return null;
     }
-
-    public static @Nullable TargetJvmEnvironment from(@Nullable String targetJvmEnvironment) {
-        if (targetJvmEnvironment == null) {
-            return null;
-        }
-        switch (targetJvmEnvironment) {
-            case "android":
-                return TargetJvmEnvironment.ANDROID;
-            case "standard-jvm":
-                return TargetJvmEnvironment.STANDARD_JVM;
-            default:
-                return null;
-        }
+    switch(targetJvmEnvironment) {
+      case "android":
+        return TargetJvmEnvironment.ANDROID;
+      case "standard-jvm":
+        return TargetJvmEnvironment.STANDARD_JVM;
+      default:
+        return null;
     }
+  }
 }

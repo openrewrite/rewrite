@@ -29,118 +29,118 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class BlankLinesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new BlankLinesVisitor<>(CFFormat.blankLines())));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new BlankLinesVisitor<>(CFFormat.blankLines())));
+  }
 
-    private static RecipeSpec style(RecipeSpec spec, UnaryOperator<BlankLinesStyle> style) {
-        return spec.recipe(toRecipe(() -> new BlankLinesVisitor<>(style.apply(CFFormat.blankLines()))));
-    }
+  private static RecipeSpec style(RecipeSpec spec, UnaryOperator<BlankLinesStyle> style) {
+    return spec.recipe(toRecipe(() -> new BlankLinesVisitor<>(style.apply(CFFormat.blankLines()))));
+  }
 
-    @Test
-    void keepsAtMostTheMaximum() {
-        rewriteRun(
-          cfc(
-            """
-              component {
-                  function f() {
-                      x = 1;
-
-
-
-                      y = 2;
+  @Test
+  void keepsAtMostTheMaximum() {
+    rewriteRun(
+      cfc(
+        """
+          component {
+              function f() {
+                  x = 1;
 
 
-                  }
+
+                  y = 2;
+
+
               }
-              """,
-            """
-              component {
-                  function f() {
-                      x = 1;
+          }
+          """,
+        """
+          component {
+              function f() {
+                  x = 1;
 
 
-                      y = 2;
-                  }
+                  y = 2;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void blankLineAroundFunctions() {
-        rewriteRun(
-          cfc(
-            """
-              component {
-                  property name="a";
-                  function f() {
-                  }
-                  // g
-                  function g() {
-                  }
+  @Test
+  void blankLineAroundFunctions() {
+    rewriteRun(
+      cfc(
+        """
+          component {
+              property name="a";
+              function f() {
               }
-              """,
-            """
-              component {
-                  property name="a";
-
-                  function f() {
-                  }
-
-                  // g
-                  function g() {
-                  }
+              // g
+              function g() {
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          component {
+              property name="a";
 
-    @Test
-    void silentTagBodies() {
-        rewriteRun(
-          spec -> style(spec, s -> s.withKeepMaximum(s.getKeepMaximum().withInCode(1))),
-          cfc(
-            """
-              <cfcomponent output="false">
-                  <cffunction name="f" output="false">
-                      <cfset x = 1>
+              function f() {
+              }
 
+              // g
+              function g() {
+              }
+          }
+          """
+      )
+    );
+  }
 
-
-                      <cfset y = 2>
-                  </cffunction>
-              </cfcomponent>
-              """,
-            """
-              <cfcomponent output="false">
-                  <cffunction name="f" output="false">
-                      <cfset x = 1>
-
-                      <cfset y = 2>
-                  </cffunction>
-              </cfcomponent>
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepsTheBlankLinesATemplateWrites() {
-        rewriteRun(
-          cfm(
-            """
-              <cfset x = 1>
+  @Test
+  void silentTagBodies() {
+    rewriteRun(
+      spec -> style(spec, s -> s.withKeepMaximum(s.getKeepMaximum().withInCode(1))),
+      cfc(
+        """
+          <cfcomponent output="false">
+              <cffunction name="f" output="false">
+                  <cfset x = 1>
 
 
 
+                  <cfset y = 2>
+              </cffunction>
+          </cfcomponent>
+          """,
+        """
+          <cfcomponent output="false">
+              <cffunction name="f" output="false">
+                  <cfset x = 1>
 
-              <cfset y = 2>
-              """
-          )
-        );
-    }
+                  <cfset y = 2>
+              </cffunction>
+          </cfcomponent>
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepsTheBlankLinesATemplateWrites() {
+    rewriteRun(
+      cfm(
+        """
+          <cfset x = 1>
+
+
+
+
+          <cfset y = 2>
+          """
+      )
+    );
+  }
 }

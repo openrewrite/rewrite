@@ -26,15 +26,15 @@ import org.openrewrite.marker.Markers;
 @Value
 @With
 public class Comment {
-    /**
-     * The text of the comment, including the leading #
-     */
-    String text;
+  /**
+   * The text of the comment, including the leading #
+   */
+  String text;
 
-    /**
-     * Whitespace that precedes this comment
-     */
-    String prefix;
+  /**
+   * Whitespace that precedes this comment
+   */
+  String prefix;
 
-    Markers markers;
+  Markers markers;
 }

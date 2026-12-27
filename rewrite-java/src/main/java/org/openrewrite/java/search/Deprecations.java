@@ -27,56 +27,56 @@ import java.util.Iterator;
 import java.util.List;
 
 final class Deprecations {
-    private static final String JAVA_DEPRECATED = "java.lang.Deprecated";
-    private static final String KOTLIN_DEPRECATED = "kotlin.Deprecated";
-    private static final AnnotationMatcher JAVA_DEPRECATED_MATCHER = new AnnotationMatcher("@" + JAVA_DEPRECATED);
-    private static final AnnotationMatcher KOTLIN_DEPRECATED_MATCHER = new AnnotationMatcher("@" + KOTLIN_DEPRECATED);
+  private static final String JAVA_DEPRECATED = "java.lang.Deprecated";
+  private static final String KOTLIN_DEPRECATED = "kotlin.Deprecated";
+  private static final AnnotationMatcher JAVA_DEPRECATED_MATCHER = new AnnotationMatcher("@" + JAVA_DEPRECATED);
+  private static final AnnotationMatcher KOTLIN_DEPRECATED_MATCHER = new AnnotationMatcher("@" + KOTLIN_DEPRECATED);
 
-    private Deprecations() {
-    }
+  private Deprecations() {
+  }
 
-    static boolean isDeprecated(List<JavaType.FullyQualified> annotations) {
-        for (JavaType.FullyQualified annotation : annotations) {
-            if (TypeUtils.isOfClassType(annotation, JAVA_DEPRECATED) ||
-                TypeUtils.isOfClassType(annotation, KOTLIN_DEPRECATED)) {
-                return true;
-            }
-        }
-        return false;
+  static boolean isDeprecated(List<JavaType.FullyQualified> annotations) {
+    for (JavaType.FullyQualified annotation : annotations) {
+      if (TypeUtils.isOfClassType(annotation, JAVA_DEPRECATED) ||
+        TypeUtils.isOfClassType(annotation, KOTLIN_DEPRECATED)) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    // javac ignores `@Deprecated` on local variables and parameters
-    static boolean isLocalVariableOrParameter(JavaType.@Nullable Variable variable) {
-        return variable != null && variable.getOwner() instanceof JavaType.Method;
-    }
+  // javac ignores `@Deprecated` on local variables and parameters
+  static boolean isLocalVariableOrParameter(JavaType.@Nullable Variable variable) {
+    return variable != null && variable.getOwner() instanceof JavaType.Method;
+  }
 
-    static boolean isWithinDeprecatedScope(Cursor cursor, AnnotationService annotationService) {
-        Iterator<Cursor> cursorPath = cursor.getPathAsCursors();
-        while (cursorPath.hasNext()) {
-            if (isDeprecatedScope(cursorPath.next(), annotationService)) {
-                return true;
-            }
-        }
-        return false;
+  static boolean isWithinDeprecatedScope(Cursor cursor, AnnotationService annotationService) {
+    Iterator<Cursor> cursorPath = cursor.getPathAsCursors();
+    while (cursorPath.hasNext()) {
+      if (isDeprecatedScope(cursorPath.next(), annotationService)) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    private static boolean isDeprecatedScope(Cursor cursor, AnnotationService annotationService) {
-        Object value = cursor.getValue();
-        List<J.Annotation> annotations;
-        if (value instanceof J.EnumValue) {
-            annotations = ((J.EnumValue) value).getAnnotations();
-        } else if (value instanceof J.ClassDeclaration || value instanceof J.MethodDeclaration ||
-                   value instanceof J.VariableDeclarations && !isLocalVariableOrParameter(
-                           ((J.VariableDeclarations) value).getVariables().get(0).getVariableType())) {
-            annotations = annotationService.getAllAnnotations(cursor);
-        } else {
-            return false;
-        }
-        for (J.Annotation annotation : annotations) {
-            if (JAVA_DEPRECATED_MATCHER.matches(annotation) || KOTLIN_DEPRECATED_MATCHER.matches(annotation)) {
-                return true;
-            }
-        }
-        return false;
+  private static boolean isDeprecatedScope(Cursor cursor, AnnotationService annotationService) {
+    Object value = cursor.getValue();
+    List<J.Annotation> annotations;
+    if (value instanceof J.EnumValue) {
+      annotations = ((J.EnumValue) value).getAnnotations();
+    } else if (value instanceof J.ClassDeclaration || value instanceof J.MethodDeclaration ||
+      value instanceof J.VariableDeclarations && !isLocalVariableOrParameter(
+        ((J.VariableDeclarations) value).getVariables().get(0).getVariableType())) {
+      annotations = annotationService.getAllAnnotations(cursor);
+    } else {
+      return false;
     }
+    for (J.Annotation annotation : annotations) {
+      if (JAVA_DEPRECATED_MATCHER.matches(annotation) || KOTLIN_DEPRECATED_MATCHER.matches(annotation)) {
+        return true;
+      }
+    }
+    return false;
+  }
 }

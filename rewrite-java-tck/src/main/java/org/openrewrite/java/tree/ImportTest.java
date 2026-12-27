@@ -25,236 +25,236 @@ import static org.openrewrite.java.Assertions.java;
 
 class ImportTest implements RewriteTest {
 
-    @Test
-    void typeName() {
-        rewriteRun(
-          java(
-            """
-              import static java.util.Map.Entry;
-              import java.util.Map.Entry;
+  @Test
+  void typeName() {
+    rewriteRun(
+      java(
+        """
+          import static java.util.Map.Entry;
+          import java.util.Map.Entry;
 
-              import java.util.List;
-              import java.util.*;
+          import java.util.List;
+          import java.util.*;
 
-              import static java.nio.charset.StandardCharsets.UTF_8;
-              import static java.util.Collections.emptyList;
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(cu.getImports().stream().map(J.Import::getTypeName))
-              .containsExactly(
-                "java.util.Map$Entry",
-                "java.util.Map$Entry",
-                "java.util.List",
-                "java.util.*",
-                "java.nio.charset.StandardCharsets",
-                "java.util.Collections"
-              ))
-          )
-        );
-    }
+          import static java.nio.charset.StandardCharsets.UTF_8;
+          import static java.util.Collections.emptyList;
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(cu.getImports().stream().map(J.Import::getTypeName))
+          .containsExactly(
+            "java.util.Map$Entry",
+            "java.util.Map$Entry",
+            "java.util.List",
+            "java.util.*",
+            "java.nio.charset.StandardCharsets",
+            "java.util.Collections"
+          ))
+      )
+    );
+  }
 
-    @Test
-    void packageName() {
-        rewriteRun(
-          java(
-            """
-              import static java.util.Map.Entry;
-              import java.util.Map.Entry;
+  @Test
+  void packageName() {
+    rewriteRun(
+      java(
+        """
+          import static java.util.Map.Entry;
+          import java.util.Map.Entry;
 
-              import java.util.List;
-              import java.util.*;
+          import java.util.List;
+          import java.util.*;
 
-              import static java.nio.charset.StandardCharsets.UTF_8;
-              import static java.util.Collections.emptyList;
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(cu.getImports().stream().map(J.Import::getPackageName))
-              .containsExactly(
-                "java.util",
-                "java.util",
-                "java.util",
-                "java.util",
-                "java.nio.charset",
-                "java.util"
-              ))
-          )
-        );
-    }
+          import static java.nio.charset.StandardCharsets.UTF_8;
+          import static java.util.Collections.emptyList;
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(cu.getImports().stream().map(J.Import::getPackageName))
+          .containsExactly(
+            "java.util",
+            "java.util",
+            "java.util",
+            "java.util",
+            "java.nio.charset",
+            "java.util"
+          ))
+      )
+    );
+  }
 
-    @Test
-    void classImport() {
-        rewriteRun(
-          java(
-            """
-              import java.util.List;
-              public class A {}
-              """
-          )
-        );
-    }
+  @Test
+  void classImport() {
+    rewriteRun(
+      java(
+        """
+          import java.util.List;
+          public class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void starImport() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              public class A {}
-              """
-          )
-        );
-    }
+  @Test
+  void starImport() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          public class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void compare() {
-        rewriteRun(
-          java(
-            """
-              import b.B;
-              import c.c.C;
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                var b = cu.getImports().get(0);
-                var c = cu.getImports().get(1);
-                assertThat(b.compareTo(c)).isLessThan(0);
-                assertThat(c.compareTo(b)).isGreaterThan(0);
-            })
-          )
-        );
-    }
+  @Test
+  void compare() {
+    rewriteRun(
+      java(
+        """
+          import b.B;
+          import c.c.C;
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          var b = cu.getImports().get(0);
+          var c = cu.getImports().get(1);
+          assertThat(b.compareTo(c)).isLessThan(0);
+          assertThat(c.compareTo(b)).isGreaterThan(0);
+        })
+      )
+    );
+  }
 
-    @Test
-    void compareSamePackageDifferentNameLengths() {
-        rewriteRun(
-          java(
-            """
-              import org.springframework.context.annotation.Bean;
-              import org.springframework.context.annotation.Configuration;
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                var b = cu.getImports().get(0);
-                var c = cu.getImports().get(1);
-                assertThat(b.compareTo(c)).isLessThan(0);
-                assertThat(c.compareTo(b)).isGreaterThan(0);
-            })
-          )
-        );
-    }
+  @Test
+  void compareSamePackageDifferentNameLengths() {
+    rewriteRun(
+      java(
+        """
+          import org.springframework.context.annotation.Bean;
+          import org.springframework.context.annotation.Configuration;
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          var b = cu.getImports().get(0);
+          var c = cu.getImports().get(1);
+          assertThat(b.compareTo(c)).isLessThan(0);
+          assertThat(c.compareTo(b)).isGreaterThan(0);
+        })
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2156")
-    @Test
-    void uppercasePackage() {
-        //noinspection ConstantConditions
-        rewriteRun(
-          java(
-            """
-              package org.openrewrite.BadPackage;
+  @Issue("https://github.com/openrewrite/rewrite/issues/2156")
+  @Test
+  void uppercasePackage() {
+    //noinspection ConstantConditions
+    rewriteRun(
+      java(
+        """
+          package org.openrewrite.BadPackage;
 
-              public class Foo {
-                  public static class Bar {
-                  }
+          public class Foo {
+              public static class Bar {
               }
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(cu.getPackageDeclaration().getPackageName())
-              .isEqualTo("org.openrewrite.BadPackage"))
-          ),
-          java(
-            """
-              package org.openrewrite;
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(cu.getPackageDeclaration().getPackageName())
+          .isEqualTo("org.openrewrite.BadPackage"))
+      ),
+      java(
+        """
+          package org.openrewrite;
 
-              import org.openrewrite.BadPackage.Foo;
-              import org.openrewrite.BadPackage.Foo.Bar;
+          import org.openrewrite.BadPackage.Foo;
+          import org.openrewrite.BadPackage.Foo.Bar;
 
-              public class Bar {
-                  private Foo foo;
+          public class Bar {
+              private Foo foo;
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          assertThat(cu.getImports().get(0).getPackageName()).isEqualTo("org.openrewrite.BadPackage");
+          assertThat(cu.getImports().get(1).getPackageName()).isEqualTo("org.openrewrite.BadPackage");
+        })
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4569")
+  @Test
+  void spaceBeforeSemiColon() {
+    rewriteRun(
+      java(
+        """
+          import java.util.List ;
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-migrate-java/issues/396")
+  @Test
+  void semicolonAfterPackage() {
+    //language=java
+    rewriteRun(
+      spec -> spec
+        .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+      java(
+        """
+          package p;;
+          import java.util.List;
+          class AfterPackage { }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-migrate-java/issues/396")
+  @Test
+  void semicolonBetweenImports() {
+    //language=java
+    rewriteRun(
+      spec -> spec
+        .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+      java(
+        """
+          import java.util.List;
+          ;import java.util.Set;
+          class BetweenImport { }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-migrate-java/issues/396")
+  @Test
+  void semicolonAfterImports() {
+    //language=java
+    rewriteRun(
+      spec -> spec
+        .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+      java(
+        """
+          import java.util.List;
+          ;class BetweenImport { }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/6310")
+  @Test
+  void extraSemicolonAfterImportWithComment() {
+    rewriteRun(
+      spec -> spec
+        .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+      java(
+        """
+          import java.util.*;; // Semicolon here
+          import java.io.*;   // Followed by another import
+
+          public class Main {
+              public static void main(String[] args) {
+                  System.out.printf("Hello and welcome!");
               }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                assertThat(cu.getImports().get(0).getPackageName()).isEqualTo("org.openrewrite.BadPackage");
-                assertThat(cu.getImports().get(1).getPackageName()).isEqualTo("org.openrewrite.BadPackage");
-            })
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4569")
-    @Test
-    void spaceBeforeSemiColon() {
-        rewriteRun(
-          java(
-            """
-              import java.util.List ;
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-migrate-java/issues/396")
-    @Test
-    void semicolonAfterPackage() {
-        //language=java
-        rewriteRun(
-          spec -> spec
-            .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
-          java(
-            """
-              package p;;
-              import java.util.List;
-              class AfterPackage { }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-migrate-java/issues/396")
-    @Test
-    void semicolonBetweenImports() {
-        //language=java
-        rewriteRun(
-          spec -> spec
-            .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
-          java(
-            """
-              import java.util.List;
-              ;import java.util.Set;
-              class BetweenImport { }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-migrate-java/issues/396")
-    @Test
-    void semicolonAfterImports() {
-        //language=java
-        rewriteRun(
-          spec -> spec
-            .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
-          java(
-            """
-              import java.util.List;
-              ;class BetweenImport { }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/6310")
-    @Test
-    void extraSemicolonAfterImportWithComment() {
-        rewriteRun(
-          spec -> spec
-            .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
-          java(
-            """
-              import java.util.*;; // Semicolon here
-              import java.io.*;   // Followed by another import
-
-              public class Main {
-                  public static void main(String[] args) {
-                      System.out.printf("Hello and welcome!");
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

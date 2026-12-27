@@ -27,144 +27,144 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PipfileLockParserTest {
 
-    @Test
-    void parseBasicPipfileLock() {
-        String pipfileLock = """
-          {
-              "_meta": {
-                  "hash": {"sha256": "abc"},
-                  "pipfile-spec": 6,
-                  "requires": {"python_version": "3.10"},
-                  "sources": [
-                      {
-                          "name": "pypi",
-                          "url": "https://pypi.org/simple",
-                          "verify_ssl": true
-                      }
-                  ]
+  @Test
+  void parseBasicPipfileLock() {
+    String pipfileLock = """
+      {
+          "_meta": {
+              "hash": {"sha256": "abc"},
+              "pipfile-spec": 6,
+              "requires": {"python_version": "3.10"},
+              "sources": [
+                  {
+                      "name": "pypi",
+                      "url": "https://pypi.org/simple",
+                      "verify_ssl": true
+                  }
+              ]
+          },
+          "default": {
+              "requests": {
+                  "version": "==2.31.0",
+                  "hashes": ["sha256:abc"]
               },
-              "default": {
-                  "requests": {
-                      "version": "==2.31.0",
-                      "hashes": ["sha256:abc"]
-                  },
-                  "certifi": {
-                      "version": "==2024.2.2"
-                  }
-              },
-              "develop": {
-                  "pytest": {
-                      "version": "==7.4.0"
-                  }
+              "certifi": {
+                  "version": "==2024.2.2"
+              }
+          },
+          "develop": {
+              "pytest": {
+                  "version": "==7.4.0"
               }
           }
-          """;
+      }
+      """;
 
-        List<ResolvedDependency> resolved = PipfileLockParser.parse(pipfileLock);
+    List<ResolvedDependency> resolved = PipfileLockParser.parse(pipfileLock);
 
-        assertThat(resolved).hasSize(3);
+    assertThat(resolved).hasSize(3);
 
-        ResolvedDependency requests = resolved.get(0);
-        assertThat(requests.getName()).isEqualTo("requests");
-        assertThat(requests.getVersion()).isEqualTo("2.31.0");
-        assertThat(requests.getSource()).isEqualTo("https://pypi.org/simple");
+    ResolvedDependency requests = resolved.get(0);
+    assertThat(requests.getName()).isEqualTo("requests");
+    assertThat(requests.getVersion()).isEqualTo("2.31.0");
+    assertThat(requests.getSource()).isEqualTo("https://pypi.org/simple");
 
-        ResolvedDependency certifi = resolved.get(1);
-        assertThat(certifi.getName()).isEqualTo("certifi");
-        assertThat(certifi.getVersion()).isEqualTo("2024.2.2");
+    ResolvedDependency certifi = resolved.get(1);
+    assertThat(certifi.getName()).isEqualTo("certifi");
+    assertThat(certifi.getVersion()).isEqualTo("2024.2.2");
 
-        ResolvedDependency pytest = resolved.get(2);
-        assertThat(pytest.getName()).isEqualTo("pytest");
-        assertThat(pytest.getVersion()).isEqualTo("7.4.0");
-    }
+    ResolvedDependency pytest = resolved.get(2);
+    assertThat(pytest.getName()).isEqualTo("pytest");
+    assertThat(pytest.getVersion()).isEqualTo("7.4.0");
+  }
 
-    @Test
-    void parseGitSource() {
-        String pipfileLock = """
-          {
-              "_meta": {"sources": [{"url": "https://pypi.org/simple"}]},
-              "default": {
-                  "my-pkg": {
-                      "git": "https://github.com/example/my-pkg.git",
-                      "version": "==0.1.0"
-                  }
+  @Test
+  void parseGitSource() {
+    String pipfileLock = """
+      {
+          "_meta": {"sources": [{"url": "https://pypi.org/simple"}]},
+          "default": {
+              "my-pkg": {
+                  "git": "https://github.com/example/my-pkg.git",
+                  "version": "==0.1.0"
               }
           }
-          """;
+      }
+      """;
 
-        List<ResolvedDependency> resolved = PipfileLockParser.parse(pipfileLock);
+    List<ResolvedDependency> resolved = PipfileLockParser.parse(pipfileLock);
 
-        assertThat(resolved).hasSize(1);
-        assertThat(resolved.get(0).getSource()).isEqualTo("https://github.com/example/my-pkg.git");
-    }
+    assertThat(resolved).hasSize(1);
+    assertThat(resolved.get(0).getSource()).isEqualTo("https://github.com/example/my-pkg.git");
+  }
 
-    @Test
-    void parseEmptyLock() {
-        String pipfileLock = """
-          {
-              "_meta": {"sources": [{"url": "https://pypi.org/simple"}]},
-              "default": {},
-              "develop": {}
+  @Test
+  void parseEmptyLock() {
+    String pipfileLock = """
+      {
+          "_meta": {"sources": [{"url": "https://pypi.org/simple"}]},
+          "default": {},
+          "develop": {}
+      }
+      """;
+    assertThat(PipfileLockParser.parse(pipfileLock)).isEmpty();
+  }
+
+  @Test
+  void packageWithoutVersionIsSkipped() {
+    String pipfileLock = """
+      {
+          "_meta": {"sources": [{"url": "https://pypi.org/simple"}]},
+          "default": {
+              "broken": {"hashes": []},
+              "ok": {"version": "==1.0.0"}
           }
-          """;
-        assertThat(PipfileLockParser.parse(pipfileLock)).isEmpty();
-    }
+      }
+      """;
 
-    @Test
-    void packageWithoutVersionIsSkipped() {
-        String pipfileLock = """
-          {
-              "_meta": {"sources": [{"url": "https://pypi.org/simple"}]},
-              "default": {
-                  "broken": {"hashes": []},
-                  "ok": {"version": "==1.0.0"}
-              }
-          }
-          """;
+    List<ResolvedDependency> resolved = PipfileLockParser.parse(pipfileLock);
+    assertThat(resolved).hasSize(1);
+    assertThat(resolved.get(0).getName()).isEqualTo("ok");
+  }
 
-        List<ResolvedDependency> resolved = PipfileLockParser.parse(pipfileLock);
-        assertThat(resolved).hasSize(1);
-        assertThat(resolved.get(0).getName()).isEqualTo("ok");
-    }
+  @Test
+  void findLockFileInSameDirectory(@TempDir Path tempDir) throws Exception {
+    Path lockFile = tempDir.resolve("Pipfile.lock");
+    Files.write(lockFile, "{}".getBytes());
 
-    @Test
-    void findLockFileInSameDirectory(@TempDir Path tempDir) throws Exception {
-        Path lockFile = tempDir.resolve("Pipfile.lock");
-        Files.write(lockFile, "{}".getBytes());
+    Path found = PipfileLockParser.findLockFile(tempDir, null);
+    assertThat(found).isEqualTo(lockFile);
+  }
 
-        Path found = PipfileLockParser.findLockFile(tempDir, null);
-        assertThat(found).isEqualTo(lockFile);
-    }
+  @Test
+  void findLockFileInParentDirectory(@TempDir Path tempDir) throws Exception {
+    Path lockFile = tempDir.resolve("Pipfile.lock");
+    Files.write(lockFile, "{}".getBytes());
 
-    @Test
-    void findLockFileInParentDirectory(@TempDir Path tempDir) throws Exception {
-        Path lockFile = tempDir.resolve("Pipfile.lock");
-        Files.write(lockFile, "{}".getBytes());
+    Path subDir = tempDir.resolve("subproject");
+    Files.createDirectories(subDir);
 
-        Path subDir = tempDir.resolve("subproject");
-        Files.createDirectories(subDir);
+    Path found = PipfileLockParser.findLockFile(subDir, null);
+    assertThat(found).isEqualTo(lockFile);
+  }
 
-        Path found = PipfileLockParser.findLockFile(subDir, null);
-        assertThat(found).isEqualTo(lockFile);
-    }
+  @Test
+  void findLockFileRespectsBoundary(@TempDir Path tempDir) throws Exception {
+    Path lockFile = tempDir.resolve("Pipfile.lock");
+    Files.write(lockFile, "{}".getBytes());
 
-    @Test
-    void findLockFileRespectsBoundary(@TempDir Path tempDir) throws Exception {
-        Path lockFile = tempDir.resolve("Pipfile.lock");
-        Files.write(lockFile, "{}".getBytes());
+    Path boundary = tempDir.resolve("boundary");
+    Files.createDirectories(boundary);
+    Path subDir = boundary.resolve("subproject");
+    Files.createDirectories(subDir);
 
-        Path boundary = tempDir.resolve("boundary");
-        Files.createDirectories(boundary);
-        Path subDir = boundary.resolve("subproject");
-        Files.createDirectories(subDir);
+    Path found = PipfileLockParser.findLockFile(subDir, boundary);
+    assertThat(found).isNull();
+  }
 
-        Path found = PipfileLockParser.findLockFile(subDir, boundary);
-        assertThat(found).isNull();
-    }
-
-    @Test
-    void findLockFileReturnsNullWhenNotFound(@TempDir Path tempDir) {
-        Path found = PipfileLockParser.findLockFile(tempDir, tempDir);
-        assertThat(found).isNull();
-    }
+  @Test
+  void findLockFileReturnsNullWhenNotFound(@TempDir Path tempDir) {
+    Path found = PipfileLockParser.findLockFile(tempDir, tempDir);
+    assertThat(found).isNull();
+  }
 }

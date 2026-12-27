@@ -31,93 +31,93 @@ import org.openrewrite.yaml.tree.Yaml;
  */
 @Value
 public class BlockScalar implements Trait<Yaml.Scalar> {
-    Cursor cursor;
+  Cursor cursor;
 
-    public String getBody() {
-        String value = getTree().getValue();
-        int headerEnd = value.indexOf('\n');
-        if (headerEnd < 0) {
-            return "";
-        }
-        int bodyEnd = value.length();
-        while (bodyEnd > headerEnd + 1 && Character.isWhitespace(value.charAt(bodyEnd - 1))) {
-            bodyEnd--;
-        }
-        if (bodyEnd <= headerEnd + 1) {
-            return "";
-        }
-        String bodyRegion = value.substring(headerEnd + 1, bodyEnd);
-        int indent = 0;
-        while (indent < bodyRegion.length() && bodyRegion.charAt(indent) == ' ') {
-            indent++;
-        }
-        String indentStr = bodyRegion.substring(0, indent);
-        String[] lines = bodyRegion.split("\r\n|\r|\n", -1);
-        StringBuilder out = new StringBuilder(bodyRegion.length());
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            if (indent > 0 && line.startsWith(indentStr)) {
-                line = line.substring(indent);
-            }
-            if (i > 0) {
-                out.append('\n');
-            }
-            out.append(line);
-        }
-        return out.toString();
+  public String getBody() {
+    String value = getTree().getValue();
+    int headerEnd = value.indexOf('\n');
+    if (headerEnd < 0) {
+      return "";
     }
+    int bodyEnd = value.length();
+    while (bodyEnd > headerEnd + 1 && Character.isWhitespace(value.charAt(bodyEnd - 1))) {
+      bodyEnd--;
+    }
+    if (bodyEnd <= headerEnd + 1) {
+      return "";
+    }
+    String bodyRegion = value.substring(headerEnd + 1, bodyEnd);
+    int indent = 0;
+    while (indent < bodyRegion.length() && bodyRegion.charAt(indent) == ' ') {
+      indent++;
+    }
+    String indentStr = bodyRegion.substring(0, indent);
+    String[] lines = bodyRegion.split("\r\n|\r|\n", -1);
+    StringBuilder out = new StringBuilder(bodyRegion.length());
+    for (int i = 0; i < lines.length; i++) {
+      String line = lines[i];
+      if (indent > 0 && line.startsWith(indentStr)) {
+        line = line.substring(indent);
+      }
+      if (i > 0) {
+        out.append('\n');
+      }
+      out.append(line);
+    }
+    return out.toString();
+  }
 
-    public Yaml.Scalar withBody(String newBody) {
-        return withBody(newBody, 2);
-    }
+  public Yaml.Scalar withBody(String newBody) {
+    return withBody(newBody, 2);
+  }
 
-    public Yaml.Scalar withBody(String newBody, int defaultIndentSpaces) {
-        Yaml.Scalar scalar = getTree();
-        String value = scalar.getValue();
-        int headerEnd = value.indexOf('\n');
-        String header = headerEnd < 0 ? value : value.substring(0, headerEnd + 1);
-        String newLine = (headerEnd > 0 && value.charAt(headerEnd - 1) == '\r') ? "\r\n" : "\n";
-        int bodyEnd = value.length();
-        while (bodyEnd > 0 && Character.isWhitespace(value.charAt(bodyEnd - 1))) {
-            bodyEnd--;
-        }
-        String indent;
-        if (headerEnd >= 0 && headerEnd + 1 < bodyEnd) {
-            int indentEnd = headerEnd + 1;
-            while (indentEnd < bodyEnd && value.charAt(indentEnd) == ' ') {
-                indentEnd++;
-            }
-            indent = value.substring(headerEnd + 1, indentEnd);
-            if (indent.isEmpty()) {
-                indent = StringUtils.repeat(" ", defaultIndentSpaces);
-            }
-        } else {
-            indent = StringUtils.repeat(" ", defaultIndentSpaces);
-        }
-        String trailing = value.substring(bodyEnd);
-        String[] lines = newBody.split("\r\n|\r|\n", -1);
-        StringBuilder body = new StringBuilder();
-        for (int i = 0; i < lines.length; i++) {
-            if (i > 0) {
-                body.append(newLine);
-            }
-            if (!lines[i].isEmpty()) {
-                body.append(indent).append(lines[i]);
-            }
-        }
-        return scalar.withValue(header + body + trailing);
+  public Yaml.Scalar withBody(String newBody, int defaultIndentSpaces) {
+    Yaml.Scalar scalar = getTree();
+    String value = scalar.getValue();
+    int headerEnd = value.indexOf('\n');
+    String header = headerEnd < 0 ? value : value.substring(0, headerEnd + 1);
+    String newLine = (headerEnd > 0 && value.charAt(headerEnd - 1) == '\r') ? "\r\n" : "\n";
+    int bodyEnd = value.length();
+    while (bodyEnd > 0 && Character.isWhitespace(value.charAt(bodyEnd - 1))) {
+      bodyEnd--;
     }
+    String indent;
+    if (headerEnd >= 0 && headerEnd + 1 < bodyEnd) {
+      int indentEnd = headerEnd + 1;
+      while (indentEnd < bodyEnd && value.charAt(indentEnd) == ' ') {
+        indentEnd++;
+      }
+      indent = value.substring(headerEnd + 1, indentEnd);
+      if (indent.isEmpty()) {
+        indent = StringUtils.repeat(" ", defaultIndentSpaces);
+      }
+    } else {
+      indent = StringUtils.repeat(" ", defaultIndentSpaces);
+    }
+    String trailing = value.substring(bodyEnd);
+    String[] lines = newBody.split("\r\n|\r|\n", -1);
+    StringBuilder body = new StringBuilder();
+    for (int i = 0; i < lines.length; i++) {
+      if (i > 0) {
+        body.append(newLine);
+      }
+      if (!lines[i].isEmpty()) {
+        body.append(indent).append(lines[i]);
+      }
+    }
+    return scalar.withValue(header + body + trailing);
+  }
 
-    public static class Matcher extends SimpleTraitMatcher<BlockScalar> {
-        @Override
-        protected @Nullable BlockScalar test(Cursor cursor) {
-            if (cursor.getValue() instanceof Yaml.Scalar) {
-                Yaml.Scalar.Style style = ((Yaml.Scalar) cursor.getValue()).getStyle();
-                if (style == Yaml.Scalar.Style.FOLDED || style == Yaml.Scalar.Style.LITERAL) {
-                    return new BlockScalar(cursor);
-                }
-            }
-            return null;
+  public static class Matcher extends SimpleTraitMatcher<BlockScalar> {
+    @Override
+    protected @Nullable BlockScalar test(Cursor cursor) {
+      if (cursor.getValue() instanceof Yaml.Scalar) {
+        Yaml.Scalar.Style style = ((Yaml.Scalar) cursor.getValue()).getStyle();
+        if (style == Yaml.Scalar.Style.FOLDED || style == Yaml.Scalar.Style.LITERAL) {
+          return new BlockScalar(cursor);
         }
+      }
+      return null;
     }
+  }
 }

@@ -32,98 +32,98 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class DefaultJavaTypeSignatureBuilderTest implements JavaTypeSignatureBuilderTest {
 
-    @Language("java")
-    private final String goat = StringUtils.readFully(
-      requireNonNull(DefaultJavaTypeSignatureBuilderTest.class.getResourceAsStream("/JavaTypeGoat.java")), StandardCharsets.UTF_8);
+  @Language("java")
+  private final String goat = StringUtils.readFully(
+    requireNonNull(DefaultJavaTypeSignatureBuilderTest.class.getResourceAsStream("/JavaTypeGoat.java")), StandardCharsets.UTF_8);
 
-    private final J.CompilationUnit goatCu = JavaParser.fromJavaVersion()
-      .build()
-      .parse(goat)
-      .findFirst()
-      .map(J.CompilationUnit.class::cast)
-      .orElseThrow(() -> new IllegalArgumentException("Could not parse as Java"));
+  private final J.CompilationUnit goatCu = JavaParser.fromJavaVersion()
+    .build()
+    .parse(goat)
+    .findFirst()
+    .map(J.CompilationUnit.class::cast)
+    .orElseThrow(() -> new IllegalArgumentException("Could not parse as Java"));
 
-    private final JavaType.Parameterized goatCuType = requireNonNull(TypeUtils.asParameterized(goatCu
-      .getClasses()
-      .getFirst()
-      .getType()));
+  private final JavaType.Parameterized goatCuType = requireNonNull(TypeUtils.asParameterized(goatCu
+    .getClasses()
+    .getFirst()
+    .getType()));
 
-    @Override
-    public String fieldSignature(String field) {
-        return signatureBuilder().variableSignature(goatCuType.getType().getMembers().stream()
-          .filter(m -> m.getName().equals(field))
-          .findAny()
-          .orElseThrow());
-    }
+  @Override
+  public String fieldSignature(String field) {
+    return signatureBuilder().variableSignature(goatCuType.getType().getMembers().stream()
+      .filter(m -> m.getName().equals(field))
+      .findAny()
+      .orElseThrow());
+  }
 
-    @Override
-    public String methodSignature(String methodName) {
-        return signatureBuilder().methodSignature(goatCuType.getType().getMethods().stream()
-          .filter(m -> m.getName().equals(methodName))
-          .findAny()
-          .orElseThrow());
-    }
+  @Override
+  public String methodSignature(String methodName) {
+    return signatureBuilder().methodSignature(goatCuType.getType().getMethods().stream()
+      .filter(m -> m.getName().equals(methodName))
+      .findAny()
+      .orElseThrow());
+  }
 
-    @Override
-    public String constructorSignature() {
-        return signatureBuilder().methodSignature(goatCuType.getType().getMethods().stream()
-          .filter(m -> "<constructor>".equals(m.getName()))
-          .findAny()
-          .orElseThrow());
-    }
+  @Override
+  public String constructorSignature() {
+    return signatureBuilder().methodSignature(goatCuType.getType().getMethods().stream()
+      .filter(m -> "<constructor>".equals(m.getName()))
+      .findAny()
+      .orElseThrow());
+  }
 
-    @Override
-    public JavaType firstMethodParameter(String methodName) {
-        return goatCuType.getType().getMethods().stream()
-          .filter(m -> m.getName().equals(methodName))
-          .map(m -> m.getParameterTypes().getFirst())
-          .findAny()
-          .orElseThrow();
-    }
+  @Override
+  public JavaType firstMethodParameter(String methodName) {
+    return goatCuType.getType().getMethods().stream()
+      .filter(m -> m.getName().equals(methodName))
+      .map(m -> m.getParameterTypes().getFirst())
+      .findAny()
+      .orElseThrow();
+  }
 
-    @Override
-    public JavaType innerClassSignature(String innerClassSimpleName) {
-        return requireNonNull(goatCu.getClasses().getFirst().getBody().getStatements()
-          .stream()
-          .filter(it -> it instanceof J.ClassDeclaration)
-          .map(it -> (J.ClassDeclaration) it)
-          .filter(cd -> requireNonNull(cd.getType()).getFullyQualifiedName().endsWith("$" + innerClassSimpleName))
-          .findAny()
-          .orElseThrow()
-          .getType());
-    }
+  @Override
+  public JavaType innerClassSignature(String innerClassSimpleName) {
+    return requireNonNull(goatCu.getClasses().getFirst().getBody().getStatements()
+      .stream()
+      .filter(it -> it instanceof J.ClassDeclaration)
+      .map(it -> (J.ClassDeclaration) it)
+      .filter(cd -> requireNonNull(cd.getType()).getFullyQualifiedName().endsWith("$" + innerClassSimpleName))
+      .findAny()
+      .orElseThrow()
+      .getType());
+  }
 
-    @Override
-    public JavaType lastClassTypeParameter() {
-        List<JavaType> typeParameters = goatCuType.getTypeParameters();
-        return typeParameters.getLast();
-    }
+  @Override
+  public JavaType lastClassTypeParameter() {
+    List<JavaType> typeParameters = goatCuType.getTypeParameters();
+    return typeParameters.getLast();
+  }
 
-    @Override
-    public DefaultJavaTypeSignatureBuilder signatureBuilder() {
-        return new DefaultJavaTypeSignatureBuilder();
-    }
+  @Override
+  public DefaultJavaTypeSignatureBuilder signatureBuilder() {
+    return new DefaultJavaTypeSignatureBuilder();
+  }
 
-    @Test
-    void cyclicParameterizedWithMultiCatch() {
-        JavaType.Class listType = JavaType.ShallowClass.build("java.util.List");
-        JavaType.Parameterized parameterized = new JavaType.Parameterized(null, listType, null);
-        JavaType.MultiCatch multiCatch = new JavaType.MultiCatch(List.of(parameterized));
-        // Create a cycle: Parameterized -> MultiCatch -> Parameterized
-        parameterized.unsafeSet(listType, List.of(multiCatch));
+  @Test
+  void cyclicParameterizedWithMultiCatch() {
+    JavaType.Class listType = JavaType.ShallowClass.build("java.util.List");
+    JavaType.Parameterized parameterized = new JavaType.Parameterized(null, listType, null);
+    JavaType.MultiCatch multiCatch = new JavaType.MultiCatch(List.of(parameterized));
+    // Create a cycle: Parameterized -> MultiCatch -> Parameterized
+    parameterized.unsafeSet(listType, List.of(multiCatch));
 
-        String sig = signatureBuilder().signature(parameterized);
-        assertThat(sig).isNotNull();
-    }
+    String sig = signatureBuilder().signature(parameterized);
+    assertThat(sig).isNotNull();
+  }
 
-    @Test
-    void cyclicParameterizedSelfReferencing() {
-        JavaType.Class mapType = JavaType.ShallowClass.build("java.util.Map");
-        JavaType.Parameterized parameterized = new JavaType.Parameterized(null, mapType, null);
-        // Parameterized references itself as a type parameter
-        parameterized.unsafeSet(mapType, List.of(JavaType.Primitive.String, parameterized));
+  @Test
+  void cyclicParameterizedSelfReferencing() {
+    JavaType.Class mapType = JavaType.ShallowClass.build("java.util.Map");
+    JavaType.Parameterized parameterized = new JavaType.Parameterized(null, mapType, null);
+    // Parameterized references itself as a type parameter
+    parameterized.unsafeSet(mapType, List.of(JavaType.Primitive.String, parameterized));
 
-        String sig = signatureBuilder().signature(parameterized);
-        assertThat(sig).isNotNull();
-    }
+    String sig = signatureBuilder().signature(parameterized);
+    assertThat(sig).isNotNull();
+  }
 }

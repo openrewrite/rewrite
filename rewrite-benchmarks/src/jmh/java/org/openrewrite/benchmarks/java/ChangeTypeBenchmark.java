@@ -34,17 +34,17 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class ChangeTypeBenchmark {
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(ChangeTypeBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(ChangeTypeBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 
-    @Benchmark
-    public void changeType(JavaCompilationUnitState state) {
-        new ChangeType("java.util.List", "java.util.Collection", null)
-                .run(state.getSourceSet(), new InMemoryExecutionContext());
-    }
+  @Benchmark
+  public void changeType(JavaCompilationUnitState state) {
+    new ChangeType("java.util.List", "java.util.Collection", null)
+      .run(state.getSourceSet(), new InMemoryExecutionContext());
+  }
 }

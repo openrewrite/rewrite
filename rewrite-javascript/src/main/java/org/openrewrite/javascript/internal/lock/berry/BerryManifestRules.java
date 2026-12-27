@@ -37,101 +37,101 @@ import static org.openrewrite.javascript.internal.lock.berry.Configuration.DEFAU
  */
 public final class BerryManifestRules implements ManifestRules {
 
-    public static final BerryManifestRules RULES = new BerryManifestRules();
+  public static final BerryManifestRules RULES = new BerryManifestRules();
 
-    private BerryManifestRules() {
-    }
+  private BerryManifestRules() {
+  }
 
-    @Override
-    public OverridePlace overridePlace(String rootManifest, @Nullable Map<String, @Nullable Object> workspace,
-                                       int release) {
-        return OverridePlace.RESOLUTIONS;
-    }
+  @Override
+  public OverridePlace overridePlace(String rootManifest, @Nullable Map<String, @Nullable Object> workspace,
+    int release) {
+    return OverridePlace.RESOLUTIONS;
+  }
 
-    // Yarn compares a parent with the resolved locator, which an npm range never equals (override-key-ranged-parent)
-    @Override
-    public @Nullable String overrideDeclined(String packageName, List<DependencyPathSegment> path) {
-        StringBuilder key = new StringBuilder();
-        for (DependencyPathSegment segment : path) {
-            key.append(segment(segment)).append('/');
-        }
-        key.append(packageName);
-        String rejected = Resolution.rejects(key.toString());
-        if (rejected != null) {
-            return "Yarn drops the resolution " + key + " (YN0057): " + rejected;
-        }
-        if (path.size() == 1 && !exactVersion(path.get(0).getVersion())) {
-            return "Yarn matches a resolution's parent by its exact version only, not " + segment(path.get(0));
-        }
-        return null;
+  // Yarn compares a parent with the resolved locator, which an npm range never equals (override-key-ranged-parent)
+  @Override
+  public @Nullable String overrideDeclined(String packageName, List<DependencyPathSegment> path) {
+    StringBuilder key = new StringBuilder();
+    for (DependencyPathSegment segment : path) {
+      key.append(segment(segment)).append('/');
     }
+    key.append(packageName);
+    String rejected = Resolution.rejects(key.toString());
+    if (rejected != null) {
+      return "Yarn drops the resolution " + key + " (YN0057): " + rejected;
+    }
+    if (path.size() == 1 && !exactVersion(path.get(0).getVersion())) {
+      return "Yarn matches a resolution's parent by its exact version only, not " + segment(path.get(0));
+    }
+    return null;
+  }
 
-    private static boolean exactVersion(@Nullable String version) {
-        String bare = version != null && version.startsWith("npm:") ? version.substring("npm:".length()) : version;
-        return bare == null || bare.equals(NodeSemver.valid(bare, NodeSemver.Options.DEFAULT));
-    }
+  private static boolean exactVersion(@Nullable String version) {
+    String bare = version != null && version.startsWith("npm:") ? version.substring("npm:".length()) : version;
+    return bare == null || bare.equals(NodeSemver.valid(bare, NodeSemver.Options.DEFAULT));
+  }
 
-    // one parent (override-recipe-path)
-    @Override
-    public String overrideKey(String packageName, List<DependencyPathSegment> path, List<String> existing) {
-        return path.isEmpty() ? packageName : segment(path.get(path.size() - 1)) + "/" + packageName;
-    }
+  // one parent (override-recipe-path)
+  @Override
+  public String overrideKey(String packageName, List<DependencyPathSegment> path, List<String> existing) {
+    return path.isEmpty() ? packageName : segment(path.get(path.size() - 1)) + "/" + packageName;
+  }
 
-    @Override
-    public @Nullable String outranked(String packageName, List<String> keys,
-                                      Map<String, @Nullable Object> resolutions) {
-        List<String> before = new ArrayList<>();
-        for (String key : keys) {
-            String parent = key.substring(0, Math.max(0, key.length() - packageName.length() - 1));
-            if (key.endsWith("/" + packageName) && isParent(parent)) {
-                before.add(key);
-            }
-        }
-        return before.isEmpty() ? null : "Yarn applies " + String.join(", ", before) +
-                                         " before a global override of " + packageName;
+  @Override
+  public @Nullable String outranked(String packageName, List<String> keys,
+    Map<String, @Nullable Object> resolutions) {
+    List<String> before = new ArrayList<>();
+    for (String key : keys) {
+      String parent = key.substring(0, Math.max(0, key.length() - packageName.length() - 1));
+      if (key.endsWith("/" + packageName) && isParent(parent)) {
+        before.add(key);
+      }
     }
+    return before.isEmpty() ? null : "Yarn applies " + String.join(", ", before) +
+      " before a global override of " + packageName;
+  }
 
-    // a resolution's parent descriptor, not the scope of the package it resolves
-    private static boolean isParent(String prefix) {
-        return !prefix.isEmpty() && !(prefix.startsWith("@") && prefix.indexOf('/') < 0);
-    }
+  // a resolution's parent descriptor, not the scope of the package it resolves
+  private static boolean isParent(String prefix) {
+    return !prefix.isEmpty() && !(prefix.startsWith("@") && prefix.indexOf('/') < 0);
+  }
 
-    private static String segment(DependencyPathSegment segment) {
-        return segment.getVersion() == null ? segment.getName() : segment.getName() + "@" + segment.getVersion();
-    }
+  private static String segment(DependencyPathSegment segment) {
+    return segment.getVersion() == null ? segment.getName() : segment.getName() + "@" + segment.getVersion();
+  }
 
-    @Override
-    public String catalogFile() {
-        return DEFAULT_RC_FILENAME;
-    }
+  @Override
+  public String catalogFile() {
+    return DEFAULT_RC_FILENAME;
+  }
 
-    @Override
-    public List<String> catalogsAt(String text) {
-        return emptyList();
-    }
+  @Override
+  public List<String> catalogsAt(String text) {
+    return emptyList();
+  }
 
-    @Override
-    public Map<String, Map<String, String>> catalogs(String text) {
-        try {
-            return Configuration.catalogs(text, HostEnvironment.UNKNOWN);
-        } catch (Configuration.UsageError | JsError e) {
-            throw Rejected.rejects(Reason.MALFORMED_MANIFEST, "Yarn rejects " + DEFAULT_RC_FILENAME + ": " +
-                                                              e.getMessage());
-        }
+  @Override
+  public Map<String, Map<String, String>> catalogs(String text) {
+    try {
+      return Configuration.catalogs(text, HostEnvironment.UNKNOWN);
+    } catch (Configuration.UsageError | JsError e) {
+      throw Rejected.rejects(Reason.MALFORMED_MANIFEST, "Yarn rejects " + DEFAULT_RC_FILENAME + ": " +
+        e.getMessage());
     }
+  }
 
-    @Override
-    public @Nullable String catalogOf(String value) {
-        return Catalogs.catalogOf(value);
-    }
+  @Override
+  public @Nullable String catalogOf(String value) {
+    return Catalogs.catalogOf(value);
+  }
 
-    @Override
-    public List<String> sortedOnAdd(String field) {
-        return DEPENDENCY_FIELDS;
-    }
+  @Override
+  public List<String> sortedOnAdd(String field) {
+    return DEPENDENCY_FIELDS;
+  }
 
-    @Override
-    public boolean keepsEmptyFieldsOnAdd() {
-        return false;
-    }
+  @Override
+  public boolean keepsEmptyFieldsOnAdd() {
+    return false;
+  }
 }

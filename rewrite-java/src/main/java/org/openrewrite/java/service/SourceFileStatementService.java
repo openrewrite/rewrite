@@ -31,14 +31,14 @@ import static java.util.Collections.emptyList;
 @Incubating(since = "8.92.0")
 public class SourceFileStatementService {
 
-    /**
-     * Empty when the file keeps its statements inside a block, which is the shape the rest of the Java family uses.
-     */
-    public List<Statement> getStatements(JavaSourceFile cu) {
-        return emptyList();
-    }
+  /**
+   * Empty when the file keeps its statements inside a block, which is the shape the rest of the Java family uses.
+   */
+  public List<Statement> getStatements(JavaSourceFile cu) {
+    return emptyList();
+  }
 
-    public JavaSourceFile withStatements(JavaSourceFile cu, List<Statement> statements) {
-        throw new UnsupportedOperationException(cu.getClass().getName() + " does not hold statements directly.");
-    }
+  public JavaSourceFile withStatements(JavaSourceFile cu, List<Statement> statements) {
+    throw new UnsupportedOperationException(cu.getClass().getName() + " does not hold statements directly.");
+  }
 }

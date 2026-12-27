@@ -36,38 +36,38 @@ import java.util.Optional;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class DependencyTags {
 
-    /**
-     * Sets a child tag's value, adding the child in Maven's tag order when it is missing.
-     */
-    static Xml.Tag withChildValue(Cursor cursor, String childName, String value) {
-        Xml.Tag tag = cursor.getValue();
-        Optional<Xml.Tag> child = tag.getChild(childName);
-        if (child.isPresent()) {
-            return (Xml.Tag) new ChangeTagValueVisitor<Integer>(child.get(), value).visitNonNull(tag, 0);
-        }
-        return withChild(cursor, Xml.Tag.build("<" + childName + ">" + value + "</" + childName + ">"));
+  /**
+   * Sets a child tag's value, adding the child in Maven's tag order when it is missing.
+   */
+  static Xml.Tag withChildValue(Cursor cursor, String childName, String value) {
+    Xml.Tag tag = cursor.getValue();
+    Optional<Xml.Tag> child = tag.getChild(childName);
+    if (child.isPresent()) {
+      return (Xml.Tag) new ChangeTagValueVisitor<Integer>(child.get(), value).visitNonNull(tag, 0);
     }
+    return withChild(cursor, Xml.Tag.build("<" + childName + ">" + value + "</" + childName + ">"));
+  }
 
-    /**
-     * Replaces the child tag of the same name, or adds the child in Maven's tag order when it is missing.
-     */
-    static Xml.Tag withChild(Cursor cursor, Xml.Tag added) {
-        Xml.Tag tag = cursor.getValue();
-        Xml.Tag existing = tag.getChild(added.getName()).orElse(null);
-        if (existing != null) {
-            //noinspection unchecked
-            return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), content ->
-                    content == existing ? added.withPrefix(existing.getPrefix()) : content));
-        }
-        return (Xml.Tag) new AddToTagVisitor<Integer>(tag, added, new MavenTagInsertionComparator(tag.getChildren()))
-                .visitNonNull(tag, 0, cursor.getParentOrThrow());
+  /**
+   * Replaces the child tag of the same name, or adds the child in Maven's tag order when it is missing.
+   */
+  static Xml.Tag withChild(Cursor cursor, Xml.Tag added) {
+    Xml.Tag tag = cursor.getValue();
+    Xml.Tag existing = tag.getChild(added.getName()).orElse(null);
+    if (existing != null) {
+      //noinspection unchecked
+      return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), content ->
+        content == existing ? added.withPrefix(existing.getPrefix()) : content));
     }
+    return (Xml.Tag) new AddToTagVisitor<Integer>(tag, added, new MavenTagInsertionComparator(tag.getChildren()))
+      .visitNonNull(tag, 0, cursor.getParentOrThrow());
+  }
 
-    static Xml.Tag withoutChild(Cursor cursor, String childName) {
-        Xml.Tag tag = cursor.getValue();
-        return tag.getChild(childName)
-                .map(child -> (Xml.Tag) new RemoveContentVisitor<Integer>(child, false, true)
-                        .visitNonNull(tag, 0, cursor.getParentOrThrow()))
-                .orElse(tag);
-    }
+  static Xml.Tag withoutChild(Cursor cursor, String childName) {
+    Xml.Tag tag = cursor.getValue();
+    return tag.getChild(childName)
+      .map(child -> (Xml.Tag) new RemoveContentVisitor<Integer>(child, false, true)
+        .visitNonNull(tag, 0, cursor.getParentOrThrow()))
+      .orElse(tag);
+  }
 }

@@ -24,22 +24,22 @@ import java.nio.file.Paths;
 import java.util.function.Consumer;
 
 public class ReadOnlyLocalMavenArtifactCache extends LocalMavenArtifactCache {
-    public ReadOnlyLocalMavenArtifactCache(Path cache) {
-        super(cache);
-    }
+  public ReadOnlyLocalMavenArtifactCache(Path cache) {
+    super(cache);
+  }
 
-    public static ReadOnlyLocalMavenArtifactCache mavenLocal() {
-        return new ReadOnlyLocalMavenArtifactCache(
-                Paths.get(System.getProperty("user.home"), ".m2", "repository"));
-    }
+  public static ReadOnlyLocalMavenArtifactCache mavenLocal() {
+    return new ReadOnlyLocalMavenArtifactCache(
+      Paths.get(System.getProperty("user.home"), ".m2", "repository"));
+  }
 
-    @Override
-    public @Nullable Path getArtifact(ResolvedDependency dependency) {
-        return super.getArtifact(dependency);
-    }
+  @Override
+  public @Nullable Path getArtifact(ResolvedDependency dependency) {
+    return super.getArtifact(dependency);
+  }
 
-    @Override
-    public @Nullable Path putArtifact(ResolvedDependency dependency, InputStream artifactInputStream, Consumer<Throwable> onError) {
-        return null;
-    }
+  @Override
+  public @Nullable Path putArtifact(ResolvedDependency dependency, InputStream artifactInputStream, Consumer<Throwable> onError) {
+    return null;
+  }
 }

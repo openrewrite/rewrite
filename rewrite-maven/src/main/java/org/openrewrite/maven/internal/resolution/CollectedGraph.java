@@ -37,28 +37,29 @@ import java.util.Map;
 @Value
 public class CollectedGraph {
 
-    /** The root of the graph, or {@code null} when a failed collect returned no partial graph. */
-    @Nullable DependencyNode root;
+  /** The root of the graph, or {@code null} when a failed collect returned no partial graph. */
+  @Nullable
+  DependencyNode root;
 
-    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
+  Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
 
-    /** The dependencies each pom declares, including inherited ones, for the exclusion report. */
-    Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
+  /** The dependencies each pom declares, including inherited ones, for the exclusion report. */
+  Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
 
-    /** Parsed reactor poms served during collection, kept off the shared {@code MavenPomCache}. */
-    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
+  /** Parsed reactor poms served during collection, kept off the shared {@code MavenPomCache}. */
+  Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
 
-    List<DependencyCycle> cycles;
+  List<DependencyCycle> cycles;
 
-    /** Failures that fail the resolution, each tied to the direct dependency it came through. */
-    List<MavenDownloadingException> directFailures;
+  /** Failures that fail the resolution, each tied to the direct dependency it came through. */
+  List<MavenDownloadingException> directFailures;
 
-    /** Dependencies whose POM was missing or invalid. As in Maven, they stay in the graph without children. */
-    List<GroupArtifactVersion> toleratedFailures;
+  /** Dependencies whose POM was missing or invalid. As in Maven, they stay in the graph without children. */
+  List<GroupArtifactVersion> toleratedFailures;
 
-    /** The direct dependencies among {@code toleratedFailures} whose own POM no repository had. */
-    List<MavenDownloadingException> missingDirectPoms;
+  /** The direct dependencies among {@code toleratedFailures} whose own POM no repository had. */
+  List<MavenDownloadingException> missingDirectPoms;
 
-    /** How many poms this collect read. It is 0 when every pom came from the cache. */
-    int descriptorReads;
+  /** How many poms this collect read. It is 0 when every pom came from the cache. */
+  int descriptorReads;
 }

@@ -37,131 +37,131 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class UsesImportTest implements RewriteTest {
 
-    /** Gate a "bump integer literal 1 -> 2" editor on {@code uses_import(module)}. */
-    private static Recipe gatedBumpLiteral(String module) {
-        return toRecipe(() -> Preconditions.check(
-          new UsesImport(module).getVisitor(),
-          new PythonIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.Literal visitLiteral(J.Literal literal, ExecutionContext ctx) {
-                  if ("1".equals(literal.getValueSource())) {
-                      return literal.withValue(2).withValueSource("2");
-                  }
-                  return literal;
-              }
-          }));
-    }
+  /** Gate a "bump integer literal 1 -> 2" editor on {@code uses_import(module)}. */
+  private static Recipe gatedBumpLiteral(String module) {
+    return toRecipe(() -> Preconditions.check(
+      new UsesImport(module).getVisitor(),
+      new PythonIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.Literal visitLiteral(J.Literal literal, ExecutionContext ctx) {
+          if ("1".equals(literal.getValueSource())) {
+            return literal.withValue(2).withValueSource("2");
+          }
+          return literal;
+        }
+      }));
+  }
 
-    @Test
-    void plainImportMatches() {
-        rewriteRun(
-          spec -> spec.recipe(gatedBumpLiteral("datetime")),
-          python(
-            """
-              import datetime
-              x = 1
-              """,
-            """
-              import datetime
-              x = 2
-              """
-          )
-        );
-    }
+  @Test
+  void plainImportMatches() {
+    rewriteRun(
+      spec -> spec.recipe(gatedBumpLiteral("datetime")),
+      python(
+        """
+          import datetime
+          x = 1
+          """,
+        """
+          import datetime
+          x = 2
+          """
+      )
+    );
+  }
 
-    @Test
-    void fromImportMatchesModule() {
-        rewriteRun(
-          spec -> spec.recipe(gatedBumpLiteral("datetime")),
-          python(
-            """
-              from datetime import datetime
-              x = 1
-              """,
-            """
-              from datetime import datetime
-              x = 2
-              """
-          )
-        );
-    }
+  @Test
+  void fromImportMatchesModule() {
+    rewriteRun(
+      spec -> spec.recipe(gatedBumpLiteral("datetime")),
+      python(
+        """
+          from datetime import datetime
+          x = 1
+          """,
+        """
+          from datetime import datetime
+          x = 2
+          """
+      )
+    );
+  }
 
-    @Test
-    void submoduleMatchesParentQuery() {
-        rewriteRun(
-          spec -> spec.recipe(gatedBumpLiteral("os")),
-          python(
-            """
-              import os.path
-              x = 1
-              """,
-            """
-              import os.path
-              x = 2
-              """
-          )
-        );
-    }
+  @Test
+  void submoduleMatchesParentQuery() {
+    rewriteRun(
+      spec -> spec.recipe(gatedBumpLiteral("os")),
+      python(
+        """
+          import os.path
+          x = 1
+          """,
+        """
+          import os.path
+          x = 2
+          """
+      )
+    );
+  }
 
-    @Test
-    void canonicalizationSafeTypingList() {
-        // ty-types canonicalizes List -> list, so HasType("typing.List") would miss this
-        // file. uses_import reads the import syntax and gates it in regardless.
-        rewriteRun(
-          spec -> spec.recipe(gatedBumpLiteral("typing")),
-          python(
-            """
-              from typing import List
-              x: List = []
-              y = 1
-              """,
-            """
-              from typing import List
-              x: List = []
-              y = 2
-              """
-          )
-        );
-    }
+  @Test
+  void canonicalizationSafeTypingList() {
+    // ty-types canonicalizes List -> list, so HasType("typing.List") would miss this
+    // file. uses_import reads the import syntax and gates it in regardless.
+    rewriteRun(
+      spec -> spec.recipe(gatedBumpLiteral("typing")),
+      python(
+        """
+          from typing import List
+          x: List = []
+          y = 1
+          """,
+        """
+          from typing import List
+          x: List = []
+          y = 2
+          """
+      )
+    );
+  }
 
-    @Test
-    void noMatchWhenModuleNotImported() {
-        rewriteRun(
-          spec -> spec.recipe(gatedBumpLiteral("datetime")),
-          python(
-            """
-              import os
-              x = 1
-              """
-          )
-        );
-    }
+  @Test
+  void noMatchWhenModuleNotImported() {
+    rewriteRun(
+      spec -> spec.recipe(gatedBumpLiteral("datetime")),
+      python(
+        """
+          import os
+          x = 1
+          """
+      )
+    );
+  }
 
-    @Test
-    void noMatchOnPartialModuleName() {
-        // `os` must not match `ossaudiodev`.
-        rewriteRun(
-          spec -> spec.recipe(gatedBumpLiteral("os")),
-          python(
-            """
-              import ossaudiodev
-              x = 1
-              """
-          )
-        );
-    }
+  @Test
+  void noMatchOnPartialModuleName() {
+    // `os` must not match `ossaudiodev`.
+    rewriteRun(
+      spec -> spec.recipe(gatedBumpLiteral("os")),
+      python(
+        """
+          import ossaudiodev
+          x = 1
+          """
+      )
+    );
+  }
 
-    @Test
-    void fromImportedNameIsNotTreatedAsModule() {
-        // `from os import path` imports the name `path`; querying module `path` must not match.
-        rewriteRun(
-          spec -> spec.recipe(gatedBumpLiteral("path")),
-          python(
-            """
-              from os import path
-              x = 1
-              """
-          )
-        );
-    }
+  @Test
+  void fromImportedNameIsNotTreatedAsModule() {
+    // `from os import path` imports the name `path`; querying module `path` must not match.
+    rewriteRun(
+      spec -> spec.recipe(gatedBumpLiteral("path")),
+      python(
+        """
+          from os import path
+          x = 1
+          """
+      )
+    );
+  }
 }

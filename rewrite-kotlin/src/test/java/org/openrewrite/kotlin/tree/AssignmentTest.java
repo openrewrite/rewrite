@@ -23,132 +23,132 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 @SuppressWarnings("All")
 class AssignmentTest implements RewriteTest {
 
-    @Test
-    void assignment() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                  var s : String
-                  s = "42"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void assignment() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+              var s : String
+              s = "42"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unaryMinus() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  var i = - 1
-                  i = -1
-                  var l = - 2L
-                  l = - 2L
-                  var f = - 3.0f
-                  f = - 3.0f
-                  var d = - 4.0
-                  d = - 4.0
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void unaryMinus() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              var i = - 1
+              i = -1
+              var l = - 2L
+              l = - 2L
+              var f = - 3.0f
+              f = - 3.0f
+              var d = - 4.0
+              d = - 4.0
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unaryPlus() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  var i = + 1
-                  i = + 1
-                  var l = + 2L
-                  l = + 2L
-                  var f = + 3.0f
-                  f = + 3.0f
-                  var d = + 4.0
-                  d = + 4.0
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void unaryPlus() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              var i = + 1
+              i = + 1
+              var l = + 2L
+              l = + 2L
+              var f = + 3.0f
+              f = + 3.0f
+              var d = + 4.0
+              d = + 4.0
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void preDecrement() {
-        rewriteRun(
-          kotlin(
-            """
-              var a = 42
-              val b = -- a
-              """
-          )
-        );
-    }
+  @Test
+  void preDecrement() {
+    rewriteRun(
+      kotlin(
+        """
+          var a = 42
+          val b = -- a
+          """
+      )
+    );
+  }
 
-    @Test
-    void preIncrement() {
-        rewriteRun(
-          kotlin(
-            """
-              var a = 42
-              val b = ++ a
-              """
-          )
-        );
-    }
+  @Test
+  void preIncrement() {
+    rewriteRun(
+      kotlin(
+        """
+          var a = 42
+          val b = ++ a
+          """
+      )
+    );
+  }
 
-    @Test
-    void postDecrement() {
-        rewriteRun(
-          kotlin(
-            """
-              var a = 42
-              val b = a --
-              """
-          )
-        );
-    }
+  @Test
+  void postDecrement() {
+    rewriteRun(
+      kotlin(
+        """
+          var a = 42
+          val b = a --
+          """
+      )
+    );
+  }
 
-    @Test
-    void postIncrement() {
-        rewriteRun(
-          kotlin(
-            """
-              var a = 42
-              val b = a ++
-              """
-          )
-        );
-    }
+  @Test
+  void postIncrement() {
+    rewriteRun(
+      kotlin(
+        """
+          var a = 42
+          val b = a ++
+          """
+      )
+    );
+  }
 
-    @Test
-    void not() {
-        rewriteRun(
-          kotlin(
-            """
-              val a = true
-              val b = ! a
-              """
-          )
-        );
-    }
+  @Test
+  void not() {
+    rewriteRun(
+      kotlin(
+        """
+          val a = true
+          val b = ! a
+          """
+      )
+    );
+  }
 
-    @Test
-    void annotation() {
-        rewriteRun(
-          kotlin(
-            """
-              fun test() {
-                  var a: Boolean
-                  @Suppress
-                  a = true
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void annotation() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test() {
+              var a: Boolean
+              @Suppress
+              a = true
+          }
+          """
+      )
+    );
+  }
 }

@@ -23,26 +23,26 @@ import java.util.Map;
  * proxy URLs and certificate settings may contain credentials. Offline recorded sources keep their own policy.
  */
 public final class NetworkPolicy {
-    private NetworkPolicy() {
-    }
+  private NetworkPolicy() {
+  }
 
-    public static void requireDirect(String manager, Map<String, ?> settings) {
-        for (Map.Entry<String, ?> setting : settings.entrySet()) {
-            Object value = setting.getValue();
-            if (value != null && !Boolean.FALSE.equals(value) && !"".equals(value) &&
-                (!(value instanceof Map) || !((Map<?, ?>) value).isEmpty())) {
-                throw new CannotKnow(manager + " network policy requires " + setting.getKey() +
-                                     ", which this registry adapter cannot safely apply");
-            }
-        }
+  public static void requireDirect(String manager, Map<String, ?> settings) {
+    for (Map.Entry<String, ?> setting : settings.entrySet()) {
+      Object value = setting.getValue();
+      if (value != null && !Boolean.FALSE.equals(value) && !"".equals(value) &&
+        (!(value instanceof Map) || !((Map<?, ?>) value).isEmpty())) {
+        throw new CannotKnow(manager + " network policy requires " + setting.getKey() +
+          ", which this registry adapter cannot safely apply");
+      }
     }
+  }
 
-    /** Defaults such as strict SSL must be normalized by the manager before this boundary. */
-    public static Map<String, Object> select(Map<String, ?> values, String... keys) {
-        Map<String, Object> settings = new LinkedHashMap<>();
-        for (String key : keys) {
-            settings.put(key, values.get(key));
-        }
-        return settings;
+  /** Defaults such as strict SSL must be normalized by the manager before this boundary. */
+  public static Map<String, Object> select(Map<String, ?> values, String... keys) {
+    Map<String, Object> settings = new LinkedHashMap<>();
+    for (String key : keys) {
+      settings.put(key, values.get(key));
     }
+    return settings;
+  }
 }

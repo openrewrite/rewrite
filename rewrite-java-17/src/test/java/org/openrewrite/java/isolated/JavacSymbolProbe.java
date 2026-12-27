@@ -26,12 +26,12 @@ import java.lang.reflect.Field;
 // Loaded through the parser's class loader, the only one that links against javac's internals.
 public class JavacSymbolProbe {
 
-    public static @Nullable Boolean isCompleted(Object parser, String fqn) throws ReflectiveOperationException {
-        Field contextField = ReloadableJava17Parser.class.getDeclaredField("context");
-        contextField.setAccessible(true);
-        Context context = (Context) contextField.get(parser);
-        Symtab syms = Symtab.instance(context);
-        Symbol.ClassSymbol sym = syms.getClass(syms.unnamedModule, Names.instance(context).fromString(fqn));
-        return sym == null ? null : sym.completer.isTerminal();
-    }
+  public static @Nullable Boolean isCompleted(Object parser, String fqn) throws ReflectiveOperationException {
+    Field contextField = ReloadableJava17Parser.class.getDeclaredField("context");
+    contextField.setAccessible(true);
+    Context context = (Context) contextField.get(parser);
+    Symtab syms = Symtab.instance(context);
+    Symbol.ClassSymbol sym = syms.getClass(syms.unnamedModule, Names.instance(context).fromString(fqn));
+    return sym == null ? null : sym.completer.isTerminal();
+  }
 }

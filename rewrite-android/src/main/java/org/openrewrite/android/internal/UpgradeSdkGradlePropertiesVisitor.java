@@ -28,40 +28,40 @@ import java.util.Set;
  */
 public class UpgradeSdkGradlePropertiesVisitor extends PropertiesVisitor<ExecutionContext> {
 
-    private final Set<String> propertyKeys;
-    private final int newValue;
+  private final Set<String> propertyKeys;
+  private final int newValue;
 
-    public UpgradeSdkGradlePropertiesVisitor(Set<String> propertyKeys, int newValue) {
-        this.propertyKeys = propertyKeys;
-        this.newValue = newValue;
-    }
+  public UpgradeSdkGradlePropertiesVisitor(Set<String> propertyKeys, int newValue) {
+    this.propertyKeys = propertyKeys;
+    this.newValue = newValue;
+  }
 
-    @Override
-    public Properties visitFile(Properties.File file, ExecutionContext ctx) {
-        if (!file.getSourcePath().toString().endsWith("gradle.properties")) {
-            return file;
-        }
-        return super.visitFile(file, ctx);
+  @Override
+  public Properties visitFile(Properties.File file, ExecutionContext ctx) {
+    if (!file.getSourcePath().toString().endsWith("gradle.properties")) {
+      return file;
     }
+    return super.visitFile(file, ctx);
+  }
 
-    @Override
-    public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-        if (!propertyKeys.contains(entry.getKey())) {
-            return entry;
-        }
-        String currentText = entry.getValue().getText();
-        Integer current = parseIntOrNull(currentText);
-        if (current != null && current >= newValue) {
-            return entry;
-        }
-        return entry.withValue(entry.getValue().withText(String.valueOf(newValue)));
+  @Override
+  public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
+    if (!propertyKeys.contains(entry.getKey())) {
+      return entry;
     }
+    String currentText = entry.getValue().getText();
+    Integer current = parseIntOrNull(currentText);
+    if (current != null && current >= newValue) {
+      return entry;
+    }
+    return entry.withValue(entry.getValue().withText(String.valueOf(newValue)));
+  }
 
-    private static @org.jspecify.annotations.Nullable Integer parseIntOrNull(String s) {
-        try {
-            return Integer.parseInt(s.trim());
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+  private static @org.jspecify.annotations.Nullable Integer parseIntOrNull(String s) {
+    try {
+      return Integer.parseInt(s.trim());
+    } catch (NumberFormatException ignored) {
+      return null;
     }
+  }
 }

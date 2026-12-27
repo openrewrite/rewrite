@@ -55,528 +55,528 @@ import static org.openrewrite.maven.tree.MavenRepository.MAVEN_LOCAL_DEFAULT;
 @JacksonXmlRootElement(localName = "settings")
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
 public class MavenSettings {
+  @Nullable
+  String localRepository;
+
+  @Nullable
+  @NonFinal
+  @JsonIgnore
+  MavenRepository mavenLocal;
+
+  @Nullable
+  Profiles profiles;
+
+  @Nullable
+  ActiveProfiles activeProfiles;
+
+  @Nullable
+  Mirrors mirrors;
+
+  @Nullable
+  @With
+  Servers servers;
+
+  @Nullable
+  Proxies proxies;
+
+  public MavenSettings(@Nullable String localRepository, @Nullable Profiles profiles,
+    @Nullable ActiveProfiles activeProfiles, @Nullable Mirrors mirrors,
+    @Nullable Servers servers) {
+    this(localRepository, profiles, activeProfiles, mirrors, servers, null);
+  }
+
+  @JsonCreator
+  public MavenSettings(@Nullable String localRepository, @Nullable Profiles profiles,
+    @Nullable ActiveProfiles activeProfiles, @Nullable Mirrors mirrors,
+    @Nullable Servers servers, @Nullable Proxies proxies) {
+    this.localRepository = localRepository;
+    this.profiles = profiles;
+    this.activeProfiles = activeProfiles;
+    this.mirrors = mirrors;
+    this.servers = servers;
+    this.proxies = proxies;
+  }
+
+  public static @Nullable MavenSettings parse(Parser.Input source, ExecutionContext ctx) {
+    try {
+      MavenSettings settings = new Interpolator().interpolate(
+        MavenXmlMapper.readMapper().readValue(source.getSource(ctx), MavenSettings.class));
+      settings.maybeDecryptPasswords(ctx);
+      return settings;
+    } catch (IOException e) {
+      ctx.getOnError().accept(new IOException("Failed to parse " + source.getPath(), e));
+      return null;
+    }
+  }
+
+  public static @Nullable MavenSettings parse(Path settingsPath, ExecutionContext ctx) {
+    MavenSettings settings = parse(new Parser.Input(settingsPath, () -> {
+      try {
+        return Files.newInputStream(settingsPath);
+      } catch (IOException e) {
+        ctx.getOnError().accept(new IOException("Failed to read settings.xml at " + settingsPath, e));
+        return null;
+      }
+    }), ctx);
+
+    if (settings != null) {
+      settings.maybeDecryptPasswords(ctx);
+    }
+
+    return settings;
+  }
+
+  public static @Nullable MavenSettings readMavenSettingsFromDisk(ExecutionContext ctx) {
+    final Optional<MavenSettings> userSettings = Optional.of(userSettingsPath())
+      .filter(MavenSettings::exists)
+      .map(path -> parse(path, ctx));
+    final MavenSettings installSettings = findMavenHomeSettings().map(path -> parse(path, ctx)).orElse(null);
+    MavenSettings settings = userSettings.map(mavenSettings -> mavenSettings.merge(installSettings))
+      .orElse(installSettings);
+
+    if (settings != null) {
+      settings.maybeDecryptPasswords(ctx);
+    }
+
+    return settings;
+  }
+
+  void maybeDecryptPasswords(ExecutionContext ctx) {
+    MavenSecuritySettings security = MavenSecuritySettings.readMavenSecuritySettingsFromDisk(ctx);
+    if (security == null) {
+      return;
+    }
+
+    String decryptedMasterPassword = security.decrypt(security.getMaster(), "settings.security");
+    if (decryptedMasterPassword != null) {
+      if (mavenLocal != null) {
+        String password = security.decrypt(mavenLocal.getPassword(), decryptedMasterPassword);
+        if (password != null) {
+          mavenLocal = mavenLocal.withPassword(password);
+        }
+      }
+      if (servers != null) {
+        servers.servers = ListUtils.map(servers.servers, server -> {
+          String password = security.decrypt(server.getPassword(), decryptedMasterPassword);
+          return password == null ? server : server.withPassword(password);
+        });
+      }
+      if (proxies != null) {
+        proxies.proxies = ListUtils.map(proxies.proxies, proxy -> {
+          String password = security.decrypt(proxy.getPassword(), decryptedMasterPassword);
+          return password == null ? proxy : proxy.withPassword(password);
+        });
+      }
+    }
+  }
+
+  private static Path userSettingsPath() {
+    return Paths.get(System.getProperty("user.home")).resolve(".m2/settings.xml");
+  }
+
+  private static Optional<Path> findMavenHomeSettings() {
+    for (String envVariable : Arrays.asList("MVN_HOME", "M2_HOME", "MAVEN_HOME")) {
+      for (String s : Optional.ofNullable(System.getenv(envVariable)).map(Arrays::asList).orElse(emptyList())) {
+        Path resolve = Paths.get(s).resolve("conf/settings.xml");
+        if (exists(resolve)) {
+          return Optional.of(resolve);
+        }
+      }
+    }
+    return Optional.empty();
+  }
+
+  private static boolean exists(Path path) {
+    try {
+      return path.toFile().exists();
+    } catch (SecurityException e) {
+      return false;
+    }
+  }
+
+  public MavenSettings merge(@Nullable MavenSettings installSettings) {
+    return installSettings == null ? this : new MavenSettings(
+      localRepository == null ? installSettings.localRepository : localRepository,
+      profiles == null ? installSettings.profiles : profiles.merge(installSettings.profiles),
+      activeProfiles == null ? installSettings.activeProfiles : activeProfiles.merge(installSettings.activeProfiles),
+      mirrors == null ? installSettings.mirrors : mirrors.merge(installSettings.mirrors),
+      servers == null ? installSettings.servers : servers.merge(installSettings.servers),
+      proxies == null ? installSettings.proxies : proxies.merge(installSettings.proxies)
+    );
+  }
+
+  public List<RawRepositories.Repository> getActiveRepositories(Iterable<String> activeProfiles) {
+    LinkedHashMap<String, RawRepositories.Repository> activeRepositories = new LinkedHashMap<>();
+
+    if (profiles != null) {
+      for (Profile profile : profiles.getProfiles()) {
+        if (profile.isActive(activeProfiles) || (this.activeProfiles != null &&
+          profile.isActive(this.activeProfiles.getActiveProfiles()))) {
+          if (profile.repositories != null) {
+            for (RawRepositories.Repository repository : profile.repositories.getRepositories()) {
+              activeRepositories.put(repository.getId(), repository);
+            }
+          }
+        }
+      }
+    }
+
+    return new ArrayList<>(activeRepositories.values());
+  }
+
+  public MavenRepository getMavenLocal() {
+    if (localRepository == null) {
+      return MAVEN_LOCAL_DEFAULT;
+    }
+    if (mavenLocal == null) {
+      mavenLocal = MavenRepository.builder().id("local").uri(asUriString(localRepository)).knownToExist(true).build();
+    }
+    return mavenLocal;
+  }
+
+  private static String asUriString(final String pathname) {
+    return pathname.startsWith("file://") ? pathname : Paths.get(pathname).toUri().toString();
+  }
+
+  /**
+   * Resolve all properties EXCEPT in the profiles section, which can be affected by
+   * the POM using the settings.
+   */
+  private static class Interpolator {
+    private static final PropertyPlaceholderHelper propertyPlaceholders = new PropertyPlaceholderHelper(
+      "${", "}", null);
+
+    private static final UnaryOperator<String> propertyResolver = key -> {
+      String property = System.getProperty(key);
+      if (property != null) {
+        return property;
+      }
+      if (key.startsWith("env.")) {
+        return System.getenv().get(key.substring(4));
+      }
+      return System.getenv().get(key);
+    };
+
+    public MavenSettings interpolate(MavenSettings mavenSettings) {
+      return new MavenSettings(
+        interpolate(mavenSettings.localRepository),
+        mavenSettings.profiles,
+        interpolate(mavenSettings.activeProfiles),
+        interpolate(mavenSettings.mirrors),
+        interpolate(mavenSettings.servers),
+        interpolate(mavenSettings.proxies));
+    }
+
+    private @Nullable ActiveProfiles interpolate(@Nullable ActiveProfiles activeProfiles) {
+      if (activeProfiles == null) return null;
+      return new ActiveProfiles(ListUtils.map(activeProfiles.getActiveProfiles(), this::interpolate));
+    }
+
+    private @Nullable Mirrors interpolate(@Nullable Mirrors mirrors) {
+      if (mirrors == null) return null;
+      return new Mirrors(ListUtils.map(mirrors.getMirrors(), this::interpolate));
+    }
+
+    private Mirror interpolate(Mirror mirror) {
+      return new Mirror(interpolate(mirror.id), interpolate(mirror.url), interpolate(mirror.getMirrorOf()), mirror.releases, mirror.snapshots);
+    }
+
+    private @Nullable Servers interpolate(@Nullable Servers servers) {
+      if (servers == null) return null;
+      return new Servers(ListUtils.map(servers.getServers(), this::interpolate));
+    }
+
+    private @Nullable ServerConfiguration interpolate(@Nullable ServerConfiguration configuration) {
+      if (configuration == null) {
+        return null;
+      }
+      return new ServerConfiguration(
+        ListUtils.map(configuration.httpHeaders, this::interpolate),
+        configuration.timeout
+      );
+    }
+
+    private HttpHeader interpolate(HttpHeader httpHeader) {
+      return new HttpHeader(interpolate(httpHeader.getName()), interpolate(httpHeader.getValue()));
+    }
+
+    private Server interpolate(Server server) {
+      return new Server(interpolate(server.id), interpolate(server.username), interpolate(server.password),
+        interpolate(server.configuration));
+    }
+
+    private @Nullable Proxies interpolate(@Nullable Proxies proxies) {
+      if (proxies == null) return null;
+      return new Proxies(ListUtils.map(proxies.getProxies(), this::interpolate));
+    }
+
+    private Proxy interpolate(Proxy proxy) {
+      return new Proxy(interpolate(proxy.id), proxy.active, interpolate(proxy.protocol),
+        interpolate(proxy.host), proxy.port, interpolate(proxy.username),
+        interpolate(proxy.password), interpolate(proxy.nonProxyHosts));
+    }
+
+    private @Nullable String interpolate(@Nullable String s) {
+      return s == null ? null : propertyPlaceholders.replacePlaceholders(s, propertyResolver);
+    }
+  }
+
+  @FieldDefaults(level = AccessLevel.PRIVATE)
+  @Getter
+  @Setter
+  @AllArgsConstructor
+  @NoArgsConstructor
+  public static class Profiles {
+    @JacksonXmlProperty(localName = "profile")
+    @JacksonXmlElementWrapper(useWrapping = false)
+    List<Profile> profiles = emptyList();
+
+    public Profiles merge(@Nullable Profiles profiles) {
+      final Map<String, Profile> merged = new LinkedHashMap<>();
+      for (Profile profile : this.profiles) {
+        merged.put(profile.id, profile);
+      }
+      if (profiles != null) {
+        profiles.getProfiles().forEach(profile -> merged.putIfAbsent(profile.getId(), profile));
+      }
+      return new Profiles(new ArrayList<>(merged.values()));
+    }
+  }
+
+  @FieldDefaults(level = AccessLevel.PRIVATE)
+  @Getter
+  @Setter
+  @AllArgsConstructor
+  @NoArgsConstructor
+  public static class ActiveProfiles {
+    @JacksonXmlProperty(localName = "activeProfile")
+    @JacksonXmlElementWrapper(useWrapping = false)
+    List<String> activeProfiles = emptyList();
+
+    public ActiveProfiles merge(@Nullable ActiveProfiles activeProfiles) {
+      if (activeProfiles == null) {
+        return new ActiveProfiles(new ArrayList<>(this.activeProfiles));
+      }
+      List<String> result = new ArrayList<>();
+      Set<String> uniqueValues = new HashSet<>();
+      for (String s : ListUtils.concatAll(this.activeProfiles, activeProfiles.activeProfiles)) {
+        if (uniqueValues.add(s)) {
+          result.add(s);
+        }
+      }
+      return new ActiveProfiles(result);
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  public static class Profile {
     @Nullable
-    String localRepository;
+    String id;
 
     @Nullable
-    @NonFinal
-    @JsonIgnore
-    MavenRepository mavenLocal;
+    ProfileActivation activation;
 
     @Nullable
-    Profiles profiles;
+    RawRepositories repositories;
+
+    public boolean isActive(Iterable<String> activeProfiles) {
+      return ProfileActivation.isActive(id, activeProfiles, activation);
+    }
+
+    @SuppressWarnings("unused")
+    public boolean isActive(String... activeProfiles) {
+      return isActive(Arrays.asList(activeProfiles));
+    }
+  }
+
+  @FieldDefaults(level = AccessLevel.PRIVATE)
+  @Getter
+  @Setter
+  @AllArgsConstructor
+  @NoArgsConstructor
+  public static class Mirrors {
+    @JacksonXmlProperty(localName = "mirror")
+    @JacksonXmlElementWrapper(useWrapping = false)
+    List<Mirror> mirrors = emptyList();
+
+    public Mirrors merge(@Nullable Mirrors mirrors) {
+      final Map<String, Mirror> merged = new LinkedHashMap<>();
+      for (Mirror mirror : this.mirrors) {
+        merged.put(mirror.id, mirror);
+      }
+      if (mirrors != null) {
+        mirrors.getMirrors().forEach(mirror -> merged.putIfAbsent(mirror.getId(), mirror));
+      }
+      return new Mirrors(new ArrayList<>(merged.values()));
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  public static class Mirror {
+    @Nullable
+    String id;
 
     @Nullable
-    ActiveProfiles activeProfiles;
+    @ToString.Exclude
+    String url;
 
     @Nullable
-    Mirrors mirrors;
+    String mirrorOf;
 
     @Nullable
+    Boolean releases;
+
+    @Nullable
+    Boolean snapshots;
+
+    @ToString.Include(name = "url")
+    private @Nullable String urlWithoutPassword() {
+      return url == null ? null : UriPasswords.redact(url);
+    }
+  }
+
+  @FieldDefaults(level = AccessLevel.PRIVATE)
+  @Getter
+  @Setter
+  @AllArgsConstructor
+  @NoArgsConstructor
+  public static class Servers {
+    @JacksonXmlProperty(localName = "server")
+    @JacksonXmlElementWrapper(useWrapping = false)
     @With
-    Servers servers;
+    List<Server> servers = emptyList();
+
+    public Servers merge(@Nullable Servers servers) {
+      final Map<String, Server> merged = new LinkedHashMap<>();
+      for (Server server : this.servers) {
+        merged.put(server.id, server);
+      }
+      if (servers != null) {
+        servers.getServers().forEach(server -> merged.putIfAbsent(server.getId(), server));
+      }
+      return new Servers(new ArrayList<>(merged.values()));
+    }
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  @With
+  public static class Server {
+    String id;
+
+    String username;
+
+    @ToString.Exclude
+    String password;
 
     @Nullable
-    Proxies proxies;
+    ServerConfiguration configuration;
+  }
 
-    public MavenSettings(@Nullable String localRepository, @Nullable Profiles profiles,
-                         @Nullable ActiveProfiles activeProfiles, @Nullable Mirrors mirrors,
-                         @Nullable Servers servers) {
-        this(localRepository, profiles, activeProfiles, mirrors, servers, null);
-    }
+  @FieldDefaults(level = AccessLevel.PRIVATE)
+  @Getter
+  @Setter
+  @AllArgsConstructor
+  @NoArgsConstructor
+  public static class Proxies {
+    @JacksonXmlProperty(localName = "proxy")
+    @JacksonXmlElementWrapper(useWrapping = false)
+    List<Proxy> proxies = emptyList();
 
-    @JsonCreator
-    public MavenSettings(@Nullable String localRepository, @Nullable Profiles profiles,
-                         @Nullable ActiveProfiles activeProfiles, @Nullable Mirrors mirrors,
-                         @Nullable Servers servers, @Nullable Proxies proxies) {
-        this.localRepository = localRepository;
-        this.profiles = profiles;
-        this.activeProfiles = activeProfiles;
-        this.mirrors = mirrors;
-        this.servers = servers;
-        this.proxies = proxies;
-    }
-
-    public static @Nullable MavenSettings parse(Parser.Input source, ExecutionContext ctx) {
-        try {
-            MavenSettings settings = new Interpolator().interpolate(
-                    MavenXmlMapper.readMapper().readValue(source.getSource(ctx), MavenSettings.class));
-            settings.maybeDecryptPasswords(ctx);
-            return settings;
-        } catch (IOException e) {
-            ctx.getOnError().accept(new IOException("Failed to parse " + source.getPath(), e));
-            return null;
+    public Proxies merge(@Nullable Proxies proxies) {
+      final Map<String, Proxy> merged = new LinkedHashMap<>();
+      int nullIndex = 0;
+      for (Proxy proxy : this.proxies) {
+        String key = proxy.id != null ? proxy.id : "__null_" + nullIndex++;
+        merged.put(key, proxy);
+      }
+      if (proxies != null) {
+        for (Proxy proxy : proxies.getProxies()) {
+          if (proxy.getId() != null) {
+            merged.putIfAbsent(proxy.getId(), proxy);
+          } else {
+            merged.put("__null_" + nullIndex++, proxy);
+          }
         }
+      }
+      return new Proxies(new ArrayList<>(merged.values()));
     }
+  }
 
-    public static @Nullable MavenSettings parse(Path settingsPath, ExecutionContext ctx) {
-        MavenSettings settings = parse(new Parser.Input(settingsPath, () -> {
-            try {
-                return Files.newInputStream(settingsPath);
-            } catch (IOException e) {
-                ctx.getOnError().accept(new IOException("Failed to read settings.xml at " + settingsPath, e));
-                return null;
-            }
-        }), ctx);
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  @With
+  public static class Proxy {
+    @Nullable
+    String id;
 
-        if (settings != null) {
-            settings.maybeDecryptPasswords(ctx);
-        }
+    @Nullable
+    Boolean active;
 
-        return settings;
-    }
+    @Nullable
+    String protocol;
 
-    public static @Nullable MavenSettings readMavenSettingsFromDisk(ExecutionContext ctx) {
-        final Optional<MavenSettings> userSettings = Optional.of(userSettingsPath())
-                .filter(MavenSettings::exists)
-                .map(path -> parse(path, ctx));
-        final MavenSettings installSettings = findMavenHomeSettings().map(path -> parse(path, ctx)).orElse(null);
-        MavenSettings settings = userSettings.map(mavenSettings -> mavenSettings.merge(installSettings))
-                .orElse(installSettings);
+    String host;
 
-        if (settings != null) {
-            settings.maybeDecryptPasswords(ctx);
-        }
+    @Nullable
+    Integer port;
 
-        return settings;
-    }
+    @Nullable
+    String username;
 
-    void maybeDecryptPasswords(ExecutionContext ctx) {
-        MavenSecuritySettings security = MavenSecuritySettings.readMavenSecuritySettingsFromDisk(ctx);
-        if (security == null) {
-            return;
-        }
+    @ToString.Exclude
+    @Nullable
+    String password;
 
-        String decryptedMasterPassword = security.decrypt(security.getMaster(), "settings.security");
-        if (decryptedMasterPassword != null) {
-            if (mavenLocal != null) {
-                String password = security.decrypt(mavenLocal.getPassword(), decryptedMasterPassword);
-                if (password != null) {
-                    mavenLocal = mavenLocal.withPassword(password);
-                }
-            }
-            if (servers != null) {
-                servers.servers = ListUtils.map(servers.servers, server -> {
-                    String password = security.decrypt(server.getPassword(), decryptedMasterPassword);
-                    return password == null ? server : server.withPassword(password);
-                });
-            }
-            if (proxies != null) {
-                proxies.proxies = ListUtils.map(proxies.proxies, proxy -> {
-                    String password = security.decrypt(proxy.getPassword(), decryptedMasterPassword);
-                    return password == null ? proxy : proxy.withPassword(password);
-                });
-            }
-        }
-    }
+    @Nullable
+    String nonProxyHosts;
+  }
 
-    private static Path userSettingsPath() {
-        return Paths.get(System.getProperty("user.home")).resolve(".m2/settings.xml");
-    }
-
-    private static Optional<Path> findMavenHomeSettings() {
-        for (String envVariable : Arrays.asList("MVN_HOME", "M2_HOME", "MAVEN_HOME")) {
-            for (String s : Optional.ofNullable(System.getenv(envVariable)).map(Arrays::asList).orElse(emptyList())) {
-                Path resolve = Paths.get(s).resolve("conf/settings.xml");
-                if (exists(resolve)) {
-                    return Optional.of(resolve);
-                }
-            }
-        }
-        return Optional.empty();
-    }
-
-    private static boolean exists(Path path) {
-        try {
-            return path.toFile().exists();
-        } catch (SecurityException e) {
-            return false;
-        }
-    }
-
-    public MavenSettings merge(@Nullable MavenSettings installSettings) {
-        return installSettings == null ? this : new MavenSettings(
-                localRepository == null ? installSettings.localRepository : localRepository,
-                profiles == null ? installSettings.profiles : profiles.merge(installSettings.profiles),
-                activeProfiles == null ? installSettings.activeProfiles : activeProfiles.merge(installSettings.activeProfiles),
-                mirrors == null ? installSettings.mirrors : mirrors.merge(installSettings.mirrors),
-                servers == null ? installSettings.servers : servers.merge(installSettings.servers),
-                proxies == null ? installSettings.proxies : proxies.merge(installSettings.proxies)
-        );
-    }
-
-    public List<RawRepositories.Repository> getActiveRepositories(Iterable<String> activeProfiles) {
-        LinkedHashMap<String, RawRepositories.Repository> activeRepositories = new LinkedHashMap<>();
-
-        if (profiles != null) {
-            for (Profile profile : profiles.getProfiles()) {
-                if (profile.isActive(activeProfiles) || (this.activeProfiles != null &&
-                        profile.isActive(this.activeProfiles.getActiveProfiles()))) {
-                    if (profile.repositories != null) {
-                        for (RawRepositories.Repository repository : profile.repositories.getRepositories()) {
-                            activeRepositories.put(repository.getId(), repository);
-                        }
-                    }
-                }
-            }
-        }
-
-        return new ArrayList<>(activeRepositories.values());
-    }
-
-    public MavenRepository getMavenLocal() {
-        if (localRepository == null) {
-            return MAVEN_LOCAL_DEFAULT;
-        }
-        if (mavenLocal == null) {
-            mavenLocal = MavenRepository.builder().id("local").uri(asUriString(localRepository)).knownToExist(true).build();
-        }
-        return mavenLocal;
-    }
-
-    private static String asUriString(final String pathname) {
-        return pathname.startsWith("file://") ? pathname : Paths.get(pathname).toUri().toString();
-    }
+  @EqualsAndHashCode
+  @FieldDefaults(level = AccessLevel.PRIVATE)
+  @ToString
+  @With
+  @JsonIgnoreProperties("httpHeaders")
+  public static class ServerConfiguration {
+    @Nullable
+    List<HttpHeader> httpHeaders;
 
     /**
-     * Resolve all properties EXCEPT in the profiles section, which can be affected by
-     * the POM using the settings.
+     * Timeout in milliseconds for reading connecting to and reading from the connection.
      */
-    private static class Interpolator {
-        private static final PropertyPlaceholderHelper propertyPlaceholders = new PropertyPlaceholderHelper(
-                "${", "}", null);
+    @Nullable
+    Long timeout;
 
-        private static final UnaryOperator<String> propertyResolver = key -> {
-            String property = System.getProperty(key);
-            if (property != null) {
-                return property;
-            }
-            if (key.startsWith("env.")) {
-                return System.getenv().get(key.substring(4));
-            }
-            return System.getenv().get(key);
-        };
-
-        public MavenSettings interpolate(MavenSettings mavenSettings) {
-            return new MavenSettings(
-                    interpolate(mavenSettings.localRepository),
-                    mavenSettings.profiles,
-                    interpolate(mavenSettings.activeProfiles),
-                    interpolate(mavenSettings.mirrors),
-                    interpolate(mavenSettings.servers),
-                    interpolate(mavenSettings.proxies));
-        }
-
-        private @Nullable ActiveProfiles interpolate(@Nullable ActiveProfiles activeProfiles) {
-            if (activeProfiles == null) return null;
-            return new ActiveProfiles(ListUtils.map(activeProfiles.getActiveProfiles(), this::interpolate));
-        }
-
-        private @Nullable Mirrors interpolate(@Nullable Mirrors mirrors) {
-            if (mirrors == null) return null;
-            return new Mirrors(ListUtils.map(mirrors.getMirrors(), this::interpolate));
-        }
-
-        private Mirror interpolate(Mirror mirror) {
-            return new Mirror(interpolate(mirror.id), interpolate(mirror.url), interpolate(mirror.getMirrorOf()), mirror.releases, mirror.snapshots);
-        }
-
-        private @Nullable Servers interpolate(@Nullable Servers servers) {
-            if (servers == null) return null;
-            return new Servers(ListUtils.map(servers.getServers(), this::interpolate));
-        }
-
-        private @Nullable ServerConfiguration interpolate(@Nullable ServerConfiguration configuration) {
-            if (configuration == null) {
-                return null;
-            }
-            return new ServerConfiguration(
-                    ListUtils.map(configuration.httpHeaders, this::interpolate),
-                    configuration.timeout
-            );
-        }
-
-        private HttpHeader interpolate(HttpHeader httpHeader) {
-            return new HttpHeader(interpolate(httpHeader.getName()), interpolate(httpHeader.getValue()));
-        }
-
-        private Server interpolate(Server server) {
-            return new Server(interpolate(server.id), interpolate(server.username), interpolate(server.password),
-                    interpolate(server.configuration));
-        }
-
-        private @Nullable Proxies interpolate(@Nullable Proxies proxies) {
-            if (proxies == null) return null;
-            return new Proxies(ListUtils.map(proxies.getProxies(), this::interpolate));
-        }
-
-        private Proxy interpolate(Proxy proxy) {
-            return new Proxy(interpolate(proxy.id), proxy.active, interpolate(proxy.protocol),
-                    interpolate(proxy.host), proxy.port, interpolate(proxy.username),
-                    interpolate(proxy.password), interpolate(proxy.nonProxyHosts));
-        }
-
-        private @Nullable String interpolate(@Nullable String s) {
-            return s == null ? null : propertyPlaceholders.replacePlaceholders(s, propertyResolver);
-        }
+    @JsonCreator
+    public ServerConfiguration() {
     }
 
-    @FieldDefaults(level = AccessLevel.PRIVATE)
-    @Getter
-    @Setter
-    @AllArgsConstructor
-    @NoArgsConstructor
-    public static class Profiles {
-        @JacksonXmlProperty(localName = "profile")
-        @JacksonXmlElementWrapper(useWrapping = false)
-        List<Profile> profiles = emptyList();
-
-        public Profiles merge(@Nullable Profiles profiles) {
-            final Map<String, Profile> merged = new LinkedHashMap<>();
-            for (Profile profile : this.profiles) {
-                merged.put(profile.id, profile);
-            }
-            if (profiles != null) {
-                profiles.getProfiles().forEach(profile -> merged.putIfAbsent(profile.getId(), profile));
-            }
-            return new Profiles(new ArrayList<>(merged.values()));
-        }
+    public ServerConfiguration(@Nullable List<HttpHeader> httpHeaders, @Nullable Long timeout) {
+      this.httpHeaders = httpHeaders;
+      this.timeout = timeout;
     }
 
-    @FieldDefaults(level = AccessLevel.PRIVATE)
-    @Getter
-    @Setter
-    @AllArgsConstructor
-    @NoArgsConstructor
-    public static class ActiveProfiles {
-        @JacksonXmlProperty(localName = "activeProfile")
-        @JacksonXmlElementWrapper(useWrapping = false)
-        List<String> activeProfiles = emptyList();
-
-        public ActiveProfiles merge(@Nullable ActiveProfiles activeProfiles) {
-            if (activeProfiles == null) {
-                return new ActiveProfiles(new ArrayList<>(this.activeProfiles));
-            }
-            List<String> result = new ArrayList<>();
-            Set<String> uniqueValues = new HashSet<>();
-            for (String s : ListUtils.concatAll(this.activeProfiles, activeProfiles.activeProfiles)) {
-                if (uniqueValues.add(s)) {
-                    result.add(s);
-                }
-            }
-            return new ActiveProfiles(result);
-        }
+    @JacksonXmlProperty(localName = "property")
+    @JacksonXmlElementWrapper(localName = "httpHeaders", useWrapping = true)
+    public @Nullable List<HttpHeader> getHttpHeaders() {
+      return this.httpHeaders;
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    public static class Profile {
-        @Nullable
-        String id;
-
-        @Nullable
-        ProfileActivation activation;
-
-        @Nullable
-        RawRepositories repositories;
-
-        public boolean isActive(Iterable<String> activeProfiles) {
-            return ProfileActivation.isActive(id, activeProfiles, activation);
-        }
-
-        @SuppressWarnings("unused")
-        public boolean isActive(String... activeProfiles) {
-            return isActive(Arrays.asList(activeProfiles));
-        }
+    @JacksonXmlProperty(localName = "timeout")
+    public @Nullable Long getTimeout() {
+      return this.timeout;
     }
+  }
 
-    @FieldDefaults(level = AccessLevel.PRIVATE)
-    @Getter
-    @Setter
-    @AllArgsConstructor
-    @NoArgsConstructor
-    public static class Mirrors {
-        @JacksonXmlProperty(localName = "mirror")
-        @JacksonXmlElementWrapper(useWrapping = false)
-        List<Mirror> mirrors = emptyList();
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  @With
+  public static class HttpHeader {
+    String name;
 
-        public Mirrors merge(@Nullable Mirrors mirrors) {
-            final Map<String, Mirror> merged = new LinkedHashMap<>();
-            for (Mirror mirror : this.mirrors) {
-                merged.put(mirror.id, mirror);
-            }
-            if (mirrors != null) {
-                mirrors.getMirrors().forEach(mirror -> merged.putIfAbsent(mirror.getId(), mirror));
-            }
-            return new Mirrors(new ArrayList<>(merged.values()));
-        }
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    public static class Mirror {
-        @Nullable
-        String id;
-
-        @Nullable
-        @ToString.Exclude
-        String url;
-
-        @Nullable
-        String mirrorOf;
-
-        @Nullable
-        Boolean releases;
-
-        @Nullable
-        Boolean snapshots;
-
-        @ToString.Include(name = "url")
-        private @Nullable String urlWithoutPassword() {
-            return url == null ? null : UriPasswords.redact(url);
-        }
-    }
-
-    @FieldDefaults(level = AccessLevel.PRIVATE)
-    @Getter
-    @Setter
-    @AllArgsConstructor
-    @NoArgsConstructor
-    public static class Servers {
-        @JacksonXmlProperty(localName = "server")
-        @JacksonXmlElementWrapper(useWrapping = false)
-        @With
-        List<Server> servers = emptyList();
-
-        public Servers merge(@Nullable Servers servers) {
-            final Map<String, Server> merged = new LinkedHashMap<>();
-            for (Server server : this.servers) {
-                merged.put(server.id, server);
-            }
-            if (servers != null) {
-                servers.getServers().forEach(server -> merged.putIfAbsent(server.getId(), server));
-            }
-            return new Servers(new ArrayList<>(merged.values()));
-        }
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    @With
-    public static class Server {
-        String id;
-
-        String username;
-
-        @ToString.Exclude
-        String password;
-
-        @Nullable
-        ServerConfiguration configuration;
-    }
-
-    @FieldDefaults(level = AccessLevel.PRIVATE)
-    @Getter
-    @Setter
-    @AllArgsConstructor
-    @NoArgsConstructor
-    public static class Proxies {
-        @JacksonXmlProperty(localName = "proxy")
-        @JacksonXmlElementWrapper(useWrapping = false)
-        List<Proxy> proxies = emptyList();
-
-        public Proxies merge(@Nullable Proxies proxies) {
-            final Map<String, Proxy> merged = new LinkedHashMap<>();
-            int nullIndex = 0;
-            for (Proxy proxy : this.proxies) {
-                String key = proxy.id != null ? proxy.id : "__null_" + nullIndex++;
-                merged.put(key, proxy);
-            }
-            if (proxies != null) {
-                for (Proxy proxy : proxies.getProxies()) {
-                    if (proxy.getId() != null) {
-                        merged.putIfAbsent(proxy.getId(), proxy);
-                    } else {
-                        merged.put("__null_" + nullIndex++, proxy);
-                    }
-                }
-            }
-            return new Proxies(new ArrayList<>(merged.values()));
-        }
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    @With
-    public static class Proxy {
-        @Nullable
-        String id;
-
-        @Nullable
-        Boolean active;
-
-        @Nullable
-        String protocol;
-
-        String host;
-
-        @Nullable
-        Integer port;
-
-        @Nullable
-        String username;
-
-        @ToString.Exclude
-        @Nullable
-        String password;
-
-        @Nullable
-        String nonProxyHosts;
-    }
-
-    @EqualsAndHashCode
-    @FieldDefaults(level = AccessLevel.PRIVATE)
-    @ToString
-    @With
-    @JsonIgnoreProperties("httpHeaders")
-    public static class ServerConfiguration {
-        @Nullable
-        List<HttpHeader> httpHeaders;
-
-        /**
-         * Timeout in milliseconds for reading connecting to and reading from the connection.
-         */
-        @Nullable
-        Long timeout;
-
-        @JsonCreator
-        public ServerConfiguration() {
-        }
-
-        public ServerConfiguration(@Nullable List<HttpHeader> httpHeaders, @Nullable Long timeout) {
-            this.httpHeaders = httpHeaders;
-            this.timeout = timeout;
-        }
-
-        @JacksonXmlProperty(localName = "property")
-        @JacksonXmlElementWrapper(localName = "httpHeaders", useWrapping = true)
-        public @Nullable List<HttpHeader> getHttpHeaders() {
-            return this.httpHeaders;
-        }
-
-        @JacksonXmlProperty(localName = "timeout")
-        public @Nullable Long getTimeout() {
-            return this.timeout;
-        }
-    }
-
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    @With
-    public static class HttpHeader {
-        String name;
-
-        @ToString.Exclude
-        String value;
-    }
+    @ToString.Exclude
+    String value;
+  }
 }

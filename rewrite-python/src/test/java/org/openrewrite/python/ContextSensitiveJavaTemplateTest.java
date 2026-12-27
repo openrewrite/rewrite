@@ -29,35 +29,35 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @DisabledIfEnvironmentVariable(named = "CI", matches = "true", disabledReason = "No remote client/server available")
 class ContextSensitiveJavaTemplateTest implements RewriteTest {
 
-    @Test
-    void contextSensitiveTemplateInsidePythonClass() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  J.MethodDeclaration md = super.visitMethodDeclaration(method, ctx);
-                  if (md.getBody() == null || md.getBody().getStatements().size() != 1) {
-                      return md;
-                  }
-                  return JavaTemplate.builder("self.close()")
-                    .contextSensitive()
-                    .build()
-                    .apply(getCursor(), md.getBody().getCoordinates().lastStatement());
-              }
-          })),
-          python(
-            """
-              class Base(object):
-                  def close_all(self):
-                      pass
-              """,
-            """
-              class Base(object):
-                  def close_all(self):
-                      pass
-                      self.close()
-              """
-          )
-        );
-    }
+  @Test
+  void contextSensitiveTemplateInsidePythonClass() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          J.MethodDeclaration md = super.visitMethodDeclaration(method, ctx);
+          if (md.getBody() == null || md.getBody().getStatements().size() != 1) {
+            return md;
+          }
+          return JavaTemplate.builder("self.close()")
+            .contextSensitive()
+            .build()
+            .apply(getCursor(), md.getBody().getCoordinates().lastStatement());
+        }
+      })),
+      python(
+        """
+          class Base(object):
+              def close_all(self):
+                  pass
+          """,
+        """
+          class Base(object):
+              def close_all(self):
+                  pass
+                  self.close()
+          """
+      )
+    );
+  }
 }

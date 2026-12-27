@@ -22,23 +22,23 @@ import org.openrewrite.rpc.RpcSendQueue;
 
 public class JsonRpcCodec extends DynamicDispatchRpcCodec<Json> {
 
-    @Override
-    public String getSourceFileType() {
-        return Json.Document.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Json.Document.class.getName();
+  }
 
-    @Override
-    public Class<? extends Json> getType() {
-        return Json.class;
-    }
+  @Override
+  public Class<? extends Json> getType() {
+    return Json.class;
+  }
 
-    @Override
-    public void rpcSend(Json after, RpcSendQueue q) {
-        new JsonSender().visit(after, q);
-    }
+  @Override
+  public void rpcSend(Json after, RpcSendQueue q) {
+    new JsonSender().visit(after, q);
+  }
 
-    @Override
-    public Json rpcReceive(Json before, RpcReceiveQueue q) {
-        return new JsonReceiver().visitNonNull(before, q);
-    }
+  @Override
+  public Json rpcReceive(Json before, RpcReceiveQueue q) {
+    return new JsonReceiver().visitNonNull(before, q);
+  }
 }

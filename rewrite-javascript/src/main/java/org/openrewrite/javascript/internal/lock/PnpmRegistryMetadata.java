@@ -32,78 +32,78 @@ import java.util.Map;
  */
 final class PnpmRegistryMetadata implements RegistryMetadata {
 
-    private final NodeRegistries registries;
-    private final NpmRegistryClient client;
-    private final @Nullable PnpmAuthHeaders auth;
-    private final Map<String, String> networkEnvironment;
+  private final NodeRegistries registries;
+  private final NpmRegistryClient client;
+  private final @Nullable PnpmAuthHeaders auth;
+  private final Map<String, String> networkEnvironment;
 
-    PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client) {
-        this(registries, client, Collections.emptyMap());
-    }
+  PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client) {
+    this(registries, client, Collections.emptyMap());
+  }
 
-    PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client, Map<String, String> networkEnvironment) {
-        this(registries, client, null, networkEnvironment);
-    }
+  PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client, Map<String, String> networkEnvironment) {
+    this(registries, client, null, networkEnvironment);
+  }
 
-    private PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client, @Nullable PnpmAuthHeaders auth,
-                                 Map<String, String> networkEnvironment) {
-        this.networkEnvironment = networkEnvironment;
-        this.auth = auth;
-        this.registries = registries;
-        this.client = client;
-    }
+  private PnpmRegistryMetadata(NodeRegistries registries, NpmRegistryClient client, @Nullable PnpmAuthHeaders auth,
+    Map<String, String> networkEnvironment) {
+    this.networkEnvironment = networkEnvironment;
+    this.auth = auth;
+    this.registries = registries;
+    this.client = client;
+  }
 
-    @Override
-    public RegistryMetadata withOptions(PnpmOptions options) {
-        return new PnpmRegistryMetadata(registries, client.withTransport(options.transport(networkEnvironment)), options.authHeaders(), networkEnvironment);
-    }
+  @Override
+  public RegistryMetadata withOptions(PnpmOptions options) {
+    return new PnpmRegistryMetadata(registries, client.withTransport(options.transport(networkEnvironment)), options.authHeaders(), networkEnvironment);
+  }
 
-    private NodeRegistry request(String name, String url) {
-        if (auth == null) {
-            throw new IllegalStateException("pnpm registry requests require the store controller's config");
-        }
-        NodeRegistry host = registries.registryAt(name, url);
-        String authorization = auth.authorization(url, name);
-        String token = authorization != null && authorization.startsWith("Bearer ") ? authorization.substring(7) : null;
-        String basic = authorization != null && authorization.startsWith("Basic ") ? authorization.substring(6) : null;
-        return new NodeRegistry(null, url, token, null, null, basic, false, host.getCafile(), host.isStrictSsl(), false);
+  private NodeRegistry request(String name, String url) {
+    if (auth == null) {
+      throw new IllegalStateException("pnpm registry requests require the store controller's config");
     }
+    NodeRegistry host = registries.registryAt(name, url);
+    String authorization = auth.authorization(url, name);
+    String token = authorization != null && authorization.startsWith("Bearer ") ? authorization.substring(7) : null;
+    String basic = authorization != null && authorization.startsWith("Basic ") ? authorization.substring(6) : null;
+    return new NodeRegistry(null, url, token, null, null, basic, false, host.getCafile(), host.isStrictSsl(), false);
+  }
 
-    @Override
-    public @Nullable String packument(String registry, String name, boolean fullMetadata) {
-        try {
-            return client.getPackumentText(request(name, registry), name, fullMetadata);
-        } catch (NodeRegistryException e) {
-            if (e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND) {
-                return null;
-            }
-            throw e;
-        }
+  @Override
+  public @Nullable String packument(String registry, String name, boolean fullMetadata) {
+    try {
+      return client.getPackumentText(request(name, registry), name, fullMetadata);
+    } catch (NodeRegistryException e) {
+      if (e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND) {
+        return null;
+      }
+      throw e;
     }
+  }
 
-    @Override
-    public @Nullable String attestations(String registry, String name, String version) {
-        String base = registry.endsWith("/") ? registry : registry + "/";
-        String url = base + "-/npm/v1/attestations/" + (name.startsWith("@") ? name.replace("/", "%2F") : name) +
-                     "@" + version;
-        try {
-            return client.getDocumentText(request(name, registry), name, version, url);
-        } catch (NodeRegistryException e) {
-            // fetchAttestationPublishedAt answers undefined for any failure, and pnpm reads the full document instead
-            return null;
-        }
+  @Override
+  public @Nullable String attestations(String registry, String name, String version) {
+    String base = registry.endsWith("/") ? registry : registry + "/";
+    String url = base + "-/npm/v1/attestations/" + (name.startsWith("@") ? name.replace("/", "%2F") : name) +
+      "@" + version;
+    try {
+      return client.getDocumentText(request(name, registry), name, version, url);
+    } catch (NodeRegistryException e) {
+      // fetchAttestationPublishedAt answers undefined for any failure, and pnpm reads the full document instead
+      return null;
     }
+  }
 
-    @Override
-    public @Nullable String document(String url) {
-        try {
-            return client.getDocumentText(request("", url), url, null, url);
-        } catch (NodeRegistryException e) {
-            if (e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND ||
-                e.getReason() == NodeRegistryException.Reason.VERSION_NOT_FOUND) {
-                return null;
-            }
-            throw e;
-        }
+  @Override
+  public @Nullable String document(String url) {
+    try {
+      return client.getDocumentText(request("", url), url, null, url);
+    } catch (NodeRegistryException e) {
+      if (e.getReason() == NodeRegistryException.Reason.PACKAGE_NOT_FOUND ||
+        e.getReason() == NodeRegistryException.Reason.VERSION_NOT_FOUND) {
+        return null;
+      }
+      throw e;
     }
+  }
 }

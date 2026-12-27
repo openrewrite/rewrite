@@ -29,31 +29,31 @@ import org.openrewrite.xml.tree.Xml;
 @EqualsAndHashCode(callSuper = false)
 public class RemoveProperty extends Recipe {
 
-    @Option(displayName = "Property name",
-            description = "Key name of the property to remove.",
-            example = "junit.version")
-    String propertyName;
+  @Option(displayName = "Property name",
+    description = "Key name of the property to remove.",
+    example = "junit.version")
+  String propertyName;
 
-    String displayName = "Remove Maven project property";
+  String displayName = "Remove Maven project property";
 
-    String description = "Removes the specified Maven project property from the pom.xml.";
+  String description = "Removes the specified Maven project property from the pom.xml.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new RemovePropertyVisitor();
+  }
+
+  private class RemovePropertyVisitor extends MavenVisitor<ExecutionContext> {
+    private final MavenProperty.Matcher property = new MavenProperty.Matcher()
+      .propertyName(propertyName).matchProfiles(false);
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new RemovePropertyVisitor();
+    public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+      if (property.get(getCursor()).isPresent()) {
+        doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
+        maybeUpdateModel();
+      }
+      return super.visitTag(tag, ctx);
     }
-
-    private class RemovePropertyVisitor extends MavenVisitor<ExecutionContext> {
-        private final MavenProperty.Matcher property = new MavenProperty.Matcher()
-                .propertyName(propertyName).matchProfiles(false);
-
-        @Override
-        public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-            if (property.get(getCursor()).isPresent()) {
-                doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
-                maybeUpdateModel();
-            }
-            return super.visitTag(tag, ctx);
-        }
-    }
+  }
 }

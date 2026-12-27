@@ -28,71 +28,71 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class InvertConditionTest implements RewriteTest {
 
-    @ParameterizedTest
-    @CsvSource({"double,<", "double,>", "double,<=", "double,>=", "float,<", "Float,>=", "Double,>"})
-    void preserveNaNWhenInverting(String type, String operator) {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.If visitIf(J.If iff, ExecutionContext ctx) {
-                  return iff.withIfCondition(InvertCondition.invert(iff.getIfCondition(), getCursor()));
-              }
-          }).withMaxCycles(1)),
-          java(
-            "class A { void f(%s x, %s y) { if (x %s y) {} } }".formatted(type, type, operator),
-            "class A { void f(%s x, %s y) { if (!(x %s y)) {} } }".formatted(type, type, operator)
-          )
-        );
-    }
+  @ParameterizedTest
+  @CsvSource({"double,<", "double,>", "double,<=", "double,>=", "float,<", "Float,>=", "Double,>"})
+  void preserveNaNWhenInverting(String type, String operator) {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.If visitIf(J.If iff, ExecutionContext ctx) {
+          return iff.withIfCondition(InvertCondition.invert(iff.getIfCondition(), getCursor()));
+        }
+      }).withMaxCycles(1)),
+      java(
+        "class A { void f(%s x, %s y) { if (x %s y) {} } }".formatted(type, type, operator),
+        "class A { void f(%s x, %s y) { if (!(x %s y)) {} } }".formatted(type, type, operator)
+      )
+    );
+  }
 
-    @DocumentExample
-    @SuppressWarnings({"StatementWithEmptyBody", "ConstantConditions", "InfiniteRecursion"})
-    @Test
-    void invertCondition() {
-        rewriteRun(
-          spec -> spec
-            .recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-                @Override
-                public J.If visitIf(J.If iff, ExecutionContext ctx) {
-                    return iff.withIfCondition(InvertCondition.invert(iff.getIfCondition(), getCursor()));
-                }
-            }).withMaxCycles(1)),
-          java(
-            """
-              class Test {
-                  boolean a;
-                  boolean b;
+  @DocumentExample
+  @SuppressWarnings({"StatementWithEmptyBody", "ConstantConditions", "InfiniteRecursion"})
+  @Test
+  void invertCondition() {
+    rewriteRun(
+      spec -> spec
+        .recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+          @Override
+          public J.If visitIf(J.If iff, ExecutionContext ctx) {
+            return iff.withIfCondition(InvertCondition.invert(iff.getIfCondition(), getCursor()));
+          }
+        }).withMaxCycles(1)),
+      java(
+        """
+          class Test {
+              boolean a;
+              boolean b;
 
-                  boolean test() {
-                      if(!b) {}
-                      if(b || a) {}
-                      if(1 < 2) {}
-                      if(b) {}
-                      if((b)) {}
-                      if(test()) {}
-                      if(this.test()) {}
-                      return true;
-                  }
+              boolean test() {
+                  if(!b) {}
+                  if(b || a) {}
+                  if(1 < 2) {}
+                  if(b) {}
+                  if((b)) {}
+                  if(test()) {}
+                  if(this.test()) {}
+                  return true;
               }
-              """,
-            """
-              class Test {
-                  boolean a;
-                  boolean b;
+          }
+          """,
+        """
+          class Test {
+              boolean a;
+              boolean b;
 
-                  boolean test() {
-                      if(b) {}
-                      if(!(b || a)) {}
-                      if(false) {}
-                      if(!b) {}
-                      if(!(b)) {}
-                      if(!test()) {}
-                      if(!this.test()) {}
-                      return true;
-                  }
+              boolean test() {
+                  if(b) {}
+                  if(!(b || a)) {}
+                  if(false) {}
+                  if(!b) {}
+                  if(!(b)) {}
+                  if(!test()) {}
+                  if(!this.test()) {}
+                  return true;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

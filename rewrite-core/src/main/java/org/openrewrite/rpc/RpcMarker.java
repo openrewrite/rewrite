@@ -29,35 +29,35 @@ import java.util.UUID;
 
 @Value
 public class RpcMarker implements Marker {
-    @With
-    UUID id;
+  @With
+  UUID id;
 
-    @JsonIgnore
-    Map<String, Object> data = new HashMap<>();
+  @JsonIgnore
+  Map<String, Object> data = new HashMap<>();
 
-    /**
-     * The fields of the marker, which are written beside its id, as they were read.
-     */
-    @JsonAnyGetter
-    public Map<String, Object> getData() {
-        // They were once written under "data" instead, which is how LSTs stored then still hold them.
-        Object stored = data.size() == 1 ? data.get("data") : null;
-        //noinspection unchecked
-        return stored instanceof Map ? (Map<String, Object>) stored : data;
-    }
+  /**
+   * The fields of the marker, which are written beside its id, as they were read.
+   */
+  @JsonAnyGetter
+  public Map<String, Object> getData() {
+    // They were once written under "data" instead, which is how LSTs stored then still hold them.
+    Object stored = data.size() == 1 ? data.get("data") : null;
+    //noinspection unchecked
+    return stored instanceof Map ? (Map<String, Object>) stored : data;
+  }
 
-    public void addData(String key, Object value) {
-        getData().put(key, value);
-    }
+  public void addData(String key, Object value) {
+    getData().put(key, value);
+  }
 
-    @JsonAnySetter
-    private void read(String key, Object value) {
-        data.put(key, value);
-    }
+  @JsonAnySetter
+  private void read(String key, Object value) {
+    data.put(key, value);
+  }
 
-    // Ignoring the field would otherwise have a "data" property skipped rather than read.
-    @JsonProperty("data")
-    private void readData(Object value) {
-        data.put("data", value);
-    }
+  // Ignoring the field would otherwise have a "data" property skipped rather than read.
+  @JsonProperty("data")
+  private void readData(Object value) {
+    data.put("data", value);
+  }
 }

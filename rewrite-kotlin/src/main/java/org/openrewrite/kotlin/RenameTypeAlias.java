@@ -27,83 +27,83 @@ import org.openrewrite.kotlin.tree.K;
 @EqualsAndHashCode(callSuper = false)
 public class RenameTypeAlias extends Recipe {
 
-    @Option(displayName = "Old alias name",
-            description = "Name of the alias type.",
-            example = "OldAlias")
-    String aliasName;
+  @Option(displayName = "Old alias name",
+    description = "Name of the alias type.",
+    example = "OldAlias")
+  String aliasName;
 
-    @Option(displayName = "New alias name",
-            description = "Name of the alias type.",
-            example = "NewAlias")
-    String newName;
+  @Option(displayName = "New alias name",
+    description = "Name of the alias type.",
+    example = "NewAlias")
+  String newName;
 
-    @Option(displayName = "Target fully qualified type",
-            description = "Fully-qualified class name of the aliased type.",
-            example = "org.junit.Assume")
-    String fullyQualifiedAliasedType;
+  @Option(displayName = "Target fully qualified type",
+    description = "Fully-qualified class name of the aliased type.",
+    example = "org.junit.Assume")
+  String fullyQualifiedAliasedType;
 
 
-    String displayName = "Rename type alias";
+  String displayName = "Rename type alias";
 
-    String description = "Change the name of a given type alias.";
+  String description = "Change the name of a given type alias.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new UsesType<>(fullyQualifiedAliasedType, true), new KotlinIsoVisitor<ExecutionContext>() {
-            @Override
-            public K.TypeAlias visitTypeAlias(K.TypeAlias typeAlias, ExecutionContext ctx) {
-                if (!aliasName.equals(typeAlias.getSimpleName()) || !TypeUtils.isOfClassType(typeAlias.getType(), fullyQualifiedAliasedType)) {
-                    return typeAlias;
-                }
-                return typeAlias.withName(typeAlias.getName().withSimpleName(newName));
-            }
-
-            @Override
-            public J.Identifier visitIdentifier(J.Identifier i, ExecutionContext ctx) {
-                if (!i.getSimpleName().equals(aliasName) || !TypeUtils.isOfClassType(i.getType(), fullyQualifiedAliasedType)) {
-                    return i;
-                }
-                if (!isVariableName(getCursor().getParentTreeCursor(), i) ||
-                        isAliasImport(getCursor().getParentTreeCursor(), i)) {
-                    i = i.withSimpleName(newName);
-                }
-                return i;
-            }
-        });
-    }
-
-    private boolean isVariableName(Cursor cursor, J.Identifier ident) {
-        Object value = cursor.getValue();
-        if (value instanceof J.MethodInvocation) {
-            J.MethodInvocation m = (J.MethodInvocation) value;
-            return m.getName() != ident;
-        } else if (value instanceof J.NewClass) {
-            J.NewClass m = (J.NewClass) value;
-            return m.getClazz() != ident;
-        } else if (value instanceof J.NewArray) {
-            J.NewArray a = (J.NewArray) value;
-            return a.getTypeExpression() != ident;
-        } else if (value instanceof J.VariableDeclarations) {
-            J.VariableDeclarations v = (J.VariableDeclarations) value;
-            return ident != v.getTypeExpression();
-        } else if (value instanceof J.VariableDeclarations.NamedVariable) {
-            Object maybeVd = cursor.getParentTreeCursor().getValue();
-            if (maybeVd instanceof J.VariableDeclarations) {
-                J.VariableDeclarations vd = (J.VariableDeclarations) maybeVd;
-                return vd.getModifiers().stream().noneMatch(x -> x.getType() == J.Modifier.Type.LanguageExtension && "typealias".equals(x.getKeyword()));
-            }
-            return true;
-        } else {
-            return !(value instanceof J.ParameterizedType);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new UsesType<>(fullyQualifiedAliasedType, true), new KotlinIsoVisitor<ExecutionContext>() {
+      @Override
+      public K.TypeAlias visitTypeAlias(K.TypeAlias typeAlias, ExecutionContext ctx) {
+        if (!aliasName.equals(typeAlias.getSimpleName()) || !TypeUtils.isOfClassType(typeAlias.getType(), fullyQualifiedAliasedType)) {
+          return typeAlias;
         }
-    }
+        return typeAlias.withName(typeAlias.getName().withSimpleName(newName));
+      }
 
-    private boolean isAliasImport(Cursor cursor, J.Identifier id) {
-        if (cursor.getValue() instanceof J.Import) {
-            J.Import ji = cursor.getValue();
-            return ji.getAlias() == id;
+      @Override
+      public J.Identifier visitIdentifier(J.Identifier i, ExecutionContext ctx) {
+        if (!i.getSimpleName().equals(aliasName) || !TypeUtils.isOfClassType(i.getType(), fullyQualifiedAliasedType)) {
+          return i;
         }
+        if (!isVariableName(getCursor().getParentTreeCursor(), i) ||
+          isAliasImport(getCursor().getParentTreeCursor(), i)) {
+          i = i.withSimpleName(newName);
+        }
+        return i;
+      }
+    });
+  }
 
-        return false;
+  private boolean isVariableName(Cursor cursor, J.Identifier ident) {
+    Object value = cursor.getValue();
+    if (value instanceof J.MethodInvocation) {
+      J.MethodInvocation m = (J.MethodInvocation) value;
+      return m.getName() != ident;
+    } else if (value instanceof J.NewClass) {
+      J.NewClass m = (J.NewClass) value;
+      return m.getClazz() != ident;
+    } else if (value instanceof J.NewArray) {
+      J.NewArray a = (J.NewArray) value;
+      return a.getTypeExpression() != ident;
+    } else if (value instanceof J.VariableDeclarations) {
+      J.VariableDeclarations v = (J.VariableDeclarations) value;
+      return ident != v.getTypeExpression();
+    } else if (value instanceof J.VariableDeclarations.NamedVariable) {
+      Object maybeVd = cursor.getParentTreeCursor().getValue();
+      if (maybeVd instanceof J.VariableDeclarations) {
+        J.VariableDeclarations vd = (J.VariableDeclarations) maybeVd;
+        return vd.getModifiers().stream().noneMatch(x -> x.getType() == J.Modifier.Type.LanguageExtension && "typealias".equals(x.getKeyword()));
+      }
+      return true;
+    } else {
+      return !(value instanceof J.ParameterizedType);
     }
+  }
+
+  private boolean isAliasImport(Cursor cursor, J.Identifier id) {
+    if (cursor.getValue() instanceof J.Import) {
+      J.Import ji = cursor.getValue();
+      return ji.getAlias() == id;
+    }
+
+    return false;
+  }
 }

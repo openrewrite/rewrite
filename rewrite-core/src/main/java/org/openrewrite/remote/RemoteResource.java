@@ -38,37 +38,37 @@ import java.util.UUID;
 @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
 @With
 public class RemoteResource implements Remote {
-    @EqualsAndHashCode.Include
-    UUID id;
+  @EqualsAndHashCode.Include
+  UUID id;
 
-    Path sourcePath;
-    Markers markers;
-    InputStream inputStream;
+  Path sourcePath;
+  Markers markers;
+  InputStream inputStream;
 
-    @Nullable
-    Charset charset;
+  @Nullable
+  Charset charset;
 
-    boolean charsetBomMarked;
+  boolean charsetBomMarked;
 
-    @Nullable
-    FileAttributes fileAttributes;
+  @Nullable
+  FileAttributes fileAttributes;
 
-    @Language("markdown")
-    @Nullable
-    String description;
+  @Language("markdown")
+  @Nullable
+  String description;
 
-    @Nullable
-    Checksum checksum;
+  @Nullable
+  Checksum checksum;
 
-    /**
-     * Note that this method can only be called once, consuming the
-     * {@link InputStream} in the process.
-     *
-     * @param ctx Unused in this implementation of {@link Remote}.
-     * @return The data of the file.
-     */
-    @Override
-    public InputStream getInputStream(ExecutionContext ctx) {
-        return inputStream;
-    }
+  /**
+   * Note that this method can only be called once, consuming the
+   * {@link InputStream} in the process.
+   *
+   * @param ctx Unused in this implementation of {@link Remote}.
+   * @return The data of the file.
+   */
+  @Override
+  public InputStream getInputStream(ExecutionContext ctx) {
+    return inputStream;
+  }
 }

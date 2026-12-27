@@ -28,21 +28,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 final class Fixtures {
 
-    private Fixtures() {
-    }
+  private Fixtures() {
+  }
 
-    static String resource(String name) {
-        try (InputStream is = Fixtures.class.getResourceAsStream("/lock/pipenv/" + name)) {
-            assertThat(is).as(name).isNotNull();
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  static String resource(String name) {
+    try (InputStream is = Fixtures.class.getResourceAsStream("/lock/pipenv/" + name)) {
+      assertThat(is).as(name).isNotNull();
+      return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    static Toml.Document pipfile(String name) {
-        SourceFile sourceFile = new TomlParser().parse(resource("pipfiles/" + name)).findFirst().orElseThrow();
-        assertThat(sourceFile).isInstanceOf(Toml.Document.class);
-        return (Toml.Document) sourceFile;
-    }
+  static Toml.Document pipfile(String name) {
+    SourceFile sourceFile = new TomlParser().parse(resource("pipfiles/" + name)).findFirst().orElseThrow();
+    assertThat(sourceFile).isInstanceOf(Toml.Document.class);
+    return (Toml.Document) sourceFile;
+  }
 }

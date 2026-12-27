@@ -35,31 +35,31 @@ import java.security.CodeSource;
  */
 public class LessAstTransformationsCompilationUnit extends CompilationUnit {
 
-    private static final int CONVERT_ENUM_OPERATION = 0;
-    private static final int STATIC_IMPORT_OPERATION = 0;
+  private static final int CONVERT_ENUM_OPERATION = 0;
+  private static final int STATIC_IMPORT_OPERATION = 0;
 
-    private int conversionOperation = 0;
-    private int semanticAnalysisOperation = 0;
+  private int conversionOperation = 0;
+  private int semanticAnalysisOperation = 0;
 
-    public LessAstTransformationsCompilationUnit(CompilerConfiguration configuration, @Nullable CodeSource codeSource, GroovyClassLoader loader, GroovyClassLoader transformLoader) {
-        super(configuration, codeSource, loader, transformLoader);
-        // Override the standard `ResolveVisitor`, which otherwise inlines any annotation property values
-        this.resolveVisitor = new NoInlineAnnotationTransformationResolveVisitor(this);
+  public LessAstTransformationsCompilationUnit(CompilerConfiguration configuration, @Nullable CodeSource codeSource, GroovyClassLoader loader, GroovyClassLoader transformLoader) {
+    super(configuration, codeSource, loader, transformLoader);
+    // Override the standard `ResolveVisitor`, which otherwise inlines any annotation property values
+    this.resolveVisitor = new NoInlineAnnotationTransformationResolveVisitor(this);
+  }
+
+  @Override
+  public void addPhaseOperation(IPrimaryClassNodeOperation op, int phase) {
+    if (phase == Phases.CONVERSION) {
+      if (conversionOperation++ == CONVERT_ENUM_OPERATION) {
+        // we don't want to register the `EnumVisitor` operation
+        return;
+      }
+    } else if (phase == Phases.SEMANTIC_ANALYSIS) {
+      if (semanticAnalysisOperation++ == STATIC_IMPORT_OPERATION) {
+        // we don't want to register the `StaticImportVisitor` operation
+        return;
+      }
     }
-
-    @Override
-    public void addPhaseOperation(IPrimaryClassNodeOperation op, int phase) {
-        if (phase == Phases.CONVERSION) {
-            if (conversionOperation++ == CONVERT_ENUM_OPERATION) {
-                // we don't want to register the `EnumVisitor` operation
-                return;
-            }
-        } else if (phase == Phases.SEMANTIC_ANALYSIS) {
-            if (semanticAnalysisOperation++ == STATIC_IMPORT_OPERATION) {
-                // we don't want to register the `StaticImportVisitor` operation
-                return;
-            }
-        }
-        super.addPhaseOperation(op, phase);
-    }
+    super.addPhaseOperation(op, phase);
+  }
 }

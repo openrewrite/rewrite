@@ -29,102 +29,102 @@ import static org.openrewrite.test.SourceSpecs.text;
 @Issue("https://github.com/moderneinc/customer-requests/issues/2389")
 class HasMinimumJavaVersionTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void kotlinOnly() {
-        rewriteRun(
-          spec -> spec.recipe(new HasMinimumJavaVersion("17", false)),
-          kotlin(
-            "class A",
-            "/*~~(Java version 17)~~>*/class A",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          kotlin(
-            "class B",
-            "/*~~(Java version 17)~~>*/class B",
-            spec -> spec.markers(javaVersion(17))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void kotlinOnly() {
+    rewriteRun(
+      spec -> spec.recipe(new HasMinimumJavaVersion("17", false)),
+      kotlin(
+        "class A",
+        "/*~~(Java version 17)~~>*/class A",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      kotlin(
+        "class B",
+        "/*~~(Java version 17)~~>*/class B",
+        spec -> spec.markers(javaVersion(17))
+      )
+    );
+  }
 
-    @Test
-    void mixedJavaAndKotlin() {
-        rewriteRun(
-          spec -> spec.recipe(new HasMinimumJavaVersion("17", false)),
-          java(
-            "class A {}",
-            "/*~~(Java version 17)~~>*/class A {}",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          kotlin(
-            "class B",
-            "/*~~(Java version 17)~~>*/class B",
-            spec -> spec.markers(javaVersion(17))
-          )
-        );
-    }
+  @Test
+  void mixedJavaAndKotlin() {
+    rewriteRun(
+      spec -> spec.recipe(new HasMinimumJavaVersion("17", false)),
+      java(
+        "class A {}",
+        "/*~~(Java version 17)~~>*/class A {}",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      kotlin(
+        "class B",
+        "/*~~(Java version 17)~~>*/class B",
+        spec -> spec.markers(javaVersion(17))
+      )
+    );
+  }
 
-    @Test
-    void kotlinBelowMinimumFailsCheck() {
-        rewriteRun(
-          spec -> spec.recipe(new HasMinimumJavaVersion("17", false)),
-          java(
-            "class A {}",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          kotlin(
-            "class B",
-            spec -> spec.markers(javaVersion(11))
-          )
-        );
-    }
+  @Test
+  void kotlinBelowMinimumFailsCheck() {
+    rewriteRun(
+      spec -> spec.recipe(new HasMinimumJavaVersion("17", false)),
+      java(
+        "class A {}",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      kotlin(
+        "class B",
+        spec -> spec.markers(javaVersion(11))
+      )
+    );
+  }
 
-    @Test
-    void kotlinAtLowestVersionIsMarked() {
-        rewriteRun(
-          spec -> spec.recipe(new HasMinimumJavaVersion("11", false)),
-          java(
-            "class A {}",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          kotlin(
-            "class B",
-            "/*~~(Java version 11)~~>*/class B",
-            spec -> spec.markers(javaVersion(11))
-          )
-        );
-    }
+  @Test
+  void kotlinAtLowestVersionIsMarked() {
+    rewriteRun(
+      spec -> spec.recipe(new HasMinimumJavaVersion("11", false)),
+      java(
+        "class A {}",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      kotlin(
+        "class B",
+        "/*~~(Java version 11)~~>*/class B",
+        spec -> spec.markers(javaVersion(11))
+      )
+    );
+  }
 
-    @Test
-    void gatesDeclarativeRecipeInKotlinOnlyRepository() {
-        rewriteRun(
-          spec -> spec.recipeFromYaml(
-            """
-              ---
-              type: specs.openrewrite.org/v1beta/recipe
-              name: org.openrewrite.kotlin.GatedOnJava17
-              description: Test.
-              preconditions:
-                - org.openrewrite.Singleton
-                - org.openrewrite.java.search.HasMinimumJavaVersion:
-                    version: 17
-              recipeList:
-                - org.openrewrite.java.search.FindFields:
-                    fullyQualifiedTypeName: java.lang.Integer
-                    fieldName: MAX_VALUE
-                - org.openrewrite.text.FindAndReplace:
-                    find: "1"
-                    replace: "2"
-                    plaintextOnly: true
-              """,
-            "org.openrewrite.kotlin.GatedOnJava17"
-          ),
-          kotlin(
-            "val i = Integer.MAX_VALUE",
-            "val i = /*~~>*/Integer.MAX_VALUE",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          text("1", "2")
-        );
-    }
+  @Test
+  void gatesDeclarativeRecipeInKotlinOnlyRepository() {
+    rewriteRun(
+      spec -> spec.recipeFromYaml(
+        """
+          ---
+          type: specs.openrewrite.org/v1beta/recipe
+          name: org.openrewrite.kotlin.GatedOnJava17
+          description: Test.
+          preconditions:
+            - org.openrewrite.Singleton
+            - org.openrewrite.java.search.HasMinimumJavaVersion:
+                version: 17
+          recipeList:
+            - org.openrewrite.java.search.FindFields:
+                fullyQualifiedTypeName: java.lang.Integer
+                fieldName: MAX_VALUE
+            - org.openrewrite.text.FindAndReplace:
+                find: "1"
+                replace: "2"
+                plaintextOnly: true
+          """,
+        "org.openrewrite.kotlin.GatedOnJava17"
+      ),
+      kotlin(
+        "val i = Integer.MAX_VALUE",
+        "val i = /*~~>*/Integer.MAX_VALUE",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      text("1", "2")
+    );
+  }
 }

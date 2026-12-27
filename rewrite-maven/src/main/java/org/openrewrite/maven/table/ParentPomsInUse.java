@@ -25,32 +25,32 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class ParentPomsInUse extends DataTable<ParentPomsInUse.Row> {
 
-    public ParentPomsInUse(Recipe recipe) {
-        super(recipe, "Maven parent POMs in use", "Projects, GAVs and relativePaths for Maven parent POMs in use.");
-    }
+  public ParentPomsInUse(Recipe recipe) {
+    super(recipe, "Maven parent POMs in use", "Projects, GAVs and relativePaths for Maven parent POMs in use.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Project artifactId",
-                description = "The artifactId of the project that contains the parent.")
-        String projectArtifactId;
+  @Value
+  public static class Row {
+    @Column(displayName = "Project artifactId",
+      description = "The artifactId of the project that contains the parent.")
+    String projectArtifactId;
 
-        @Column(displayName = "Group",
-                description = "The first part of a parent coordinate `org.springframework.boot`.")
-        String groupId;
+    @Column(displayName = "Group",
+      description = "The first part of a parent coordinate `org.springframework.boot`.")
+    String groupId;
 
-        @Column(displayName = "Artifact",
-                description = "The second part of a parent coordinate `spring-boot-starter-*`.")
-        String artifactId;
+    @Column(displayName = "Artifact",
+      description = "The second part of a parent coordinate `spring-boot-starter-*`.")
+    String artifactId;
 
-        @Column(displayName = "Version",
-                description = "The resolved version.")
-        @Nullable
-        String version;
+    @Column(displayName = "Version",
+      description = "The resolved version.")
+    @Nullable
+    String version;
 
-        @Column(displayName = "Relative path",
-                description = "The relative path to the parent.")
-        @Nullable
-        String relativePath;
-    }
+    @Column(displayName = "Relative path",
+      description = "The relative path to the parent.")
+    @Nullable
+    String relativePath;
+  }
 }

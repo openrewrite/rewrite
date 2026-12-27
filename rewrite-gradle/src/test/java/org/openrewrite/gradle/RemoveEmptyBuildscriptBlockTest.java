@@ -24,248 +24,248 @@ import static org.openrewrite.gradle.Assertions.buildGradleKts;
 
 class RemoveEmptyBuildscriptBlockTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveEmptyBuildscriptBlock());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveEmptyBuildscriptBlock());
+  }
 
-    @Test
-    void removeEmptyBuildscriptBlock() {
-        rewriteRun(
-          buildGradle(
-            """
+  @Test
+  void removeEmptyBuildscriptBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+          }
+
+          plugins {
+              id 'java'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeConsecutiveEmptyBuildscriptBlocks() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+          }
+
+          buildscript {
+              repositories {
+              }
+          }
+
+          plugins {
+              id 'java'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeEmptyBuildscriptBlockNestedInAnotherBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          allprojects {
               buildscript {
               }
-
-              plugins {
-                  id 'java'
+              repositories {
               }
-              """,
-            """
-              plugins {
-                  id 'java'
+          }
+          """,
+        """
+          allprojects {
+              repositories {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeConsecutiveEmptyBuildscriptBlocks() {
-        rewriteRun(
-          buildGradle(
-            """
+  @Test
+  void removeEmptyBuildscriptBlockNestedAsLastStatementInAnotherBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          allprojects {
+              repositories {
+              }
               buildscript {
               }
+          }
+          """,
+        """
+          allprojects {
+              repositories {
+              }
+          }
+          """
+      )
+    );
+  }
 
-              buildscript {
-                  repositories {
-                  }
-              }
-
-              plugins {
-                  id 'java'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeEmptyBuildscriptBlockNestedInAnotherBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              allprojects {
-                  buildscript {
-                  }
-                  repositories {
-                  }
-              }
-              """,
-            """
-              allprojects {
-                  repositories {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeEmptyBuildscriptBlockNestedAsLastStatementInAnotherBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              allprojects {
-                  repositories {
-                  }
-                  buildscript {
-                  }
-              }
-              """,
-            """
-              allprojects {
-                  repositories {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeEmptyBuildscriptBlockNestedInAnotherBlockKts() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              allprojects {
-                  buildscript {
-                  }
-              }
-              """,
-            """
-              allprojects {
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeBuildscriptBlockContainingOnlyEmptyBlocks() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  dependencies {
-                  }
-                  repositories {
-                  }
-                  configurations.all {
-                  }
-              }
-
-              plugins {
-                  id 'java'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeEmptyBuildscriptBlockKts() {
-        rewriteRun(
-          buildGradleKts(
-            """
+  @Test
+  void removeEmptyBuildscriptBlockNestedInAnotherBlockKts() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          allprojects {
               buildscript {
               }
+          }
+          """,
+        """
+          allprojects {
+          }
+          """
+      )
+    );
+  }
 
-              plugins {
-                  id("java")
+  @Test
+  void removeBuildscriptBlockContainingOnlyEmptyBlocks() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+              dependencies {
               }
-              """,
-            """
-              plugins {
-                  id("java")
+              repositories {
               }
-              """
-          )
-        );
-    }
+              configurations.all {
+              }
+          }
 
-    @Test
-    void removeBuildscriptBlockBetweenOtherStatements() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
+          plugins {
+              id 'java'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
 
-              buildscript {
-              }
+  @Test
+  void removeEmptyBuildscriptBlockKts() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          buildscript {
+          }
 
-              group = 'com.example'
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
+          plugins {
+              id("java")
+          }
+          """,
+        """
+          plugins {
+              id("java")
+          }
+          """
+      )
+    );
+  }
 
-              group = 'com.example'
-              """
-          )
-        );
-    }
+  @Test
+  void removeBuildscriptBlockBetweenOtherStatements() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
 
-    @Test
-    void doNotRemoveBuildscriptBlockWithDependencies() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath 'com.example:plugin:1.0'
-                  }
-              }
+          buildscript {
+          }
 
-              plugins {
-                  id 'java'
-              }
-              """
-          )
-        );
-    }
+          group = 'com.example'
+          """,
+        """
+          plugins {
+              id 'java'
+          }
 
-    @Test
-    void doNotRemoveBuildscriptBlockContainingComment() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  // keep this around, we will need it later
-              }
+          group = 'com.example'
+          """
+      )
+    );
+  }
 
-              plugins {
-                  id 'java'
+  @Test
+  void doNotRemoveBuildscriptBlockWithDependencies() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+              repositories {
+                  mavenCentral()
               }
-              """
-          )
-        );
-    }
+              dependencies {
+                  classpath 'com.example:plugin:1.0'
+              }
+          }
 
-    @Test
-    void doNotRemoveBuildscriptBlockWithCommentInNestedBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  dependencies {
-                      // classpath 'com.example:plugin:1.0'
-                  }
-              }
+          plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
 
-              plugins {
-                  id 'java'
+  @Test
+  void doNotRemoveBuildscriptBlockContainingComment() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+              // keep this around, we will need it later
+          }
+
+          plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doNotRemoveBuildscriptBlockWithCommentInNestedBlock() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
+              dependencies {
+                  // classpath 'com.example:plugin:1.0'
               }
-              """
-          )
-        );
-    }
+          }
+
+          plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
 }

@@ -34,36 +34,36 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class UpgradeCompileSdkVersion extends AbstractUpgradeSdkVersion {
 
-    @Option(displayName = "To",
-            description = "The new `compileSdk` value to set.",
-            example = "34")
-    Integer to;
+  @Option(displayName = "To",
+    description = "The new `compileSdk` value to set.",
+    example = "34")
+  Integer to;
 
-    @Override
-    public String getDisplayName() {
-        return "Upgrade Android `compileSdk` version";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Upgrade Android `compileSdk` version";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Sets the `compileSdk` (or legacy `compileSdkVersion`) value in an Android module's " +
-                "`android { }` block. Handles literal int, string form (`'android-N'`), extra-property " +
-                "reference, version-catalog reference (`libs.versions.*.toml`), and `gradle.properties` " +
-                "reference. Will not downgrade an already-newer value.";
-    }
+  @Override
+  public String getDescription() {
+    return "Sets the `compileSdk` (or legacy `compileSdkVersion`) value in an Android module's " +
+      "`android { }` block. Handles literal int, string form (`'android-N'`), extra-property " +
+      "reference, version-catalog reference (`libs.versions.*.toml`), and `gradle.properties` " +
+      "reference. Will not downgrade an already-newer value.";
+  }
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.valueOf(to);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.valueOf(to);
+  }
 
-    @Override
-    protected Set<String> sdkAssignmentNames() {
-        return SdkVersionValueSourceResolver.COMPILE_SDK_NAMES;
-    }
+  @Override
+  protected Set<String> sdkAssignmentNames() {
+    return SdkVersionValueSourceResolver.COMPILE_SDK_NAMES;
+  }
 
-    @Override
-    protected int newValue() {
-        return to;
-    }
+  @Override
+  protected int newValue() {
+    return to;
+  }
 }

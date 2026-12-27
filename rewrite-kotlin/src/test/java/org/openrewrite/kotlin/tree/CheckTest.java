@@ -22,41 +22,41 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class CheckTest implements RewriteTest {
 
-    @Test
-    void isCheck() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( a : Any ) {
-                  if ( a  !is   String    ) {
-                  }
-                  if ( a  is   String    ) {
-                  }
+  @Test
+  void isCheck() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( a : Any ) {
+              if ( a  !is   String    ) {
               }
-              """
-          )
-        );
-    }
+              if ( a  is   String    ) {
+              }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void checkNotNull() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  fun method ( ) : Int ? {
-                      return 1
-                  }
+  @Test
+  void checkNotNull() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
+              fun method ( ) : Int ? {
+                  return 1
               }
-              """
-          ),
-          kotlin(
-            """
-              val a = A ( )
-              val b = a . method ( ) !!
-              val c = b !!
-              """
-          )
-        );
-    }
+          }
+          """
+      ),
+      kotlin(
+        """
+          val a = A ( )
+          val b = a . method ( ) !!
+          val c = b !!
+          """
+      )
+    );
+  }
 }

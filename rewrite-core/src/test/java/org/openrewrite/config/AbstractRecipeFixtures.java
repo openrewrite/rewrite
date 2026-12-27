@@ -19,31 +19,31 @@ import org.openrewrite.AbstractRecipe;
 import org.openrewrite.Recipe;
 
 public final class AbstractRecipeFixtures {
-    private AbstractRecipeFixtures() {
+  private AbstractRecipeFixtures() {
+  }
+
+  @AbstractRecipe
+  public static class AbstractlyMarkedRecipe extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Abstract recipe (should not be enumerated)";
     }
 
-    @AbstractRecipe
-    public static class AbstractlyMarkedRecipe extends Recipe {
-        @Override
-        public String getDisplayName() {
-            return "Abstract recipe (should not be enumerated)";
-        }
+    @Override
+    public String getDescription() {
+      return "Carries @AbstractRecipe so the classpath scanner skips it.";
+    }
+  }
 
-        @Override
-        public String getDescription() {
-            return "Carries @AbstractRecipe so the classpath scanner skips it.";
-        }
+  public static class ConcreteRecipe extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Concrete recipe";
     }
 
-    public static class ConcreteRecipe extends Recipe {
-        @Override
-        public String getDisplayName() {
-            return "Concrete recipe";
-        }
-
-        @Override
-        public String getDescription() {
-            return "Plain recipe used to assert sibling discovery still works.";
-        }
+    @Override
+    public String getDescription() {
+      return "Plain recipe used to assert sibling discovery still works.";
     }
+  }
 }

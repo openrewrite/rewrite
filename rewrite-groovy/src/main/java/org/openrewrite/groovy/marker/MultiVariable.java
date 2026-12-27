@@ -25,6 +25,6 @@ import java.util.UUID;
 @Value
 @With
 public class MultiVariable implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 }

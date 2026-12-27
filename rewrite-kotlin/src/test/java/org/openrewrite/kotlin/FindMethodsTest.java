@@ -24,126 +24,126 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class FindMethodsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void jvmStaticMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("java.lang.Integer decode(..)", false)),
-          kotlin(
-            """
-              import java.lang.Integer
-              import java.lang.Integer.decode
+  @DocumentExample
+  @Test
+  void jvmStaticMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("java.lang.Integer decode(..)", false)),
+      kotlin(
+        """
+          import java.lang.Integer
+          import java.lang.Integer.decode
 
-              val i1 = java.lang.Integer.decode("1")
-              val i2 = Integer.decode("1")
-              val i3 = decode("1")
-              val i4 = listOf("1").map {Integer::decode}
-              val i5 = listOf("1").map {::decode}
-              val i6 = listOf("1").map {::`decode`}
-              """,
-            """
-              import java.lang.Integer
-              import java.lang.Integer.decode
+          val i1 = java.lang.Integer.decode("1")
+          val i2 = Integer.decode("1")
+          val i3 = decode("1")
+          val i4 = listOf("1").map {Integer::decode}
+          val i5 = listOf("1").map {::decode}
+          val i6 = listOf("1").map {::`decode`}
+          """,
+        """
+          import java.lang.Integer
+          import java.lang.Integer.decode
 
-              val i1 = /*~~>*/java.lang.Integer.decode("1")
-              val i2 = /*~~>*/Integer.decode("1")
-              val i3 = /*~~>*/decode("1")
-              val i4 = listOf("1").map {Integer::/*~~>*/decode}
-              val i5 = listOf("1").map {::/*~~>*/decode}
-              val i6 = listOf("1").map {::/*~~>*/`decode`}
-              """
-          )
-        );
-    }
+          val i1 = /*~~>*/java.lang.Integer.decode("1")
+          val i2 = /*~~>*/Integer.decode("1")
+          val i3 = /*~~>*/decode("1")
+          val i4 = listOf("1").map {Integer::/*~~>*/decode}
+          val i5 = listOf("1").map {::/*~~>*/decode}
+          val i6 = listOf("1").map {::/*~~>*/`decode`}
+          """
+      )
+    );
+  }
 
-    @Test
-    void extensionMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("kotlin.collections.CollectionsKt last(kotlin.collections.List)", false)),
-          kotlin(
-            """
-              val l = listOf("one")
-              val r1 = l.last()
-              val r2 = (l as Iterable<String>).last()
-              """,
-            """
-              val l = listOf("one")
-              val r1 = /*~~>*/l.last()
-              val r2 = (l as Iterable<String>).last()
-              """
-          )
-        );
-    }
+  @Test
+  void extensionMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("kotlin.collections.CollectionsKt last(kotlin.collections.List)", false)),
+      kotlin(
+        """
+          val l = listOf("one")
+          val r1 = l.last()
+          val r2 = (l as Iterable<String>).last()
+          """,
+        """
+          val l = listOf("one")
+          val r1 = /*~~>*/l.last()
+          val r2 = (l as Iterable<String>).last()
+          """
+      )
+    );
+  }
 
-    @Test
-    void companionMethodThroughQualifier() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("WithCompanion.Companion create()", false)),
-          kotlin(
-            """
-              typealias A = WithCompanion
+  @Test
+  void companionMethodThroughQualifier() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("WithCompanion.Companion create()", false)),
+      kotlin(
+        """
+          typealias A = WithCompanion
 
-              class WithCompanion {
+          class WithCompanion {
+              companion object {
+                  fun create() = 1
+              }
+          }
+
+          val a = WithCompanion.create()
+          val b = A.create()
+          val c = WithCompanion.Companion.create()
+          """,
+        """
+          typealias A = WithCompanion
+
+          class WithCompanion {
+              companion object {
+                  fun /*~~>*/create() = 1
+              }
+          }
+
+          val a = /*~~>*/WithCompanion.create()
+          val b = /*~~>*/A.create()
+          val c = /*~~>*/WithCompanion.Companion.create()
+          """
+      )
+    );
+  }
+
+  @Test
+  void nestedCompanionMethodThroughQualifier() {
+    rewriteRun(
+      spec -> spec.recipe(new FindMethods("Outer.Nested.Companion create()", false)),
+      kotlin(
+        """
+          typealias N = Outer.Nested
+
+          class Outer {
+              class Nested {
                   companion object {
                       fun create() = 1
                   }
               }
+          }
 
-              val a = WithCompanion.create()
-              val b = A.create()
-              val c = WithCompanion.Companion.create()
-              """,
-            """
-              typealias A = WithCompanion
+          val a = Outer.Nested.create()
+          val b = N.create()
+          """,
+        """
+          typealias N = Outer.Nested
 
-              class WithCompanion {
+          class Outer {
+              class Nested {
                   companion object {
                       fun /*~~>*/create() = 1
                   }
               }
+          }
 
-              val a = /*~~>*/WithCompanion.create()
-              val b = /*~~>*/A.create()
-              val c = /*~~>*/WithCompanion.Companion.create()
-              """
-          )
-        );
-    }
-
-    @Test
-    void nestedCompanionMethodThroughQualifier() {
-        rewriteRun(
-          spec -> spec.recipe(new FindMethods("Outer.Nested.Companion create()", false)),
-          kotlin(
-            """
-              typealias N = Outer.Nested
-
-              class Outer {
-                  class Nested {
-                      companion object {
-                          fun create() = 1
-                      }
-                  }
-              }
-
-              val a = Outer.Nested.create()
-              val b = N.create()
-              """,
-            """
-              typealias N = Outer.Nested
-
-              class Outer {
-                  class Nested {
-                      companion object {
-                          fun /*~~>*/create() = 1
-                      }
-                  }
-              }
-
-              val a = /*~~>*/Outer.Nested.create()
-              val b = /*~~>*/N.create()
-              """
-          )
-        );
-    }
+          val a = /*~~>*/Outer.Nested.create()
+          val b = /*~~>*/N.create()
+          """
+      )
+    );
+  }
 }

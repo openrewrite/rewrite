@@ -44,46 +44,46 @@ import static java.util.Collections.emptyList;
 @Builder
 @AllArgsConstructor
 public class GradleDependencyConstraint implements Serializable {
-    String groupId;
-    String artifactId;
-    /**
-     * Sets a minimum version, allowing newer versions to be selected in conflict resolution.
-     * Supports dynamic version selectors like "1.+".
-     */
-    @Nullable
-    String requiredVersion;
-    /**
-     * Lowest-precedence version selected if nothing else otherwise specifies the version.
-     * Does not support dynamic versions like "1.+", Must be a literal, individual version number.
-     */
-    @Nullable
-    String preferredVersion;
-    /**
-     * Ensure that only the specified version of a dependency is used, rejecting any other versions even if they are newer.
-     * Supports dynamic version selectors like "1.+".
-     */
-    @Nullable
-    String strictVersion;
+  String groupId;
+  String artifactId;
+  /**
+   * Sets a minimum version, allowing newer versions to be selected in conflict resolution.
+   * Supports dynamic version selectors like "1.+".
+   */
+  @Nullable
+  String requiredVersion;
+  /**
+   * Lowest-precedence version selected if nothing else otherwise specifies the version.
+   * Does not support dynamic versions like "1.+", Must be a literal, individual version number.
+   */
+  @Nullable
+  String preferredVersion;
+  /**
+   * Ensure that only the specified version of a dependency is used, rejecting any other versions even if they are newer.
+   * Supports dynamic version selectors like "1.+".
+   */
+  @Nullable
+  String strictVersion;
 
-    @Nullable
-    String branch;
+  @Nullable
+  String branch;
 
-    @Nullable
-    String reason;
+  @Nullable
+  String reason;
 
-    @Builder.Default
-    List<String> rejectedVersions = emptyList();
+  @Builder.Default
+  List<String> rejectedVersions = emptyList();
 
-    /**
-     * Attempt to boil down the several version numbers/patterns into a single version number.
-     * Potentially lossy as the exact version selection process requires a list of available versions.
-     * But in situations where you know that complex selectors are not involved it's convenient to grab the highest-precedence
-     * number available.
-     */
-    public String approximateEffectiveVersion() {
-        //TODO: Parse patterns rather than assuming only literal version numbers are in effect
-        return strictVersion != null ? strictVersion :
-                requiredVersion != null ? requiredVersion :
-                        preferredVersion != null ? preferredVersion : "";
-    }
+  /**
+   * Attempt to boil down the several version numbers/patterns into a single version number.
+   * Potentially lossy as the exact version selection process requires a list of available versions.
+   * But in situations where you know that complex selectors are not involved it's convenient to grab the highest-precedence
+   * number available.
+   */
+  public String approximateEffectiveVersion() {
+    //TODO: Parse patterns rather than assuming only literal version numbers are in effect
+    return strictVersion != null ? strictVersion :
+      requiredVersion != null ? requiredVersion :
+        preferredVersion != null ? preferredVersion : "";
+  }
 }

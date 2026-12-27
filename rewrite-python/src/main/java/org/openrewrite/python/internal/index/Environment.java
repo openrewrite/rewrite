@@ -26,27 +26,27 @@ import java.nio.file.Paths;
  */
 public interface Environment {
 
-    Environment SYSTEM = new Environment() {
-        @Override
-        public @Nullable String getenv(String name) {
-            return System.getenv(name);
-        }
+  Environment SYSTEM = new Environment() {
+    @Override
+    public @Nullable String getenv(String name) {
+      return System.getenv(name);
+    }
 
-        @Override
-        public Path userHome() {
-            return Paths.get(System.getProperty("user.home"));
-        }
+    @Override
+    public Path userHome() {
+      return Paths.get(System.getProperty("user.home"));
+    }
 
-        @Override
-        public String osName() {
-            return System.getProperty("os.name");
-        }
-    };
+    @Override
+    public String osName() {
+      return System.getProperty("os.name");
+    }
+  };
 
-    @Nullable
-    String getenv(String name);
+  @Nullable
+  String getenv(String name);
 
-    Path userHome();
+  Path userHome();
 
-    String osName();
+  String osName();
 }

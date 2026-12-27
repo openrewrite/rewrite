@@ -22,13 +22,13 @@ import org.jspecify.annotations.Nullable;
  */
 final class WorkspaceFetcher implements Fetcher {
 
-    @Override
-    public boolean supports(Locator locator, FetchOptions opts) {
-        return locator.reference.startsWith(WorkspaceResolver.PROTOCOL);
-    }
+  @Override
+  public boolean supports(Locator locator, FetchOptions opts) {
+    return locator.reference.startsWith(WorkspaceResolver.PROTOCOL);
+  }
 
-    @Override
-    public @Nullable String fetch(Locator locator, FetchOptions opts) {
-        return null;
-    }
+  @Override
+  public @Nullable String fetch(Locator locator, FetchOptions opts) {
+    return null;
+  }
 }

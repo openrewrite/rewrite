@@ -25,49 +25,49 @@ import java.nio.file.PathMatcher;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class SetFilePermissions extends Recipe {
-    @Option(displayName = "File matcher",
-            description = "Permissions will be applied to matching files. This is a glob expression.",
-            example = "**/gradlew.bat")
-    String fileMatcher;
+  @Option(displayName = "File matcher",
+    description = "Permissions will be applied to matching files. This is a glob expression.",
+    example = "**/gradlew.bat")
+  String fileMatcher;
 
-    @Option(displayName = "Readable",
-            description = "File read permission.")
-    Boolean isReadable;
+  @Option(displayName = "Readable",
+    description = "File read permission.")
+  Boolean isReadable;
 
-    @Option(displayName = "Writable",
-            description = "File write permission.")
-    Boolean isWritable;
+  @Option(displayName = "Writable",
+    description = "File write permission.")
+  Boolean isWritable;
 
-    @Option(displayName = "Executable",
-            description = "Files executable permission.")
-    Boolean isExecutable;
+  @Option(displayName = "Executable",
+    description = "Files executable permission.")
+  Boolean isExecutable;
 
-    String displayName = "Set file permission attributes";
+  String displayName = "Set file permission attributes";
 
-    String description = "Set a file's read, write and executable permission attributes.";
+  String description = "Set a file's read, write and executable permission attributes.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
 
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    SourceFile sourceFile = (SourceFile) tree;
-                    Path sourcePath = sourceFile.getSourcePath();
-                    PathMatcher pathMatcher = sourcePath.getFileSystem().getPathMatcher("glob:" + fileMatcher);
-                    if(pathMatcher.matches(sourcePath)) {
-                        if (sourceFile.getFileAttributes() == null) {
-                            sourceFile = sourceFile.withFileAttributes(new FileAttributes(null, null, null, isReadable, isWritable, isExecutable, 0));
-                        } else {
-                            FileAttributes fileAttributes = sourceFile.getFileAttributes();
-                            sourceFile = sourceFile.withFileAttributes(fileAttributes.withReadable(isReadable).withWritable(isWritable).withExecutable(isExecutable));
-                        }
-                        return sourceFile;
-                    }
-                }
-                return tree;
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          SourceFile sourceFile = (SourceFile) tree;
+          Path sourcePath = sourceFile.getSourcePath();
+          PathMatcher pathMatcher = sourcePath.getFileSystem().getPathMatcher("glob:" + fileMatcher);
+          if (pathMatcher.matches(sourcePath)) {
+            if (sourceFile.getFileAttributes() == null) {
+              sourceFile = sourceFile.withFileAttributes(new FileAttributes(null, null, null, isReadable, isWritable, isExecutable, 0));
+            } else {
+              FileAttributes fileAttributes = sourceFile.getFileAttributes();
+              sourceFile = sourceFile.withFileAttributes(fileAttributes.withReadable(isReadable).withWritable(isWritable).withExecutable(isExecutable));
             }
-        };
-    }
+            return sourceFile;
+          }
+        }
+        return tree;
+      }
+    };
+  }
 }

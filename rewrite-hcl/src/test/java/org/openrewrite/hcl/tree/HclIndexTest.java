@@ -22,10 +22,10 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclIndexTest implements RewriteTest {
 
-    @Test
-    void index() {
-        rewriteRun(
-          hcl("a = b [ 1 ]")
-        );
-    }
+  @Test
+  void index() {
+    rewriteRun(
+      hcl("a = b [ 1 ]")
+    );
+  }
 }

@@ -22,15 +22,15 @@ import static org.openrewrite.python.Assertions.python;
 
 class WhileTest implements RewriteTest {
 
-    @Test
-    void whileLoop() {
-        rewriteRun(
-          python(
-            """
-              while x:
-                  pass
-              """
-          )
-        );
-    }
+  @Test
+  void whileLoop() {
+    rewriteRun(
+      python(
+        """
+          while x:
+              pass
+          """
+      )
+    );
+  }
 }

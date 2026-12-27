@@ -22,30 +22,30 @@ import static org.openrewrite.java.Assertions.java;
 
 class BlockTest implements RewriteTest {
 
-    @Test
-    void method() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  public void foo() {  }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void method() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              public void foo() {  }
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("EmptyClassInitializer")
-    @Test
-    void staticInit() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  static { }
-              }
-              """
-          )
-        );
-    }
+  @SuppressWarnings("EmptyClassInitializer")
+  @Test
+  void staticInit() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              static { }
+          }
+          """
+      )
+    );
+  }
 }

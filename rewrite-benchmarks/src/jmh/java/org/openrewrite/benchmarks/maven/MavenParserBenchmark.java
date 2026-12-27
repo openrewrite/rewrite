@@ -41,49 +41,49 @@ import java.util.concurrent.TimeUnit;
 @OutputTimeUnit(TimeUnit.MILLISECONDS)
 @State(Scope.Benchmark)
 public class MavenParserBenchmark {
-    CompositeMavenPomCache pomCache = new CompositeMavenPomCache(
-            new InMemoryMavenPomCache(),
-            new RocksdbMavenPomCache(Paths.get(System.getProperty("user.home")))
-    );
+  CompositeMavenPomCache pomCache = new CompositeMavenPomCache(
+    new InMemoryMavenPomCache(),
+    new RocksdbMavenPomCache(Paths.get(System.getProperty("user.home")))
+  );
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(MavenParserBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(MavenParserBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 
-    @Benchmark
-    public void parse(Blackhole blackhole) {
-        MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext());
-        ctx.setPomCache(pomCache);
+  @Benchmark
+  public void parse(Blackhole blackhole) {
+    MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext());
+    ctx.setPomCache(pomCache);
 
-        Optional<SourceFile> maven = MavenParser.builder().build().parse(ctx,
-                "" +
-                "<project>" +
-                "  <parent>" +
-                "    <groupId>org.springframework.boot</groupId>" +
-                "    <artifactId>spring-boot-starter-parent</artifactId>" +
-                "    <version>2.6.3</version>" +
-                "  </parent>" +
-                "  <groupId>com.mycompany.app</groupId>" +
-                "  <artifactId>my-app</artifactId>" +
-                "  <version>1</version>" +
-                "  <dependencies>" +
-                "    <dependency>" +
-                "      <groupId>org.springframework.boot</groupId>" +
-                "      <artifactId>spring-boot-starter-webflux</artifactId>" +
-                "    </dependency>" +
-                "    <dependency>" +
-                "      <groupId>org.springframework.cloud</groupId>" +
-                "      <artifactId>spring-cloud-dataflow-tasklauncher</artifactId>" +
-                "      <version>2.9.2</version>" +
-                "    </dependency>" +
-                "  </dependencies>" +
-                "</project>"
-        ).findFirst();
+    Optional<SourceFile> maven = MavenParser.builder().build().parse(ctx,
+      "" +
+        "<project>" +
+        "  <parent>" +
+        "    <groupId>org.springframework.boot</groupId>" +
+        "    <artifactId>spring-boot-starter-parent</artifactId>" +
+        "    <version>2.6.3</version>" +
+        "  </parent>" +
+        "  <groupId>com.mycompany.app</groupId>" +
+        "  <artifactId>my-app</artifactId>" +
+        "  <version>1</version>" +
+        "  <dependencies>" +
+        "    <dependency>" +
+        "      <groupId>org.springframework.boot</groupId>" +
+        "      <artifactId>spring-boot-starter-webflux</artifactId>" +
+        "    </dependency>" +
+        "    <dependency>" +
+        "      <groupId>org.springframework.cloud</groupId>" +
+        "      <artifactId>spring-cloud-dataflow-tasklauncher</artifactId>" +
+        "      <version>2.9.2</version>" +
+        "    </dependency>" +
+        "  </dependencies>" +
+        "</project>"
+    ).findFirst();
 
-        blackhole.consume(maven);
-    }
+    blackhole.consume(maven);
+  }
 }

@@ -23,151 +23,151 @@ import static org.openrewrite.java.Assertions.java;
 
 class RemoveAnnotationAttributeTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void removeNamedAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveAnnotationAttribute("java.lang.Deprecated", "since")),
-          java(
-            """
-              @Deprecated(since = "1.0", forRemoval = true)
-              class A {}
-              """,
-            """
-              @Deprecated(forRemoval = true)
-              class A {}
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void removeNamedAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveAnnotationAttribute("java.lang.Deprecated", "since")),
+      java(
+        """
+          @Deprecated(since = "1.0", forRemoval = true)
+          class A {}
+          """,
+        """
+          @Deprecated(forRemoval = true)
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeLastAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveAnnotationAttribute("java.lang.Deprecated", "since")),
-          java(
-            """
-              @Deprecated(since = "1.0")
-              class A {}
-              """,
-            """
-              @Deprecated
-              class A {}
-              """
-          )
-        );
-    }
+  @Test
+  void removeLastAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveAnnotationAttribute("java.lang.Deprecated", "since")),
+      java(
+        """
+          @Deprecated(since = "1.0")
+          class A {}
+          """,
+        """
+          @Deprecated
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotChangeIfNameDoesNotMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveAnnotationAttribute("java.lang.Deprecated", "forRemoval")),
-          java(
-            """
-              @Deprecated(since = "1.0")
-              class A {}
-              """
-          )
-        );
-    }
+  @Test
+  void doNotChangeIfNameDoesNotMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveAnnotationAttribute("java.lang.Deprecated", "forRemoval")),
+      java(
+        """
+          @Deprecated(since = "1.0")
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeValueAttribute() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveAnnotationAttribute("java.lang.SuppressWarnings", "value")),
-          java(
-            """
-              @SuppressWarnings({"foo", "bar"})
-              class A {}
-              """,
-            """
-              @SuppressWarnings
-              class A {}
-              """
-          )
-        );
-    }
+  @Test
+  void removeValueAttribute() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveAnnotationAttribute("java.lang.SuppressWarnings", "value")),
+      java(
+        """
+          @SuppressWarnings({"foo", "bar"})
+          class A {}
+          """,
+        """
+          @SuppressWarnings
+          class A {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void simplifyAfterRemoval() {
-        rewriteRun(
-          spec -> spec
-            .parser(JavaParser.fromJavaVersion()
-              .dependsOn(
-                """
-                  @interface Copyright {
-                      int year();
-                      String value();
-                  }
-                  """
-              )
-            )
-            .recipe(new RemoveAnnotationAttribute("Copyright", "year")),
-          java(
+  @Test
+  void simplifyAfterRemoval() {
+    rewriteRun(
+      spec -> spec
+        .parser(JavaParser.fromJavaVersion()
+          .dependsOn(
             """
-              @Copyright(year = 2002, value = "Yoyodyne Propulsion Systems, Inc.")
-              class OscillationOverthruster {
-              }
-              """,
-            """
-              @Copyright("Yoyodyne Propulsion Systems, Inc.")
-              class OscillationOverthruster {
+              @interface Copyright {
+                  int year();
+                  String value();
               }
               """
           )
-        );
-    }
+        )
+        .recipe(new RemoveAnnotationAttribute("Copyright", "year")),
+      java(
+        """
+          @Copyright(year = 2002, value = "Yoyodyne Propulsion Systems, Inc.")
+          class OscillationOverthruster {
+          }
+          """,
+        """
+          @Copyright("Yoyodyne Propulsion Systems, Inc.")
+          class OscillationOverthruster {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeOnlyImportsOfRemovedValue() {
-        rewriteRun(
-          spec -> spec
-            .parser(JavaParser.fromJavaVersion()
-              .dependsOn(
-                """
-                  import java.time.temporal.ChronoUnit;
-                  import java.util.concurrent.TimeUnit;
-
-                  @interface Timed {
-                      TimeUnit rateUnit();
-                      ChronoUnit durationUnit() default ChronoUnit.MILLIS;
-                  }
-                  """
-              )
-            )
-            .recipe(new RemoveAnnotationAttribute("Timed", "rateUnit")),
-          java(
+  @Test
+  void removeOnlyImportsOfRemovedValue() {
+    rewriteRun(
+      spec -> spec
+        .parser(JavaParser.fromJavaVersion()
+          .dependsOn(
             """
+              import java.time.temporal.ChronoUnit;
               import java.util.concurrent.TimeUnit;
 
-              @Timed(rateUnit = TimeUnit.SECONDS)
-              class A {
-              }
-              """,
-            """
-              @Timed
-              class A {
-              }
-              """
-          ),
-          java(
-            """
-              import java.util.concurrent.TimeUnit;
-
-              import static java.time.temporal.ChronoUnit.*;
-
-              @Timed(rateUnit = TimeUnit.SECONDS, durationUnit = MILLIS)
-              class B {
-              }
-              """,
-            """
-              import static java.time.temporal.ChronoUnit.*;
-
-              @Timed(durationUnit = MILLIS)
-              class B {
+              @interface Timed {
+                  TimeUnit rateUnit();
+                  ChronoUnit durationUnit() default ChronoUnit.MILLIS;
               }
               """
           )
-        );
-    }
+        )
+        .recipe(new RemoveAnnotationAttribute("Timed", "rateUnit")),
+      java(
+        """
+          import java.util.concurrent.TimeUnit;
+
+          @Timed(rateUnit = TimeUnit.SECONDS)
+          class A {
+          }
+          """,
+        """
+          @Timed
+          class A {
+          }
+          """
+      ),
+      java(
+        """
+          import java.util.concurrent.TimeUnit;
+
+          import static java.time.temporal.ChronoUnit.*;
+
+          @Timed(rateUnit = TimeUnit.SECONDS, durationUnit = MILLIS)
+          class B {
+          }
+          """,
+        """
+          import static java.time.temporal.ChronoUnit.*;
+
+          @Timed(durationUnit = MILLIS)
+          class B {
+          }
+          """
+      )
+    );
+  }
 }

@@ -23,36 +23,36 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class RepositoryTest implements RewriteTest {
 
-    @Test
-    void builtInFunctions() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-                  mavenCentral()
-                  mavenLocal()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void builtInFunctions() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+              mavenCentral()
+              mavenLocal()
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1253")
-    @Test
-    void customMavenRepo() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-                  maven {
-                      url "https://repo.spring.io/release"
-                  }
-                  maven {
-                      setUrl("https://repo.spring.io/release")
-                  }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1253")
+  @Test
+  void customMavenRepo() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+              maven {
+                  url "https://repo.spring.io/release"
               }
-              """
-          )
-        );
-    }
+              maven {
+                  setUrl("https://repo.spring.io/release")
+              }
+          }
+          """
+      )
+    );
+  }
 }

@@ -25,12 +25,12 @@ import org.jspecify.annotations.Nullable;
  */
 class DefaultBoundedCallerStackCapturer implements BoundedCallerStackCapturer {
 
-    @SuppressWarnings("unused")
-    DefaultBoundedCallerStackCapturer(RegisteredScripts registeredScripts) {
-    }
+  @SuppressWarnings("unused")
+  DefaultBoundedCallerStackCapturer(RegisteredScripts registeredScripts) {
+  }
 
-    @Override
-    public @Nullable Throwable captureCallerStack() {
-        return null;
-    }
+  @Override
+  public @Nullable Throwable captureCallerStack() {
+    return null;
+  }
 }

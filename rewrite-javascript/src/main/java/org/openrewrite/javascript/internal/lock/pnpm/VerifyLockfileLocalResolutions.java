@@ -42,287 +42,287 @@ import static org.openrewrite.javascript.internal.lock.pnpm.VerifyLockfileShape.
  */
 final class VerifyLockfileLocalResolutions {
 
-    private static final String[] CHILD_DEP_FIELDS = {"dependencies", "optionalDependencies"};
+  private static final String[] CHILD_DEP_FIELDS = {"dependencies", "optionalDependencies"};
 
-    private final VerifyLockfileLocalPolicy policy;
-    private final VerifyLockfileLocalRoots roots;
+  private final VerifyLockfileLocalPolicy policy;
+  private final VerifyLockfileLocalRoots roots;
 
-    private ImporterScope importer = new ImporterScope();
-    private Set<String> linksByAlias = new HashSet<>();
-    private Set<String> policyPackages = new HashSet<>();
+  private ImporterScope importer = new ImporterScope();
+  private Set<String> linksByAlias = new HashSet<>();
+  private Set<String> policyPackages = new HashSet<>();
 
-    private VerifyLockfileLocalResolutions(VerifyLockfileLocalPolicy policy, VerifyLockfileLocalRoots roots) {
-        this.policy = policy;
-        this.roots = roots;
+  private VerifyLockfileLocalResolutions(VerifyLockfileLocalPolicy policy, VerifyLockfileLocalRoots roots) {
+    this.policy = policy;
+    this.roots = roots;
+  }
+
+  static List<ResolutionPolicyViolation> collectLocalResolutionViolations(LockfileObject lockfile,
+    VerifyLockfileLocalPolicy policy) {
+    if (!lockfileHasAnyLocalSurface(lockfile, policy.getRelease())) {
+      return new ArrayList<>();
     }
-
-    static List<ResolutionPolicyViolation> collectLocalResolutionViolations(LockfileObject lockfile,
-                                                                            VerifyLockfileLocalPolicy policy) {
-        if (!lockfileHasAnyLocalSurface(lockfile, policy.getRelease())) {
-            return new ArrayList<>();
+    policy.forgetUnknown();
+    VerifyLockfileLocalRoots roots = new VerifyLockfileLocalRoots(lockfile, policy);
+    VerifyLockfileLocalResolutions scan = new VerifyLockfileLocalResolutions(policy, roots);
+    List<ResolutionPolicyViolation> violations = new ArrayList<>();
+    Set<String> visitedSnapshots = new HashSet<>();
+    Set<String> authorizedPackages = new HashSet<>();
+    for (ImporterScope importer : roots.getImporters()) {
+      violations.addAll(importer.violations);
+      scan.scanImporterScope(importer, violations);
+      visitedSnapshots.addAll(importer.reachableSnapshots);
+      authorizedPackages.addAll(importer.localPackages);
+      authorizedPackages.addAll(importer.localGitPackages);
+      authorizedPackages.addAll(scan.policyPackages);
+    }
+    if (policy.getSelectedImporterIds() == null) {
+      scan.enter(new ImporterScope());
+      for (Package pkg : roots.getPackages().values()) {
+        if (!visitedSnapshots.contains(pkg.getDepPath())) {
+          scan.inspectSnapshotEntry(pkg, violations);
         }
-        policy.forgetUnknown();
-        VerifyLockfileLocalRoots roots = new VerifyLockfileLocalRoots(lockfile, policy);
-        VerifyLockfileLocalResolutions scan = new VerifyLockfileLocalResolutions(policy, roots);
-        List<ResolutionPolicyViolation> violations = new ArrayList<>();
-        Set<String> visitedSnapshots = new HashSet<>();
-        Set<String> authorizedPackages = new HashSet<>();
-        for (ImporterScope importer : roots.getImporters()) {
-            violations.addAll(importer.violations);
-            scan.scanImporterScope(importer, violations);
-            visitedSnapshots.addAll(importer.reachableSnapshots);
-            authorizedPackages.addAll(importer.localPackages);
-            authorizedPackages.addAll(importer.localGitPackages);
-            authorizedPackages.addAll(scan.policyPackages);
+      }
+    }
+    new VerifyLockfilePackageEntries(policy, roots, authorizedPackages).collectPackageEntryViolations(violations);
+    List<ResolutionPolicyViolation> deduped = dedupeViolations(violations);
+    if (!deduped.isEmpty() && policy.getUnknown() != null) {
+      throw new CannotKnow(policy.getUnknown());
+    }
+    return deduped;
+  }
+
+  /**
+   * {@code lockfileHasAnyLocalSurface}: whether the lock names any place of the file system.
+   */
+  private static boolean lockfileHasAnyLocalSurface(LockfileObject lockfile, PnpmRelease release) {
+    for (ProjectSnapshot importer : lockfile.getImporters().values()) {
+      for (String field : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+        if (hasLocalRef(importer.field(field), true, release)) {
+          return true;
         }
-        if (policy.getSelectedImporterIds() == null) {
-            scan.enter(new ImporterScope());
-            for (Package pkg : roots.getPackages().values()) {
-                if (!visitedSnapshots.contains(pkg.getDepPath())) {
-                    scan.inspectSnapshotEntry(pkg, violations);
-                }
-            }
+      }
+    }
+    if (lockfile.getPackages() == null) {
+      return false;
+    }
+    for (Map.Entry<String, PackageSnapshot> entry : lockfile.getPackages().entrySet()) {
+      PackageSnapshot snapshot = entry.getValue();
+      if (isLocalVersion(entry.getKey(), release) ||
+        VerifyLockfileShape.hasLocalFilesystemResolution(snapshot.getResolution()) ||
+        VerifyLockfileShape.hasLocalGitResolution(snapshot.getResolution()) ||
+        hasLocalRef(snapshot.getDependencies(), false, release) ||
+        hasLocalRef(snapshot.getOptionalDependencies(), false, release)) {
+        return true;
+      }
+      for (Object spec : asMap(snapshot.getPeerDependencies()).values()) {
+        if (VerifyLockfilePackageEntries.isLocalPeerSpec(spec)) {
+          return true;
         }
-        new VerifyLockfilePackageEntries(policy, roots, authorizedPackages).collectPackageEntryViolations(violations);
-        List<ResolutionPolicyViolation> deduped = dedupeViolations(violations);
-        if (!deduped.isEmpty() && policy.getUnknown() != null) {
-            throw new CannotKnow(policy.getUnknown());
+      }
+    }
+    return false;
+  }
+
+  private static boolean hasLocalRef(@Nullable Map<String, @Nullable String> deps, boolean allowInternalLink,
+    PnpmRelease release) {
+    if (deps == null) {
+      return false;
+    }
+    for (Map.Entry<String, @Nullable String> dep : deps.entrySet()) {
+      String depPath = DepPath.refToRelative(dep.getValue(), dep.getKey());
+      if (depPath == null ? allowInternalLink || DepPath.packageRootLinkTarget(dep.getValue()) == null :
+        isLocalVersion(depPath, release)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isLocalVersion(String depPath, PnpmRelease release) {
+    String nonSemverVersion = DepPath.parse(depPath, release).getNonSemverVersion();
+    return nonSemverVersion != null && (nonSemverVersion.startsWith("file:") ||
+      VerifyLockfileShape.localGitKeyRawPath(nonSemverVersion) != null);
+  }
+
+  private void enter(ImporterScope scope) {
+    importer = scope;
+    linksByAlias = new HashSet<>(scope.linksByAlias);
+    policyPackages = new HashSet<>();
+  }
+
+  private void scanImporterScope(ImporterScope scope, List<ResolutionPolicyViolation> violations) {
+    enter(scope);
+    if (policy.hasAuthorizationSource()) {
+      for (String depPath : scope.reachableSnapshots) {
+        Package pkg = roots.getPackages().get(depPath);
+        if (pkg != null) {
+          seedReachablePolicyClosures(pkg);
         }
-        return deduped;
+      }
     }
+    for (String depPath : scope.reachableSnapshots) {
+      Package pkg = roots.getPackages().get(depPath);
+      if (pkg != null) {
+        inspectSnapshotEntry(pkg, violations);
+      }
+    }
+  }
 
-    /**
-     * {@code lockfileHasAnyLocalSurface}: whether the lock names any place of the file system.
-     */
-    private static boolean lockfileHasAnyLocalSurface(LockfileObject lockfile, PnpmRelease release) {
-        for (ProjectSnapshot importer : lockfile.getImporters().values()) {
-            for (String field : ProjectSnapshot.DEPENDENCIES_FIELDS) {
-                if (hasLocalRef(importer.field(field), true, release)) {
-                    return true;
-                }
-            }
+  private void seedReachablePolicyClosures(Package parent) {
+    for (String field : CHILD_DEP_FIELDS) {
+      Map<String, @Nullable String> deps = childDependencies(parent, field);
+      for (String alias : Js.keys(deps)) {
+        Package child = classifyChildRef(alias, deps.get(alias));
+        String target = child == null ? null : VerifyLockfileLocalPolicy.extractLocalPackageTarget(
+          child.getNonSemverVersion(), child.getSnapshot());
+        if (target != null && policy.authorizes(parent(parent), field, alias, target)) {
+          recordPolicyPackageClosure(child.getBaseKey());
         }
-        if (lockfile.getPackages() == null) {
-            return false;
+      }
+    }
+  }
+
+  // what a package the policy makes local depends on is local too
+  private void recordPolicyPackageClosure(String rootKey) {
+    Deque<String> queue = new ArrayDeque<>();
+    if (policyPackages.add(rootKey)) {
+      queue.push(rootKey);
+    }
+    while (!queue.isEmpty()) {
+      for (Package pkg : roots.snapshotsOf(queue.pop())) {
+        if (!importer.reachableSnapshots.contains(pkg.getDepPath()) ||
+          !pkg.isBackedByLocalResolution() && !pkg.isLocalGit()) {
+          continue;
         }
-        for (Map.Entry<String, PackageSnapshot> entry : lockfile.getPackages().entrySet()) {
-            PackageSnapshot snapshot = entry.getValue();
-            if (isLocalVersion(entry.getKey(), release) ||
-                VerifyLockfileShape.hasLocalFilesystemResolution(snapshot.getResolution()) ||
-                VerifyLockfileShape.hasLocalGitResolution(snapshot.getResolution()) ||
-                hasLocalRef(snapshot.getDependencies(), false, release) ||
-                hasLocalRef(snapshot.getOptionalDependencies(), false, release)) {
-                return true;
-            }
-            for (Object spec : asMap(snapshot.getPeerDependencies()).values()) {
-                if (VerifyLockfilePackageEntries.isLocalPeerSpec(spec)) {
-                    return true;
-                }
-            }
+        for (Package child : roots.localChildren(pkg, linksByAlias)) {
+          if (importer.reachableSnapshots.contains(child.getDepPath()) &&
+            policyPackages.add(child.getBaseKey())) {
+            queue.push(child.getBaseKey());
+          }
         }
-        return false;
+      }
     }
+  }
 
-    private static boolean hasLocalRef(@Nullable Map<String, @Nullable String> deps, boolean allowInternalLink,
-                                       PnpmRelease release) {
-        if (deps == null) {
-            return false;
+  private static Map<String, @Nullable String> childDependencies(Package pkg, String field) {
+    Map<String, @Nullable String> deps = "dependencies".equals(field) ? pkg.getSnapshot().getDependencies() :
+      pkg.getSnapshot().getOptionalDependencies();
+    return deps == null ? new LinkedHashMap<>() : deps;
+  }
+
+  static VerifyLockfileLocalPolicy.Parent parent(Package pkg) {
+    return new VerifyLockfileLocalPolicy.Parent(pkg.getBaseKey(),
+      VerifyLockfileLocalRoots.displayName(pkg, pkg.getDepPath()),
+      pkg.getVersion() != null ? pkg.getVersion() : pkg.getSnapshot().getVersion());
+  }
+
+  static String displayVersion(Package pkg) {
+    String version = parent(pkg).getVersion();
+    return version != null ? version : pkg.getNonSemverVersion() != null ? pkg.getNonSemverVersion() : "0.0.0";
+  }
+
+  private void inspectSnapshotEntry(Package pkg, List<ResolutionPolicyViolation> violations) {
+    if (pkg.isBackedByLocalResolution() &&
+      (isAuthorized(pkg) || isWorkspaceImporterDirectory(roots.getWorkspaceDirs(), pkg))) {
+      return;
+    }
+    boolean isAuthorizedGit = pkg.isLocalGit() && isAuthorized(pkg);
+    for (String field : CHILD_DEP_FIELDS) {
+      Map<String, @Nullable String> deps = childDependencies(pkg, field);
+      for (String alias : Js.keys(deps)) {
+        String ref = deps.get(alias);
+        if (ref.startsWith("link:")) {
+          if (!isAllowedSnapshotLink(pkg, field, alias, ref)) {
+            violations.add(violation(pkg, "a non-local package snapshot links to an unauthorized host " +
+              "filesystem path"));
+          }
+          continue;
         }
-        for (Map.Entry<String, @Nullable String> dep : deps.entrySet()) {
-            String depPath = DepPath.refToRelative(dep.getValue(), dep.getKey());
-            if (depPath == null ? allowInternalLink || DepPath.packageRootLinkTarget(dep.getValue()) == null :
-                    isLocalVersion(depPath, release)) {
-                return true;
-            }
+        Package child = classifyChildRef(alias, ref);
+        if (child != null && !(isAuthorizedGit && isLocalGit(child)) &&
+          !allowNonLocalChildEdge(pkg, field, alias, child)) {
+          violations.add(violation(pkg, "a non-local package snapshot references an unauthorized local " +
+            "filesystem dependency"));
         }
-        return false;
+      }
     }
+  }
 
-    private static boolean isLocalVersion(String depPath, PnpmRelease release) {
-        String nonSemverVersion = DepPath.parse(depPath, release).getNonSemverVersion();
-        return nonSemverVersion != null && (nonSemverVersion.startsWith("file:") ||
-                                            VerifyLockfileShape.localGitKeyRawPath(nonSemverVersion) != null);
-    }
+  private static ResolutionPolicyViolation violation(Package pkg, String reason) {
+    return new ResolutionPolicyViolation(parent(pkg).getName(), displayVersion(pkg), null,
+      VerifyLockfileLocalRoots.LOCAL_SUBDEP_NOT_ALLOWED_VIOLATION_CODE, reason);
+  }
 
-    private void enter(ImporterScope scope) {
-        importer = scope;
-        linksByAlias = new HashSet<>(scope.linksByAlias);
-        policyPackages = new HashSet<>();
-    }
+  private boolean isAuthorized(Package pkg) {
+    return importer.localPackages.contains(pkg.getBaseKey()) ||
+      importer.localGitPackages.contains(pkg.getBaseKey()) || policyPackages.contains(pkg.getBaseKey());
+  }
 
-    private void scanImporterScope(ImporterScope scope, List<ResolutionPolicyViolation> violations) {
-        enter(scope);
-        if (policy.hasAuthorizationSource()) {
-            for (String depPath : scope.reachableSnapshots) {
-                Package pkg = roots.getPackages().get(depPath);
-                if (pkg != null) {
-                    seedReachablePolicyClosures(pkg);
-                }
-            }
-        }
-        for (String depPath : scope.reachableSnapshots) {
-            Package pkg = roots.getPackages().get(depPath);
-            if (pkg != null) {
-                inspectSnapshotEntry(pkg, violations);
-            }
-        }
-    }
+  // the package a reference names where it is a local one, null where it is not
+  private @Nullable Package classifyChildRef(String alias, String ref) {
+    Package child = roots.resolve(alias, ref);
+    return child != null && (isLocalFs(child) || child.isLocalGit()) ? child : null;
+  }
 
-    private void seedReachablePolicyClosures(Package parent) {
-        for (String field : CHILD_DEP_FIELDS) {
-            Map<String, @Nullable String> deps = childDependencies(parent, field);
-            for (String alias : Js.keys(deps)) {
-                Package child = classifyChildRef(alias, deps.get(alias));
-                String target = child == null ? null : VerifyLockfileLocalPolicy.extractLocalPackageTarget(
-                        child.getNonSemverVersion(), child.getSnapshot());
-                if (target != null && policy.authorizes(parent(parent), field, alias, target)) {
-                    recordPolicyPackageClosure(child.getBaseKey());
-                }
-            }
-        }
-    }
+  private static boolean isLocalFs(Package pkg) {
+    return pkg.getNonSemverVersion() != null && pkg.getNonSemverVersion().startsWith("file:") ||
+      VerifyLockfileShape.hasLocalFilesystemResolution(pkg.resolution());
+  }
 
-    // what a package the policy makes local depends on is local too
-    private void recordPolicyPackageClosure(String rootKey) {
-        Deque<String> queue = new ArrayDeque<>();
-        if (policyPackages.add(rootKey)) {
-            queue.push(rootKey);
-        }
-        while (!queue.isEmpty()) {
-            for (Package pkg : roots.snapshotsOf(queue.pop())) {
-                if (!importer.reachableSnapshots.contains(pkg.getDepPath()) ||
-                    !pkg.isBackedByLocalResolution() && !pkg.isLocalGit()) {
-                    continue;
-                }
-                for (Package child : roots.localChildren(pkg, linksByAlias)) {
-                    if (importer.reachableSnapshots.contains(child.getDepPath()) &&
-                        policyPackages.add(child.getBaseKey())) {
-                        queue.push(child.getBaseKey());
-                    }
-                }
-            }
-        }
-    }
+  private static boolean isLocalGit(Package pkg) {
+    return !isLocalFs(pkg) && pkg.isLocalGit();
+  }
 
-    private static Map<String, @Nullable String> childDependencies(Package pkg, String field) {
-        Map<String, @Nullable String> deps = "dependencies".equals(field) ? pkg.getSnapshot().getDependencies() :
-                pkg.getSnapshot().getOptionalDependencies();
-        return deps == null ? new LinkedHashMap<>() : deps;
+  private boolean isAllowedSnapshotLink(Package parent, String field, String alias, String ref) {
+    if (DepPath.packageRootLinkTarget(ref) != null) {
+      return true;
     }
+    String target = ref.substring(5);
+    if (target.startsWith("<root>")) {
+      return false;
+    }
+    return isAllowedWorkspaceTarget(roots.getWorkspaceDirs(), target) ||
+      parentDeclaresPeer(parent.getSnapshot(), alias) && linksByAlias.contains(
+        VerifyLockfileLocalRoots.aliasLinkKey(alias, normalizeRelDir(target))) ||
+      policy.authorizes(parent(parent), field, alias, target);
+  }
 
-    static VerifyLockfileLocalPolicy.Parent parent(Package pkg) {
-        return new VerifyLockfileLocalPolicy.Parent(pkg.getBaseKey(),
-                VerifyLockfileLocalRoots.displayName(pkg, pkg.getDepPath()),
-                pkg.getVersion() != null ? pkg.getVersion() : pkg.getSnapshot().getVersion());
+  private boolean allowNonLocalChildEdge(Package parent, String field, String alias, Package child) {
+    if (isWorkspaceImporterDirectory(roots.getWorkspaceDirs(), child) ||
+      parentDeclaresPeer(parent.getSnapshot(), alias) && isAuthorized(child)) {
+      return true;
     }
+    String target = VerifyLockfileLocalPolicy.extractLocalPackageTarget(child.getNonSemverVersion(),
+      child.getSnapshot());
+    return target != null && policy.authorizes(parent(parent), field, alias, target);
+  }
 
-    static String displayVersion(Package pkg) {
-        String version = parent(pkg).getVersion();
-        return version != null ? version : pkg.getNonSemverVersion() != null ? pkg.getNonSemverVersion() : "0.0.0";
-    }
+  private static boolean parentDeclaresPeer(PackageSnapshot snapshot, String alias) {
+    return asMap(snapshot.getPeerDependencies()).get(alias) != null ||
+      asMap(snapshot.getPeerDependenciesMeta()).get(alias) != null;
+  }
 
-    private void inspectSnapshotEntry(Package pkg, List<ResolutionPolicyViolation> violations) {
-        if (pkg.isBackedByLocalResolution() &&
-            (isAuthorized(pkg) || isWorkspaceImporterDirectory(roots.getWorkspaceDirs(), pkg))) {
-            return;
-        }
-        boolean isAuthorizedGit = pkg.isLocalGit() && isAuthorized(pkg);
-        for (String field : CHILD_DEP_FIELDS) {
-            Map<String, @Nullable String> deps = childDependencies(pkg, field);
-            for (String alias : Js.keys(deps)) {
-                String ref = deps.get(alias);
-                if (ref.startsWith("link:")) {
-                    if (!isAllowedSnapshotLink(pkg, field, alias, ref)) {
-                        violations.add(violation(pkg, "a non-local package snapshot links to an unauthorized host " +
-                                                      "filesystem path"));
-                    }
-                    continue;
-                }
-                Package child = classifyChildRef(alias, ref);
-                if (child != null && !(isAuthorizedGit && isLocalGit(child)) &&
-                    !allowNonLocalChildEdge(pkg, field, alias, child)) {
-                    violations.add(violation(pkg, "a non-local package snapshot references an unauthorized local " +
-                                                  "filesystem dependency"));
-                }
-            }
-        }
-    }
+  static boolean isAllowedWorkspaceTarget(Set<String> workspaceDirs, String target) {
+    return !isNonRelativeTarget(target) && !VerifyLockfileLocalPolicy.hasInnerParentSegment(target) &&
+      workspaceDirs.contains(normalizeRelDir(target));
+  }
 
-    private static ResolutionPolicyViolation violation(Package pkg, String reason) {
-        return new ResolutionPolicyViolation(parent(pkg).getName(), displayVersion(pkg), null,
-                VerifyLockfileLocalRoots.LOCAL_SUBDEP_NOT_ALLOWED_VIOLATION_CODE, reason);
-    }
+  static boolean isWorkspaceImporterDirectory(Set<String> workspaceDirs, Package pkg) {
+    Map<String, @Nullable Object> resolution = pkg.resolution();
+    return resolution != null && "directory".equals(resolution.get("type")) &&
+      resolution.get("directory") instanceof String &&
+      isAllowedWorkspaceTarget(workspaceDirs, (String) resolution.get("directory"));
+  }
 
-    private boolean isAuthorized(Package pkg) {
-        return importer.localPackages.contains(pkg.getBaseKey()) ||
-               importer.localGitPackages.contains(pkg.getBaseKey()) || policyPackages.contains(pkg.getBaseKey());
+  private static List<ResolutionPolicyViolation> dedupeViolations(List<ResolutionPolicyViolation> raw) {
+    Set<String> seen = new LinkedHashSet<>();
+    List<ResolutionPolicyViolation> out = new ArrayList<>();
+    for (ResolutionPolicyViolation violation : raw) {
+      if (seen.add(violation.getName() + "\0" + violation.getVersion() + "\0" + violation.getCode() + "\0" +
+        violation.getReason())) {
+        out.add(violation);
+      }
     }
-
-    // the package a reference names where it is a local one, null where it is not
-    private @Nullable Package classifyChildRef(String alias, String ref) {
-        Package child = roots.resolve(alias, ref);
-        return child != null && (isLocalFs(child) || child.isLocalGit()) ? child : null;
-    }
-
-    private static boolean isLocalFs(Package pkg) {
-        return pkg.getNonSemverVersion() != null && pkg.getNonSemverVersion().startsWith("file:") ||
-               VerifyLockfileShape.hasLocalFilesystemResolution(pkg.resolution());
-    }
-
-    private static boolean isLocalGit(Package pkg) {
-        return !isLocalFs(pkg) && pkg.isLocalGit();
-    }
-
-    private boolean isAllowedSnapshotLink(Package parent, String field, String alias, String ref) {
-        if (DepPath.packageRootLinkTarget(ref) != null) {
-            return true;
-        }
-        String target = ref.substring(5);
-        if (target.startsWith("<root>")) {
-            return false;
-        }
-        return isAllowedWorkspaceTarget(roots.getWorkspaceDirs(), target) ||
-               parentDeclaresPeer(parent.getSnapshot(), alias) && linksByAlias.contains(
-                       VerifyLockfileLocalRoots.aliasLinkKey(alias, normalizeRelDir(target))) ||
-               policy.authorizes(parent(parent), field, alias, target);
-    }
-
-    private boolean allowNonLocalChildEdge(Package parent, String field, String alias, Package child) {
-        if (isWorkspaceImporterDirectory(roots.getWorkspaceDirs(), child) ||
-            parentDeclaresPeer(parent.getSnapshot(), alias) && isAuthorized(child)) {
-            return true;
-        }
-        String target = VerifyLockfileLocalPolicy.extractLocalPackageTarget(child.getNonSemverVersion(),
-                child.getSnapshot());
-        return target != null && policy.authorizes(parent(parent), field, alias, target);
-    }
-
-    private static boolean parentDeclaresPeer(PackageSnapshot snapshot, String alias) {
-        return asMap(snapshot.getPeerDependencies()).get(alias) != null ||
-               asMap(snapshot.getPeerDependenciesMeta()).get(alias) != null;
-    }
-
-    static boolean isAllowedWorkspaceTarget(Set<String> workspaceDirs, String target) {
-        return !isNonRelativeTarget(target) && !VerifyLockfileLocalPolicy.hasInnerParentSegment(target) &&
-               workspaceDirs.contains(normalizeRelDir(target));
-    }
-
-    static boolean isWorkspaceImporterDirectory(Set<String> workspaceDirs, Package pkg) {
-        Map<String, @Nullable Object> resolution = pkg.resolution();
-        return resolution != null && "directory".equals(resolution.get("type")) &&
-               resolution.get("directory") instanceof String &&
-               isAllowedWorkspaceTarget(workspaceDirs, (String) resolution.get("directory"));
-    }
-
-    private static List<ResolutionPolicyViolation> dedupeViolations(List<ResolutionPolicyViolation> raw) {
-        Set<String> seen = new LinkedHashSet<>();
-        List<ResolutionPolicyViolation> out = new ArrayList<>();
-        for (ResolutionPolicyViolation violation : raw) {
-            if (seen.add(violation.getName() + "\0" + violation.getVersion() + "\0" + violation.getCode() + "\0" +
-                         violation.getReason())) {
-                out.add(violation);
-            }
-        }
-        return out;
-    }
+    return out;
+  }
 }

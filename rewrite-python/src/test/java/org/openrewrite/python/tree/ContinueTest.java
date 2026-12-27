@@ -22,15 +22,15 @@ import static org.openrewrite.python.Assertions.python;
 
 class ContinueTest implements RewriteTest {
 
-    @Test
-    void forLoopContinue() {
-        rewriteRun(
-          python(
-            """
-              for x in xs:
-                  continue
-              """
-          )
-        );
-    }
+  @Test
+  void forLoopContinue() {
+    rewriteRun(
+      python(
+        """
+          for x in xs:
+              continue
+          """
+      )
+    );
+  }
 }

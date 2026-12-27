@@ -27,5 +27,5 @@ import java.util.UUID;
 @Value
 @With
 public class KeywordRestArgument implements Marker {
-    UUID id;
+  UUID id;
 }

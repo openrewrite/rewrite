@@ -19,5 +19,5 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.java.tree.JavaType;
 
 public interface JavaTypeMapping<T> {
-    JavaType type(@Nullable T t);
+  JavaType type(@Nullable T t);
 }

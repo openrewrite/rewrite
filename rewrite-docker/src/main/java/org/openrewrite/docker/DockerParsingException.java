@@ -20,14 +20,14 @@ import org.jspecify.annotations.Nullable;
 import java.nio.file.Path;
 
 public class DockerParsingException extends RuntimeException {
-    private final Path path;
+  private final Path path;
 
-    public DockerParsingException(Path path, String message, @Nullable Throwable cause) {
-        super(message, cause);
-        this.path = path;
-    }
+  public DockerParsingException(Path path, String message, @Nullable Throwable cause) {
+    super(message, cause);
+    this.path = path;
+  }
 
-    public Path getPath() {
-        return path;
-    }
+  public Path getPath() {
+    return path;
+  }
 }

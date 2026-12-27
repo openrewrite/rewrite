@@ -29,11 +29,11 @@ import java.util.UUID;
 @Value
 @With
 public class AlreadyReplaced implements Marker {
-    UUID id;
+  UUID id;
 
-    @Nullable
-    String find;
+  @Nullable
+  String find;
 
-    @Nullable
-    String replace;
+  @Nullable
+  String replace;
 }

@@ -35,194 +35,194 @@ import java.util.regex.Pattern;
  */
 final class ParseOverrides {
 
-    /**
-     * pnpm's error for an override selector parsePkgAndParentSelector rejects, by its code; null for one it reads.
-     */
-    static @Nullable String rejects(String selector) {
-        try {
-            parsePkgAndParentSelector(selector);
-            return null;
-        } catch (PnpmError e) {
-            return "[" + e.getCode() + "] " + e.getMessage();
-        }
+  /**
+   * pnpm's error for an override selector parsePkgAndParentSelector rejects, by its code; null for one it reads.
+   */
+  static @Nullable String rejects(String selector) {
+    try {
+      parsePkgAndParentSelector(selector);
+      return null;
+    } catch (PnpmError e) {
+      return "[" + e.getCode() + "] " + e.getMessage();
     }
+  }
 
-    private static final Pattern DELIMITER_REGEX = Pattern.compile("[^ |@]>");
+  private static final Pattern DELIMITER_REGEX = Pattern.compile("[^ |@]>");
 
-    private ParseOverrides() {
-    }
+  private ParseOverrides() {
+  }
 
-    @Value
-    static class PackageSelector {
-        String name;
+  @Value
+  static class PackageSelector {
+    String name;
 
-        @Nullable
-        String bareSpecifier;
-    }
+    @Nullable
+    String bareSpecifier;
+  }
 
-    @Value
-    @AllArgsConstructor
-    static class VersionOverride {
-        String selector;
+  @Value
+  @AllArgsConstructor
+  static class VersionOverride {
+    String selector;
 
-        @Nullable
-        PackageSelector parentPkg;
+    @Nullable
+    PackageSelector parentPkg;
 
-        PackageSelector targetPkg;
+    PackageSelector targetPkg;
 
-        String newBareSpecifier;
-
-        /**
-         * From 11.13.0, a convergence override ({@code pkg@}), whose exact version replaces only a declared range it
-         * satisfies ({@link PnpmRelease#convergesAnEmptyRangeOverride}).
-         */
-        boolean converge;
-
-        VersionOverride(String selector, @Nullable PackageSelector parentPkg, PackageSelector targetPkg,
-                        String newBareSpecifier) {
-            this(selector, parentPkg, targetPkg, newBareSpecifier, false);
-        }
-    }
+    String newBareSpecifier;
 
     /**
-     * {@code parseWantedDependency}: an alias, a bare specifier, or both.
+     * From 11.13.0, a convergence override ({@code pkg@}), whose exact version replaces only a declared range it
+     * satisfies ({@link PnpmRelease#convergesAnEmptyRangeOverride}).
      */
-    @Value
-    static class ParsedWantedDependency {
-        @Nullable
-        String alias;
+    boolean converge;
 
-        @Nullable
-        String bareSpecifier;
+    VersionOverride(String selector, @Nullable PackageSelector parentPkg, PackageSelector targetPkg,
+      String newBareSpecifier) {
+      this(selector, parentPkg, targetPkg, newBareSpecifier, false);
     }
+  }
 
-    static List<VersionOverride> parseOverrides(Map<String, String> overrides,
-                                                Map<String, @Nullable Map<String, @Nullable Object>> catalogs) {
-        return parseOverrides(overrides, catalogs, PnpmRelease.PORTED);
-    }
+  /**
+   * {@code parseWantedDependency}: an alias, a bare specifier, or both.
+   */
+  @Value
+  static class ParsedWantedDependency {
+    @Nullable
+    String alias;
 
-    /**
-     * {@link #parseOverrides(Map, Map)} as {@code release} parses them: from 11.13.0 an override of an empty range
-     * converges ({@link PnpmRelease#convergesAnEmptyRangeOverride}); before, it is one as any other. From 11.28.0 a
-     * selector is trimmed ({@link PnpmRelease#trimsAnOverrideSelector}).
-     */
-    static List<VersionOverride> parseOverrides(Map<String, String> overrides,
-                                                Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
-                                                PnpmRelease release) {
-        List<VersionOverride> parsed = new ArrayList<>();
-        for (String selector : Js.keys(overrides)) {
-            String newBareSpecifier = overrides.get(selector);
-            String trimmedSelector = trimmed(selector, release);
-            PackageSelector[] result = parsePkgAndParentSelector(trimmedSelector, release);
-            Catalogs.Resolution resolution = Catalogs.resolveFromCatalog(catalogs, result[1].getName(),
-                    newBareSpecifier, release);
-            String resolvedCatalog;
-            switch (resolution.getType()) {
-                case "found":
-                    resolvedCatalog = resolution.getSpecifier();
-                    break;
-                case "misconfiguration":
-                    throw new PnpmError("CATALOG_IN_OVERRIDES", "Could not resolve a catalog in the overrides: " +
-                                                                resolution.getError().getMessage());
-                default:
-                    resolvedCatalog = null;
-            }
-            parsed.add(markConvergeOverride(new VersionOverride(trimmedSelector, result[0], result[1],
-                    resolvedCatalog != null ? resolvedCatalog : newBareSpecifier), release));
-        }
-        return parsed;
-    }
+    @Nullable
+    String bareSpecifier;
+  }
 
-    // markConvergeOverride (11.13.0): an override of an empty range is a convergence override, its value an exact
-    // version and its selector no parent>child one; asked of the release only for an empty range
-    private static VersionOverride markConvergeOverride(VersionOverride override, PnpmRelease release) {
-        PackageSelector parentPkg = override.getParentPkg();
-        boolean emptyTargetRange = "".equals(override.getTargetPkg().getBareSpecifier());
-        if (parentPkg != null && ("".equals(parentPkg.getBareSpecifier()) || emptyTargetRange)) {
-            if (release.convergesAnEmptyRangeOverride()) {
-                throw new PnpmError("INVALID_CONVERGENCE_OVERRIDE", "Cannot use an empty range in the \"" +
-                        override.getSelector() + "\" selector: convergence overrides (\"pkg@\") cannot be combined " +
-                        "with parent>child selectors");
-            }
-            return override;
-        }
-        if (!emptyTargetRange || !release.convergesAnEmptyRangeOverride()) {
-            return override;
-        }
-        if (release.underSemver(semver -> NodeSemver.valid(override.getNewBareSpecifier(),
-                NodeSemver.Options.DEFAULT.release(semver))) == null) {
-            throw new PnpmError("INVALID_CONVERGENCE_OVERRIDE", "The value of the convergence override \"" +
-                    override.getSelector() + "\" must be an exact version, but got \"" +
-                    override.getNewBareSpecifier() + "\"");
-        }
-        return new VersionOverride(override.getSelector(), parentPkg, override.getTargetPkg(),
-                override.getNewBareSpecifier(), true);
-    }
+  static List<VersionOverride> parseOverrides(Map<String, String> overrides,
+    Map<String, @Nullable Map<String, @Nullable Object>> catalogs) {
+    return parseOverrides(overrides, catalogs, PnpmRelease.PORTED);
+  }
 
-    /**
-     * The parent selector (null without one) and the target.
-     */
-    static PackageSelector[] parsePkgAndParentSelector(String selector) {
-        return parsePkgAndParentSelector(selector, PnpmRelease.PORTED);
+  /**
+   * {@link #parseOverrides(Map, Map)} as {@code release} parses them: from 11.13.0 an override of an empty range
+   * converges ({@link PnpmRelease#convergesAnEmptyRangeOverride}); before, it is one as any other. From 11.28.0 a
+   * selector is trimmed ({@link PnpmRelease#trimsAnOverrideSelector}).
+   */
+  static List<VersionOverride> parseOverrides(Map<String, String> overrides,
+    Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+    PnpmRelease release) {
+    List<VersionOverride> parsed = new ArrayList<>();
+    for (String selector : Js.keys(overrides)) {
+      String newBareSpecifier = overrides.get(selector);
+      String trimmedSelector = trimmed(selector, release);
+      PackageSelector[] result = parsePkgAndParentSelector(trimmedSelector, release);
+      Catalogs.Resolution resolution = Catalogs.resolveFromCatalog(catalogs, result[1].getName(),
+        newBareSpecifier, release);
+      String resolvedCatalog;
+      switch(resolution.getType()) {
+        case "found":
+          resolvedCatalog = resolution.getSpecifier();
+          break;
+        case "misconfiguration":
+          throw new PnpmError("CATALOG_IN_OVERRIDES", "Could not resolve a catalog in the overrides: " +
+            resolution.getError().getMessage());
+        default:
+          resolvedCatalog = null;
+      }
+      parsed.add(markConvergeOverride(new VersionOverride(trimmedSelector, result[0], result[1],
+        resolvedCatalog != null ? resolvedCatalog : newBareSpecifier), release));
     }
+    return parsed;
+  }
 
-    /**
-     * {@link #parsePkgAndParentSelector(String)} as {@code release} reads it: from 11.28.0 the selector and each of its
-     * halves are trimmed ({@link PnpmRelease#trimsAnOverrideSelector}).
-     */
-    static PackageSelector[] parsePkgAndParentSelector(String selector, PnpmRelease release) {
-        String trimmedSelector = trimmed(selector, release);
-        Matcher m = DELIMITER_REGEX.matcher(trimmedSelector);
-        if (m.find()) {
-            int delimiterIndex = m.start() + 1;
-            String parentSelector = trimmedSelector.substring(0, delimiterIndex);
-            String childSelector = trimmedSelector.substring(delimiterIndex + 1);
-            return new PackageSelector[]{parsePkgSelector(parentSelector, release),
-                    parsePkgSelector(childSelector, release)};
-        }
-        return new PackageSelector[]{null, parsePkgSelector(trimmedSelector, release)};
+  // markConvergeOverride (11.13.0): an override of an empty range is a convergence override, its value an exact
+  // version and its selector no parent>child one; asked of the release only for an empty range
+  private static VersionOverride markConvergeOverride(VersionOverride override, PnpmRelease release) {
+    PackageSelector parentPkg = override.getParentPkg();
+    boolean emptyTargetRange = "".equals(override.getTargetPkg().getBareSpecifier());
+    if (parentPkg != null && ("".equals(parentPkg.getBareSpecifier()) || emptyTargetRange)) {
+      if (release.convergesAnEmptyRangeOverride()) {
+        throw new PnpmError("INVALID_CONVERGENCE_OVERRIDE", "Cannot use an empty range in the \"" +
+          override.getSelector() + "\" selector: convergence overrides (\"pkg@\") cannot be combined " +
+          "with parent>child selectors");
+      }
+      return override;
     }
+    if (!emptyTargetRange || !release.convergesAnEmptyRangeOverride()) {
+      return override;
+    }
+    if (release.underSemver(semver -> NodeSemver.valid(override.getNewBareSpecifier(),
+      NodeSemver.Options.DEFAULT.release(semver))) == null) {
+      throw new PnpmError("INVALID_CONVERGENCE_OVERRIDE", "The value of the convergence override \"" +
+        override.getSelector() + "\" must be an exact version, but got \"" +
+        override.getNewBareSpecifier() + "\"");
+    }
+    return new VersionOverride(override.getSelector(), parentPkg, override.getTargetPkg(),
+      override.getNewBareSpecifier(), true);
+  }
 
-    private static PackageSelector parsePkgSelector(String selector, PnpmRelease release) {
-        ParsedWantedDependency wantedDep = parseWantedDependency(trimmed(selector, release));
-        if (wantedDep.getAlias() == null || wantedDep.getAlias().isEmpty()) {
-            throw new PnpmError("INVALID_SELECTOR", "Cannot parse the \"" + selector + "\" selector");
-        }
-        return new PackageSelector(wantedDep.getAlias(), wantedDep.getBareSpecifier());
-    }
+  /**
+   * The parent selector (null without one) and the target.
+   */
+  static PackageSelector[] parsePkgAndParentSelector(String selector) {
+    return parsePkgAndParentSelector(selector, PnpmRelease.PORTED);
+  }
 
-    private static String trimmed(String selector, PnpmRelease release) {
-        String trimmed = EcmaScript.trim(selector);
-        return trimmed.equals(selector) || !release.trimsAnOverrideSelector() ? selector : trimmed;
+  /**
+   * {@link #parsePkgAndParentSelector(String)} as {@code release} reads it: from 11.28.0 the selector and each of its
+   * halves are trimmed ({@link PnpmRelease#trimsAnOverrideSelector}).
+   */
+  static PackageSelector[] parsePkgAndParentSelector(String selector, PnpmRelease release) {
+    String trimmedSelector = trimmed(selector, release);
+    Matcher m = DELIMITER_REGEX.matcher(trimmedSelector);
+    if (m.find()) {
+      int delimiterIndex = m.start() + 1;
+      String parentSelector = trimmedSelector.substring(0, delimiterIndex);
+      String childSelector = trimmedSelector.substring(delimiterIndex + 1);
+      return new PackageSelector[]{parsePkgSelector(parentSelector, release),
+        parsePkgSelector(childSelector, release)};
     }
+    return new PackageSelector[]{null, parsePkgSelector(trimmedSelector, release)};
+  }
 
-    static ParsedWantedDependency parseWantedDependency(String rawWantedDependency) {
-        int versionDelimiter = rawWantedDependency.indexOf('@', 1);
-        if (versionDelimiter != -1) {
-            String alias = rawWantedDependency.substring(0, versionDelimiter);
-            if (ValidateNpmPackageName.validForOldPackages(alias, ValidateNpmPackageName.Release.V7_0_2)) {
-                return new ParsedWantedDependency(alias, rawWantedDependency.substring(versionDelimiter + 1));
-            }
-            return new ParsedWantedDependency(null, rawWantedDependency);
-        }
-        if (ValidateNpmPackageName.validForOldPackages(rawWantedDependency,
-                ValidateNpmPackageName.Release.V7_0_2)) {
-            return new ParsedWantedDependency(rawWantedDependency, null);
-        }
-        return new ParsedWantedDependency(null, rawWantedDependency);
+  private static PackageSelector parsePkgSelector(String selector, PnpmRelease release) {
+    ParsedWantedDependency wantedDep = parseWantedDependency(trimmed(selector, release));
+    if (wantedDep.getAlias() == null || wantedDep.getAlias().isEmpty()) {
+      throw new PnpmError("INVALID_SELECTOR", "Cannot parse the \"" + selector + "\" selector");
     }
+    return new PackageSelector(wantedDep.getAlias(), wantedDep.getBareSpecifier());
+  }
 
-    /**
-     * @pnpm/lockfile.settings-checker {@code createOverridesMapFromParsed}: the {@code overrides} block of the lock.
-     */
-    static Map<String, @Nullable Object> createOverridesMapFromParsed(@Nullable List<VersionOverride> parsedOverrides) {
-        Map<String, @Nullable Object> overridesMap = new LinkedHashMap<>();
-        if (parsedOverrides == null) {
-            return overridesMap;
-        }
-        for (VersionOverride override : parsedOverrides) {
-            overridesMap.put(override.getSelector(), override.getNewBareSpecifier());
-        }
-        return overridesMap;
+  private static String trimmed(String selector, PnpmRelease release) {
+    String trimmed = EcmaScript.trim(selector);
+    return trimmed.equals(selector) || !release.trimsAnOverrideSelector() ? selector : trimmed;
+  }
+
+  static ParsedWantedDependency parseWantedDependency(String rawWantedDependency) {
+    int versionDelimiter = rawWantedDependency.indexOf('@', 1);
+    if (versionDelimiter != -1) {
+      String alias = rawWantedDependency.substring(0, versionDelimiter);
+      if (ValidateNpmPackageName.validForOldPackages(alias, ValidateNpmPackageName.Release.V7_0_2)) {
+        return new ParsedWantedDependency(alias, rawWantedDependency.substring(versionDelimiter + 1));
+      }
+      return new ParsedWantedDependency(null, rawWantedDependency);
     }
+    if (ValidateNpmPackageName.validForOldPackages(rawWantedDependency,
+      ValidateNpmPackageName.Release.V7_0_2)) {
+      return new ParsedWantedDependency(rawWantedDependency, null);
+    }
+    return new ParsedWantedDependency(null, rawWantedDependency);
+  }
+
+  /**
+   * @pnpm/lockfile.settings-checker {@code createOverridesMapFromParsed}: the {@code overrides} block of the lock.
+   */
+  static Map<String, @Nullable Object> createOverridesMapFromParsed(@Nullable List<VersionOverride> parsedOverrides) {
+    Map<String, @Nullable Object> overridesMap = new LinkedHashMap<>();
+    if (parsedOverrides == null) {
+      return overridesMap;
+    }
+    for (VersionOverride override : parsedOverrides) {
+      overridesMap.put(override.getSelector(), override.getNewBareSpecifier());
+    }
+    return overridesMap;
+  }
 }

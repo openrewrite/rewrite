@@ -25,30 +25,30 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import static java.util.Objects.requireNonNull;
 
 public class BlankLines extends Recipe {
-    @Getter
-    final String displayName = "Blank lines";
+  @Getter
+  final String displayName = "Blank lines";
 
-    @Getter
-    final String description = "Add and/or remove blank lines.";
+  @Getter
+  final String description = "Add and/or remove blank lines.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new BlankLinesFromCompilationUnitStyle();
+  }
+
+  private static class BlankLinesFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new BlankLinesFromCompilationUnitStyle();
+    public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+        return new BlankLinesVisitor<>(cu, null).visit(cu, ctx);
+      }
+      return (J) tree;
     }
+  }
 
-    private static class BlankLinesFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
-        @Override
-        public J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                return new BlankLinesVisitor<>(cu, null).visit(cu, ctx);
-            }
-            return (J) tree;
-        }
-    }
-
-    public static <J2 extends J> J2 formatBlankLines(J j, Cursor cursor) {
-        //noinspection unchecked
-        return (J2) new BlankLinesVisitor<>(cursor.firstEnclosingOrThrow(SourceFile.class), null).visitNonNull(j, 0, cursor);
-    }
+  public static <J2 extends J> J2 formatBlankLines(J j, Cursor cursor) {
+    //noinspection unchecked
+    return (J2) new BlankLinesVisitor<>(cursor.firstEnclosingOrThrow(SourceFile.class), null).visitNonNull(j, 0, cursor);
+  }
 }

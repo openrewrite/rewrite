@@ -21,39 +21,39 @@ import org.openrewrite.xml.XmlIsoVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 public class MinimumViableSpacingVisitor<P> extends XmlIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public MinimumViableSpacingVisitor() {
-        this(null);
-    }
+  public MinimumViableSpacingVisitor() {
+    this(null);
+  }
 
-    public MinimumViableSpacingVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+  public MinimumViableSpacingVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public Xml.Attribute visitAttribute(Xml.Attribute attribute, P p) {
-        Xml.Attribute a = super.visitAttribute(attribute, p);
-        if (a.getPrefix().isEmpty()) {
-            return a.withPrefix(" ");
-        }
-        return a;
+  @Override
+  public Xml.Attribute visitAttribute(Xml.Attribute attribute, P p) {
+    Xml.Attribute a = super.visitAttribute(attribute, p);
+    if (a.getPrefix().isEmpty()) {
+      return a.withPrefix(" ");
     }
+    return a;
+  }
 
-    @Override
-    public @Nullable Xml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Xml) tree;
-        }
-        return super.visit(tree, p);
+  @Override
+  public @Nullable Xml visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Xml) tree;
     }
+    return super.visit(tree, p);
+  }
 
-    @Override
-    public @Nullable Xml postVisit(Xml tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
+  @Override
+  public @Nullable Xml postVisit(Xml tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
 }

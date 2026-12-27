@@ -30,42 +30,42 @@ import static java.util.Objects.requireNonNull;
 
 @Incubating(since = "7.36.0")
 public class IsLikelyTest extends Recipe {
-    @Getter
-    final String displayName = "Find sources that are likely tests";
+  @Getter
+  final String displayName = "Find sources that are likely tests";
 
-    @Getter
-    final String description = "Sources that contain indicators of being, or being exclusively for the use in tests. " +
-        "This recipe is not exhaustive, but is intended to be a good starting point for finding test sources. " +
-        "Looks at the source set name, and types in use; for example looks for uses of JUnit & TestNG annotations/assertions.";
+  @Getter
+  final String description = "Sources that contain indicators of being, or being exclusively for the use in tests. " +
+    "This recipe is not exhaustive, but is intended to be a good starting point for finding test sources. " +
+    "Looks at the source set name, and types in use; for example looks for uses of JUnit & TestNG annotations/assertions.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.or(
+      new HasSourceSet("test").getVisitor(),
+      new HasSourceSetNameContainingTestVisitor<>(),
+      new UsesType<>("io.mockk..*", true),
+      new UsesType<>("org.junit..*", true), // Covers both JUnit 4 and 5
+      new UsesType<>("org.testng..*", true),
+      new UsesType<>("org.hamcrest..*", true),
+      new UsesType<>("org.mockito..*", true),
+      new UsesType<>("org.powermock..*", true),
+      new UsesType<>("org.assertj..*", true),
+      new UsesType<>("spock.lang..*", true)
+    );
+  }
+
+  private static class HasSourceSetNameContainingTestVisitor<P> extends JavaIsoVisitor<P> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.or(
-                new HasSourceSet("test").getVisitor(),
-                new HasSourceSetNameContainingTestVisitor<>(),
-                new UsesType<>("io.mockk..*", true),
-                new UsesType<>("org.junit..*", true), // Covers both JUnit 4 and 5
-                new UsesType<>("org.testng..*", true),
-                new UsesType<>("org.hamcrest..*", true),
-                new UsesType<>("org.mockito..*", true),
-                new UsesType<>("org.powermock..*", true),
-                new UsesType<>("org.assertj..*", true),
-                new UsesType<>("spock.lang..*", true)
-        );
-    }
-
-    private static class HasSourceSetNameContainingTestVisitor<P> extends JavaIsoVisitor<P> {
-        @Override
-        public J visit(@Nullable Tree tree, P p) {
-            if (tree instanceof JavaSourceFile) {
-                JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                if (cu.getMarkers().findFirst(JavaSourceSet.class)
-                        .filter(s -> s.getName().toLowerCase(Locale.ROOT).contains("test"))
-                        .isPresent()) {
-                    return SearchResult.found(cu);
-                }
-            }
-            return (J) tree;
+    public J visit(@Nullable Tree tree, P p) {
+      if (tree instanceof JavaSourceFile) {
+        JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+        if (cu.getMarkers().findFirst(JavaSourceSet.class)
+          .filter(s -> s.getName().toLowerCase(Locale.ROOT).contains("test"))
+          .isPresent()) {
+          return SearchResult.found(cu);
         }
+      }
+      return (J) tree;
     }
+  }
 }

@@ -37,117 +37,117 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accumulator> {
 
-    String displayName = "Module has dependency";
+  String displayName = "Module has dependency";
 
-    String description = "Searches for Maven modules that have a dependency matching the specified groupId and artifactId. " +
-               "Places a `SearchResult` marker on all sources within a module with a matching dependency. " +
-               "This recipe is intended to be used as a precondition for other recipes. " +
-               "For example this could be used to limit the application of a spring boot migration to only projects " +
-               "that use spring-boot-starter, limiting unnecessary upgrading. " +
-               "If the search result you want is instead just the build.gradle(.kts) file applying the plugin, use the `FindDependency` recipe instead.";
+  String description = "Searches for Maven modules that have a dependency matching the specified groupId and artifactId. " +
+    "Places a `SearchResult` marker on all sources within a module with a matching dependency. " +
+    "This recipe is intended to be used as a precondition for other recipes. " +
+    "For example this could be used to limit the application of a spring boot migration to only projects " +
+    "that use spring-boot-starter, limiting unnecessary upgrading. " +
+    "If the search result you want is instead just the build.gradle(.kts) file applying the plugin, use the `FindDependency` recipe instead.";
 
-    @Option(displayName = "Group pattern",
-            description = "Group glob pattern used to match dependencies.",
-            example = "com.fasterxml.jackson.module")
-    String groupIdPattern;
+  @Option(displayName = "Group pattern",
+    description = "Group glob pattern used to match dependencies.",
+    example = "com.fasterxml.jackson.module")
+  String groupIdPattern;
 
-    @Option(displayName = "Artifact pattern",
-            description = "Artifact glob pattern used to match dependencies.",
-            example = "jackson-module-*")
-    String artifactIdPattern;
+  @Option(displayName = "Artifact pattern",
+    description = "Artifact glob pattern used to match dependencies.",
+    example = "jackson-module-*")
+  String artifactIdPattern;
 
-    @Option(displayName = "Scope",
-            description = "Match dependencies with the specified scope. All scopes are searched by default.",
-            valid = {"compile", "test", "runtime", "provided", "system"},
-            example = "compile",
-            required = false)
-    @Nullable
-    String scope;
+  @Option(displayName = "Scope",
+    description = "Match dependencies with the specified scope. All scopes are searched by default.",
+    valid = {"compile", "test", "runtime", "provided", "system"},
+    example = "compile",
+    required = false)
+  @Nullable
+  String scope;
 
-    @Option(displayName = "Version",
-            description = "Match only dependencies with the specified version. " +
-                          "Node-style [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors) may be used." +
-                          "All versions are searched by default.",
-            example = "1.x",
-            required = false)
-    @Nullable
-    String version;
+  @Option(displayName = "Version",
+    description = "Match only dependencies with the specified version. " +
+      "Node-style [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors) may be used." +
+      "All versions are searched by default.",
+    example = "1.x",
+    required = false)
+  @Nullable
+  String version;
 
-    @Option(displayName = "Only direct",
-            description = "If enabled, transitive dependencies will not be considered. All dependencies are searched by default.",
-            required = false,
-            example = "true")
-    @Nullable
-    Boolean onlyDirect;
+  @Option(displayName = "Only direct",
+    description = "If enabled, transitive dependencies will not be considered. All dependencies are searched by default.",
+    required = false,
+    example = "true")
+  @Nullable
+  Boolean onlyDirect;
 
-    @Value
-    public static class Accumulator {
-        Set<JavaProject> projectsWithDependency;
-    }
+  @Value
+  public static class Accumulator {
+    Set<JavaProject> projectsWithDependency;
+  }
 
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator(new HashSet<>());
-    }
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    return new Accumulator(new HashSet<>());
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                assert tree != null;
-                tree.getMarkers()
-                        .findFirst(JavaProject.class)
-                        .ifPresent(jp -> {
-                            if (hasDependency(tree, ctx)) {
-                                acc.projectsWithDependency.add(jp);
-                            }
-                        });
-                return tree;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        assert tree != null;
+        tree.getMarkers()
+          .findFirst(JavaProject.class)
+          .ifPresent(jp -> {
+            if (hasDependency(tree, ctx)) {
+              acc.projectsWithDependency.add(jp);
             }
-        };
+          });
+        return tree;
+      }
+    };
+  }
+
+  private boolean hasDependency(Tree tree, ExecutionContext ctx) {
+    MavenResolutionResult resolutionResult = tree.getMarkers().findFirst(MavenResolutionResult.class)
+      .map(mrr -> MavenExecutionContextView.view(ctx).getResolutionResult(mrr))
+      .orElse(null);
+    if (resolutionResult == null) {
+      return false;
     }
 
-    private boolean hasDependency(Tree tree, ExecutionContext ctx) {
-        MavenResolutionResult resolutionResult = tree.getMarkers().findFirst(MavenResolutionResult.class)
-                .map(mrr -> MavenExecutionContextView.view(ctx).getResolutionResult(mrr))
-                .orElse(null);
-        if (resolutionResult == null) {
-            return false;
+    Scope requestedScope = scope == null ? null : Scope.fromName(scope);
+    VersionComparator versionComparator = version != null ? Semver.validate(version, null).getValue() : null;
+
+    List<ResolvedDependency> dependencies = resolutionResult.findDependencies(groupIdPattern, artifactIdPattern, requestedScope);
+
+    for (ResolvedDependency dependency : dependencies) {
+      if (Boolean.TRUE.equals(onlyDirect) && !dependency.isDirect()) {
+        continue;
+      }
+      if (versionComparator == null || versionComparator.isValid(null, dependency.getVersion())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        assert tree != null;
+        Optional<JavaProject> maybeJp = tree.getMarkers().findFirst(JavaProject.class);
+        if (!maybeJp.isPresent()) {
+          return tree;
         }
-
-        Scope requestedScope = scope == null ? null : Scope.fromName(scope);
-        VersionComparator versionComparator = version != null ? Semver.validate(version, null).getValue() : null;
-
-        List<ResolvedDependency> dependencies = resolutionResult.findDependencies(groupIdPattern, artifactIdPattern, requestedScope);
-
-        for (ResolvedDependency dependency : dependencies) {
-            if (Boolean.TRUE.equals(onlyDirect) && !dependency.isDirect()) {
-                continue;
-            }
-            if (versionComparator == null || versionComparator.isValid(null, dependency.getVersion())) {
-                return true;
-            }
+        JavaProject jp = maybeJp.get();
+        if (acc.projectsWithDependency.contains(jp)) {
+          return SearchResult.found(tree, "Module has dependency: " + groupIdPattern + ":" + artifactIdPattern + (version == null ? "" : ":" + version));
         }
-        return false;
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                assert tree != null;
-                Optional<JavaProject> maybeJp = tree.getMarkers().findFirst(JavaProject.class);
-                if (!maybeJp.isPresent()) {
-                    return tree;
-                }
-                JavaProject jp = maybeJp.get();
-                if (acc.projectsWithDependency.contains(jp)) {
-                    return SearchResult.found(tree, "Module has dependency: " + groupIdPattern + ":" + artifactIdPattern + (version == null ? "" : ":" + version));
-                }
-                return tree;
-            }
-        };
-    }
+        return tree;
+      }
+    };
+  }
 }

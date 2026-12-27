@@ -34,117 +34,117 @@ import static org.openrewrite.scala.Assertions.scala;
  */
 class UnionTypeTest implements RewriteTest {
 
-    @Test
-    void methodParameterUnionLiteralType() {
-        rewriteRun(
-          scala(
-            "def display(operation: \"resize\" | \"thumbnail\") = 1\n",
-            spec -> spec.afterRecipe(cu -> {
-                List<Expression> operands = new ArrayList<>();
-                new ScalaIsoVisitor<Integer>() {
-                    @Override
-                    public J visitUnionType(S.UnionType unionType, Integer p) {
-                        operands.addAll(unionType.getTypes());
-                        return unionType;
-                    }
-                }.visit(cu, 0);
-                assertThat(operands).hasSize(2).allSatisfy(operand -> {
-                    assertThat(operand).isInstanceOf(S.SingletonType.class);
-                    assertThat(((S.SingletonType) operand).getQualifier()).isInstanceOf(J.Literal.class);
-                });
-            })
-          )
-        );
-    }
+  @Test
+  void methodParameterUnionLiteralType() {
+    rewriteRun(
+      scala(
+        "def display(operation: \"resize\" | \"thumbnail\") = 1\n",
+        spec -> spec.afterRecipe(cu -> {
+          List<Expression> operands = new ArrayList<>();
+          new ScalaIsoVisitor<Integer>() {
+            @Override
+            public J visitUnionType(S.UnionType unionType, Integer p) {
+              operands.addAll(unionType.getTypes());
+              return unionType;
+            }
+          }.visit(cu, 0);
+          assertThat(operands).hasSize(2).allSatisfy(operand -> {
+            assertThat(operand).isInstanceOf(S.SingletonType.class);
+            assertThat(((S.SingletonType) operand).getQualifier()).isInstanceOf(J.Literal.class);
+          });
+        })
+      )
+    );
+  }
 
-    @Test
-    void methodReturnType() {
-        rewriteRun(
-          scala("def f: Int | String = ???\n")
-        );
-    }
+  @Test
+  void methodReturnType() {
+    rewriteRun(
+      scala("def f: Int | String = ???\n")
+    );
+  }
 
-    @Test
-    void valType() {
-        rewriteRun(
-          scala("val x: Int | String = ???\n")
-        );
-    }
+  @Test
+  void valType() {
+    rewriteRun(
+      scala("val x: Int | String = ???\n")
+    );
+  }
 
-    @Test
-    void constructorParameter() {
-        rewriteRun(
-          scala("class C(x: Int | String)\n")
-        );
-    }
+  @Test
+  void constructorParameter() {
+    rewriteRun(
+      scala("class C(x: Int | String)\n")
+    );
+  }
 
-    @Test
-    void caseClassParameter() {
-        rewriteRun(
-          scala("case class C(x: Int | String)\n")
-        );
-    }
+  @Test
+  void caseClassParameter() {
+    rewriteRun(
+      scala("case class C(x: Int | String)\n")
+    );
+  }
 
-    @Test
-    void typeAlias() {
-        rewriteRun(
-          scala("type T = Int | String\n")
-        );
-    }
+  @Test
+  void typeAlias() {
+    rewriteRun(
+      scala("type T = Int | String\n")
+    );
+  }
 
-    @Test
-    void typeAscription() {
-        rewriteRun(
-          scala("val y = (1: Int | String)\n")
-        );
-    }
+  @Test
+  void typeAscription() {
+    rewriteRun(
+      scala("val y = (1: Int | String)\n")
+    );
+  }
 
-    @Test
-    void typeParameterBound() {
-        rewriteRun(
-          scala("def f[T <: Int | String](x: T) = x\n")
-        );
-    }
+  @Test
+  void typeParameterBound() {
+    rewriteRun(
+      scala("def f[T <: Int | String](x: T) = x\n")
+    );
+  }
 
-    @Test
-    void lambdaParameter() {
-        rewriteRun(
-          scala("val f = (x: Int | String) => x\n")
-        );
-    }
+  @Test
+  void lambdaParameter() {
+    rewriteRun(
+      scala("val f = (x: Int | String) => x\n")
+    );
+  }
 
-    @Test
-    void functionTypeComponent() {
-        rewriteRun(
-          scala("val f: (Int | String) => Int = ???\n")
-        );
-    }
+  @Test
+  void functionTypeComponent() {
+    rewriteRun(
+      scala("val f: (Int | String) => Int = ???\n")
+    );
+  }
 
-    @Test
-    void tupleTypeElement() {
-        rewriteRun(
-          scala("val t: (Int | String, Long) = ???\n")
-        );
-    }
+  @Test
+  void tupleTypeElement() {
+    rewriteRun(
+      scala("val t: (Int | String, Long) = ???\n")
+    );
+  }
 
-    @Test
-    void genericTypeArgument() {
-        rewriteRun(
-          scala("val l: List[Int | String] = ???\n")
-        );
-    }
+  @Test
+  void genericTypeArgument() {
+    rewriteRun(
+      scala("val l: List[Int | String] = ???\n")
+    );
+  }
 
-    @Test
-    void multiWayUnion() {
-        rewriteRun(
-          scala("def f(x: Int | String | Long) = 1\n")
-        );
-    }
+  @Test
+  void multiWayUnion() {
+    rewriteRun(
+      scala("def f(x: Int | String | Long) = 1\n")
+    );
+  }
 
-    @Test
-    void intersectionOperatorParameter() {
-        rewriteRun(
-          scala("def f(x: Int & String) = 1\n")
-        );
-    }
+  @Test
+  void intersectionOperatorParameter() {
+    rewriteRun(
+      scala("def f(x: Int & String) = 1\n")
+    );
+  }
 }

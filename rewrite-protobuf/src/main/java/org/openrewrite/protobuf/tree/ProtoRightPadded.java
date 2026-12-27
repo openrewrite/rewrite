@@ -40,64 +40,64 @@ import static java.util.stream.Collectors.toMap;
 @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
 @Data
 public class ProtoRightPadded<T> {
-    @With
-    T element;
+  @With
+  T element;
 
-    @With
-    Space after;
+  @With
+  Space after;
 
-    @With
-    Markers markers;
+  @With
+  Markers markers;
 
-    public ProtoRightPadded<T> map(UnaryOperator<T> map) {
-        return withElement(map.apply(element));
+  public ProtoRightPadded<T> map(UnaryOperator<T> map) {
+    return withElement(map.apply(element));
+  }
+
+  public static <T> List<T> getElements(List<ProtoRightPadded<T>> ls) {
+    List<T> list = new ArrayList<>();
+    for (ProtoRightPadded<T> l : ls) {
+      T elem = l.getElement();
+      list.add(elem);
     }
+    return list;
+  }
 
-    public static <T> List<T> getElements(List<ProtoRightPadded<T>> ls) {
-        List<T> list = new ArrayList<>();
-        for (ProtoRightPadded<T> l : ls) {
-            T elem = l.getElement();
-            list.add(elem);
+  public static <P extends Proto> List<ProtoRightPadded<P>> withElements(List<ProtoRightPadded<P>> before, List<P> elements) {
+    // a cheaper check for the most common case when there are no changes
+    if (elements.size() == before.size()) {
+      boolean hasChanges = false;
+      for (int i = 0; i < before.size(); i++) {
+        if (before.get(i).getElement() != elements.get(i)) {
+          hasChanges = true;
+          break;
         }
-        return list;
+      }
+      if (!hasChanges) {
+        return before;
+      }
     }
 
-    public static <P extends Proto> List<ProtoRightPadded<P>> withElements(List<ProtoRightPadded<P>> before, List<P> elements) {
-        // a cheaper check for the most common case when there are no changes
-        if (elements.size() == before.size()) {
-            boolean hasChanges = false;
-            for (int i = 0; i < before.size(); i++) {
-                if (before.get(i).getElement() != elements.get(i)) {
-                    hasChanges = true;
-                    break;
-                }
-            }
-            if (!hasChanges) {
-                return before;
-            }
-        }
+    List<ProtoRightPadded<P>> after = new ArrayList<>(elements.size());
+    Map<UUID, ProtoRightPadded<P>> beforeById = before.stream().collect(toMap(j -> j.getElement().getId(), Function.identity()));
 
-        List<ProtoRightPadded<P>> after = new ArrayList<>(elements.size());
-        Map<UUID, ProtoRightPadded<P>> beforeById = before.stream().collect(toMap(j -> j.getElement().getId(), Function.identity()));
-
-        for (P t : elements) {
-            if (beforeById.get(t.getId()) != null) {
-                ProtoRightPadded<P> found = beforeById.get(t.getId());
-                after.add(found.withElement(t));
-            } else {
-                after.add(new ProtoRightPadded<>(t, Space.EMPTY, Markers.EMPTY));
-            }
-        }
-
-        return after;
+    for (P t : elements) {
+      if (beforeById.get(t.getId()) != null) {
+        ProtoRightPadded<P> found = beforeById.get(t.getId());
+        after.add(found.withElement(t));
+      } else {
+        after.add(new ProtoRightPadded<>(t, Space.EMPTY, Markers.EMPTY));
+      }
     }
 
-    public static <T> ProtoRightPadded<T> build(T element) {
-        return new ProtoRightPadded<>(element, Space.EMPTY, Markers.EMPTY);
-    }
+    return after;
+  }
 
-    @Override
-    public String toString() {
-        return "ProtoRightPadded(element=" + element.getClass().getSimpleName() + ", after=" + after + ')';
-    }
+  public static <T> ProtoRightPadded<T> build(T element) {
+    return new ProtoRightPadded<>(element, Space.EMPTY, Markers.EMPTY);
+  }
+
+  @Override
+  public String toString() {
+    return "ProtoRightPadded(element=" + element.getClass().getSimpleName() + ", after=" + after + ')';
+  }
 }

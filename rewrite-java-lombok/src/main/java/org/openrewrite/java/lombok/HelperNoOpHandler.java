@@ -22,7 +22,7 @@ import lombok.javac.JavacAnnotationHandler;
 import lombok.javac.JavacNode;
 
 public class HelperNoOpHandler extends JavacAnnotationHandler<Helper> {
-    @Override
-    public void handle(AnnotationValues<Helper> annotation, JCTree.JCAnnotation ast, JavacNode annotationNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<Helper> annotation, JCTree.JCAnnotation ast, JavacNode annotationNode) {
+  }
 }

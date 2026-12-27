@@ -34,78 +34,78 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @Disabled
 class GroovyTypeMappingTest implements JavaTypeMappingTest {
-    private static final String goat = StringUtils.readFully(GroovyTypeMappingTest.class.getResourceAsStream("/GroovyTypeGoat.groovy"));
+  private static final String goat = StringUtils.readFully(GroovyTypeMappingTest.class.getResourceAsStream("/GroovyTypeGoat.groovy"));
 
-    @Override
-    public JavaType.FullyQualified classType(String fqn) {
-        throw new UnsupportedOperationException("TODO");
-    }
+  @Override
+  public JavaType.FullyQualified classType(String fqn) {
+    throw new UnsupportedOperationException("TODO");
+  }
 
-    @Override
-    public JavaType.Parameterized goatType() {
-        //noinspection ConstantConditions
-        return TypeUtils.asParameterized(GroovyParser.builder()
-          .logCompilationWarningsAndErrors(true)
-          .build()
-          .parse(new InMemoryExecutionContext(), goat)
-          .findFirst()
-          .map(G.CompilationUnit.class::cast)
-          .orElseThrow(() -> new IllegalArgumentException("Could not parse as Java"))
-          .getClasses()
-          .getFirst()
-          .getType()
-        );
-    }
+  @Override
+  public JavaType.Parameterized goatType() {
+    //noinspection ConstantConditions
+    return TypeUtils.asParameterized(GroovyParser.builder()
+      .logCompilationWarningsAndErrors(true)
+      .build()
+      .parse(new InMemoryExecutionContext(), goat)
+      .findFirst()
+      .map(G.CompilationUnit.class::cast)
+      .orElseThrow(() -> new IllegalArgumentException("Could not parse as Java"))
+      .getClasses()
+      .getFirst()
+      .getType()
+    );
+  }
 
-    @SuppressWarnings("GroovyUnusedAssignment")
-    @Test
-    void noDuplicateSignatures() {
-        Statement cu = GroovyParser.builder().build()
-          .parse(
-            """
-              def a = "hi"
-              """
-          )
-          .findFirst()
-          .map(G.CompilationUnit.class::cast)
-          .orElseThrow(() -> new IllegalArgumentException("Could not parse as Java"))
-          .getStatements()
-          .getFirst();
+  @SuppressWarnings("GroovyUnusedAssignment")
+  @Test
+  void noDuplicateSignatures() {
+    Statement cu = GroovyParser.builder().build()
+      .parse(
+        """
+          def a = "hi"
+          """
+      )
+      .findFirst()
+      .map(G.CompilationUnit.class::cast)
+      .orElseThrow(() -> new IllegalArgumentException("Could not parse as Java"))
+      .getStatements()
+      .getFirst();
 
-        Set<JavaType> uniqueTypes = newSetFromMap(new IdentityHashMap<>());
-        Map<String, JavaType> typeBySignatureAfterMapping = new HashMap<>();
-        Map<String, Integer> signatureCollisions = new TreeMap<>();
+    Set<JavaType> uniqueTypes = newSetFromMap(new IdentityHashMap<>());
+    Map<String, JavaType> typeBySignatureAfterMapping = new HashMap<>();
+    Map<String, Integer> signatureCollisions = new TreeMap<>();
 
-        new GroovyVisitor<Integer>() {
-            @Override
-            public org.openrewrite.java.tree.JavaType visitType(org.openrewrite.java.tree.@Nullable JavaType javaType, Integer p) {
-                return new JavaTypeVisitor<Integer>() {
-                    @Override
-                    public org.openrewrite.java.tree.JavaType visit(org.openrewrite.java.tree.@Nullable JavaType javaType, Integer p) {
-                        if (javaType != null) {
-                            if (uniqueTypes.add(javaType)) {
-                                typeBySignatureAfterMapping.compute(javaType.toString(), (t, existing) -> {
-                                    if (existing != null && javaType != existing) {
-                                        signatureCollisions.compute(javaType.toString(), (t2, acc) -> acc == null ? 1 : acc + 1);
-                                    }
-                                    return javaType;
-                                });
-                                return super.visit(javaType, p);
-                            }
-                        }
-                        //noinspection ConstantConditions
-                        return javaType;
-                    }
-                }.visit(javaType, 0);
+    new GroovyVisitor<Integer>() {
+      @Override
+      public org.openrewrite.java.tree.JavaType visitType(org.openrewrite.java.tree.@Nullable JavaType javaType, Integer p) {
+        return new JavaTypeVisitor<Integer>() {
+          @Override
+          public org.openrewrite.java.tree.JavaType visit(org.openrewrite.java.tree.@Nullable JavaType javaType, Integer p) {
+            if (javaType != null) {
+              if (uniqueTypes.add(javaType)) {
+                typeBySignatureAfterMapping.compute(javaType.toString(), (t, existing) -> {
+                  if (existing != null && javaType != existing) {
+                    signatureCollisions.compute(javaType.toString(), (t2, acc) -> acc == null ? 1 : acc + 1);
+                  }
+                  return javaType;
+                });
+                return super.visit(javaType, p);
+              }
             }
-        }.visit(cu, 0);
+            //noinspection ConstantConditions
+            return javaType;
+          }
+        }.visit(javaType, 0);
+      }
+    }.visit(cu, 0);
 
-        System.out.println("Unique signatures: ${typeBySignatureAfterMapping.size}");
-        System.out.println("Deep type count: ${uniqueTypes.size}");
-        System.out.println("Signature collisions: ${signatureCollisions.size}");
+    System.out.println("Unique signatures: ${typeBySignatureAfterMapping.size}");
+    System.out.println("Deep type count: ${uniqueTypes.size}");
+    System.out.println("Signature collisions: ${signatureCollisions.size}");
 
-        assertThat(signatureCollisions)
-          .as("More than one instance of a type collides on the same signature.")
-          .isEmpty();
-    }
+    assertThat(signatureCollisions)
+      .as("More than one instance of a type collides on the same signature.")
+      .isEmpty();
+  }
 }

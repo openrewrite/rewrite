@@ -28,27 +28,27 @@ import static org.openrewrite.python.internal.poetrylock.PoetryLockFixtures.reso
 
 class PoetryContentHashTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"a-minimal", "b-graph", "c-modern", "d-extras", "e-groups", "f-markers", "g-git"})
-    void reproducesPoetryContentHash(String scenario) {
-        assertHashMatches(scenario + "/pyproject.toml", scenario + "/poetry.lock");
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"a-minimal", "b-graph", "c-modern", "d-extras", "e-groups", "f-markers", "g-git"})
+  void reproducesPoetryContentHash(String scenario) {
+    assertHashMatches(scenario + "/pyproject.toml", scenario + "/poetry.lock");
+  }
 
-    @Test
-    void upgradePairHashes() {
-        assertHashMatches("i-upgrade/pyproject.toml.before", "i-upgrade/poetry.lock.before");
-        assertHashMatches("i-upgrade/pyproject.toml.after", "i-upgrade/poetry.lock.after");
-    }
+  @Test
+  void upgradePairHashes() {
+    assertHashMatches("i-upgrade/pyproject.toml.before", "i-upgrade/poetry.lock.before");
+    assertHashMatches("i-upgrade/pyproject.toml.after", "i-upgrade/poetry.lock.after");
+  }
 
-    private void assertHashMatches(String pyprojectResource, String lockResource) {
-        Toml.Document pyproject = parseToml(resource(pyprojectResource));
-        String expected = PoetryLockReader.parse(resource(lockResource)).getContentHash();
-        assertThat(PoetryContentHash.hash(pyproject)).as(pyprojectResource).isEqualTo(expected);
-    }
+  private void assertHashMatches(String pyprojectResource, String lockResource) {
+    Toml.Document pyproject = parseToml(resource(pyprojectResource));
+    String expected = PoetryLockReader.parse(resource(lockResource)).getContentHash();
+    assertThat(PoetryContentHash.hash(pyproject)).as(pyprojectResource).isEqualTo(expected);
+  }
 
-    private static Toml.Document parseToml(String content) {
-        SourceFile parsed = new TomlParser().parse(new InMemoryExecutionContext(), content)
-                .findFirst().orElseThrow(() -> new IllegalStateException("not TOML"));
-        return (Toml.Document) parsed;
-    }
+  private static Toml.Document parseToml(String content) {
+    SourceFile parsed = new TomlParser().parse(new InMemoryExecutionContext(), content)
+      .findFirst().orElseThrow(() -> new IllegalStateException("not TOML"));
+    return (Toml.Document) parsed;
+  }
 }

@@ -30,38 +30,38 @@ import static java.util.Collections.emptyMap;
  * records the {@code Authorization} header of every request it receives.
  */
 class AuthenticatingHttpSender implements HttpSender {
-    static final String AUTHORIZATION = "Bearer token";
+  static final String AUTHORIZATION = "Bearer token";
 
-    private final byte[] body;
-    final List<@Nullable String> authorizations = new CopyOnWriteArrayList<>();
+  private final byte[] body;
+  final List<@Nullable String> authorizations = new CopyOnWriteArrayList<>();
 
-    AuthenticatingHttpSender(byte[] body) {
-        this.body = body;
+  AuthenticatingHttpSender(byte[] body) {
+    this.body = body;
+  }
+
+  @Override
+  public Response send(Request request) {
+    String authorization = request.getRequestHeaders().get("Authorization");
+    authorizations.add(authorization);
+    if (!AUTHORIZATION.equals(authorization)) {
+      return new Response(401, new ByteArrayInputStream(new byte[0]), emptyMap(), () -> {
+      });
     }
+    return new Response(200, new ByteArrayInputStream(body), emptyMap(), () -> {
+    });
+  }
 
-    @Override
-    public Response send(Request request) {
-        String authorization = request.getRequestHeaders().get("Authorization");
-        authorizations.add(authorization);
-        if (!AUTHORIZATION.equals(authorization)) {
-            return new Response(401, new ByteArrayInputStream(new byte[0]), emptyMap(), () -> {
-            });
-        }
-        return new Response(200, new ByteArrayInputStream(body), emptyMap(), () -> {
-        });
-    }
+  static RemoteAuthenticator authenticatorFor(String baseUri) {
+    return new RemoteAuthenticator() {
+      @Override
+      public boolean appliesTo(URI uri) {
+        return uri.toString().startsWith(baseUri);
+      }
 
-    static RemoteAuthenticator authenticatorFor(String baseUri) {
-        return new RemoteAuthenticator() {
-            @Override
-            public boolean appliesTo(URI uri) {
-                return uri.toString().startsWith(baseUri);
-            }
-
-            @Override
-            public Request.Builder authenticate(URI uri, Request.Builder request) {
-                return request.withHeader("Authorization", AUTHORIZATION);
-            }
-        };
-    }
+      @Override
+      public Request.Builder authenticate(URI uri, Request.Builder request) {
+        return request.withHeader("Authorization", AUTHORIZATION);
+      }
+    };
+  }
 }

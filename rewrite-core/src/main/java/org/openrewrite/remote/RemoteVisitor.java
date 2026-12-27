@@ -20,12 +20,12 @@ import org.openrewrite.TreeVisitor;
 
 public class RemoteVisitor<P> extends TreeVisitor<Remote, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof Remote;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof Remote;
+  }
 
-    public Remote visitRemote(Remote remote, P p) {
-        return remote.withMarkers(visitMarkers(remote.getMarkers(), p));
-    }
+  public Remote visitRemote(Remote remote, P p) {
+    return remote.withMarkers(visitMarkers(remote.getMarkers(), p));
+  }
 }

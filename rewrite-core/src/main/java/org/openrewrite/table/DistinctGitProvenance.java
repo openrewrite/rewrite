@@ -25,31 +25,31 @@ import org.openrewrite.marker.GitProvenance;
 @JsonIgnoreType
 public class DistinctGitProvenance extends DataTable<DistinctGitProvenance.Row> {
 
-    public DistinctGitProvenance(Recipe recipe) {
-        super(recipe,
-                "Distinct Git Provenance",
-                "List out the contents of each unique `GitProvenance` marker in the set of source files. " +
-                "When everything is working correctly, exactly one such marker should be printed as all source files are " +
-                "expected to come from the same repository / branch / commit hash."
-        );
-    }
+  public DistinctGitProvenance(Recipe recipe) {
+    super(recipe,
+      "Distinct Git Provenance",
+      "List out the contents of each unique `GitProvenance` marker in the set of source files. " +
+        "When everything is working correctly, exactly one such marker should be printed as all source files are " +
+        "expected to come from the same repository / branch / commit hash."
+    );
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Origin", description = "The URL of the git remote.")
-        String origin;
+  @Value
+  public static class Row {
+    @Column(displayName = "Origin", description = "The URL of the git remote.")
+    String origin;
 
-        @Column(displayName = "Branch",
-                description = "The branch that was checked out at the time the source file was parsed.")
-        String branch;
+    @Column(displayName = "Branch",
+      description = "The branch that was checked out at the time the source file was parsed.")
+    String branch;
 
-        @Column(displayName = "Changeset", description = "The commit hash of the changeset that was checked out.")
-        String changeset;
+    @Column(displayName = "Changeset", description = "The commit hash of the changeset that was checked out.")
+    String changeset;
 
-        @Column(displayName = "AutoCRLF", description = "The value of the `core.autocrlf` git config setting.")
-        GitProvenance.AutoCRLF autoCRLF;
+    @Column(displayName = "AutoCRLF", description = "The value of the `core.autocrlf` git config setting.")
+    GitProvenance.AutoCRLF autoCRLF;
 
-        @Column(displayName = "EOL", description = "The value of the `core.eol` git config setting.")
-        GitProvenance.EOL eol;
-    }
+    @Column(displayName = "EOL", description = "The value of the `core.eol` git config setting.")
+    GitProvenance.EOL eol;
+  }
 }

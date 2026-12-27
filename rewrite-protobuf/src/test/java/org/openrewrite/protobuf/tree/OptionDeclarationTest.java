@@ -22,63 +22,63 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class OptionDeclarationTest implements RewriteTest {
 
-    @Test
-    void option() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              option my_option = "test";
-              """
-          )
-        );
-    }
+  @Test
+  void option() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          option my_option = "test";
+          """
+      )
+    );
+  }
 
-    @Test
-    void optionFullIdentifier() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              option my_option.key = "test";
-              """
-          )
-        );
-    }
+  @Test
+  void optionFullIdentifier() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          option my_option.key = "test";
+          """
+      )
+    );
+  }
 
-    @Test
-    void optionWithReservedWord() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              option my_option.option = "test";
-              """
-          )
-        );
-    }
+  @Test
+  void optionWithReservedWord() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          option my_option.option = "test";
+          """
+      )
+    );
+  }
 
-    @Test
-    void extensionName() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              option ( my_option ) = "test";
-              """
-          )
-        );
-    }
+  @Test
+  void extensionName() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          option ( my_option ) = "test";
+          """
+      )
+    );
+  }
 
-    @Test
-    void extensionNameFullIdentifier() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              option ( my_option ).key = "test";
-              """
-          )
-        );
-    }
+  @Test
+  void extensionNameFullIdentifier() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          option ( my_option ).key = "test";
+          """
+      )
+    );
+  }
 }

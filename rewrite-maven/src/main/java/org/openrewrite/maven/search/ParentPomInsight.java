@@ -38,95 +38,95 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 @EqualsAndHashCode(callSuper = false)
 @Value
 public class ParentPomInsight extends Recipe {
-    transient ParentPomsInUse inUse = new ParentPomsInUse(this);
+  transient ParentPomsInUse inUse = new ParentPomsInUse(this);
 
-    @Option(displayName = "Group pattern",
-            description = "Group glob pattern used to match dependencies.",
-            example = "org.springframework.boot")
-    String groupIdPattern;
+  @Option(displayName = "Group pattern",
+    description = "Group glob pattern used to match dependencies.",
+    example = "org.springframework.boot")
+  String groupIdPattern;
 
-    @Option(displayName = "Artifact pattern",
-            description = "Artifact glob pattern used to match dependencies.",
-            example = "spring-boot-starter-*")
-    String artifactIdPattern;
+  @Option(displayName = "Artifact pattern",
+    description = "Artifact glob pattern used to match dependencies.",
+    example = "spring-boot-starter-*")
+  String artifactIdPattern;
 
-    @Option(displayName = "Version",
-            description = "Match only dependencies with the specified version. " +
-                          "Node-style [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors) may be used." +
-                          "All versions are searched by default.",
-            example = "1.x",
-            required = false)
-    @Nullable
-    String version;
+  @Option(displayName = "Version",
+    description = "Match only dependencies with the specified version. " +
+      "Node-style [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors) may be used." +
+      "All versions are searched by default.",
+    example = "1.x",
+    required = false)
+  @Nullable
+  String version;
 
-    @Option(displayName = "Recursive",
-            description = "Whether to search recursively through the parents. True by default.",
-            required = false)
-    @Nullable
-    Boolean recursive;
+  @Option(displayName = "Recursive",
+    description = "Whether to search recursively through the parents. True by default.",
+    required = false)
+  @Nullable
+  Boolean recursive;
 
-    String displayName = "Maven parent insight";
+  String displayName = "Maven parent insight";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("for `%s:%s`", groupIdPattern, artifactIdPattern);
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("for `%s:%s`", groupIdPattern, artifactIdPattern);
+  }
+
+  String description = "Find Maven parents matching a `groupId` and `artifactId`.";
+
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> v = super.validate();
+    if (version != null) {
+      v = v.and(Semver.validate(version, null));
     }
+    return v;
+  }
 
-    String description = "Find Maven parents matching a `groupId` and `artifactId`.";
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Nullable
+      final VersionComparator versionComparator = version == null ? null : Semver.validate(version, null).getValue();
 
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> v = super.validate();
-        if (version != null) {
-            v = v.and(Semver.validate(version, null));
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        if (!isParentTag()) {
+          return t;
         }
-        return v;
-    }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Nullable
-            final VersionComparator versionComparator = version == null ? null : Semver.validate(version, null).getValue();
+        MavenResolutionResult mrr = getResolutionResult();
+        MavenPomDownloader mpd = new MavenPomDownloader(mrr.getProjectPoms(), ctx, MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
 
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                if (!isParentTag()) {
-                    return t;
-                }
-
-                MavenResolutionResult mrr = getResolutionResult();
-                MavenPomDownloader mpd = new MavenPomDownloader(mrr.getProjectPoms(), ctx, MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
-
-                Parent ancestor = mrr.getPom().getRequested().getParent();
-                String relativePath = tag.getChildValue("relativePath").orElse(null);
-                while (ancestor != null) {
-                    String groupId = ancestor.getGroupId();
-                    String artifactId = ancestor.getArtifactId();
-                    if (matchesGlob(groupId, groupIdPattern) && matchesGlob(artifactId, artifactIdPattern)) {
-                        String parentVersion = ancestor.getVersion();
-                        if (versionComparator == null || versionComparator.isValid(null, parentVersion)) {
-                            // Found a parent pom that matches the criteria
-                            inUse.insertRow(ctx, new ParentPomsInUse.Row(
-                                    mrr.getPom().getArtifactId(), groupId, artifactId, parentVersion, relativePath));
-                            return SearchResult.found(t);
-                        }
-                    }
-                    if (Boolean.FALSE.equals(recursive)) {
-                        return t;
-                    }
-                    try {
-                        ResolvedPom ancestorPom = mpd.download(ancestor.getGav(), null, null, mrr.getPom().getRepositories())
-                                .resolve(emptyList(), mpd, ctx);
-                        ancestor = ancestorPom.getRequested().getParent();
-                        relativePath = null;
-                    } catch (MavenDownloadingException e) {
-                        return e.warn(t);
-                    }
-                }
-                return t;
+        Parent ancestor = mrr.getPom().getRequested().getParent();
+        String relativePath = tag.getChildValue("relativePath").orElse(null);
+        while (ancestor != null) {
+          String groupId = ancestor.getGroupId();
+          String artifactId = ancestor.getArtifactId();
+          if (matchesGlob(groupId, groupIdPattern) && matchesGlob(artifactId, artifactIdPattern)) {
+            String parentVersion = ancestor.getVersion();
+            if (versionComparator == null || versionComparator.isValid(null, parentVersion)) {
+              // Found a parent pom that matches the criteria
+              inUse.insertRow(ctx, new ParentPomsInUse.Row(
+                mrr.getPom().getArtifactId(), groupId, artifactId, parentVersion, relativePath));
+              return SearchResult.found(t);
             }
-        };
-    }
+          }
+          if (Boolean.FALSE.equals(recursive)) {
+            return t;
+          }
+          try {
+            ResolvedPom ancestorPom = mpd.download(ancestor.getGav(), null, null, mrr.getPom().getRepositories())
+              .resolve(emptyList(), mpd, ctx);
+            ancestor = ancestorPom.getRequested().getParent();
+            relativePath = null;
+          } catch (MavenDownloadingException e) {
+            return e.warn(t);
+          }
+        }
+        return t;
+      }
+    };
+  }
 }

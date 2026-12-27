@@ -35,95 +35,95 @@ import java.util.Objects;
  * puts each plugin requested with a version there as its marker artifact, {@code <id>:<id>.gradle.plugin:<version>}.
  */
 public final class PluginClasspath {
-    private static final String CLASSPATH = "classpath";
-    private static final String MARKER_SUFFIX = ".gradle.plugin";
+  private static final String CLASSPATH = "classpath";
+  private static final String MARKER_SUFFIX = ".gradle.plugin";
 
-    private PluginClasspath() {
-    }
+  private PluginClasspath() {
+  }
 
-    /**
-     * Requests a plugin at a version, or moves its request to that version.
-     */
-    public static GradleProject request(GradleProject project, String pluginId, String version, ExecutionContext ctx) {
-        GroupArtifact marker = markerArtifact(pluginId);
-        return project.mapBuildscriptConfigurations(c -> {
-            if (!CLASSPATH.equals(c.getName())) {
-                return c;
-            }
-            if (c.getRequested().stream().anyMatch(d -> isMarker(d, marker))) {
-                return c.mapDependencies(d -> isMarker(d, marker) && !version.equals(d.getVersion()) ?
-                        d.withGav(d.getGav().withVersion(version)) : d, project.getBuildscript().getMavenRepositories(), ctx);
-            }
-            Dependency dependency = Dependency.builder()
-                    .gav(new GroupArtifactVersion(marker.getGroupId(), marker.getArtifactId(), version))
-                    .type("jar")
-                    .scope(CLASSPATH)
-                    .build();
-            return c.withRequested(ListUtils.concat(c.getRequested(), dependency));
-        }, ctx);
-    }
+  /**
+   * Requests a plugin at a version, or moves its request to that version.
+   */
+  public static GradleProject request(GradleProject project, String pluginId, String version, ExecutionContext ctx) {
+    GroupArtifact marker = markerArtifact(pluginId);
+    return project.mapBuildscriptConfigurations(c -> {
+      if (!CLASSPATH.equals(c.getName())) {
+        return c;
+      }
+      if (c.getRequested().stream().anyMatch(d -> isMarker(d, marker))) {
+        return c.mapDependencies(d -> isMarker(d, marker) && !version.equals(d.getVersion()) ?
+          d.withGav(d.getGav().withVersion(version)) : d, project.getBuildscript().getMavenRepositories(), ctx);
+      }
+      Dependency dependency = Dependency.builder()
+        .gav(new GroupArtifactVersion(marker.getGroupId(), marker.getArtifactId(), version))
+        .type("jar")
+        .scope(CLASSPATH)
+        .build();
+      return c.withRequested(ListUtils.concat(c.getRequested(), dependency));
+    }, ctx);
+  }
 
-    /**
-     * @return the version of each plugin the classpath requests, by plugin id.
-     */
-    public static Map<String, String> requestedVersions(GradleProject project) {
-        Map<String, String> versions = new LinkedHashMap<>();
-        GradleDependencyConfiguration classpath = project.getBuildscript().getConfiguration(CLASSPATH);
-        if (classpath != null) {
-            for (Dependency requested : classpath.getRequested()) {
-                if (requested.getGroupId() != null && requested.getVersion() != null &&
-                    requested.getArtifactId().equals(requested.getGroupId() + MARKER_SUFFIX)) {
-                    versions.put(requested.getGroupId(), requested.getVersion());
-                }
-            }
+  /**
+   * @return the version of each plugin the classpath requests, by plugin id.
+   */
+  public static Map<String, String> requestedVersions(GradleProject project) {
+    Map<String, String> versions = new LinkedHashMap<>();
+    GradleDependencyConfiguration classpath = project.getBuildscript().getConfiguration(CLASSPATH);
+    if (classpath != null) {
+      for (Dependency requested : classpath.getRequested()) {
+        if (requested.getGroupId() != null && requested.getVersion() != null &&
+          requested.getArtifactId().equals(requested.getGroupId() + MARKER_SUFFIX)) {
+          versions.put(requested.getGroupId(), requested.getVersion());
         }
-        return versions;
+      }
     }
+    return versions;
+  }
 
-    /**
-     * Raises each plugin the classpath requests to the version given for its id. A version is never lowered.
-     */
-    public static GradleProject upgrade(GradleProject project, Map<String, @Nullable String> versions, ExecutionContext ctx) {
-        List<GroupArtifactVersion> markers = new ArrayList<>();
-        versions.forEach((pluginId, version) -> {
-            if (version != null) {
-                GroupArtifact marker = markerArtifact(pluginId);
-                markers.add(new GroupArtifactVersion(marker.getGroupId(), marker.getArtifactId(), version));
-            }
-        });
-        return markers.isEmpty() ? project : project.upgradeBuildscriptDirectDependencyVersions(markers, ctx);
-    }
-
-    /**
-     * Requests one plugin in place of another, at the given version, or else at the version the other one had.
-     */
-    public static GradleProject change(GradleProject project, String pluginId, String newPluginId, @Nullable String newVersion,
-                                       ExecutionContext ctx) {
+  /**
+   * Raises each plugin the classpath requests to the version given for its id. A version is never lowered.
+   */
+  public static GradleProject upgrade(GradleProject project, Map<String, @Nullable String> versions, ExecutionContext ctx) {
+    List<GroupArtifactVersion> markers = new ArrayList<>();
+    versions.forEach((pluginId, version) -> {
+      if (version != null) {
         GroupArtifact marker = markerArtifact(pluginId);
-        GroupArtifact newMarker = markerArtifact(newPluginId);
-        return project.mapBuildscriptConfigurations(c -> c.mapDependencies(d -> isMarker(d, marker) ?
-                        d.withGav(new GroupArtifactVersion(newMarker.getGroupId(), newMarker.getArtifactId(),
-                                newVersion == null ? d.getVersion() : newVersion)) : d,
-                project.getBuildscript().getMavenRepositories(), ctx), ctx);
-    }
+        markers.add(new GroupArtifactVersion(marker.getGroupId(), marker.getArtifactId(), version));
+      }
+    });
+    return markers.isEmpty() ? project : project.upgradeBuildscriptDirectDependencyVersions(markers, ctx);
+  }
 
-    /**
-     * Stops requesting a plugin.
-     */
-    public static GradleProject remove(GradleProject project, String pluginId, ExecutionContext ctx) {
-        GroupArtifact marker = markerArtifact(pluginId);
-        return project.mapBuildscriptConfigurations(c -> c.mapDependencies(d -> isMarker(d, marker) ? null : d,
-                project.getBuildscript().getMavenRepositories(), ctx), ctx);
-    }
+  /**
+   * Requests one plugin in place of another, at the given version, or else at the version the other one had.
+   */
+  public static GradleProject change(GradleProject project, String pluginId, String newPluginId, @Nullable String newVersion,
+    ExecutionContext ctx) {
+    GroupArtifact marker = markerArtifact(pluginId);
+    GroupArtifact newMarker = markerArtifact(newPluginId);
+    return project.mapBuildscriptConfigurations(c -> c.mapDependencies(d -> isMarker(d, marker) ?
+        d.withGav(new GroupArtifactVersion(newMarker.getGroupId(), newMarker.getArtifactId(),
+          newVersion == null ? d.getVersion() : newVersion)) : d,
+      project.getBuildscript().getMavenRepositories(), ctx), ctx);
+  }
 
-    /**
-     * The artifact Gradle finds a plugin through.
-     */
-    private static GroupArtifact markerArtifact(String pluginId) {
-        return new GroupArtifact(pluginId, pluginId + ".gradle.plugin");
-    }
+  /**
+   * Stops requesting a plugin.
+   */
+  public static GradleProject remove(GradleProject project, String pluginId, ExecutionContext ctx) {
+    GroupArtifact marker = markerArtifact(pluginId);
+    return project.mapBuildscriptConfigurations(c -> c.mapDependencies(d -> isMarker(d, marker) ? null : d,
+      project.getBuildscript().getMavenRepositories(), ctx), ctx);
+  }
 
-    private static boolean isMarker(Dependency d, GroupArtifact marker) {
-        return Objects.equals(marker.getGroupId(), d.getGroupId()) && marker.getArtifactId().equals(d.getArtifactId());
-    }
+  /**
+   * The artifact Gradle finds a plugin through.
+   */
+  private static GroupArtifact markerArtifact(String pluginId) {
+    return new GroupArtifact(pluginId, pluginId + ".gradle.plugin");
+  }
+
+  private static boolean isMarker(Dependency d, GroupArtifact marker) {
+    return Objects.equals(marker.getGroupId(), d.getGroupId()) && marker.getArtifactId().equals(d.getArtifactId());
+  }
 }

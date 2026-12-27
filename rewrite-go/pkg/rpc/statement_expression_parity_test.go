@@ -54,13 +54,20 @@ func javaInterfaces(t *testing.T) map[string]map[string]bool {
 	for outer, path := range javaTreeSources {
 		source := readJavaSource(t, path)
 		var enclosing []string
+		var enclosingIndents []int
 		for _, line := range strings.Split(source, "\n") {
 			m := javaClassDeclaration.FindStringSubmatch(line)
 			if m == nil {
 				continue
 			}
-			depth := len(m[1]) / 4
-			enclosing = append(enclosing[:min(depth, len(enclosing))], m[2])
+			// Derive the nesting depth from relative indentation in the source.
+			indent := len(m[1])
+			for len(enclosingIndents) > 0 && enclosingIndents[len(enclosingIndents)-1] >= indent {
+				enclosingIndents = enclosingIndents[:len(enclosingIndents)-1]
+			}
+			depth := len(enclosingIndents)
+			enclosingIndents = append(enclosingIndents, indent)
+			enclosing = append(enclosing[:depth], m[2])
 			if depth == 0 {
 				continue
 			}

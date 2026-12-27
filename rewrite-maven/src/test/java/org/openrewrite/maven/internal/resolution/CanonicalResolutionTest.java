@@ -37,107 +37,107 @@ import static org.openrewrite.maven.internal.resolution.SyntheticHarness.rootPom
  * {@code pluginRepositories} and {@code subprojects}.
  */
 class CanonicalResolutionTest {
-    private static final String G = "org.example";
+  private static final String G = "org.example";
 
-    @Test
-    void dependencyLicensesCaptured() {
-        try (MockMavenRepo repo = new MockMavenRepo()) {
-            repo.serve(pomPath(G, "licensed", "1.0", "1.0"), pomXml(G, "licensed", "1.0", """
-              <licenses>
-                  <license>
-                      <name>The Apache Software License, Version 2.0</name>
-                  </license>
-              </licenses>
-              """));
+  @Test
+  void dependencyLicensesCaptured() {
+    try (MockMavenRepo repo = new MockMavenRepo()) {
+      repo.serve(pomPath(G, "licensed", "1.0", "1.0"), pomXml(G, "licensed", "1.0", """
+        <licenses>
+            <license>
+                <name>The Apache Software License, Version 2.0</name>
+            </license>
+        </licenses>
+        """));
 
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              rootPom(dependencies(G + ":licensed:1.0")),
-              ctx -> ctx.setRepositories(List.of(repo.repo("mock"))));
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        rootPom(dependencies(G + ":licensed:1.0")),
+        ctx -> ctx.setRepositories(List.of(repo.repo("mock"))));
 
-            JsonNode licenses = resolution.canonical().getJson().at("/scopes/Compile/0/licenses");
-            assertThat(licenses).hasSize(1);
-            assertThat(licenses.get(0).asText()).isEqualTo("The Apache Software License, Version 2.0|Apache2");
-        }
+      JsonNode licenses = resolution.canonical().getJson().at("/scopes/Compile/0/licenses");
+      assertThat(licenses).hasSize(1);
+      assertThat(licenses.get(0).asText()).isEqualTo("The Apache Software License, Version 2.0|Apache2");
     }
+  }
 
-    @Test
-    void parentAndModuleGavsFlattened() {
-        SyntheticHarness.Session session = new SyntheticHarness.Session(ctx -> {
-        });
-        List<SourceFile> parsed = MavenParser.builder().build().parseInputs(List.of(
-          Parser.Input.fromString(Paths.get("pom.xml"),
-            //language=xml
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
+  @Test
+  void parentAndModuleGavsFlattened() {
+    SyntheticHarness.Session session = new SyntheticHarness.Session(ctx -> {
+    });
+    List<SourceFile> parsed = MavenParser.builder().build().parseInputs(List.of(
+      Parser.Input.fromString(Paths.get("pom.xml"),
+        //language=xml
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0</version>
+              <packaging>pom</packaging>
+              <modules>
+                  <module>child</module>
+              </modules>
+          </project>
+          """),
+      Parser.Input.fromString(Paths.get("child/pom.xml"),
+        //language=xml
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
                   <groupId>org.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                      <module>child</module>
-                  </modules>
-              </project>
-              """),
-          Parser.Input.fromString(Paths.get("child/pom.xml"),
-            //language=xml
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <parent>
-                      <groupId>org.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0</version>
-                  </parent>
-                  <artifactId>child</artifactId>
-              </project>
-              """)), null, session.ctx).toList();
+              </parent>
+              <artifactId>child</artifactId>
+          </project>
+          """)), null, session.ctx).toList();
 
-        assertThat(parsed).hasSize(2);
-        CanonicalResolution parent = canonical(session, byArtifactId(parsed, "parent"));
-        CanonicalResolution child = canonical(session, byArtifactId(parsed, "child"));
+    assertThat(parsed).hasSize(2);
+    CanonicalResolution parent = canonical(session, byArtifactId(parsed, "parent"));
+    CanonicalResolution child = canonical(session, byArtifactId(parsed, "child"));
 
-        assertThat(parent.getJson().get("parentGav").isNull()).isTrue();
-        assertThat(parent.getJson().get("moduleGavs")).hasSize(1);
-        assertThat(parent.getJson().get("moduleGavs").get(0).asText()).isEqualTo(G + ":child:1.0");
-        assertThat(parent.getJson().at("/pom/subprojects/0").asText()).isEqualTo("child");
+    assertThat(parent.getJson().get("parentGav").isNull()).isTrue();
+    assertThat(parent.getJson().get("moduleGavs")).hasSize(1);
+    assertThat(parent.getJson().get("moduleGavs").get(0).asText()).isEqualTo(G + ":child:1.0");
+    assertThat(parent.getJson().at("/pom/subprojects/0").asText()).isEqualTo("child");
 
-        assertThat(child.getJson().get("parentGav").asText()).isEqualTo(G + ":parent:1.0");
-        assertThat(child.getJson().get("moduleGavs")).isEmpty();
-        assertThat(child.getJson().get("pom").get("subprojects")).isEmpty();
-    }
+    assertThat(child.getJson().get("parentGav").asText()).isEqualTo(G + ":parent:1.0");
+    assertThat(child.getJson().get("moduleGavs")).isEmpty();
+    assertThat(child.getJson().get("pom").get("subprojects")).isEmpty();
+  }
 
-    @Test
-    void pluginRepositoriesCaptured() {
-        SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-          rootPom("""
-            <pluginRepositories>
-                <pluginRepository>
-                    <id>plugin-repo</id>
-                    <url>https://plugins.example/maven</url>
-                </pluginRepository>
-            </pluginRepositories>
-            """),
-          ctx -> {
-          });
+  @Test
+  void pluginRepositoriesCaptured() {
+    SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+      rootPom("""
+        <pluginRepositories>
+            <pluginRepository>
+                <id>plugin-repo</id>
+                <url>https://plugins.example/maven</url>
+            </pluginRepository>
+        </pluginRepositories>
+        """),
+      ctx -> {
+      });
 
-        JsonNode pluginRepositories = resolution.canonical().getJson().at("/pom/pluginRepositories");
-        assertThat(pluginRepositories).hasSize(1);
-        assertThat(pluginRepositories.get(0).get("id").asText()).isEqualTo("plugin-repo");
-        assertThat(pluginRepositories.get(0).get("uri").asText()).isEqualTo("https://plugins.example/maven");
-    }
+    JsonNode pluginRepositories = resolution.canonical().getJson().at("/pom/pluginRepositories");
+    assertThat(pluginRepositories).hasSize(1);
+    assertThat(pluginRepositories.get(0).get("id").asText()).isEqualTo("plugin-repo");
+    assertThat(pluginRepositories.get(0).get("uri").asText()).isEqualTo("https://plugins.example/maven");
+  }
 
-    private static SourceFile byArtifactId(List<SourceFile> parsed, String artifactId) {
-        return parsed.stream()
-                .filter(s -> s.getMarkers().findFirst(MavenResolutionResult.class)
-                        .map(m -> artifactId.equals(m.getPom().getArtifactId()))
-                        .orElse(false))
-                .findFirst()
-                .orElseThrow();
-    }
+  private static SourceFile byArtifactId(List<SourceFile> parsed, String artifactId) {
+    return parsed.stream()
+      .filter(s -> s.getMarkers().findFirst(MavenResolutionResult.class)
+        .map(m -> artifactId.equals(m.getPom().getArtifactId()))
+        .orElse(false))
+      .findFirst()
+      .orElseThrow();
+  }
 
-    private static CanonicalResolution canonical(SyntheticHarness.Session session, SourceFile sourceFile) {
-        MavenResolutionResult marker = sourceFile.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-        return CanonicalResolution.of(marker, session.errors, session.listener.getEvents(), new ResolutionNormalizer(), session.ctx);
-    }
+  private static CanonicalResolution canonical(SyntheticHarness.Session session, SourceFile sourceFile) {
+    MavenResolutionResult marker = sourceFile.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+    return CanonicalResolution.of(marker, session.errors, session.listener.getEvents(), new ResolutionNormalizer(), session.ctx);
+  }
 }

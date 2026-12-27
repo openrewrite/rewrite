@@ -35,103 +35,103 @@ import org.openrewrite.java.tree.Javadoc;
 @EqualsAndHashCode(callSuper = false)
 public class UseStaticImport extends Recipe {
 
-    /**
-     * A method pattern that is used to find matching method invocations.
-     * See {@link  MethodMatcher} for details on the expression's syntax.
-     */
-    @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.util.Collections emptyList()")
-    String methodPattern;
+  /**
+   * A method pattern that is used to find matching method invocations.
+   * See {@link  MethodMatcher} for details on the expression's syntax.
+   */
+  @Option(displayName = "Method pattern",
+    description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.util.Collections emptyList()")
+  String methodPattern;
 
-    @Getter
-    final String displayName = "Use static import";
+  @Getter
+  final String displayName = "Use static import";
 
-    @Getter
-    final String description = "Removes unnecessary receiver types from static method invocations. For example, `Collections.emptyList()` becomes `emptyList()`.";
+  @Getter
+  final String description = "Removes unnecessary receiver types from static method invocations. For example, `Collections.emptyList()` becomes `emptyList()`.";
+
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TreeVisitor<?, ExecutionContext> preconditions = new UsesMethod<>(methodPattern);
+    if (!methodPattern.contains(" *(")) {
+      int indexSpace = Math.max(methodPattern.indexOf(' '), methodPattern.indexOf('#'));
+      int indexBrace = methodPattern.indexOf('(', indexSpace);
+      String methodNameMatcher = methodPattern.substring(indexSpace, indexBrace);
+      preconditions = Preconditions.and(preconditions,
+        Preconditions.not(new DeclaresMethod<>("*..* " + methodNameMatcher + "(..)")));
+    }
+    return Preconditions.check(preconditions, new UseStaticImportVisitor());
+  }
+
+  private class UseStaticImportVisitor extends JavaIsoVisitor<ExecutionContext> {
+    final MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
 
     @Override
-    public Validated<Object> validate() {
-        return super.validate().and(MethodMatcher.validate(methodPattern));
+    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+      J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+      if (methodMatcher.matches(m)) {
+        if (m.getTypeParameters() != null && !m.getTypeParameters().isEmpty()) {
+          return m;
+        }
+
+        if (m.getMethodType() == null ||
+          !m.getMethodType().hasFlags(Flag.Static) ||
+          hasConflictingImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor()) ||
+          hasConflictingMethod(m.getSimpleName(), getCursor())) {
+          return m;
+        }
+
+        if (m.getSelect() != null) {
+          JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
+          maybeRemoveImport(receiverType);
+          maybeAddImport(receiverType.getFullyQualifiedName(), m.getSimpleName(), false);
+          return m.withSelect(null).withName(m.getName().withPrefix(m.getSelect().getPrefix()));
+        }
+      }
+      return m;
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TreeVisitor<?, ExecutionContext> preconditions = new UsesMethod<>(methodPattern);
-        if (!methodPattern.contains(" *(")) {
-            int indexSpace = Math.max(methodPattern.indexOf(' '), methodPattern.indexOf('#'));
-            int indexBrace = methodPattern.indexOf('(', indexSpace);
-            String methodNameMatcher = methodPattern.substring(indexSpace, indexBrace);
-            preconditions = Preconditions.and(preconditions,
-                    Preconditions.not(new DeclaresMethod<>("*..* " + methodNameMatcher + "(..)")));
-        }
-        return Preconditions.check(preconditions, new UseStaticImportVisitor());
-    }
-
-    private class UseStaticImportVisitor extends JavaIsoVisitor<ExecutionContext> {
-        final MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
-
+    protected JavadocVisitor<ExecutionContext> getJavadocVisitor() {
+      return new JavadocVisitor<ExecutionContext>(this) {
+        /**
+         * Do not visit the method referenced from the Javadoc.
+         * Otherwise, the Javadoc method reference would eventually be refactored to static import, which is not valid for Javadoc.
+         */
         @Override
-        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-            J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-            if (methodMatcher.matches(m)) {
-                if (m.getTypeParameters() != null && !m.getTypeParameters().isEmpty()) {
-                    return m;
-                }
-
-                if (m.getMethodType() == null ||
-                        !m.getMethodType().hasFlags(Flag.Static) ||
-                        hasConflictingImport(m.getMethodType().getDeclaringType().getFullyQualifiedName(), m.getSimpleName(), getCursor()) ||
-                        hasConflictingMethod(m.getSimpleName(), getCursor())) {
-                    return m;
-                }
-
-                if (m.getSelect() != null) {
-                    JavaType.FullyQualified receiverType = m.getMethodType().getDeclaringType();
-                    maybeRemoveImport(receiverType);
-                    maybeAddImport(receiverType.getFullyQualifiedName(), m.getSimpleName(), false);
-                    return m.withSelect(null).withName(m.getName().withPrefix(m.getSelect().getPrefix()));
-                }
-            }
-            return m;
+        public Javadoc visitReference(Javadoc.Reference reference, ExecutionContext ctx) {
+          return reference;
         }
+      };
+    }
+  }
 
-        @Override
-        protected JavadocVisitor<ExecutionContext> getJavadocVisitor() {
-            return new JavadocVisitor<ExecutionContext>(this) {
-                /**
-                 * Do not visit the method referenced from the Javadoc.
-                 * Otherwise, the Javadoc method reference would eventually be refactored to static import, which is not valid for Javadoc.
-                 */
-                @Override
-                public Javadoc visitReference(Javadoc.Reference reference, ExecutionContext ctx) {
-                    return reference;
-                }
-            };
+  private static boolean hasConflictingImport(String typeName, String methodName, Cursor cursor) {
+    JavaSourceFile cu = cursor.firstEnclosing(JavaSourceFile.class);
+    if (cu != null) {
+      for (J.Import imp : cu.getImports()) {
+        if (imp.isStatic() &&
+          methodName.equals(imp.getQualid().getSimpleName()) &&
+          !typeName.equals(imp.getTypeName())) {
+          return true;
         }
+      }
     }
+    return false;
+  }
 
-    private static boolean hasConflictingImport(String typeName, String methodName, Cursor cursor) {
-        JavaSourceFile cu = cursor.firstEnclosing(JavaSourceFile.class);
-        if (cu != null) {
-            for (J.Import imp : cu.getImports()) {
-                if (imp.isStatic() &&
-                        methodName.equals(imp.getQualid().getSimpleName()) &&
-                        !typeName.equals(imp.getTypeName())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Whether an unqualified call of the name at the cursor would reach a method of an enclosing class, anonymous
-     * ones included, declared or inherited.
-     */
-    private static boolean hasConflictingMethod(String methodName, Cursor cursor) {
-        return Scope.at(cursor).lookup(methodName, Scope.Namespace.METHOD)
-                .filter(binding -> binding.getKind() != Scope.Kind.IMPORTED)
-                .isPresent();
-    }
+  /**
+   * Whether an unqualified call of the name at the cursor would reach a method of an enclosing class, anonymous
+   * ones included, declared or inherited.
+   */
+  private static boolean hasConflictingMethod(String methodName, Cursor cursor) {
+    return Scope.at(cursor).lookup(methodName, Scope.Namespace.METHOD)
+      .filter(binding -> binding.getKind() != Scope.Kind.IMPORTED)
+      .isPresent();
+  }
 }

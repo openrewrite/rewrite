@@ -33,57 +33,57 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class StarImportBenchmark {
 
-    @Benchmark
-    public void starImport() {
-        //language=java
-        JavaParser.fromJavaVersion().build()
-                .parse("" +
-                       "import java.util.*;" +
-                       "import java.awt.*;" +
-                       "import java.time.*;" +
-                       "import java.io.*;" +
-                       "import java.math.*;" +
-                       "import java.nio.*;" +
-                       "import java.security.*;" +
-                       "class Test {" +
-                       "    Collection<File> s;" +
-                       "    Color c;" +
-                       "    DateTimeException dte;" +
-                       "    BigInteger b;" +
-                       "    ByteBuffer bb;" +
-                       "    Principal p;" +
-                       "}"
-                );
-    }
+  @Benchmark
+  public void starImport() {
+    //language=java
+    JavaParser.fromJavaVersion().build()
+      .parse("" +
+        "import java.util.*;" +
+        "import java.awt.*;" +
+        "import java.time.*;" +
+        "import java.io.*;" +
+        "import java.math.*;" +
+        "import java.nio.*;" +
+        "import java.security.*;" +
+        "class Test {" +
+        "    Collection<File> s;" +
+        "    Color c;" +
+        "    DateTimeException dte;" +
+        "    BigInteger b;" +
+        "    ByteBuffer bb;" +
+        "    Principal p;" +
+        "}"
+      );
+  }
 
-    @Benchmark
-    public void noStarImport() {
-        //language=java
-        JavaParser.fromJavaVersion().build()
-                .parse("" +
-                       "import java.util.Collection;" +
-                       "import java.awt.Color;" +
-                       "import java.time.DateTimeException;" +
-                       "import java.io.File;" +
-                       "import java.math.BigInteger;" +
-                       "import java.nio.ByteBuffer;" +
-                       "import java.security.Principal;" +
-                       "class Test {" +
-                       "    Collection<File> s;" +
-                       "    Color c;" +
-                       "    DateTimeException dte;" +
-                       "    BigInteger b;" +
-                       "    ByteBuffer bb;" +
-                       "    Principal p;" +
-                       "}"
-                );
-    }
+  @Benchmark
+  public void noStarImport() {
+    //language=java
+    JavaParser.fromJavaVersion().build()
+      .parse("" +
+        "import java.util.Collection;" +
+        "import java.awt.Color;" +
+        "import java.time.DateTimeException;" +
+        "import java.io.File;" +
+        "import java.math.BigInteger;" +
+        "import java.nio.ByteBuffer;" +
+        "import java.security.Principal;" +
+        "class Test {" +
+        "    Collection<File> s;" +
+        "    Color c;" +
+        "    DateTimeException dte;" +
+        "    BigInteger b;" +
+        "    ByteBuffer bb;" +
+        "    Principal p;" +
+        "}"
+      );
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(StarImportBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(StarImportBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 }

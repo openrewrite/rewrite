@@ -35,40 +35,40 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class GroovyPrinterTest implements RewriteTest {
 
-    @Test
-    void fencedMarkersCloseAroundEveryTree() {
-        rewriteRun(
-          groovy(
-            """
-              def f(int x) {
-                  x + 1
-              }
-              def g = { y -> y * 2 }
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(unclosedFences(cu)).isEmpty())
-          )
-        );
-    }
+  @Test
+  void fencedMarkersCloseAroundEveryTree() {
+    rewriteRun(
+      groovy(
+        """
+          def f(int x) {
+              x + 1
+          }
+          def g = { y -> y * 2 }
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(unclosedFences(cu)).isEmpty())
+      )
+    );
+  }
 
-    private static Set<String> unclosedFences(SourceFile cu) {
-        Map<String, String> trees = new HashMap<>();
-        SourceFile marked = (SourceFile) new GroovyVisitor<Integer>() {
-            @Override
-            public J postVisit(J tree, Integer p) {
-                SearchResult found = new SearchResult(randomId(), null);
-                trees.put("{{" + found.getId() + "}}", tree.getClass().getSimpleName());
-                return tree.withMarkers(tree.getMarkers().add(found));
-            }
-        }.visitNonNull(cu, 0);
-        Map<String, Integer> fences = new HashMap<>();
-        Matcher fence = Pattern.compile("\\{\\{[0-9a-f-]{36}}}")
-          .matcher(marked.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.FENCED)));
-        while (fence.find()) {
-            fences.merge(fence.group(), 1, Integer::sum);
-        }
-        return fences.entrySet().stream()
-          .filter(e -> e.getValue() != 2)
-          .map(e -> trees.get(e.getKey()))
-          .collect(toSet());
+  private static Set<String> unclosedFences(SourceFile cu) {
+    Map<String, String> trees = new HashMap<>();
+    SourceFile marked = (SourceFile) new GroovyVisitor<Integer>() {
+      @Override
+      public J postVisit(J tree, Integer p) {
+        SearchResult found = new SearchResult(randomId(), null);
+        trees.put("{{" + found.getId() + "}}", tree.getClass().getSimpleName());
+        return tree.withMarkers(tree.getMarkers().add(found));
+      }
+    }.visitNonNull(cu, 0);
+    Map<String, Integer> fences = new HashMap<>();
+    Matcher fence = Pattern.compile("\\{\\{[0-9a-f-]{36}}}")
+      .matcher(marked.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.FENCED)));
+    while (fence.find()) {
+      fences.merge(fence.group(), 1, Integer::sum);
     }
+    return fences.entrySet().stream()
+      .filter(e -> e.getValue() != 2)
+      .map(e -> trees.get(e.getKey()))
+      .collect(toSet());
+  }
 }

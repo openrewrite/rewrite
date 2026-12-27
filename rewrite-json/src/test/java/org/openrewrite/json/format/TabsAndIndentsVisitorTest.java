@@ -23,114 +23,114 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.json.Assertions.json;
 
 class TabsAndIndentsVisitorTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new Indents());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new Indents());
+  }
 
-    @DocumentExample
-    @Test
-    void simple() {
-        rewriteRun(
-          json(
-            """
-            {
+  @DocumentExample
+  @Test
+  void simple() {
+    rewriteRun(
+      json(
+        """
+          {
+          "a": 3,
+          "b": 5
+          }
+          """,
+        """
+          {
             "a": 3,
             "b": 5
-            }
-            """,
-            """
-            {
-              "a": 3,
-              "b": 5
-            }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fixIndents() {
-        rewriteRun(
-          json(
-            """
-            {
-               "x": "x",
-                   "key": {
-               "a": "b"
-            }
-            }
-            """,
-            """
-            {
-               "x": "x",
-               "key": {
-                  "a": "b"
-               }
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void fixIndents() {
+    rewriteRun(
+      json(
+        """
+          {
+             "x": "x",
+                 "key": {
+             "a": "b"
+          }
+          }
+          """,
+        """
+          {
+             "x": "x",
+             "key": {
+                "a": "b"
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void oneLineArraysAlreadyCompact() {
-        rewriteRun(
-          json(
-            """
-            {
-               "one": [1, 11, 111],
-               "two": [2, 22, 222],
-               "three": [3, 33, 333]
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void oneLineArraysAlreadyCompact() {
+    rewriteRun(
+      json(
+        """
+          {
+             "one": [1, 11, 111],
+             "two": [2, 22, 222],
+             "three": [3, 33, 333]
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void wrappedArray() {
-        rewriteRun(
-          json(
-            """
-            {
-               "one": [
-            1,
-               11,
-               111
-               ],
-               "two": [
-            2,
-             22,
-             222
-            ],
-               "three": [
+  @Test
+  void wrappedArray() {
+    rewriteRun(
+      json(
+        """
+          {
+             "one": [
+          1,
+             11,
+             111
+             ],
+             "two": [
+          2,
+           22,
+           222
+          ],
+             "three": [
+              3,
+              33,
+              333
+             ]
+          }
+          """,
+        """
+          {
+             "one": [
+                1,
+                11,
+                111
+             ],
+             "two": [
+                2,
+                22,
+                222
+             ],
+             "three": [
                 3,
                 33,
                 333
-               ]
-            }
-            """,
-            """
-            {
-               "one": [
-                  1,
-                  11,
-                  111
-               ],
-               "two": [
-                  2,
-                  22,
-                  222
-               ],
-               "three": [
-                  3,
-                  33,
-                  333
-               ]
-            }
-            """
-          )
-        );
-    }
+             ]
+          }
+          """
+      )
+    );
+  }
 }

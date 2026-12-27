@@ -32,50 +32,50 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ScalaParserDiagnosticsTest {
 
-    // Snippet whose match case is unreachable (the wildcard subsumes the literal),
-    // which Dotty reports as a `Match case Unreachable Warning` during type-checking.
-    private static final String SNIPPET_WITH_WARNING =
-            "object Diag {\n" +
-            "  def x(i: Int): Int = i match {\n" +
-            "    case _ => 0\n" +
-            "    case 1 => 1\n" +
-            "  }\n" +
-            "}\n";
+  // Snippet whose match case is unreachable (the wildcard subsumes the literal),
+  // which Dotty reports as a `Match case Unreachable Warning` during type-checking.
+  private static final String SNIPPET_WITH_WARNING =
+    "object Diag {\n" +
+      "  def x(i: Int): Int = i match {\n" +
+      "    case _ => 0\n" +
+      "    case 1 => 1\n" +
+      "  }\n" +
+      "}\n";
 
-    @Test
-    void diagnosticsDoNotLeakToStderr() {
-        PrintStream originalErr = System.err;
-        ByteArrayOutputStream captured = new ByteArrayOutputStream();
-        try {
-            System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+  @Test
+  void diagnosticsDoNotLeakToStderr() {
+    PrintStream originalErr = System.err;
+    ByteArrayOutputStream captured = new ByteArrayOutputStream();
+    try {
+      System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
 
-            ScalaParser parser = ScalaParser.builder().classpath(JavaParser.runtimeClasspath()).build();
-            List<SourceFile> parsed = parser.parse(SNIPPET_WITH_WARNING).collect(Collectors.toList());
+      ScalaParser parser = ScalaParser.builder().classpath(JavaParser.runtimeClasspath()).build();
+      List<SourceFile> parsed = parser.parse(SNIPPET_WITH_WARNING).collect(Collectors.toList());
 
-            assertThat(parsed).hasSize(1);
-            assertThat(parsed.get(0)).isNotInstanceOf(ParseError.class);
-        } finally {
-            System.setErr(originalErr);
-        }
-
-        assertThat(captured.toString(StandardCharsets.UTF_8))
-                .as("Dotty diagnostics must not leak to stderr from ScalaParser")
-                .isEmpty();
+      assertThat(parsed).hasSize(1);
+      assertThat(parsed.get(0)).isNotInstanceOf(ParseError.class);
+    } finally {
+      System.setErr(originalErr);
     }
 
-    @Test
-    void warningsAreSurfacedAsMarkers() {
-        ScalaParser parser = ScalaParser.builder().classpath(JavaParser.runtimeClasspath()).build();
-        List<SourceFile> parsed = parser.parse(SNIPPET_WITH_WARNING).collect(Collectors.toList());
+    assertThat(captured.toString(StandardCharsets.UTF_8))
+      .as("Dotty diagnostics must not leak to stderr from ScalaParser")
+      .isEmpty();
+  }
 
-        assertThat(parsed).hasSize(1);
-        SourceFile cu = parsed.get(0);
-        assertThat(cu).isInstanceOf(S.CompilationUnit.class);
+  @Test
+  void warningsAreSurfacedAsMarkers() {
+    ScalaParser parser = ScalaParser.builder().classpath(JavaParser.runtimeClasspath()).build();
+    List<SourceFile> parsed = parser.parse(SNIPPET_WITH_WARNING).collect(Collectors.toList());
 
-        List<ParseWarning> warnings = cu.getMarkers().findAll(ParseWarning.class);
-        assertThat(warnings)
-                .as("Dotty diagnostics should be surfaced on the LST as ParseWarning markers")
-                .isNotEmpty();
-        assertThat(warnings).anyMatch(w -> w.getMessage().toLowerCase().contains("unreachable"));
-    }
+    assertThat(parsed).hasSize(1);
+    SourceFile cu = parsed.get(0);
+    assertThat(cu).isInstanceOf(S.CompilationUnit.class);
+
+    List<ParseWarning> warnings = cu.getMarkers().findAll(ParseWarning.class);
+    assertThat(warnings)
+      .as("Dotty diagnostics should be surfaced on the LST as ParseWarning markers")
+      .isNotEmpty();
+    assertThat(warnings).anyMatch(w -> w.getMessage().toLowerCase().contains("unreachable"));
+  }
 }

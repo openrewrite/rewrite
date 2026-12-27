@@ -40,22 +40,22 @@ import static java.util.Collections.emptyMap;
 @AllArgsConstructor
 public class SpringDependencyManagementPlugin implements Heavyweight, Serializable {
 
-    /**
-     * The BOMs imported into this project, whether by a {@code mavenBom} entry in a script or programmatically.
-     */
-    @Builder.Default
-    List<GroupArtifactVersion> importedBoms = emptyList();
+  /**
+   * The BOMs imported into this project, whether by a {@code mavenBom} entry in a script or programmatically.
+   */
+  @Builder.Default
+  List<GroupArtifactVersion> importedBoms = emptyList();
 
-    /**
-     * The properties the imported BOMs define. A project property of the same name overrides the BOM's value.
-     */
-    @Builder.Default
-    Map<String, String> importedProperties = emptyMap();
+  /**
+   * The properties the imported BOMs define. A project property of the same name overrides the BOM's value.
+   */
+  @Builder.Default
+  Map<String, String> importedProperties = emptyMap();
 
-    /**
-     * The versions the imported BOMs manage, keyed by {@code "group:artifact"}. Placeholders are already resolved,
-     * so these do not say which property governed which artifact.
-     */
-    @Builder.Default
-    Map<String, String> managedVersions = emptyMap();
+  /**
+   * The versions the imported BOMs manage, keyed by {@code "group:artifact"}. Placeholders are already resolved,
+   * so these do not say which property governed which artifact.
+   */
+  @Builder.Default
+  Map<String, String> managedVersions = emptyMap();
 }

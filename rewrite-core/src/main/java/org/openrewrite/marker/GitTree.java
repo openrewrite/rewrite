@@ -26,27 +26,27 @@ import java.util.UUID;
 @Value
 @With
 public class GitTree implements Marker, Heavyweight {
-    UUID id;
+  UUID id;
 
-    String commitId;
+  String commitId;
 
-    String treeId;
+  String treeId;
 
-    /**
-     * The commit object exactly as git stored it, so it can be written back into an object
-     * database and still hash to {@link #commitId}. Null when the tree was recorded without it.
-     */
-    byte @Nullable [] commit;
+  /**
+   * The commit object exactly as git stored it, so it can be written back into an object
+   * database and still hash to {@link #commitId}. Null when the tree was recorded without it.
+   */
+  byte @Nullable [] commit;
 
-    /**
-     * In the order a recursive tree walk yields them.
-     */
-    List<Entry> entries;
+  /**
+   * In the order a recursive tree walk yields them.
+   */
+  List<Entry> entries;
 
-    @Value
-    public static class Entry {
-        String path;
-        int fileMode;
-        String objectId;
-    }
+  @Value
+  public static class Entry {
+    String path;
+    int fileMode;
+    String objectId;
+  }
 }

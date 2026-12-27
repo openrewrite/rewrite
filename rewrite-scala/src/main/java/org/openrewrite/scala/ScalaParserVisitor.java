@@ -38,89 +38,89 @@ import static org.openrewrite.java.tree.Space.EMPTY;
  * This visitor delegates to ScalaTreeVisitor for the actual AST traversal.
  */
 public class ScalaParserVisitor {
-    private final Path sourcePath;
-    private final String source;
-    private final Charset charset;
-    private final boolean charsetBomMarked;
-    private final JavaTypeFactory typeFactory;
-    private final ExecutionContext context;
-    private final ScalaParseResult parseResult;
+  private final Path sourcePath;
+  private final String source;
+  private final Charset charset;
+  private final boolean charsetBomMarked;
+  private final JavaTypeFactory typeFactory;
+  private final ExecutionContext context;
+  private final ScalaParseResult parseResult;
 
-    public ScalaParserVisitor(Path sourcePath,
-                              @Nullable FileAttributes fileAttributes,
-                              String source,
-                              Charset charset,
-                              boolean charsetBomMarked,
-                              JavaTypeCache typeCache,
-                              @Nullable JavaTypeFactory typeFactory,
-                              ExecutionContext context,
-                              ScalaParseResult parseResult) {
-        this.sourcePath = sourcePath;
-        this.source = source;
-        this.charset = charset;
-        this.charsetBomMarked = charsetBomMarked;
-        this.typeFactory = typeFactory != null ? typeFactory : new DefaultJavaTypeFactory(typeCache);
-        this.context = context;
-        this.parseResult = parseResult;
+  public ScalaParserVisitor(Path sourcePath,
+    @Nullable FileAttributes fileAttributes,
+    String source,
+    Charset charset,
+    boolean charsetBomMarked,
+    JavaTypeCache typeCache,
+    @Nullable JavaTypeFactory typeFactory,
+    ExecutionContext context,
+    ScalaParseResult parseResult) {
+    this.sourcePath = sourcePath;
+    this.source = source;
+    this.charset = charset;
+    this.charsetBomMarked = charsetBomMarked;
+    this.typeFactory = typeFactory != null ? typeFactory : new DefaultJavaTypeFactory(typeCache);
+    this.context = context;
+    this.parseResult = parseResult;
+  }
+
+  /**
+   * Entry point for converting a Scala AST to an S.CompilationUnit.
+   */
+  public S.CompilationUnit visitCompilationUnit(ScalaParseResult parseResult) {
+    // Use the Scala AST converter to convert the parsed tree
+    ScalaASTConverter converter = new ScalaASTConverter();
+    CompilationUnitResult result = converter.convertToCompilationUnit(parseResult, source, typeFactory);
+
+    J.Package packageDecl = result.getPackageDecl();
+    List<JRightPadded<Statement>> statements = result.getStatements();
+
+    // Don't include empty package declarations
+    if (packageDecl != null && packageDecl.getExpression() instanceof J.Identifier) {
+      J.Identifier id = (J.Identifier) packageDecl.getExpression();
+      if (id.getSimpleName().isEmpty() || id.getSimpleName().equals("<empty>")) {
+        packageDecl = null;
+      }
     }
 
-    /**
-     * Entry point for converting a Scala AST to an S.CompilationUnit.
-     */
-    public S.CompilationUnit visitCompilationUnit(ScalaParseResult parseResult) {
-        // Use the Scala AST converter to convert the parsed tree
-        ScalaASTConverter converter = new ScalaASTConverter();
-        CompilationUnitResult result = converter.convertToCompilationUnit(parseResult, source, typeFactory);
+    String remainingSource = converter.getRemainingSource(parseResult, source, result.getLastCursorPosition());
+    Space eof = remainingSource.isEmpty() ? EMPTY : ScalaSpace.format(remainingSource);
 
-        J.Package packageDecl = result.getPackageDecl();
-        List<JRightPadded<Statement>> statements = result.getStatements();
-
-        // Don't include empty package declarations
-        if (packageDecl != null && packageDecl.getExpression() instanceof J.Identifier) {
-            J.Identifier id = (J.Identifier) packageDecl.getExpression();
-            if (id.getSimpleName().isEmpty() || id.getSimpleName().equals("<empty>")) {
-                packageDecl = null;
-            }
-        }
-
-        String remainingSource = converter.getRemainingSource(parseResult, source, result.getLastCursorPosition());
-        Space eof = remainingSource.isEmpty() ? EMPTY : ScalaSpace.format(remainingSource);
-
-        if (statements.isEmpty() && packageDecl == null) {
-            Space whole = ScalaSpace.format(source);
-            if (isWhitespaceAndComments(whole)) {
-                // A file of only whitespace and comments has no statements; it is modeled entirely by EOF.
-                eof = whole;
-            } else {
-                throw new UnsupportedOperationException("No Scala statements could be mapped from " + sourcePath);
-            }
-        }
-
-        // Build S.CompilationUnit
-        return new S.CompilationUnit(
-            randomId(),                     // UUID id
-            EMPTY,                         // Space prefix
-            Markers.EMPTY,                 // Markers markers
-            sourcePath,                    // Path sourcePath
-            null,                          // FileAttributes fileAttributes
-            charset.name(),                // String charsetName
-            charsetBomMarked,              // boolean charsetBomMarked
-            null,                          // Checksum checksum
-            packageDecl == null ? null : JRightPadded.build(packageDecl),
-            statements,
-            eof                            // Space eof
-        );
+    if (statements.isEmpty() && packageDecl == null) {
+      Space whole = ScalaSpace.format(source);
+      if (isWhitespaceAndComments(whole)) {
+        // A file of only whitespace and comments has no statements; it is modeled entirely by EOF.
+        eof = whole;
+      } else {
+        throw new UnsupportedOperationException("No Scala statements could be mapped from " + sourcePath);
+      }
     }
 
-    private static boolean isWhitespaceAndComments(Space space) {
-        if (!space.getWhitespace().trim().isEmpty()) {
-            return false;
-        }
-        for (Comment comment : space.getComments()) {
-            if (!comment.getSuffix().trim().isEmpty()) {
-                return false;
-            }
-        }
-        return true;
+    // Build S.CompilationUnit
+    return new S.CompilationUnit(
+      randomId(),                     // UUID id
+      EMPTY,                         // Space prefix
+      Markers.EMPTY,                 // Markers markers
+      sourcePath,                    // Path sourcePath
+      null,                          // FileAttributes fileAttributes
+      charset.name(),                // String charsetName
+      charsetBomMarked,              // boolean charsetBomMarked
+      null,                          // Checksum checksum
+      packageDecl == null ? null : JRightPadded.build(packageDecl),
+      statements,
+      eof                            // Space eof
+    );
+  }
+
+  private static boolean isWhitespaceAndComments(Space space) {
+    if (!space.getWhitespace().trim().isEmpty()) {
+      return false;
     }
+    for (Comment comment : space.getComments()) {
+      if (!comment.getSuffix().trim().isEmpty()) {
+        return false;
+      }
+    }
+    return true;
+  }
 }

@@ -27,25 +27,25 @@ import java.util.Optional;
  */
 public interface Attributed {
 
-    Map<String, String> getAttributes();
+  Map<String, String> getAttributes();
 
-    /**
-     * Look up an attribute by class.
-     * Only works for attributes which expose "key" and "from" static methods.
-     */
-    default <T extends Attribute> Optional<T> findAttribute(Class<T> clazz) {
-        try {
-            Method keyMethod = clazz.getMethod("key");
-            String key = (String) keyMethod.invoke(null);
-            String value = getAttributes().get(key);
-            if (value == null) {
-                return Optional.empty();
-            }
-            Method from = clazz.getMethod("from", String.class);
-            //noinspection unchecked
-            return Optional.ofNullable((T)from.invoke(null, value));
-        } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException e) {
-            return Optional.empty();
-        }
+  /**
+   * Look up an attribute by class.
+   * Only works for attributes which expose "key" and "from" static methods.
+   */
+  default <T extends Attribute> Optional<T> findAttribute(Class<T> clazz) {
+    try {
+      Method keyMethod = clazz.getMethod("key");
+      String key = (String) keyMethod.invoke(null);
+      String value = getAttributes().get(key);
+      if (value == null) {
+        return Optional.empty();
+      }
+      Method from = clazz.getMethod("from", String.class);
+      //noinspection unchecked
+      return Optional.ofNullable((T) from.invoke(null, value));
+    } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException e) {
+      return Optional.empty();
     }
+  }
 }

@@ -39,61 +39,61 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class XmlRpcRoundTripTest {
 
-    @Test
-    void jspDirectiveIsReceivedAsNewTree() {
-        // given
-        String jsp = "<%@ page contentType=\"text/html\" %>\n<html><% int i = 0; %><p><%= i %></p></html>\n";
-        Xml.Document document = parse(jsp, "index.jsp");
+  @Test
+  void jspDirectiveIsReceivedAsNewTree() {
+    // given
+    String jsp = "<%@ page contentType=\"text/html\" %>\n<html><% int i = 0; %><p><%= i %></p></html>\n";
+    Xml.Document document = parse(jsp, "index.jsp");
 
-        // when
-        Xml.Document received = sendAndReceive(document);
+    // when
+    Xml.Document received = sendAndReceive(document);
 
-        // then
-        assertThat(received.getRoot().getContent()).hasSize(2);
-        assertThat(received.getRoots().get(0))
-          .isInstanceOfSatisfying(Xml.JspDirective.class, directive -> assertThat(directive.getType()).isEqualTo("page"));
-        assertThat(received.printAll()).isEqualTo(jsp);
+    // then
+    assertThat(received.getRoot().getContent()).hasSize(2);
+    assertThat(received.getRoots().get(0))
+      .isInstanceOfSatisfying(Xml.JspDirective.class, directive -> assertThat(directive.getType()).isEqualTo("page"));
+    assertThat(received.printAll()).isEqualTo(jsp);
+  }
+
+  @Test
+  void documentIsReceivedAsNewTree() {
+    // given
+    String xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE a [<!ENTITY e \"x\">]>\n<a b='c'><!-- d --><![CDATA[e]]>&e;<f/></a>\n";
+    Xml.Document document = parse(xml, "file.xml");
+
+    // when
+    Xml.Document received = sendAndReceive(document);
+
+    // then
+    assertThat(received.printAll()).isEqualTo(xml);
+  }
+
+  private static Xml.Document parse(String source, String path) {
+    SourceFile sourceFile = new XmlParser().parseInputs(
+      singletonList(Parser.Input.fromString(Paths.get(path), source)), null, new InMemoryExecutionContext(Throwable::printStackTrace)
+    ).findFirst().orElseThrow();
+    assertThat(sourceFile).isInstanceOf(Xml.Document.class);
+    return (Xml.Document) sourceFile;
+  }
+
+  private static Xml.Document sendAndReceive(Xml.Document after) {
+    Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
+    RpcSendQueue sq = new RpcSendQueue(1_000_000, batches::addLast, new IdentityHashMap<>(),
+      Xml.Document.class.getName(), false);
+    sq.send(after, null, null);
+    sq.flush();
+
+    // The wire carries a UUID as a string, as the transport's JSON encoding would.
+    List<RpcObjectData> all = new ArrayList<>();
+    while (!batches.isEmpty()) {
+      for (RpcObjectData data : batches.removeFirst()) {
+        all.add(data.getValue() instanceof UUID ?
+          new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false) :
+          data);
+      }
     }
-
-    @Test
-    void documentIsReceivedAsNewTree() {
-        // given
-        String xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE a [<!ENTITY e \"x\">]>\n<a b='c'><!-- d --><![CDATA[e]]>&e;<f/></a>\n";
-        Xml.Document document = parse(xml, "file.xml");
-
-        // when
-        Xml.Document received = sendAndReceive(document);
-
-        // then
-        assertThat(received.printAll()).isEqualTo(xml);
-    }
-
-    private static Xml.Document parse(String source, String path) {
-        SourceFile sourceFile = new XmlParser().parseInputs(
-          singletonList(Parser.Input.fromString(Paths.get(path), source)), null, new InMemoryExecutionContext(Throwable::printStackTrace)
-        ).findFirst().orElseThrow();
-        assertThat(sourceFile).isInstanceOf(Xml.Document.class);
-        return (Xml.Document) sourceFile;
-    }
-
-    private static Xml.Document sendAndReceive(Xml.Document after) {
-        Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
-        RpcSendQueue sq = new RpcSendQueue(1_000_000, batches::addLast, new IdentityHashMap<>(),
-          Xml.Document.class.getName(), false);
-        sq.send(after, null, null);
-        sq.flush();
-
-        // The wire carries a UUID as a string, as the transport's JSON encoding would.
-        List<RpcObjectData> all = new ArrayList<>();
-        while (!batches.isEmpty()) {
-            for (RpcObjectData data : batches.removeFirst()) {
-                all.add(data.getValue() instanceof UUID ?
-                  new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false) :
-                  data);
-            }
-        }
-        Deque<List<RpcObjectData>> drain = new ArrayDeque<>();
-        drain.add(all);
-        return new RpcReceiveQueue(new HashMap<>(), drain::removeFirst, Xml.Document.class.getName(), null).receive(null);
-    }
+    Deque<List<RpcObjectData>> drain = new ArrayDeque<>();
+    drain.add(all);
+    return new RpcReceiveQueue(new HashMap<>(), drain::removeFirst, Xml.Document.class.getName(), null).receive(null);
+  }
 }

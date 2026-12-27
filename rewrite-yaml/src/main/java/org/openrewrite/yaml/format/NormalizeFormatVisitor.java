@@ -23,33 +23,33 @@ import org.openrewrite.yaml.tree.Yaml;
 
 @RequiredArgsConstructor
 public class NormalizeFormatVisitor<P> extends YamlIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    @Override
-    public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, P p) {
-        Yaml.Mapping.Entry e = super.visitMappingEntry(entry, p);
-        if (!e.getKey().getPrefix().isEmpty()) {
-            return e
-                    .withPrefix(e.getPrefix() + e.getKey().getPrefix())
-                    .withKey(e.getKey().withPrefix(""));
-        }
-        return e;
+  @Override
+  public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, P p) {
+    Yaml.Mapping.Entry e = super.visitMappingEntry(entry, p);
+    if (!e.getKey().getPrefix().isEmpty()) {
+      return e
+        .withPrefix(e.getPrefix() + e.getKey().getPrefix())
+        .withKey(e.getKey().withPrefix(""));
     }
+    return e;
+  }
 
-    @Override
-    public @Nullable Yaml postVisit(Yaml tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Yaml.Documents.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
+  @Override
+  public @Nullable Yaml postVisit(Yaml tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Yaml.Documents.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
 
-    @Override
-    public @Nullable Yaml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Yaml) tree;
-        }
-        return super.visit(tree, p);
+  @Override
+  public @Nullable Yaml visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Yaml) tree;
     }
+    return super.visit(tree, p);
+  }
 }

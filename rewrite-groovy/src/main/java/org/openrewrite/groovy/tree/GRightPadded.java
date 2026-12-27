@@ -16,21 +16,21 @@
 package org.openrewrite.groovy.tree;
 
 public class GRightPadded {
-    public enum Location {
-        LIST_LITERAL_ELEMENT_SUFFIX(GSpace.Location.LIST_LITERAL_ELEMENT_SUFFIX),
-        MAP_ENTRY_KEY(GSpace.Location.MAP_ENTRY_KEY_SUFFIX),
-        MAP_LITERAL_ELEMENT_SUFFIX(GSpace.Location.MAP_LITERAL_ELEMENT_SUFFIX),
-        TOP_LEVEL_STATEMENT_SUFFIX(GSpace.Location.TOP_LEVEL_STATEMENT),
-        TUPLE_ELEMENT_SUFFIX(GSpace.Location.TUPLE_ELEMENT_SUFFIX);
+  public enum Location {
+    LIST_LITERAL_ELEMENT_SUFFIX(GSpace.Location.LIST_LITERAL_ELEMENT_SUFFIX),
+    MAP_ENTRY_KEY(GSpace.Location.MAP_ENTRY_KEY_SUFFIX),
+    MAP_LITERAL_ELEMENT_SUFFIX(GSpace.Location.MAP_LITERAL_ELEMENT_SUFFIX),
+    TOP_LEVEL_STATEMENT_SUFFIX(GSpace.Location.TOP_LEVEL_STATEMENT),
+    TUPLE_ELEMENT_SUFFIX(GSpace.Location.TUPLE_ELEMENT_SUFFIX);
 
-        private final GSpace.Location afterLocation;
+    private final GSpace.Location afterLocation;
 
-        Location(GSpace.Location afterLocation) {
-            this.afterLocation = afterLocation;
-        }
-
-        public GSpace.Location getAfterLocation() {
-            return afterLocation;
-        }
+    Location(GSpace.Location afterLocation) {
+      this.afterLocation = afterLocation;
     }
+
+    public GSpace.Location getAfterLocation() {
+      return afterLocation;
+    }
+  }
 }

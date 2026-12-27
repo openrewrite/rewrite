@@ -31,57 +31,57 @@ import static org.openrewrite.groovy.Assertions.groovy;
 @SuppressWarnings("GrUnnecessarySemicolon")
 class BlockTest implements RewriteTest {
 
-    @Test
-    void block() {
-        rewriteRun(
-          groovy(
-            """
-              implementation ('org.thymeleaf:thymeleaf-spring4:3.0.6.RELEASE') {
-                  force = true;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void block() {
+    rewriteRun(
+      groovy(
+        """
+          implementation ('org.thymeleaf:thymeleaf-spring4:3.0.6.RELEASE') {
+              force = true;
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/9486")
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "if (true) { println(1);; }",
-      "if (true) { println(1); ; }",
-      "if (true) { println(1);;; }",
-      "if (true) { println(1);; println(2) }",
-      "if (true) { ; }",
-      "if (true) { ;println(1) }",
-      "if (true) { println(1) /* c */ ; }",
-      "if (true) {\n    println(1);\n    ;\n}",
-      "def c = { println(1);; }",
-      "class A { void m() { int i = 1;; } }",
-      "def a = 1;;",
-      "def a = 1;; def b = 2",
+  @Issue("https://github.com/openrewrite/rewrite/issues/9486")
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "if (true) { println(1);; }",
+    "if (true) { println(1); ; }",
+    "if (true) { println(1);;; }",
+    "if (true) { println(1);; println(2) }",
+    "if (true) { ; }",
+    "if (true) { ;println(1) }",
+    "if (true) { println(1) /* c */ ; }",
+    "if (true) {\n    println(1);\n    ;\n}",
+    "def c = { println(1);; }",
+    "class A { void m() { int i = 1;; } }",
+    "def a = 1;;",
+    "def a = 1;; def b = 2",
     })
-    void emptyStatement(String source) {
-        rewriteRun(
-          groovy(source)
-        );
-    }
+  void emptyStatement(String source) {
+    rewriteRun(
+      groovy(source)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/9486")
-    @Test
-    void emptyStatementIsJEmpty() {
-        rewriteRun(
-          groovy(
-            """
-              if (true) { println(1);; }
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(new GroovyIsoVisitor<AtomicInteger>() {
-                @Override
-                public J.Empty visitEmpty(J.Empty empty, AtomicInteger empties) {
-                    empties.incrementAndGet();
-                    return super.visitEmpty(empty, empties);
-                }
-            }.reduce(cu, new AtomicInteger())).hasValue(1))
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/9486")
+  @Test
+  void emptyStatementIsJEmpty() {
+    rewriteRun(
+      groovy(
+        """
+          if (true) { println(1);; }
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(new GroovyIsoVisitor<AtomicInteger>() {
+          @Override
+          public J.Empty visitEmpty(J.Empty empty, AtomicInteger empties) {
+            empties.incrementAndGet();
+            return super.visitEmpty(empty, empties);
+          }
+        }.reduce(cu, new AtomicInteger())).hasValue(1))
+      )
+    );
+  }
 }

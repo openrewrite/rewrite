@@ -43,47 +43,47 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class JavaParserTypeFactorySourceTest {
 
-    @Test
-    void eachClassFromSourceCarriesThePathOfItsInput() {
-        Map<String, Optional<Path>> sources = new HashMap<>();
-        DefaultJavaTypeFactory factory = new DefaultJavaTypeFactory(new JavaTypeCache()) {
-            @Override
-            public JavaType.Class computeClass(String fqn, long flags, JavaType.FullyQualified.Kind kind,
-                                               @Nullable Path source, Consumer<JavaType.Class> initializer) {
-                sources.putIfAbsent(fqn, Optional.ofNullable(source));
-                return super.computeClass(fqn, flags, kind, source, initializer);
-            }
-        };
-        Path a = Paths.get("src/main/java/com/example/A.java");
-        Path b = Paths.get("src/main/java/com/example/B.java");
-        List<SourceFile> parsed = JavaParser.fromJavaVersion()
-          .typeFactory(factory)
-          .build()
-          .parseInputs(Arrays.asList(
-              Parser.Input.fromString(a, "package com.example;\n" +
-                                         "public class A {\n" +
-                                         "    B b;\n" +
-                                         "    String s;\n" +
-                                         "    static class Inner {\n" +
-                                         "    }\n" +
-                                         "}\n"),
-              Parser.Input.fromString(b, "package com.example;\n" +
-                                         "class B {\n" +
-                                         "    Runnable r = new Runnable() {\n" +
-                                         "        public void run() {\n" +
-                                         "        }\n" +
-                                         "    };\n" +
-                                         "}\n")),
-            null, new InMemoryExecutionContext(Throwable::printStackTrace))
-          .collect(toList());
+  @Test
+  void eachClassFromSourceCarriesThePathOfItsInput() {
+    Map<String, Optional<Path>> sources = new HashMap<>();
+    DefaultJavaTypeFactory factory = new DefaultJavaTypeFactory(new JavaTypeCache()) {
+      @Override
+      public JavaType.Class computeClass(String fqn, long flags, JavaType.FullyQualified.Kind kind,
+        @Nullable Path source, Consumer<JavaType.Class> initializer) {
+        sources.putIfAbsent(fqn, Optional.ofNullable(source));
+        return super.computeClass(fqn, flags, kind, source, initializer);
+      }
+    };
+    Path a = Paths.get("src/main/java/com/example/A.java");
+    Path b = Paths.get("src/main/java/com/example/B.java");
+    List<SourceFile> parsed = JavaParser.fromJavaVersion()
+      .typeFactory(factory)
+      .build()
+      .parseInputs(Arrays.asList(
+          Parser.Input.fromString(a, "package com.example;\n" +
+            "public class A {\n" +
+            "    B b;\n" +
+            "    String s;\n" +
+            "    static class Inner {\n" +
+            "    }\n" +
+            "}\n"),
+          Parser.Input.fromString(b, "package com.example;\n" +
+            "class B {\n" +
+            "    Runnable r = new Runnable() {\n" +
+            "        public void run() {\n" +
+            "        }\n" +
+            "    };\n" +
+            "}\n")),
+        null, new InMemoryExecutionContext(Throwable::printStackTrace))
+      .collect(toList());
 
-        assertThat(parsed).noneMatch(ParseError.class::isInstance);
-        assertThat(sources)
-          .containsEntry("com.example.A", Optional.of(a))
-          .containsEntry("com.example.A$Inner", Optional.of(a))
-          .containsEntry("com.example.B", Optional.of(b))
-          .containsEntry("com.example.B$1", Optional.of(b))
-          .containsEntry("java.lang.String", Optional.empty())
-          .containsEntry("java.lang.Runnable", Optional.empty());
-    }
+    assertThat(parsed).noneMatch(ParseError.class::isInstance);
+    assertThat(sources)
+      .containsEntry("com.example.A", Optional.of(a))
+      .containsEntry("com.example.A$Inner", Optional.of(a))
+      .containsEntry("com.example.B", Optional.of(b))
+      .containsEntry("com.example.B$1", Optional.of(b))
+      .containsEntry("java.lang.String", Optional.empty())
+      .containsEntry("java.lang.Runnable", Optional.empty());
+  }
 }

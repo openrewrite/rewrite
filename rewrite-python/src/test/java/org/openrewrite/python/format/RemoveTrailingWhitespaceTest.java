@@ -27,40 +27,40 @@ import static org.openrewrite.python.Assertions.python;
 @DisabledIfEnvironmentVariable(named = "CI", matches = "true", disabledReason = "No remote client/server available")
 class RemoveTrailingWhitespaceTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveTrailingWhitespace())
-          .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveTrailingWhitespace())
+      .typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true));
+  }
 
-    @Test
-    void keepsLineContinuation() {
-        rewriteRun(
-          python(
-            """
-              def ends_chain(node, parent, operator):
-                  return node is not None and parent.operator == operator \\
-                      and parent.right is node
-              """
-          )
-        );
-    }
+  @Test
+  void keepsLineContinuation() {
+    rewriteRun(
+      python(
+        """
+          def ends_chain(node, parent, operator):
+              return node is not None and parent.operator == operator \\
+                  and parent.right is node
+          """
+      )
+    );
+  }
 
-    @Test
-    void removesTrailingWhitespaceAroundLineContinuation() {
-        rewriteRun(
-          python(
-            """
-              x = 1\s\s
-              y = 2 + \\
-                  3
-              """,
-            """
-              x = 1
-              y = 2 + \\
-                  3
-              """
-          )
-        );
-    }
+  @Test
+  void removesTrailingWhitespaceAroundLineContinuation() {
+    rewriteRun(
+      python(
+        """
+          x = 1\s\s
+          y = 2 + \\
+              3
+          """,
+        """
+          x = 1
+          y = 2 + \\
+              3
+          """
+      )
+    );
+  }
 }

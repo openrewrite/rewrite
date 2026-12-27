@@ -33,69 +33,69 @@ import static org.openrewrite.python.Assertions.python;
 
 class ShebangIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
-                .log(tempDir.resolve("python-rpc.log"))
-                .traceRpcMessages()
-        );
-    }
+  @BeforeEach
+  void before() {
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
+      .log(tempDir.resolve("python-rpc.log"))
+      .traceRpcMessages()
+    );
+  }
 
-    @AfterEach
-    void after() throws IOException {
-        PythonRewriteRpc.shutdownCurrent();
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
-    }
+  @AfterEach
+  void after() throws IOException {
+    PythonRewriteRpc.shutdownCurrent();
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
+  }
 
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void shebangRoundTripsAndIsAFirstClassStatement() {
-        rewriteRun(
-                python(
-                        """
-                        #!/usr/bin/env python3
-                        print("Hello, world!")
-                        """,
-                        spec -> spec.afterRecipe(cu ->
-                                assertThat(cu.getStatements().get(0))
-                                        .isInstanceOfSatisfying(Py.Shebang.class, shebang ->
-                                                assertThat(shebang.getText()).isEqualTo("#!/usr/bin/env python3")))
-                )
-        );
-    }
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void shebangRoundTripsAndIsAFirstClassStatement() {
+    rewriteRun(
+      python(
+        """
+          #!/usr/bin/env python3
+          print("Hello, world!")
+          """,
+        spec -> spec.afterRecipe(cu ->
+          assertThat(cu.getStatements().get(0))
+            .isInstanceOfSatisfying(Py.Shebang.class, shebang ->
+              assertThat(shebang.getText()).isEqualTo("#!/usr/bin/env python3")))
+      )
+    );
+  }
 
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void python2ShebangRoutesThroughParsoParserAndIsAShebang() {
-        rewriteRun(
-                python(
-                        """
-                        #!/usr/bin/env python2
-                        print 'Hello, world!'
-                        """,
-                        spec -> spec.afterRecipe(cu ->
-                                assertThat(cu.getStatements().get(0))
-                                        .isInstanceOfSatisfying(Py.Shebang.class, shebang ->
-                                                assertThat(shebang.getText()).isEqualTo("#!/usr/bin/env python2")))
-                )
-        );
-    }
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void python2ShebangRoutesThroughParsoParserAndIsAShebang() {
+    rewriteRun(
+      python(
+        """
+          #!/usr/bin/env python2
+          print 'Hello, world!'
+          """,
+        spec -> spec.afterRecipe(cu ->
+          assertThat(cu.getStatements().get(0))
+            .isInstanceOfSatisfying(Py.Shebang.class, shebang ->
+              assertThat(shebang.getText()).isEqualTo("#!/usr/bin/env python2")))
+      )
+    );
+  }
 
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void shebangWithBlankLineAndComment() {
-        rewriteRun(
-                python(
-                        """
-                        #!/usr/bin/env python3
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void shebangWithBlankLineAndComment() {
+    rewriteRun(
+      python(
+        """
+          #!/usr/bin/env python3
 
-                        # a comment
-                        x = 1
-                        """
-                )
-        );
-    }
+          # a comment
+          x = 1
+          """
+      )
+    );
+  }
 }

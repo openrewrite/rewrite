@@ -27,63 +27,63 @@ import org.openrewrite.java.tree.Space;
 import org.openrewrite.marker.Markers;
 
 public class RemoveObjectsIsNull extends Recipe {
-    private static final MethodMatcher IS_NULL = new MethodMatcher("java.util.Objects isNull(..)");
-    private static final MethodMatcher NON_NULL = new MethodMatcher("java.util.Objects nonNull(..)");
+  private static final MethodMatcher IS_NULL = new MethodMatcher("java.util.Objects isNull(..)");
+  private static final MethodMatcher NON_NULL = new MethodMatcher("java.util.Objects nonNull(..)");
 
-    @Getter
-    final String displayName = "Transform calls to `Objects.isNull(..)` and `Objects.nonNull(..)`";
+  @Getter
+  final String displayName = "Transform calls to `Objects.isNull(..)` and `Objects.nonNull(..)`";
 
-    @Getter
-    final String description = "Replace calls to `Objects.isNull(..)` and `Objects.nonNull(..)` with a simple null check. " +
-        "Using these methods outside of stream predicates is not idiomatic.";
+  @Getter
+  final String description = "Replace calls to `Objects.isNull(..)` and `Objects.nonNull(..)` with a simple null check. " +
+    "Using these methods outside of stream predicates is not idiomatic.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(Preconditions.or(new UsesMethod<>(IS_NULL), new UsesMethod<>(NON_NULL)), new JavaVisitor<ExecutionContext>() {
-            @Override
-            public Expression visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
-                if (IS_NULL.matches(m)) {
-                    return replace(m, "(#{any()}) == null", ctx);
-                } else if (NON_NULL.matches(m)) {
-                    return replace(m, "(#{any()}) != null", ctx);
-                }
-                return m;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(Preconditions.or(new UsesMethod<>(IS_NULL), new UsesMethod<>(NON_NULL)), new JavaVisitor<ExecutionContext>() {
+      @Override
+      public Expression visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
+        if (IS_NULL.matches(m)) {
+          return replace(m, "(#{any()}) == null", ctx);
+        } else if (NON_NULL.matches(m)) {
+          return replace(m, "(#{any()}) != null", ctx);
+        }
+        return m;
+      }
 
-            private Expression replace(J.MethodInvocation m, String pattern, ExecutionContext ctx) {
-                maybeRemoveImport("java.util.Objects");
-                maybeRemoveImport("java.util.Objects." + m.getSimpleName());
+      private Expression replace(J.MethodInvocation m, String pattern, ExecutionContext ctx) {
+        maybeRemoveImport("java.util.Objects");
+        maybeRemoveImport("java.util.Objects." + m.getSimpleName());
 
-                // Upcasted primitives are never null; simplify logic for use in SimplifyConstantIfBranchExecution
-                JavaType type = m.getArguments().get(0).getType();
-                if (type instanceof JavaType.Primitive && JavaType.Primitive.String != type) {
-                    boolean replacementValue = NON_NULL.matches(m);
-                    return new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, replacementValue, String.valueOf(replacementValue), null, JavaType.Primitive.Boolean);
-                }
+        // Upcasted primitives are never null; simplify logic for use in SimplifyConstantIfBranchExecution
+        JavaType type = m.getArguments().get(0).getType();
+        if (type instanceof JavaType.Primitive && JavaType.Primitive.String != type) {
+          boolean replacementValue = NON_NULL.matches(m);
+          return new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, replacementValue, String.valueOf(replacementValue), null, JavaType.Primitive.Boolean);
+        }
 
-                // Replace the method invocation with a simple null check
-                Cursor parentTreeCursor = getCursor().getParentTreeCursor();
-                if (!(parentTreeCursor.getValue() instanceof J.ControlParentheses) &&
-                    !(parentTreeCursor.getValue() instanceof J.Parentheses)) {
-                    pattern = '(' + pattern + ')';
-                }
-                parentTreeCursor.putMessage("SIMPLIFY_BOOLEAN_EXPRESSION", true);
-                parentTreeCursor.putMessage("REMOVE_UNNECESSARY_PARENTHESES", true);
-                return JavaTemplate.apply(pattern, getCursor(), m.getCoordinates().replace(), m.getArguments().get(0));
-            }
+        // Replace the method invocation with a simple null check
+        Cursor parentTreeCursor = getCursor().getParentTreeCursor();
+        if (!(parentTreeCursor.getValue() instanceof J.ControlParentheses) &&
+          !(parentTreeCursor.getValue() instanceof J.Parentheses)) {
+          pattern = '(' + pattern + ')';
+        }
+        parentTreeCursor.putMessage("SIMPLIFY_BOOLEAN_EXPRESSION", true);
+        parentTreeCursor.putMessage("REMOVE_UNNECESSARY_PARENTHESES", true);
+        return JavaTemplate.apply(pattern, getCursor(), m.getCoordinates().replace(), m.getArguments().get(0));
+      }
 
-            @Override
-            public J postVisit(J tree, ExecutionContext ctx) {
-                J j = super.postVisit(tree, ctx);
-                if (Boolean.TRUE.equals(getCursor().pollMessage("SIMPLIFY_BOOLEAN_EXPRESSION"))) {
-                    j = new SimplifyBooleanExpressionVisitor().visit(j, ctx, getCursor().getParentOrThrow());
-                }
-                if (Boolean.TRUE.equals(getCursor().pollMessage("REMOVE_UNNECESSARY_PARENTHESES"))) {
-                    j = new UnnecessaryParenthesesVisitor<>().visit(j, ctx, getCursor().getParentOrThrow());
-                }
-                return j;
-            }
-        });
-    }
+      @Override
+      public J postVisit(J tree, ExecutionContext ctx) {
+        J j = super.postVisit(tree, ctx);
+        if (Boolean.TRUE.equals(getCursor().pollMessage("SIMPLIFY_BOOLEAN_EXPRESSION"))) {
+          j = new SimplifyBooleanExpressionVisitor().visit(j, ctx, getCursor().getParentOrThrow());
+        }
+        if (Boolean.TRUE.equals(getCursor().pollMessage("REMOVE_UNNECESSARY_PARENTHESES"))) {
+          j = new UnnecessaryParenthesesVisitor<>().visit(j, ctx, getCursor().getParentOrThrow());
+        }
+        return j;
+      }
+    });
+  }
 }

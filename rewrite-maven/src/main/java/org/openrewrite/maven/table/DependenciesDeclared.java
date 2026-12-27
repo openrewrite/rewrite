@@ -26,41 +26,41 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class DependenciesDeclared extends DataTable<DependenciesDeclared.@NonNull Row> {
 
-    public DependenciesDeclared(Recipe recipe) {
-        super(recipe, "Dependencies declared",
-                "Direct (first-order) dependencies declared by the project.");
-    }
+  public DependenciesDeclared(Recipe recipe) {
+    super(recipe, "Dependencies declared",
+      "Direct (first-order) dependencies declared by the project.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Project name",
-                description = "The name of the project that contains the dependency.")
-        String projectName;
+  @Value
+  public static class Row {
+    @Column(displayName = "Project name",
+      description = "The name of the project that contains the dependency.")
+    String projectName;
 
-        @Column(displayName = "Source set",
-                description = "The source set that contains the dependency.")
-        String sourceSet;
+    @Column(displayName = "Source set",
+      description = "The source set that contains the dependency.")
+    String sourceSet;
 
-        @Column(displayName = "Group",
-                description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.")
-        String groupId;
+    @Column(displayName = "Group",
+      description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.")
+    String groupId;
 
-        @Column(displayName = "Artifact",
-                description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.")
-        String artifactId;
+    @Column(displayName = "Artifact",
+      description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.")
+    String artifactId;
 
-        @Column(displayName = "Version",
-                description = "The resolved version.")
-        String version;
+    @Column(displayName = "Version",
+      description = "The resolved version.")
+    String version;
 
-        @Column(displayName = "Dated snapshot version",
-                description = "The resolved dated snapshot version or `null` if this dependency is not a snapshot.")
-        @Nullable
-        String datedSnapshotVersion;
+    @Column(displayName = "Dated snapshot version",
+      description = "The resolved dated snapshot version or `null` if this dependency is not a snapshot.")
+    @Nullable
+    String datedSnapshotVersion;
 
-        @Column(displayName = "Scope",
-                description = "Maven scope (e.g. `compile`, `test`) or Gradle configuration name (e.g. `implementation`, " +
-                              "`testImplementation`). For Maven, defaults to `compile` when no scope is declared.")
-        String scope;
-    }
+    @Column(displayName = "Scope",
+      description = "Maven scope (e.g. `compile`, `test`) or Gradle configuration name (e.g. `implementation`, " +
+        "`testImplementation`). For Maven, defaults to `compile` when no scope is declared.")
+    String scope;
+  }
 }

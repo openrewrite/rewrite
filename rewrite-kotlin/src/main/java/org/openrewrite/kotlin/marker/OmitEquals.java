@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class OmitEquals implements Marker {
-    UUID id;
+  UUID id;
 
-    public OmitEquals(UUID id) {
-        this.id = id;
-    }
+  public OmitEquals(UUID id) {
+    this.id = id;
+  }
 }

@@ -26,34 +26,34 @@ import java.util.List;
  */
 public interface ImportValidationService {
 
-    /**
-     * @return The types and static members {@code sourceFile} names that nothing in it imports or declares, such as
+  /**
+   * @return The types and static members {@code sourceFile} names that nothing in it imports or declares, such as
      * "`List` (java.util.List)".
-     */
-    List<String> unimported(SourceFile sourceFile);
+   */
+  List<String> unimported(SourceFile sourceFile);
 
-    /**
-     * @return The imports of {@code after} that nothing in it uses, and that {@code before} either used or didn't
+  /**
+   * @return The imports of {@code after} that nothing in it uses, and that {@code before} either used or didn't
      * have, such as "import java.util.List". When {@code before} has missing types, none of its imports are returned.
-     */
-    List<String> newlyUnusedImports(@Nullable SourceFile before, SourceFile after);
+   */
+  List<String> newlyUnusedImports(@Nullable SourceFile before, SourceFile after);
+
+  /**
+   * Records, until closed, the types and static members that templates applied on this thread name without
+   * declaring them, which resolve only through the imports of the file a template is applied to.
+   */
+  Recording recordUndeclared();
+
+  interface Recording extends AutoCloseable {
 
     /**
-     * Records, until closed, the types and static members that templates applied on this thread name without
-     * declaring them, which resolve only through the imports of the file a template is applied to.
-     */
-    Recording recordUndeclared();
-
-    interface Recording extends AutoCloseable {
-
-        /**
-         * @return Each name a template relied on the file to import, and where the template was applied from, such
+     * @return Each name a template relied on the file to import, and where the template was applied from, such
          * as "`assertThat()` (org.assertj.core.api.Assertions) in a template applied at
          * com.example.MyRecipe$1.visitMethodInvocation(MyRecipe.java:42)".
-         */
-        List<String> getUndeclared();
+     */
+    List<String> getUndeclared();
 
-        @Override
-        void close();
-    }
+    @Override
+    void close();
+  }
 }

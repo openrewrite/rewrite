@@ -16,7 +16,7 @@
 package org.openrewrite.java;
 
 public class JavaParsingException extends Exception {
-    public JavaParsingException(String message, Throwable t) {
-        super(message, t);
-    }
+  public JavaParsingException(String message, Throwable t) {
+    super(message, t);
+  }
 }

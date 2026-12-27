@@ -25,31 +25,31 @@ import org.antlr.v4.runtime.Lexer;
 /// A predicate is asked once the lexer has read the `<` or `&` in question, so `_input.LA(1)` is what follows it.
 public abstract class XMLLexerBase extends Lexer {
 
-    protected XMLLexerBase(CharStream input) {
-        super(input);
-    }
+  protected XMLLexerBase(CharStream input) {
+    super(input);
+  }
 
-    /// Whether the `<`, in a page's content, begins no tag, comment or the like.
-    protected boolean atStrayLessThan() {
-        return false;
-    }
+  /// Whether the `<`, in a page's content, begins no tag, comment or the like.
+  protected boolean atStrayLessThan() {
+    return false;
+  }
 
-    /// Whether the `&`, in a page's content, begins no character reference.
-    protected boolean atStrayAmpersand() {
-        return false;
-    }
+  /// Whether the `&`, in a page's content, begins no character reference.
+  protected boolean atStrayAmpersand() {
+    return false;
+  }
 
-    /// Whether the `<` begins the end tag of the element whose content is being read as raw text.
-    protected boolean atRawTextEndTag() {
-        return true;
-    }
+  /// Whether the `<` begins the end tag of the element whose content is being read as raw text.
+  protected boolean atRawTextEndTag() {
+    return true;
+  }
 
-    /// Whether the `&` begins a character reference that the raw text decodes.
-    protected boolean atRawTextReference() {
-        return false;
-    }
+  /// Whether the `&` begins a character reference that the raw text decodes.
+  protected boolean atRawTextReference() {
+    return false;
+  }
 
-    protected boolean inEscapableRawText() {
-        return false;
-    }
+  protected boolean inEscapableRawText() {
+    return false;
+  }
 }

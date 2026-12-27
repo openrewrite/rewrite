@@ -39,87 +39,87 @@ import static org.openrewrite.gradle.util.GradleWrapper.WRAPPER_PROPERTIES_LOCAT
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindGradleWrapper extends Recipe {
-    transient GradleWrappersInUse wrappersInUse = new GradleWrappersInUse(this);
+  transient GradleWrappersInUse wrappersInUse = new GradleWrappersInUse(this);
 
-    private static final Pattern GRADLE_VERSION = Pattern.compile("gradle-(.*?)-(all|bin).zip");
+  private static final Pattern GRADLE_VERSION = Pattern.compile("gradle-(.*?)-(all|bin).zip");
 
-    @Option(displayName = "Version expression",
-            description = "A version expression representing the versions to search for",
-            example = "7.x",
-            required = false)
-    @Nullable
-    String version;
+  @Option(displayName = "Version expression",
+    description = "A version expression representing the versions to search for",
+    example = "7.x",
+    required = false)
+  @Nullable
+  String version;
 
-    @Option(displayName = "Version pattern",
-            description = "Allows version selection to be extended beyond the original Node Semver semantics. So for example," +
-                    "Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
-            example = "-jre",
-            required = false)
-    @Nullable
-    String versionPattern;
+  @Option(displayName = "Version pattern",
+    description = "Allows version selection to be extended beyond the original Node Semver semantics. So for example," +
+      "Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
+    example = "-jre",
+    required = false)
+  @Nullable
+  String versionPattern;
 
-    @Option(displayName = "Distribution type",
-            description = "The distribution of Gradle to find. \"bin\" includes Gradle binaries. " +
-                    "\"all\" includes Gradle binaries, source code, and documentation.",
-            valid = {"bin", "all"},
-            required = false
-    )
-    @Nullable
-    String distribution;
+  @Option(displayName = "Distribution type",
+    description = "The distribution of Gradle to find. \"bin\" includes Gradle binaries. " +
+      "\"all\" includes Gradle binaries, source code, and documentation.",
+    valid = {"bin", "all"},
+    required = false
+  )
+  @Nullable
+  String distribution;
 
-    String displayName = "Find Gradle wrappers";
+  String displayName = "Find Gradle wrappers";
 
-    String description = "Find Gradle wrappers.";
+  String description = "Find Gradle wrappers.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new PropertiesVisitor<ExecutionContext>() {
-            @Override
-            public Properties visitFile(Properties.File file, ExecutionContext ctx) {
-                return !equalIgnoringSeparators(file.getSourcePath(), WRAPPER_PROPERTIES_LOCATION) ? file :
-                        super.visitFile(file, ctx);
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new PropertiesVisitor<ExecutionContext>() {
+      @Override
+      public Properties visitFile(Properties.File file, ExecutionContext ctx) {
+        return !equalIgnoringSeparators(file.getSourcePath(), WRAPPER_PROPERTIES_LOCATION) ? file :
+          super.visitFile(file, ctx);
+      }
 
-            @Override
-            public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-                if (!"distributionUrl".equals(entry.getKey())) {
-                    return entry;
+      @Override
+      public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
+        if (!"distributionUrl".equals(entry.getKey())) {
+          return entry;
+        }
+
+        String currentDistributionUrl = entry.getValue().getText();
+        Matcher matcher = GRADLE_VERSION.matcher(currentDistributionUrl);
+        if (matcher.find()) {
+          String currentVersion = matcher.group(1);
+          boolean requireVersion = !StringUtils.isNullOrEmpty(version);
+          String currentDistribution = matcher.group(2);
+          boolean requireMeta = !StringUtils.isNullOrEmpty(distribution);
+
+          wrappersInUse.insertRow(ctx, new GradleWrappersInUse.Row(
+            currentVersion,
+            currentDistribution
+          ));
+
+          if (requireVersion) {
+            VersionComparator versionComparator = Semver.validate(version, versionPattern).getValue();
+            if (versionComparator == null || versionComparator.isValid(null, currentVersion)) {
+              if (requireMeta) {
+                if (currentDistribution.matches(distribution)) {
+                  return SearchResult.found(entry);
                 }
-
-                String currentDistributionUrl = entry.getValue().getText();
-                Matcher matcher = GRADLE_VERSION.matcher(currentDistributionUrl);
-                if (matcher.find()) {
-                    String currentVersion = matcher.group(1);
-                    boolean requireVersion = !StringUtils.isNullOrEmpty(version);
-                    String currentDistribution = matcher.group(2);
-                    boolean requireMeta = !StringUtils.isNullOrEmpty(distribution);
-
-                    wrappersInUse.insertRow(ctx, new GradleWrappersInUse.Row(
-                            currentVersion,
-                            currentDistribution
-                    ));
-
-                    if (requireVersion) {
-                        VersionComparator versionComparator = Semver.validate(version, versionPattern).getValue();
-                        if (versionComparator == null || versionComparator.isValid(null, currentVersion)) {
-                            if (requireMeta) {
-                                if (currentDistribution.matches(distribution)) {
-                                    return SearchResult.found(entry);
-                                }
-                            } else {
-                                return SearchResult.found(entry);
-                            }
-                        }
-                    } else if (requireMeta) {
-                        if (currentDistribution.matches(distribution)) {
-                            return SearchResult.found(entry);
-                        }
-                    } else {
-                        return SearchResult.found(entry);
-                    }
-                }
-                return entry;
+              } else {
+                return SearchResult.found(entry);
+              }
             }
-        };
-    }
+          } else if (requireMeta) {
+            if (currentDistribution.matches(distribution)) {
+              return SearchResult.found(entry);
+            }
+          } else {
+            return SearchResult.found(entry);
+          }
+        }
+        return entry;
+      }
+    };
+  }
 }

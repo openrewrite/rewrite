@@ -24,163 +24,163 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class AddAptGetCleanupTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AddAptGetCleanup(null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AddAptGetCleanup(null));
+  }
 
-    @DocumentExample
-    @Test
-    void addCleanupToSimpleInstall() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl
-              """,
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void addCleanupToSimpleInstall() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl
+          """,
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+          """
+      )
+    );
+  }
 
-    @Test
-    void addCleanupToInstallWithoutFlags() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install curl
-              """,
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install curl && rm -rf /var/lib/apt/lists/*
-              """
-          )
-        );
-    }
+  @Test
+  void addCleanupToInstallWithoutFlags() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install curl
+          """,
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install curl && rm -rf /var/lib/apt/lists/*
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipWhenCleanupAlreadyPresent() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
-              """
-          )
-        );
-    }
+  @Test
+  void skipWhenCleanupAlreadyPresent() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipNonAptGetCommands() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update
-              """
-          )
-        );
-    }
+  @Test
+  void skipNonAptGetCommands() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipApkCommands() {
-        rewriteRun(
-          docker(
-            """
-              FROM alpine:3.18
-              RUN apk add --no-cache curl
-              """
-          )
-        );
-    }
+  @Test
+  void skipApkCommands() {
+    rewriteRun(
+      docker(
+        """
+          FROM alpine:3.18
+          RUN apk add --no-cache curl
+          """
+      )
+    );
+  }
 
-    @Test
-    void customCleanupCommand() {
-        rewriteRun(
-          spec -> spec.recipe(new AddAptGetCleanup(" && apt-get clean && rm -rf /var/lib/apt/lists/*")),
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl
-              """,
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl && apt-get clean && rm -rf /var/lib/apt/lists/*
-              """
-          )
-        );
-    }
+  @Test
+  void customCleanupCommand() {
+    rewriteRun(
+      spec -> spec.recipe(new AddAptGetCleanup(" && apt-get clean && rm -rf /var/lib/apt/lists/*")),
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl
+          """,
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl && apt-get clean && rm -rf /var/lib/apt/lists/*
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleAptGetInstallsInDifferentRuns() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl
-              RUN apt-get install -y vim
-              """,
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
-              RUN apt-get install -y vim && rm -rf /var/lib/apt/lists/*
-              """
-          )
-        );
-    }
+  @Test
+  void multipleAptGetInstallsInDifferentRuns() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl
+          RUN apt-get install -y vim
+          """,
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+          RUN apt-get install -y vim && rm -rf /var/lib/apt/lists/*
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiStage() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04 AS builder
-              RUN apt-get update && apt-get install -y build-essential
+  @Test
+  void multiStage() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04 AS builder
+          RUN apt-get update && apt-get install -y build-essential
 
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl
-              """,
-            """
-              FROM ubuntu:22.04 AS builder
-              RUN apt-get update && apt-get install -y build-essential && rm -rf /var/lib/apt/lists/*
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl
+          """,
+        """
+          FROM ubuntu:22.04 AS builder
+          RUN apt-get update && apt-get install -y build-essential && rm -rf /var/lib/apt/lists/*
 
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
-              """
-          )
-        );
-    }
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+          """
+      )
+    );
+  }
 
-    @Test
-    void aptGetWithMultipleFlags() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get -y -q install curl
-              """,
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get -y -q install curl && rm -rf /var/lib/apt/lists/*
-              """
-          )
-        );
-    }
+  @Test
+  void aptGetWithMultipleFlags() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get -y -q install curl
+          """,
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get -y -q install curl && rm -rf /var/lib/apt/lists/*
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipVariantCleanupWithDifferentPath() {
-        // The cleanup pattern checks for /var/lib/apt/lists specifically
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
-              """
-          )
-        );
-    }
+  @Test
+  void skipVariantCleanupWithDifferentPath() {
+    // The cleanup pattern checks for /var/lib/apt/lists specifically
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+          """
+      )
+    );
+  }
 }

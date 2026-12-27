@@ -16,19 +16,19 @@
 package org.openrewrite.maven.internal;
 
 public class MavenParsingException extends RuntimeException {
-    public MavenParsingException(String message) {
-        super(message);
-    }
+  public MavenParsingException(String message) {
+    super(message);
+  }
 
-    public MavenParsingException(String message, Throwable cause) {
-        super(message, cause);
-    }
+  public MavenParsingException(String message, Throwable cause) {
+    super(message, cause);
+  }
 
-    public MavenParsingException(String message, Object... args) {
-        super(String.format(message, args));
-    }
+  public MavenParsingException(String message, Object... args) {
+    super(String.format(message, args));
+  }
 
-    public MavenParsingException(Throwable throwable) {
-        super(throwable);
-    }
+  public MavenParsingException(Throwable throwable) {
+    super(throwable);
+  }
 }

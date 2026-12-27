@@ -23,57 +23,57 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class RemoveAnnotationKotlinTest implements RewriteTest {
 
-    /**
-     * {@code RemoveAnnotation} gates its visitor behind a {@code UsesType} precondition. File-scope
-     * annotations live on {@code K.CompilationUnit.annotations}, so this verifies the precondition
-     * still considers their type "used" and does not skip the file before the Kotlin removal path
-     * (see {@link RemoveAnnotationKotlinMixin}) runs.
-     */
-    @Test
-    void removesFileScopeAnnotation() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveAnnotation("@kotlin.Suppress")),
-          kotlin(
-            """
-              @file:Suppress("unused")
+  /**
+   * {@code RemoveAnnotation} gates its visitor behind a {@code UsesType} precondition. File-scope
+   * annotations live on {@code K.CompilationUnit.annotations}, so this verifies the precondition
+   * still considers their type "used" and does not skip the file before the Kotlin removal path
+   * (see {@link RemoveAnnotationKotlinMixin}) runs.
+   */
+  @Test
+  void removesFileScopeAnnotation() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveAnnotation("@kotlin.Suppress")),
+      kotlin(
+        """
+          @file:Suppress("unused")
 
-              class A
-              """,
-            """
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """,
+        """
+          class A
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeUseSiteAnnotationMatchingValue() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveAnnotation("@kotlin.Suppress(\"unused\")")),
-          kotlin(
-            """
-              @file:Suppress("unused")
+  @Test
+  void removeUseSiteAnnotationMatchingValue() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveAnnotation("@kotlin.Suppress(\"unused\")")),
+      kotlin(
+        """
+          @file:Suppress("unused")
 
-              class A
-              """,
-            """
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """,
+        """
+          class A
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepUseSiteAnnotationWithOtherValue() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveAnnotation("@kotlin.Suppress(\"unused\")")),
-          kotlin(
-            """
-              @file:Suppress("UNCHECKED_CAST")
+  @Test
+  void keepUseSiteAnnotationWithOtherValue() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveAnnotation("@kotlin.Suppress(\"unused\")")),
+      kotlin(
+        """
+          @file:Suppress("UNCHECKED_CAST")
 
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """
+      )
+    );
+  }
 }

@@ -24,5 +24,5 @@ import java.util.UUID;
 @Value
 @With
 public class AsStyleTypeCast implements Marker {
-    UUID id;
+  UUID id;
 }

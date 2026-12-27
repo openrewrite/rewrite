@@ -25,19 +25,19 @@ import java.util.UUID;
  * implied {@code Unit}, and a body follows without an {@code =}.
  */
 public class ProcedureSyntax implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public ProcedureSyntax(UUID id) {
-        this.id = id;
-    }
+  public ProcedureSyntax(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public ProcedureSyntax withId(UUID id) {
-        return new ProcedureSyntax(id);
-    }
+  @Override
+  public ProcedureSyntax withId(UUID id) {
+    return new ProcedureSyntax(id);
+  }
 }

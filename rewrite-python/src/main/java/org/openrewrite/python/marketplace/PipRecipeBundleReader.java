@@ -29,21 +29,21 @@ import java.util.Map;
 
 @RequiredArgsConstructor
 public class PipRecipeBundleReader implements RecipeBundleReader {
-    private final @Getter RecipeBundle bundle;
-    private final PythonRewriteRpc rpc;
+  private final @Getter RecipeBundle bundle;
+  private final PythonRewriteRpc rpc;
 
-    @Override
-    public RecipeMarketplace read() {
-        return rpc.getMarketplace(bundle);
-    }
+  @Override
+  public RecipeMarketplace read() {
+    return rpc.getMarketplace(bundle);
+  }
 
-    @Override
-    public RecipeDescriptor describe(RecipeListing listing) {
-        return rpc.prepareRecipe(listing.getName()).getDescriptor();
-    }
+  @Override
+  public RecipeDescriptor describe(RecipeListing listing) {
+    return rpc.prepareRecipe(listing.getName()).getDescriptor();
+  }
 
-    @Override
-    public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
-        return rpc.prepareRecipe(listing.getName(), options);
-    }
+  @Override
+  public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
+    return rpc.prepareRecipe(listing.getName(), options);
+  }
 }

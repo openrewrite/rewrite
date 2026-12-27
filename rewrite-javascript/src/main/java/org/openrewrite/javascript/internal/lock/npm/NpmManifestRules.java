@@ -27,23 +27,23 @@ import java.util.List;
  */
 public final class NpmManifestRules implements ManifestRules {
 
-    public static final NpmManifestRules RULES = new NpmManifestRules();
+  public static final NpmManifestRules RULES = new NpmManifestRules();
 
-    private NpmManifestRules() {
-    }
+  private NpmManifestRules() {
+  }
 
-    @Override
-    public List<String> sortedOnAdd(String field) {
-        return DEPENDENCY_FIELDS;
-    }
+  @Override
+  public List<String> sortedOnAdd(String field) {
+    return DEPENDENCY_FIELDS;
+  }
 
-    @Override
-    public Comparator<String> addOrder() {
-        return LocaleCompare::en;
-    }
+  @Override
+  public Comparator<String> addOrder() {
+    return LocaleCompare::en;
+  }
 
-    @Override
-    public boolean keepsEmptyFieldsOnAdd() {
-        return false;
-    }
+  @Override
+  public boolean keepsEmptyFieldsOnAdd() {
+    return false;
+  }
 }

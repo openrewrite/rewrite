@@ -24,55 +24,55 @@ import static org.openrewrite.groovy.Assertions.groovy;
 @SuppressWarnings({"GroovyUnusedAssignment", "GrUnnecessarySemicolon"})
 class AssertTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3473")
-    @Test
-    void basic() {
-        rewriteRun(
-          groovy(
-            """
-              def x = 1
-              assert x == 2
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3473")
+  @Test
+  void basic() {
+    rewriteRun(
+      groovy(
+        """
+          def x = 1
+          assert x == 2
+          """
+      )
+    );
+  }
 
-    @Test
-    void withMessage() {
-        rewriteRun(
-          groovy(
-            """
-              def x = 1
-              assert x == 2: "foo"
-              """
-          )
-        );
-    }
+  @Test
+  void withMessage() {
+    rewriteRun(
+      groovy(
+        """
+          def x = 1
+          assert x == 2: "foo"
+          """
+      )
+    );
+  }
 
-    @Test
-    void withGStringMessageAfterComma() {
-        rewriteRun(
-          groovy(
-            """
-              def x = 1
-              assert x == 2, "value is ${x}"
-              """
-          )
-        );
-    }
+  @Test
+  void withGStringMessageAfterComma() {
+    rewriteRun(
+      groovy(
+        """
+          def x = 1
+          assert x == 2, "value is ${x}"
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/6374")
-    @Test
-    void withMessageAndSpaceBeforeColon() {
-        rewriteRun(
-          groovy(
-            """
-              import java.util.Collection
+  @Issue("https://github.com/openrewrite/rewrite/issues/6374")
+  @Test
+  void withMessageAndSpaceBeforeColon() {
+    rewriteRun(
+      groovy(
+        """
+          import java.util.Collection
 
-              assert args : "Expecting directory"
-              def homePath = args[0]
-              """
-          )
-        );
-    }
+          assert args : "Expecting directory"
+          def homePath = args[0]
+          """
+      )
+    );
+  }
 }

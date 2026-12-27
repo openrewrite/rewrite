@@ -22,129 +22,129 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class InstanceOfTest implements RewriteTest {
 
-    @Test
-    void simpleInstanceOf() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val obj: Any = "hello"
-                  val isString = obj.isInstanceOf[String]
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void simpleInstanceOf() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val obj: Any = "hello"
+            val isString = obj.isInstanceOf[String]
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void instanceOfWithGenerics() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val obj: Any = List(1, 2, 3)
-                  val isList = obj.isInstanceOf[List[Int]]
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void instanceOfWithGenerics() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val obj: Any = List(1, 2, 3)
+            val isList = obj.isInstanceOf[List[Int]]
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void instanceOfInCondition() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val obj: Any = 42
-                  if (obj.isInstanceOf[Int]) {
-                    println("It's an integer!")
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void instanceOfInCondition() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val obj: Any = 42
+            if (obj.isInstanceOf[Int]) {
+              println("It's an integer!")
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void instanceOfWithMethodCall() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  def getValue(): Any = "test"
-                  val isString = getValue().isInstanceOf[String]
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void instanceOfWithMethodCall() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def getValue(): Any = "test"
+            val isString = getValue().isInstanceOf[String]
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void negatedInstanceOf() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val obj: Any = 123
-                  val notString = !obj.isInstanceOf[String]
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void negatedInstanceOf() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val obj: Any = 123
+            val notString = !obj.isInstanceOf[String]
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void instanceOfChain() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val obj: Any = "test"
-                  val result = obj.isInstanceOf[String] && obj.asInstanceOf[String].nonEmpty
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void instanceOfChain() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val obj: Any = "test"
+            val result = obj.isInstanceOf[String] && obj.asInstanceOf[String].nonEmpty
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void instanceOfWithParentheses() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val obj: Any = List(1, 2)
-                  val check = (obj.isInstanceOf[List[_]])
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void instanceOfWithParentheses() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val obj: Any = List(1, 2)
+            val check = (obj.isInstanceOf[List[_]])
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleInstanceOfChecks() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val obj: Any = "hello"
-                  val check = obj.isInstanceOf[String] || obj.isInstanceOf[Int]
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void multipleInstanceOfChecks() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val obj: Any = "hello"
+            val check = obj.isInstanceOf[String] || obj.isInstanceOf[Int]
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void chainedIsInstanceOfOnNewLine() {
-        rewriteRun(
-          scala(
-            """
-            val b = something.dataType
-              .isInstanceOf[StructType]
-            """
-          )
-        );
-    }
+  @Test
+  void chainedIsInstanceOfOnNewLine() {
+    rewriteRun(
+      scala(
+        """
+          val b = something.dataType
+            .isInstanceOf[StructType]
+          """
+      )
+    );
+  }
 }

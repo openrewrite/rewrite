@@ -27,50 +27,50 @@ import static org.openrewrite.java.Assertions.java;
 
 class SwitchEnhancementsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void addSwitchGuard() {
-        rewriteRun(
-          spec -> spec
-            .recipe(RewriteTest.toRecipe(() -> new JavaIsoVisitor<>() {
-                @Override
-                public J.Case visitCase(J.Case case_, ExecutionContext ctx) {
-                    if (case_.getBody() == null || case_.getGuard() != null || case_.getCaseLabels().getFirst() instanceof J.Identifier) {
-                        return case_;
-                    }
-                    J.Identifier s = ((J.VariableDeclarations) case_.getCaseLabels().getFirst()).getVariables().getFirst().getName();
-                    Expression expression = JavaTemplate.apply(
-                      "\"YES\".equalsIgnoreCase(#{any(String)})",
-                      new Cursor(getCursor(), case_.getBody()),
-                      ((Expression) case_.getBody()).getCoordinates().replace(),
-                      s);
-                    return autoFormat(case_.withGuard(expression), ctx);
-                }
-            })),
-          //language=java
-          java(
-            """
-              class Test {
-                  void guardedCases(Object o) {
-                      switch (o) {
-                          case Integer i when i > 0 -> System.out.println("Perfect");
-                          case String s -> System.out.println("Great");
-                          default -> System.out.println("Ok");
-                      }
+  @DocumentExample
+  @Test
+  void addSwitchGuard() {
+    rewriteRun(
+      spec -> spec
+        .recipe(RewriteTest.toRecipe(() -> new JavaIsoVisitor<>() {
+          @Override
+          public J.Case visitCase(J.Case case_, ExecutionContext ctx) {
+            if (case_.getBody() == null || case_.getGuard() != null || case_.getCaseLabels().getFirst() instanceof J.Identifier) {
+              return case_;
+            }
+            J.Identifier s = ((J.VariableDeclarations) case_.getCaseLabels().getFirst()).getVariables().getFirst().getName();
+            Expression expression = JavaTemplate.apply(
+              "\"YES\".equalsIgnoreCase(#{any(String)})",
+              new Cursor(getCursor(), case_.getBody()),
+              ((Expression) case_.getBody()).getCoordinates().replace(),
+              s);
+            return autoFormat(case_.withGuard(expression), ctx);
+          }
+        })),
+      //language=java
+      java(
+        """
+          class Test {
+              void guardedCases(Object o) {
+                  switch (o) {
+                      case Integer i when i > 0 -> System.out.println("Perfect");
+                      case String s -> System.out.println("Great");
+                      default -> System.out.println("Ok");
                   }
               }
-              """,
-            """
-              class Test {
-                  void guardedCases(Object o) {
-                      switch (o) {
-                          case Integer i when i > 0 -> System.out.println("Perfect");
-                          case String s when "YES".equalsIgnoreCase(s) -> System.out.println("Great");
-                          default -> System.out.println("Ok");
-                      }
+          }
+          """,
+        """
+          class Test {
+              void guardedCases(Object o) {
+                  switch (o) {
+                      case Integer i when i > 0 -> System.out.println("Perfect");
+                      case String s when "YES".equalsIgnoreCase(s) -> System.out.println("Great");
+                      default -> System.out.println("Ok");
                   }
               }
-              """
-          ));
-    }
+          }
+          """
+      ));
+  }
 }

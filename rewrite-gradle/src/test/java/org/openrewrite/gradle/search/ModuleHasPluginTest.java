@@ -28,90 +28,90 @@ import static org.openrewrite.java.Assertions.*;
 
 class ModuleHasPluginTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.recipe(new ModuleHasPlugin("org.openrewrite.rewrite", "org.openrewrite.gradle.RewritePlugin"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.recipe(new ModuleHasPlugin("org.openrewrite.rewrite", "org.openrewrite.gradle.RewritePlugin"));
+  }
 
-    @DocumentExample
-    @Test
-    void findPlugin() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi()),
-          mavenProject("multi-project-build",
-            settingsGradle("""
-              include 'project-applies-openrewrite-plugin'
-              include 'other-project'
-              """),
-            mavenProject("project-applies-openrewrite-plugin",
-              buildGradle(
-                """
-                  plugins {
-                      id 'java'
-                      id 'org.openrewrite.rewrite' version '6.18.0'
-                  }
-                  """,
-                """
-                  /*~~(Module has plugin: org.openrewrite.rewrite)~~>*/plugins {
-                      id 'java'
-                      id 'org.openrewrite.rewrite' version '6.18.0'
-                  }
-                  """
-              ),
-              srcMainJava(
-                java("""
-                    class A {}
-                    """,
-                  """
-                    /*~~(Module has plugin: org.openrewrite.rewrite)~~>*/class A {}
-                    """)
-              )
-            ),
-            mavenProject("other-project",
-              buildGradle(
-                """
-                  plugins {
-                      id 'java'
-                  }
-                  """
-              ),
-              srcMainJava(
-                java("""
-                  class B {}
-                  """)
-              )
-            )
-          )
-        );
-    }
-
-    /**
-     * `matchesGlob` answers true for a null pattern, so an unset `pluginClass` once matched every plugin in the
-     * `GradleProject` marker, marking every module that applied any plugin at all.
-     */
-    @Test
-    void doesNotMatchAModuleApplyingOnlyOtherPlugins() {
-        rewriteRun(
-          spec -> spec.recipe(new ModuleHasPlugin("org.openrewrite.rewrite", null))
-            .beforeRecipe(withToolingApi()),
-          mavenProject("other-project",
-            settingsGradle("""
-              rootProject.name = 'other-project'
-              """),
-            buildGradle(
+  @DocumentExample
+  @Test
+  void findPlugin() {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi()),
+      mavenProject("multi-project-build",
+        settingsGradle("""
+          include 'project-applies-openrewrite-plugin'
+          include 'other-project'
+          """),
+        mavenProject("project-applies-openrewrite-plugin",
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'org.openrewrite.rewrite' version '6.18.0'
+              }
+              """,
+            """
+              /*~~(Module has plugin: org.openrewrite.rewrite)~~>*/plugins {
+                  id 'java'
+                  id 'org.openrewrite.rewrite' version '6.18.0'
+              }
               """
-                plugins {
-                    id 'java'
-                }
-                """
-            ),
-            srcMainJava(
-              java("""
-                class B {}
+          ),
+          srcMainJava(
+            java("""
+              class A {}
+              """,
+              """
+                /*~~(Module has plugin: org.openrewrite.rewrite)~~>*/class A {}
                 """)
-            )
           )
-        );
-    }
+        ),
+        mavenProject("other-project",
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              """
+          ),
+          srcMainJava(
+            java("""
+              class B {}
+              """)
+          )
+        )
+      )
+    );
+  }
+
+  /**
+   * `matchesGlob` answers true for a null pattern, so an unset `pluginClass` once matched every plugin in the
+   * `GradleProject` marker, marking every module that applied any plugin at all.
+   */
+  @Test
+  void doesNotMatchAModuleApplyingOnlyOtherPlugins() {
+    rewriteRun(
+      spec -> spec.recipe(new ModuleHasPlugin("org.openrewrite.rewrite", null))
+        .beforeRecipe(withToolingApi()),
+      mavenProject("other-project",
+        settingsGradle("""
+          rootProject.name = 'other-project'
+          """),
+        buildGradle(
+          """
+            plugins {
+                id 'java'
+            }
+            """
+        ),
+        srcMainJava(
+          java("""
+            class B {}
+            """)
+        )
+      )
+    );
+  }
 }

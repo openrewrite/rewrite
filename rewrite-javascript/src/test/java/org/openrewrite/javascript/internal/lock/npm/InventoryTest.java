@@ -32,82 +32,82 @@ import static org.openrewrite.javascript.internal.lock.npm.NpmTreeSupport.opts;
  */
 class InventoryTest {
 
-    private static Node at(String location, @Nullable String name, Map<String, Object> pkg) {
-        Node.Options options = (name != null ? opts().name(name) : opts().path("/")).pkg(pkg).build();
-        return new Node(options) {
-            @Override
-            public String getLocation() {
-                return location;
-            }
-        };
-    }
+  private static Node at(String location, @Nullable String name, Map<String, Object> pkg) {
+    Node.Options options = (name != null ? opts().name(name) : opts().path("/")).pkg(pkg).build();
+    return new Node(options) {
+      @Override
+      public String getLocation() {
+        return location;
+      }
+    };
+  }
 
-    @Test
-    void basicOperations() {
-        Inventory i = new Inventory();
-        assertThat(i.getPrimaryKey()).isEqualTo("location");
-        assertThat(i.getIndexes()).containsExactly("name", "license", "funding", "realpath", "packageName");
+  @Test
+  void basicOperations() {
+    Inventory i = new Inventory();
+    assertThat(i.getPrimaryKey()).isEqualTo("location");
+    assertThat(i.getIndexes()).containsExactly("name", "license", "funding", "realpath", "packageName");
 
-        Node x = at("x", "x", obj("licence", "MIT", "funding", "foo"));
-        i.add(x);
-        Node y = at("y", "x", obj("licenses", arr(obj("type", "ISC")), "funding", obj("url", "foo")));
-        i.add(y);
-        Node z = at("z", "z", obj("license", obj("type", "MIT"), "funding", "bar"));
-        i.add(z);
-        Node a = at("a", "a", obj());
-        i.add(a);
+    Node x = at("x", "x", obj("licence", "MIT", "funding", "foo"));
+    i.add(x);
+    Node y = at("y", "x", obj("licenses", arr(obj("type", "ISC")), "funding", obj("url", "foo")));
+    i.add(y);
+    Node z = at("z", "z", obj("license", obj("type", "MIT"), "funding", "bar"));
+    i.add(z);
+    Node a = at("a", "a", obj());
+    i.add(a);
 
-        assertThat(i.filter(node -> node.getName() != null && node.getName().matches(".*[xy].*")))
-          .containsExactly(i.get("x"), i.get("y"));
+    assertThat(i.filter(node -> node.getName() != null && node.getName().matches(".*[xy].*")))
+      .containsExactly(i.get("x"), i.get("y"));
 
-        assertThat(i.query("license")).containsExactlyInAnyOrder("ISC", "MIT", null);
-        assertThat(i.query("license", "MIT")).containsExactly(x, z);
-        assertThat(i.query("license", "blerg")).isEmpty();
-        assertThat(i.query("name", "x")).containsExactly(x, y);
-        assertThat(i.query("funding")).containsExactlyInAnyOrder("bar", "foo", null);
-        assertThat(i.query("funding", "foo")).containsExactly(x, y);
+    assertThat(i.query("license")).containsExactlyInAnyOrder("ISC", "MIT", null);
+    assertThat(i.query("license", "MIT")).containsExactly(x, z);
+    assertThat(i.query("license", "blerg")).isEmpty();
+    assertThat(i.query("name", "x")).containsExactly(x, y);
+    assertThat(i.query("funding")).containsExactlyInAnyOrder("bar", "foo", null);
+    assertThat(i.query("funding", "foo")).containsExactly(x, y);
 
-        assertThat(i.get("x")).isSameAs(x);
-        i.add(x);
-        assertThat(i.get("x")).isSameAs(x);
-        assertThat(i.has(x)).isTrue();
-        Node x2 = at("x", "a", obj("licences", arr(obj("type", "ABC"))));
-        i.add(x2);
-        assertThat(i.get("x")).isSameAs(x2);
-        assertThat(i.has(x)).isFalse();
+    assertThat(i.get("x")).isSameAs(x);
+    i.add(x);
+    assertThat(i.get("x")).isSameAs(x);
+    assertThat(i.has(x)).isTrue();
+    Node x2 = at("x", "a", obj("licences", arr(obj("type", "ABC"))));
+    i.add(x2);
+    assertThat(i.get("x")).isSameAs(x2);
+    assertThat(i.has(x)).isFalse();
 
-        assertThat(i.query("license", null)).containsExactly(a);
+    assertThat(i.query("license", null)).containsExactly(a);
 
-        i.delete(at("y", "other", obj()));
-        assertThat(i.get("y")).isSameAs(y);
-        i.delete(y);
-        assertThat(i.has(y)).isFalse();
-        assertThat(i.get("y")).isNull();
+    i.delete(at("y", "other", obj()));
+    assertThat(i.get("y")).isSameAs(y);
+    i.delete(y);
+    assertThat(i.has(y)).isFalse();
+    assertThat(i.get("y")).isNull();
 
-        Node z2 = at("z", null, obj());
-        i.add(z2);
-        assertThat(i.get("z")).isSameAs(z2);
-        z2.setPackage(obj("name", "z"));
-        assertThatCode(() -> i.delete(z2)).doesNotThrowAnyException();
-        assertThat(i.get("z")).isNull();
-        assertThat(i.has(z2)).isFalse();
+    Node z2 = at("z", null, obj());
+    i.add(z2);
+    assertThat(i.get("z")).isSameAs(z2);
+    z2.setPackage(obj("name", "z"));
+    assertThatCode(() -> i.delete(z2)).doesNotThrowAnyException();
+    assertThat(i.get("z")).isNull();
+    assertThat(i.has(z2)).isFalse();
 
-        assertThatCode(() -> i.add(at("f", "f", obj("license", "MIT", "funding", null)))).doesNotThrowAnyException();
-        assertThatCode(() -> i.add(at("l", "l", obj("license", null)))).doesNotThrowAnyException();
+    assertThatCode(() -> i.add(at("f", "f", obj("license", "MIT", "funding", null)))).doesNotThrowAnyException();
+    assertThatCode(() -> i.add(at("l", "l", obj("license", null)))).doesNotThrowAnyException();
 
-        Node n = at("n", "n", obj("name", "n"));
-        i.add(n);
-        assertThat(i.get("n")).isSameAs(n);
-        assertThat(i.query("packageName", "n")).containsExactly(n);
-    }
+    Node n = at("n", "n", obj("name", "n"));
+    i.add(n);
+    assertThat(i.get("n")).isSameAs(n);
+    assertThat(i.query("packageName", "n")).containsExactly(n);
+  }
 
-    @Test
-    void addingExternalNodesIsNoOpOutsideDebugMode() {
-        Inventory i = new Inventory();
-        Node root = at("", "root", obj());
-        i.add(root);
-        Node other = at("adsf", "other", obj());
-        i.add(other);
-        assertThat(i.has(other)).isFalse();
-    }
+  @Test
+  void addingExternalNodesIsNoOpOutsideDebugMode() {
+    Inventory i = new Inventory();
+    Node root = at("", "root", obj());
+    i.add(root);
+    Node other = at("adsf", "other", obj());
+    i.add(other);
+    assertThat(i.has(other)).isFalse();
+  }
 }

@@ -35,157 +35,157 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class ImplementInterfaceTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-            @Override
-            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext executionContext) {
-                doAfterVisit(new ImplementInterface<>(classDecl, "b.B"));
-                return classDecl;
-            }
-        }));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+      @Override
+      public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext executionContext) {
+        doAfterVisit(new ImplementInterface<>(classDecl, "b.B"));
+        return classDecl;
+      }
+    }));
+  }
 
-    @Language("java")
-    String b = "package b;\npublic interface B {}";
+  @Language("java")
+  String b = "package b;\npublic interface B {}";
 
-    @Language("java")
-    String c = "package c;\npublic interface C {}";
+  @Language("java")
+  String c = "package c;\npublic interface C {}";
 
-    @Test
-    void firstImplementedInterface() {
-        rewriteRun(
-          java(b, SourceSpec::skip),
-          java(
-            """
-              class A {
-              }
-              """,
-            """
-              import b.B;
+  @Test
+  void firstImplementedInterface() {
+    rewriteRun(
+      java(b, SourceSpec::skip),
+      java(
+        """
+          class A {
+          }
+          """,
+        """
+          import b.B;
 
-              class A implements B {
-              }
-              """
-          )
-        );
-    }
+          class A implements B {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addAnImplementedInterface() {
-        rewriteRun(
-          java(b, SourceSpec::skip),
-          java(c, SourceSpec::skip),
-          java(
-            """
-              import c.C;
+  @Test
+  void addAnImplementedInterface() {
+    rewriteRun(
+      java(b, SourceSpec::skip),
+      java(c, SourceSpec::skip),
+      java(
+        """
+          import c.C;
 
-              class A implements C {
-              }
-              """,
-            """
-              import b.B;
-              import c.C;
+          class A implements C {
+          }
+          """,
+        """
+          import b.B;
+          import c.C;
 
-              class A implements C, B {
-              }
-              """
-          )
-        );
-    }
+          class A implements C, B {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void firstImplementedInterfaceWithTypeParameters() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                  doAfterVisit(new ImplementInterface<>(
-                    classDecl,
-                    "b.B",
-                    List.of(
-                      new J.Identifier(
-                        randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        emptyList(),
-                        "String",
-                        ShallowClass.build("java.lang.String"),
-                        null
-                      )
-                    )
-                  ));
-                  return classDecl;
-              }
-          })),
-          java(b, SourceSpec::skip),
-          java(
-            """
-              class A {
-              }
-              """,
-            """
-              import b.B;
+  @Test
+  void firstImplementedInterfaceWithTypeParameters() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+          doAfterVisit(new ImplementInterface<>(
+            classDecl,
+            "b.B",
+            List.of(
+              new J.Identifier(
+                randomId(),
+                Space.EMPTY,
+                Markers.EMPTY,
+                emptyList(),
+                "String",
+                ShallowClass.build("java.lang.String"),
+                null
+              )
+            )
+          ));
+          return classDecl;
+        }
+      })),
+      java(b, SourceSpec::skip),
+      java(
+        """
+          class A {
+          }
+          """,
+        """
+          import b.B;
 
-              class A implements B<String> {
-              }
-              """
-          )
-        );
-    }
+          class A implements B<String> {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addAnImplementedInterfaceWithTypeParameters() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                  doAfterVisit(new ImplementInterface<>(
-                    classDecl,
-                    "b.B",
-                    List.of(
-                      new J.Identifier(
-                        randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        emptyList(),
-                        "String",
-                        ShallowClass.build("java.lang.String"),
-                        null
-                      ),
-                      new J.Identifier(
-                        randomId(),
-                        Space.build(" ", emptyList()),
-                        Markers.EMPTY,
-                        emptyList(),
-                        "LocalDate",
-                        ShallowClass.build("java.time.LocalDate"),
-                        null
-                      )
-                    )
-                  ));
-                  return classDecl;
-              }
-          })),
-          java(b, SourceSpec::skip),
-          java(c, SourceSpec::skip),
-          java(
-            """
-              import c.C;
+  @Test
+  void addAnImplementedInterfaceWithTypeParameters() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+          doAfterVisit(new ImplementInterface<>(
+            classDecl,
+            "b.B",
+            List.of(
+              new J.Identifier(
+                randomId(),
+                Space.EMPTY,
+                Markers.EMPTY,
+                emptyList(),
+                "String",
+                ShallowClass.build("java.lang.String"),
+                null
+              ),
+              new J.Identifier(
+                randomId(),
+                Space.build(" ", emptyList()),
+                Markers.EMPTY,
+                emptyList(),
+                "LocalDate",
+                ShallowClass.build("java.time.LocalDate"),
+                null
+              )
+            )
+          ));
+          return classDecl;
+        }
+      })),
+      java(b, SourceSpec::skip),
+      java(c, SourceSpec::skip),
+      java(
+        """
+          import c.C;
 
-              class A implements C {
-              }
-              """,
-            """
-              import b.B;
-              import c.C;
+          class A implements C {
+          }
+          """,
+        """
+          import b.B;
+          import c.C;
 
-              import java.time.LocalDate;
+          import java.time.LocalDate;
 
-              class A implements C, B<String, LocalDate> {
-              }
-              """
-          )
-        );
-    }
+          class A implements C, B<String, LocalDate> {
+          }
+          """
+      )
+    );
+  }
 }

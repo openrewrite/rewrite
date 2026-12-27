@@ -27,34 +27,34 @@ import java.util.Set;
  */
 @Getter
 public final class CannotKnow extends RuntimeException {
-    private final String subject;
-    private final Reason reason;
+  private final String subject;
+  private final Reason reason;
 
-    public CannotKnow(String subject) {
-        this(subject, Reason.RESOLUTION_REQUIRED);
-    }
+  public CannotKnow(String subject) {
+    this(subject, Reason.RESOLUTION_REQUIRED);
+  }
 
-    public CannotKnow(String subject, Reason reason) {
-        super("the engine cannot know " + subject);
-        this.subject = subject;
-        this.reason = reason;
-    }
+  public CannotKnow(String subject, Reason reason) {
+    super("the engine cannot know " + subject);
+    this.subject = subject;
+    this.reason = reason;
+  }
 
-    /**
-     * A file the package manager reads that the host holds without having read its contents.
-     */
-    public static CannotKnow unread(String file) {
-        return new CannotKnow(file + " (its contents were not read)");
-    }
+  /**
+   * A file the package manager reads that the host holds without having read its contents.
+   */
+  public static CannotKnow unread(String file) {
+    return new CannotKnow(file + " (its contents were not read)");
+  }
 
-    /**
-     * {@code contents}, the file at {@code path} as the host read it, null where it is not among {@code held} (null
-     * when the host has not said what it holds); {@link #unread} where the host holds it without its contents.
-     */
-    public static @Nullable String requireRead(@Nullable String contents, @Nullable Set<String> held, String path) {
-        if (contents == null && held != null && held.contains(path)) {
-            throw unread(path);
-        }
-        return contents;
+  /**
+   * {@code contents}, the file at {@code path} as the host read it, null where it is not among {@code held} (null
+   * when the host has not said what it holds); {@link #unread} where the host holds it without its contents.
+   */
+  public static @Nullable String requireRead(@Nullable String contents, @Nullable Set<String> held, String path) {
+    if (contents == null && held != null && held.contains(path)) {
+      throw unread(path);
     }
+    return contents;
+  }
 }

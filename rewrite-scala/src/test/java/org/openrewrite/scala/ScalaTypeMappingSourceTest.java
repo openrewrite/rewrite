@@ -42,41 +42,41 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ScalaTypeMappingSourceTest {
 
-    @Test
-    void eachClassFromSourceCarriesThePathOfItsInput() {
-        Map<String, Optional<Path>> sources = new HashMap<>();
-        DefaultJavaTypeFactory factory = new DefaultJavaTypeFactory(new JavaTypeCache()) {
-            @Override
-            public JavaType.Class computeClass(String fqn, long flags, JavaType.FullyQualified.Kind kind,
-                                               @Nullable Path source, Consumer<JavaType.Class> initializer) {
-                sources.putIfAbsent(fqn, Optional.ofNullable(source));
-                return super.computeClass(fqn, flags, kind, source, initializer);
-            }
-        };
-        Path a = Paths.get("src/main/scala/example/A.scala");
-        Path b = Paths.get("src/main/scala/example/B.scala");
+  @Test
+  void eachClassFromSourceCarriesThePathOfItsInput() {
+    Map<String, Optional<Path>> sources = new HashMap<>();
+    DefaultJavaTypeFactory factory = new DefaultJavaTypeFactory(new JavaTypeCache()) {
+      @Override
+      public JavaType.Class computeClass(String fqn, long flags, JavaType.FullyQualified.Kind kind,
+        @Nullable Path source, Consumer<JavaType.Class> initializer) {
+        sources.putIfAbsent(fqn, Optional.ofNullable(source));
+        return super.computeClass(fqn, flags, kind, source, initializer);
+      }
+    };
+    Path a = Paths.get("src/main/scala/example/A.scala");
+    Path b = Paths.get("src/main/scala/example/B.scala");
 
-        List<SourceFile> parsed = ScalaParser.builder().typeFactory(factory).build()
-          .parseInputs(List.of(
-              Parser.Input.fromString(a, """
-                package example
+    List<SourceFile> parsed = ScalaParser.builder().typeFactory(factory).build()
+      .parseInputs(List.of(
+        Parser.Input.fromString(a, """
+          package example
 
-                class A {
-                  val b: B = new B
-                  val s: String = ""
-                }
-                """),
-              Parser.Input.fromString(b, """
-                package example
+          class A {
+            val b: B = new B
+            val s: String = ""
+          }
+          """),
+        Parser.Input.fromString(b, """
+          package example
 
-                class B
-                """)), null, new InMemoryExecutionContext(Throwable::printStackTrace))
-          .collect(toList());
+          class B
+          """)), null, new InMemoryExecutionContext(Throwable::printStackTrace))
+      .collect(toList());
 
-        assertThat(parsed).noneMatch(ParseError.class::isInstance);
-        assertThat(sources)
-          .containsEntry("example.A", Optional.of(a))
-          .containsEntry("example.B", Optional.of(b))
-          .containsEntry("java.lang.String", Optional.empty());
-    }
+    assertThat(parsed).noneMatch(ParseError.class::isInstance);
+    assertThat(sources)
+      .containsEntry("example.A", Optional.of(a))
+      .containsEntry("example.B", Optional.of(b))
+      .containsEntry("java.lang.String", Optional.empty());
+  }
 }

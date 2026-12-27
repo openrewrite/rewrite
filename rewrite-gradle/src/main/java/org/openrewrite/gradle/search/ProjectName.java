@@ -25,23 +25,23 @@ import org.openrewrite.maven.tree.GroupArtifactVersion;
  */
 final class ProjectName {
 
-    private ProjectName() {
-    }
+  private ProjectName() {
+  }
 
-    /**
-     * The published {@code group:artifact} where there is one, as for Maven, and otherwise what Gradle calls the project.
-     */
-    static String of(SourceFile sourceFile) {
-        GradleProject gp = sourceFile.getMarkers().findFirst(GradleProject.class).orElse(null);
-        GroupArtifactVersion publication = gp == null ? null : gp.getPublication();
-        if (publication != null) {
-            return publication.getGroupId() + ":" + publication.getArtifactId();
-        }
-        String name = sourceFile.getMarkers()
-                .findFirst(JavaProject.class)
-                .map(JavaProject::getProjectName)
-                .orElse("");
-        // The root project's path doesn't say which project it is
-        return ":".equals(name) && gp != null ? gp.getName() : name;
+  /**
+   * The published {@code group:artifact} where there is one, as for Maven, and otherwise what Gradle calls the project.
+   */
+  static String of(SourceFile sourceFile) {
+    GradleProject gp = sourceFile.getMarkers().findFirst(GradleProject.class).orElse(null);
+    GroupArtifactVersion publication = gp == null ? null : gp.getPublication();
+    if (publication != null) {
+      return publication.getGroupId() + ":" + publication.getArtifactId();
     }
+    String name = sourceFile.getMarkers()
+      .findFirst(JavaProject.class)
+      .map(JavaProject::getProjectName)
+      .orElse("");
+    // The root project's path doesn't say which project it is
+    return ":".equals(name) && gp != null ? gp.getName() : name;
+  }
 }

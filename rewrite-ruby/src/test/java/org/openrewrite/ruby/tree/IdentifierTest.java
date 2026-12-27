@@ -22,14 +22,14 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class IdentifierTest implements RewriteTest {
 
-    @Test
-    void nil() {
-        rewriteRun(
-          ruby(
-            """
-              nil
-              """
-          )
-        );
-    }
+  @Test
+  void nil() {
+    rewriteRun(
+      ruby(
+        """
+          nil
+          """
+      )
+    );
+  }
 }

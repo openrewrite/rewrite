@@ -25,29 +25,29 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 public class StreamUtils {
-    // Returns a predicate suitable for use with stream().filter() that will result in a set filtered to
-    // contain only items that are distinct as evaluated by keyFunc
-    public static <T> Predicate<T> distinctBy(Function<? super T, ?> keyFunc) {
-        Set<Object> seen = new HashSet<>();
-        return t -> {
-            Object it = keyFunc.apply(t);
-            boolean alreadySeen = seen.contains(it);
-            seen.add(it);
-            return !alreadySeen;
-        };
-    }
+  // Returns a predicate suitable for use with stream().filter() that will result in a set filtered to
+  // contain only items that are distinct as evaluated by keyFunc
+  public static <T> Predicate<T> distinctBy(Function<? super T, ?> keyFunc) {
+    Set<Object> seen = new HashSet<>();
+    return t -> {
+      Object it = keyFunc.apply(t);
+      boolean alreadySeen = seen.contains(it);
+      seen.add(it);
+      return !alreadySeen;
+    };
+  }
 
-    public static byte[] readAllBytes(InputStream is) {
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        int byteCount;
-        byte[] data = new byte[4096];
-        try {
-            while ((byteCount = is.read(data, 0, data.length)) != -1) {
-                buffer.write(data, 0, byteCount);
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return buffer.toByteArray();
+  public static byte[] readAllBytes(InputStream is) {
+    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+    int byteCount;
+    byte[] data = new byte[4096];
+    try {
+      while ((byteCount = is.read(data, 0, data.length)) != -1) {
+        buffer.write(data, 0, byteCount);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+    return buffer.toByteArray();
+  }
 }

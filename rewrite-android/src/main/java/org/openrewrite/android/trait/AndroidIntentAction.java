@@ -43,78 +43,78 @@ import java.util.List;
 @Incubating(since = "8.65.0")
 @Value
 public class AndroidIntentAction implements Trait<J.Literal> {
-    Cursor cursor;
+  Cursor cursor;
 
-    /**
-     * The action string value (e.g., {@code "android.intent.action.VIEW"}).
-     */
-    public String getAction() {
-        Object v = getTree().getValue();
-        return v == null ? "" : v.toString();
+  /**
+   * The action string value (e.g., {@code "android.intent.action.VIEW"}).
+   */
+  public String getAction() {
+    Object v = getTree().getValue();
+    return v == null ? "" : v.toString();
+  }
+
+  public static class Matcher extends SimpleTraitMatcher<AndroidIntentAction> {
+    private static final String INTENT_FQN = "android.content.Intent";
+    // Accept any single-String arg (java.lang.String, kotlin.String). The receiver
+    // type carries the intent unambiguously across Java and Kotlin call sites.
+    private static final MethodMatcher SET_ACTION =
+      new MethodMatcher("android.content.Intent setAction(..)", true);
+
+    @Override
+    public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<AndroidIntentAction, P> visitor) {
+      return new JavaVisitor<P>() {
+        @Override
+        public J visitLiteral(J.Literal literal, P p) {
+          AndroidIntentAction action = test(getCursor());
+          return action != null ?
+            (J) visitor.visit(action, p) :
+            super.visitLiteral(literal, p);
+        }
+      };
     }
 
-    public static class Matcher extends SimpleTraitMatcher<AndroidIntentAction> {
-        private static final String INTENT_FQN = "android.content.Intent";
-        // Accept any single-String arg (java.lang.String, kotlin.String). The receiver
-        // type carries the intent unambiguously across Java and Kotlin call sites.
-        private static final MethodMatcher SET_ACTION =
-                new MethodMatcher("android.content.Intent setAction(..)", true);
-
-        @Override
-        public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<AndroidIntentAction, P> visitor) {
-            return new JavaVisitor<P>() {
-                @Override
-                public J visitLiteral(J.Literal literal, P p) {
-                    AndroidIntentAction action = test(getCursor());
-                    return action != null ?
-                            (J) visitor.visit(action, p) :
-                            super.visitLiteral(literal, p);
-                }
-            };
+    @Override
+    protected @Nullable AndroidIntentAction test(Cursor cursor) {
+      Object value = cursor.getValue();
+      if (!(value instanceof J.Literal)) {
+        return null;
+      }
+      J.Literal literal = (J.Literal) value;
+      if (!(literal.getValue() instanceof String)) {
+        return null;
+      }
+      Object parent = cursor.getParentTreeCursor().getValue();
+      if (parent instanceof J.NewClass) {
+        J.NewClass nc = (J.NewClass) parent;
+        if (isIntentConstructor(nc) && containsAsArg(nc.getArguments(), literal)) {
+          return new AndroidIntentAction(cursor);
         }
-
-        @Override
-        protected @Nullable AndroidIntentAction test(Cursor cursor) {
-            Object value = cursor.getValue();
-            if (!(value instanceof J.Literal)) {
-                return null;
-            }
-            J.Literal literal = (J.Literal) value;
-            if (!(literal.getValue() instanceof String)) {
-                return null;
-            }
-            Object parent = cursor.getParentTreeCursor().getValue();
-            if (parent instanceof J.NewClass) {
-                J.NewClass nc = (J.NewClass) parent;
-                if (isIntentConstructor(nc) && containsAsArg(nc.getArguments(), literal)) {
-                    return new AndroidIntentAction(cursor);
-                }
-            } else if (parent instanceof J.MethodInvocation) {
-                J.MethodInvocation mi = (J.MethodInvocation) parent;
-                if (SET_ACTION.matches(mi) && containsAsArg(mi.getArguments(), literal)) {
-                    return new AndroidIntentAction(cursor);
-                }
-            }
-            return null;
+      } else if (parent instanceof J.MethodInvocation) {
+        J.MethodInvocation mi = (J.MethodInvocation) parent;
+        if (SET_ACTION.matches(mi) && containsAsArg(mi.getArguments(), literal)) {
+          return new AndroidIntentAction(cursor);
         }
-
-        private static boolean isIntentConstructor(J.NewClass nc) {
-            if (nc.getClazz() == null) {
-                return false;
-            }
-            return TypeUtils.isOfClassType(nc.getClazz().getType(), INTENT_FQN);
-        }
-
-        private static boolean containsAsArg(@Nullable List<Expression> args, J.Literal literal) {
-            if (args == null) {
-                return false;
-            }
-            for (Expression arg : args) {
-                if (arg == literal) {
-                    return true;
-                }
-            }
-            return false;
-        }
+      }
+      return null;
     }
+
+    private static boolean isIntentConstructor(J.NewClass nc) {
+      if (nc.getClazz() == null) {
+        return false;
+      }
+      return TypeUtils.isOfClassType(nc.getClazz().getType(), INTENT_FQN);
+    }
+
+    private static boolean containsAsArg(@Nullable List<Expression> args, J.Literal literal) {
+      if (args == null) {
+        return false;
+      }
+      for (Expression arg : args) {
+        if (arg == literal) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
 }

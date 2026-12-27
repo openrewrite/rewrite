@@ -22,15 +22,15 @@ import static org.openrewrite.python.Assertions.python;
 
 class ReturnTest implements RewriteTest {
 
-    @Test
-    void methodReturn() {
-        rewriteRun(
-          python(
-            """
-              def foo():
-                  return 1
-              """
-          )
-        );
-    }
+  @Test
+  void methodReturn() {
+    rewriteRun(
+      python(
+        """
+          def foo():
+              return 1
+          """
+      )
+    );
+  }
 }

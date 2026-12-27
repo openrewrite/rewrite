@@ -25,109 +25,109 @@ import org.openrewrite.test.SourceSpec;
 import static org.openrewrite.java.Assertions.java;
 
 class DeclaresTypeTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(RewriteTest.toRecipe(() -> new DeclaresType<>("com.sample.Foo")));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(RewriteTest.toRecipe(() -> new DeclaresType<>("com.sample.Foo")));
+  }
 
-    @DocumentExample
-    @Test
-    void declares() {
-        rewriteRun(
-          java(
-            """
-              package com.sample;
-              public class Foo{}
-              """,
-            """
-              package com.sample;
-              /*~~>*/public class Foo{}
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void declares() {
+    rewriteRun(
+      java(
+        """
+          package com.sample;
+          public class Foo{}
+          """,
+        """
+          package com.sample;
+          /*~~>*/public class Foo{}
+          """
+      )
+    );
+  }
 
-    @Test
-    void detectSubtypeWhenEnabled() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new DeclaresType<>("com.sample.Foo", true))),
-          java(
-            """
-              package com.sample;
-              public interface Foo{}
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              import com.sample.Foo;
-              class A implements Foo{}
-              """,
-            """
-              import com.sample.Foo;
-              /*~~>*/class A implements Foo{}
-              """
-          )
-        );
-    }
+  @Test
+  void detectSubtypeWhenEnabled() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new DeclaresType<>("com.sample.Foo", true))),
+      java(
+        """
+          package com.sample;
+          public interface Foo{}
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          import com.sample.Foo;
+          class A implements Foo{}
+          """,
+        """
+          import com.sample.Foo;
+          /*~~>*/class A implements Foo{}
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-migrate-java/pull/961")
-    @Test
-    void detectSubtypeWhenEnabledOnAnonymousClass() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new DeclaresType<>("com.sample.Foo", true))),
-          java(
-            """
-              package com.sample;
-              public class Foo{}
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              import com.sample.Foo;
-              class A {
-                  Foo foo = new Foo(){};
-              }
-              """,
-            """
-              import com.sample.Foo;
-              class A {
-                  Foo foo = /*~~>*/new Foo(){};
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-migrate-java/pull/961")
+  @Test
+  void detectSubtypeWhenEnabledOnAnonymousClass() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() -> new DeclaresType<>("com.sample.Foo", true))),
+      java(
+        """
+          package com.sample;
+          public class Foo{}
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          import com.sample.Foo;
+          class A {
+              Foo foo = new Foo(){};
+          }
+          """,
+        """
+          import com.sample.Foo;
+          class A {
+              Foo foo = /*~~>*/new Foo(){};
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void subtypeNotEnabledByDefault() {
-        rewriteRun(
-          java(
-            """
-              package com.sample;
-              public interface Foo{}
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              import com.sample.Foo;
-              class A implements Foo{}
-              """
-          )
-        );
-    }
+  @Test
+  void subtypeNotEnabledByDefault() {
+    rewriteRun(
+      java(
+        """
+          package com.sample;
+          public interface Foo{}
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          import com.sample.Foo;
+          class A implements Foo{}
+          """
+      )
+    );
+  }
 
-    @Test
-    void notDeclares() {
-        rewriteRun(
-          java(
-            """
-              package com.sample;
-              public class Fooz{}
-              """
-          )
-        );
-    }
+  @Test
+  void notDeclares() {
+    rewriteRun(
+      java(
+        """
+          package com.sample;
+          public class Fooz{}
+          """
+      )
+    );
+  }
 }

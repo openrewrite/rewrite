@@ -31,30 +31,30 @@ import static java.util.Collections.singleton;
 
 public class FindEmptyClasses extends Recipe {
 
-    @Getter
-    final String displayName = "Find empty classes";
+  @Getter
+  final String displayName = "Find empty classes";
 
-    @Getter
-    final String description = "Find empty classes without annotations that do not implement an interface or extend a class.";
+  @Getter
+  final String description = "Find empty classes without annotations that do not implement an interface or extend a class.";
 
-    @Getter
-    final Set<String> tags = singleton("RSPEC-S2094");
+  @Getter
+  final Set<String> tags = singleton("RSPEC-S2094");
 
-    @Getter
-    final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
+  @Getter
+  final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new JavaVisitor<ExecutionContext>() {
-            @Override
-            public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                if (classDecl.getType() != null && JavaType.Class.Kind.Class == classDecl.getType().getKind() &&
-                    (classDecl.getBody() == null || classDecl.getBody().getStatements().isEmpty()) &&
-                    classDecl.getLeadingAnnotations().isEmpty() && classDecl.getExtends() == null && classDecl.getImplements() == null) {
-                    return SearchResult.found(classDecl);
-                }
-                return super.visitClassDeclaration(classDecl, ctx);
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new JavaVisitor<ExecutionContext>() {
+      @Override
+      public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+        if (classDecl.getType() != null && JavaType.Class.Kind.Class == classDecl.getType().getKind() &&
+          (classDecl.getBody() == null || classDecl.getBody().getStatements().isEmpty()) &&
+          classDecl.getLeadingAnnotations().isEmpty() && classDecl.getExtends() == null && classDecl.getImplements() == null) {
+          return SearchResult.found(classDecl);
+        }
+        return super.visitClassDeclaration(classDecl, ctx);
+      }
+    };
+  }
 }

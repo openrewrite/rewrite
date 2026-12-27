@@ -36,156 +36,34 @@ import static org.openrewrite.java.Assertions.*;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void changeDependencyGroupIdAndArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            null,
-            null,
-            false,
-            false
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void recurringDependenciesGetUpdated() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "com.google.guava",
-            "guava",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.1",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>com.google.guava</groupId>
-                          <artifactId>guava</artifactId>
-                          <version>25.0-jre</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>com.google.guava</groupId>
-                          <artifactId>guava</artifactId>
-                          <version>23.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.1</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.1</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4514")
-    @Test
-    void shouldNotAddNewIfDependencyAlreadyExists() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            null,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @DocumentExample
+  @Test
+  void changeDependencyGroupIdAndArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        null,
+        null,
+        false,
+        false
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>javax.activation</groupId>
@@ -198,14 +76,822 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <version>1.2.1</version>
                       </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>javax.activation</groupId>
+                          <artifactId>javax.activation-api</artifactId>
+                          <version>1.2.0</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.1</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void recurringDependenciesGetUpdated() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "com.google.guava",
+        "guava",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.1",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>com.google.guava</groupId>
+                      <artifactId>guava</artifactId>
+                      <version>25.0-jre</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>com.google.guava</groupId>
+                      <artifactId>guava</artifactId>
+                      <version>23.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4514")
+  @Test
+  void shouldNotAddNewIfDependencyAlreadyExists() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/pull/6406")
+  @Test
+  void shouldNotAddNewIfDependencyAlreadyExists2() {
+    rewriteRun(
+      spec -> spec.recipes(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.X",
+        null
+      ), new ChangeDependencyGroupIdAndArtifactId(
+        "com.google.guava",
+        "guava",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.X",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>com.google.guava</groupId>
+                      <artifactId>guava</artifactId>
+                      <version>23.0</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.2</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4514")
+  @Test
+  void shouldUpgradeExistingInPlaceIfDependencyAlreadyExistsInOlderVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.2",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.2</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-migrate-java/pull/1153")
+  @Test
+  void shouldNotLeaveDuplicateWhenExistingNewDependencyIsAtLowerVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "jakarta.jws",
+        "jakarta.jws-api",
+        "jakarta.xml.ws",
+        "jakarta.xml.ws-api",
+        "4.0.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.jws</groupId>
+                      <artifactId>jakarta.jws-api</artifactId>
+                      <version>3.0.0</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>3.0.1</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>4.0.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void shouldNotDeduplicateWhenClassifierDiffers() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.2",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                      <classifier>sources</classifier>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.2</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                      <classifier>sources</classifier>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void shouldDeduplicateWhenOnlyArtifactIdChanges() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.junit.jupiter",
+        "junit-jupiter-api",
+        null,
+        "junit-jupiter-engine",
+        "5.9.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.junit.jupiter</groupId>
+                      <artifactId>junit-jupiter-api</artifactId>
+                      <version>5.8.2</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>org.junit.jupiter</groupId>
+                      <artifactId>junit-jupiter-engine</artifactId>
+                      <version>5.8.2</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.junit.jupiter</groupId>
+                      <artifactId>junit-jupiter-engine</artifactId>
+                      <version>5.9.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void shouldDeduplicateWhenExistingNewDependencyHasWiderScope() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "jakarta.jws",
+        "jakarta.jws-api",
+        "jakarta.xml.ws",
+        "jakarta.xml.ws-api",
+        "4.0.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>3.0.1</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.jws</groupId>
+                      <artifactId>jakarta.jws-api</artifactId>
+                      <version>3.0.0</version>
+                      <scope>test</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>4.0.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void shouldWidenScopeWhenDeduplicatingIntoNarrowerScope() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "jakarta.jws",
+        "jakarta.jws-api",
+        "jakarta.xml.ws",
+        "jakarta.xml.ws-api",
+        "4.0.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>3.0.1</version>
+                      <scope>test</scope>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.jws</groupId>
+                      <artifactId>jakarta.jws-api</artifactId>
+                      <version>3.0.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>4.0.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void shouldDeduplicateProvidedAndRuntimeIntoCompile() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "jakarta.jws",
+        "jakarta.jws-api",
+        "jakarta.xml.ws",
+        "jakarta.xml.ws-api",
+        "4.0.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>3.0.1</version>
+                      <scope>provided</scope>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.jws</groupId>
+                      <artifactId>jakarta.jws-api</artifactId>
+                      <version>3.0.0</version>
+                      <scope>runtime</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>4.0.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void shouldKeepWiderScopeWhenDeduplicatingTestIntoProvided() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "jakarta.jws",
+        "jakarta.jws-api",
+        "jakarta.xml.ws",
+        "jakarta.xml.ws-api",
+        "4.0.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>3.0.1</version>
+                      <scope>provided</scope>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.jws</groupId>
+                      <artifactId>jakarta.jws-api</artifactId>
+                      <version>3.0.0</version>
+                      <scope>test</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>0.0.1-SNAPSHOT</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.xml.ws</groupId>
+                      <artifactId>jakarta.xml.ws-api</artifactId>
+                      <version>4.0.0</version>
+                      <scope>provided</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4514")
+  @Test
+  void shouldNotAddNewIfDependencyAlreadyExistsWithVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.1",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4514")
+  @Test
+  void shouldNotAddNewIfDependencyAlreadyExistsManaged() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        null,
+        null,
+        false,
+        false
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>javax.activation</groupId>
+                          <artifactId>javax.activation-api</artifactId>
+                          <version>1.2.0</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.1</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>javax.activation</groupId>
+                          <artifactId>javax.activation-api</artifactId>
+                          <version>1.2.0</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.1</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4514")
+  @Test
+  void shouldNotAddNewIfDependencyAlreadyExistsManagedWithVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.1",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                  </dependency>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>javax.activation</groupId>
+                          <artifactId>javax.activation-api</artifactId>
+                          <version>1.2.0</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.1</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>jakarta.activation</groupId>
@@ -213,58 +899,99 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <version>1.2.1</version>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/pull/6406")
-    @Test
-    void shouldNotAddNewIfDependencyAlreadyExists2() {
-        rewriteRun(
-          spec -> spec.recipes(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.X",
-            null
-          ), new ChangeDependencyGroupIdAndArtifactId(
-            "com.google.guava",
-            "guava",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.X",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @Test
+  void changeManagedDependencyArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger.core.v3",
+        "swagger-annotations",
+        null,
+        "swagger-annotations-jakarta",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
-                          <groupId>com.google.guava</groupId>
-                          <artifactId>guava</artifactId>
-                          <version>23.0</version>
+                          <groupId>io.swagger.core.v3</groupId>
+                          <artifactId>swagger-annotations</artifactId>
+                          <version>2.1.10</version>
                       </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>io.swagger.core.v3</groupId>
+                          <artifactId>swagger-annotations-jakarta</artifactId>
+                          <version>2.1.10</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeManagedDependencyGroupIdAndArtifactIdAndVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
+                  <dependencies>
                       <dependency>
                           <groupId>javax.activation</groupId>
                           <artifactId>javax.activation-api</artifactId>
                           <version>1.2.0</version>
                       </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>jakarta.activation</groupId>
@@ -272,32 +999,188 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <version>1.2.2</version>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 
+  @Test
+  void doesNotIntroducePropertyWhenChangingFromManagedWithInheritedVersionProperty() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new ChangeDependencyGroupIdAndArtifactId(
+          "com.fasterxml.jackson.core",
+          "jackson-core",
+          "org.apache.commons",
+          "commons-csv",
+          "1.14.1",
+          null
+        )
+      ),
+      //language=xml
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>project</artifactId>
+            <version>1</version>
+            <parent>
+              <groupId>com.fasterxml.jackson</groupId>
+              <artifactId>jackson-bom</artifactId>
+              <version>2.20.0</version>
+            </parent>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>com.fasterxml.jackson.core</groupId>
+                  <artifactId>jackson-core</artifactId>
+                  <version>${jackson.version.core}</version>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+            <dependencies>
+              <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-core</artifactId>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>project</artifactId>
+            <version>1</version>
+            <parent>
+              <groupId>com.fasterxml.jackson</groupId>
+              <artifactId>jackson-bom</artifactId>
+              <version>2.20.0</version>
+            </parent>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>org.apache.commons</groupId>
+                  <artifactId>commons-csv</artifactId>
+                  <version>1.14.1</version>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+            <dependencies>
+              <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-csv</artifactId>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4514")
-    @Test
-    void shouldUpgradeExistingInPlaceIfDependencyAlreadyExistsInOlderVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.2",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @Test
+  void changeProfileManagedDependencyGroupIdAndArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "2.1.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <profiles>
+                <profile>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>javax.activation</groupId>
+                              <artifactId>javax.activation-api</artifactId>
+                              <version>1.2.0</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                </profile>
+              </profiles>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <profiles>
+                <profile>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>jakarta.activation</groupId>
+                              <artifactId>jakarta.activation-api</artifactId>
+                              <version>2.1.0</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-java-dependencies/issues/55")
+  @Test
+  void requireNewGroupIdOrNewArtifactId() {
+    var recipe = new ChangeDependencyGroupIdAndArtifactId("javax.activation", "javax.activation-api", null, null, null, null);
+    ;
+    assertThat(recipe.validate().failures()).extracting(Validated.Invalid::getMessage)
+      .contains("newGroupId OR newArtifactId must be different from before");
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite-java-dependencies/issues/55")
+  @Test
+  void requireNewGroupIdOrNewArtifactIdToBeDifferentFromBefore() {
+    var recipe = new ChangeDependencyGroupIdAndArtifactId("javax.activation", "javax.activation-api", "javax.activation", null, null, null);
+    assertThat(recipe.validate().failures()).extracting(Validated.Invalid::getMessage)
+      .contains("newGroupId OR newArtifactId must be different from before");
+  }
+
+  @Test
+  void overrideManagedDependency() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.1",
+        null,
+        true,
+        false
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>javax.activation</groupId>
@@ -307,17 +1190,93 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       <dependency>
                           <groupId>jakarta.activation</groupId>
                           <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.1</version>
+                          <version>1.2.2</version>
                       </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.1</version>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>javax.activation</groupId>
+                          <artifactId>javax.activation-api</artifactId>
+                          <version>1.2.0</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.2</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void updatesManagedAndDirect() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.2",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>javax.activation</groupId>
+                          <artifactId>javax.activation-api</artifactId>
+                          <version>1.2.0</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>jakarta.activation</groupId>
@@ -325,882 +1284,365 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <version>1.2.2</version>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-migrate-java/pull/1153")
-    @Test
-    void shouldNotLeaveDuplicateWhenExistingNewDependencyIsAtLowerVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "jakarta.jws",
-            "jakarta.jws-api",
-            "jakarta.xml.ws",
-            "jakarta.xml.ws-api",
-            "4.0.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.jws</groupId>
-                          <artifactId>jakarta.jws-api</artifactId>
-                          <version>3.0.0</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>3.0.1</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>4.0.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void shouldNotDeduplicateWhenClassifierDiffers() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.2",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @Test
+  void managedToUnmanagedWithoutChangeManagedDependency() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.2",
+        null,
+        false,
+        false
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>javax.activation</groupId>
                           <artifactId>javax.activation-api</artifactId>
                           <version>1.2.0</version>
                       </dependency>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.1</version>
-                          <classifier>sources</classifier>
-                      </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.2</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.1</version>
-                          <classifier>sources</classifier>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void shouldDeduplicateWhenOnlyArtifactIdChanges() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.junit.jupiter",
-            "junit-jupiter-api",
-            null,
-            "junit-jupiter-engine",
-            "5.9.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.junit.jupiter</groupId>
-                          <artifactId>junit-jupiter-api</artifactId>
-                          <version>5.8.2</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>org.junit.jupiter</groupId>
-                          <artifactId>junit-jupiter-engine</artifactId>
-                          <version>5.8.2</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.junit.jupiter</groupId>
-                          <artifactId>junit-jupiter-engine</artifactId>
-                          <version>5.9.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void shouldDeduplicateWhenExistingNewDependencyHasWiderScope() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "jakarta.jws",
-            "jakarta.jws-api",
-            "jakarta.xml.ws",
-            "jakarta.xml.ws-api",
-            "4.0.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>3.0.1</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.jws</groupId>
-                          <artifactId>jakarta.jws-api</artifactId>
-                          <version>3.0.0</version>
-                          <scope>test</scope>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>4.0.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void shouldWidenScopeWhenDeduplicatingIntoNarrowerScope() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "jakarta.jws",
-            "jakarta.jws-api",
-            "jakarta.xml.ws",
-            "jakarta.xml.ws-api",
-            "4.0.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>3.0.1</version>
-                          <scope>test</scope>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.jws</groupId>
-                          <artifactId>jakarta.jws-api</artifactId>
-                          <version>3.0.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>4.0.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void shouldDeduplicateProvidedAndRuntimeIntoCompile() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "jakarta.jws",
-            "jakarta.jws-api",
-            "jakarta.xml.ws",
-            "jakarta.xml.ws-api",
-            "4.0.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>3.0.1</version>
-                          <scope>provided</scope>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.jws</groupId>
-                          <artifactId>jakarta.jws-api</artifactId>
-                          <version>3.0.0</version>
-                          <scope>runtime</scope>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>4.0.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void shouldKeepWiderScopeWhenDeduplicatingTestIntoProvided() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "jakarta.jws",
-            "jakarta.jws-api",
-            "jakarta.xml.ws",
-            "jakarta.xml.ws-api",
-            "4.0.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>3.0.1</version>
-                          <scope>provided</scope>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.jws</groupId>
-                          <artifactId>jakarta.jws-api</artifactId>
-                          <version>3.0.0</version>
-                          <scope>test</scope>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>0.0.1-SNAPSHOT</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.xml.ws</groupId>
-                          <artifactId>jakarta.xml.ws-api</artifactId>
-                          <version>4.0.0</version>
-                          <scope>provided</scope>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4514")
-    @Test
-    void shouldNotAddNewIfDependencyAlreadyExistsWithVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.1",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.2</version>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>javax.activation</groupId>
                           <artifactId>javax.activation-api</artifactId>
                           <version>1.2.0</version>
                       </dependency>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.1</version>
-                      </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void managedToUnmanagedExternalizedDepMgmt() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.springframework.cloud",
+        "spring-cloud-starter-sleuth",
+        "io.micrometer",
+        "micrometer-tracing-bridge-brave",
+        "1.0.12",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.1</version>
+                          <groupId>org.springframework.cloud</groupId>
+                          <artifactId>spring-cloud-dependencies</artifactId>
+                          <version>2021.0.0</version>
+                          <type>pom</type>
+                          <scope>import</scope>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4514")
-    @Test
-    void shouldNotAddNewIfDependencyAlreadyExistsManaged() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            null,
-            null,
-            false,
-            false
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>sample</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.springframework.cloud</groupId>
+                      <artifactId>spring-cloud-starter-sleuth</artifactId>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
+                          <groupId>org.springframework.cloud</groupId>
+                          <artifactId>spring-cloud-dependencies</artifactId>
+                          <version>2021.0.0</version>
+                          <type>pom</type>
+                          <scope>import</scope>
                       </dependency>
                   </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>sample</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.micrometer</groupId>
+                      <artifactId>micrometer-tracing-bridge-brave</artifactId>
+                      <version>1.0.12</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void managedToUnmanagedExternalizedDepMgmtWithDirectVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.springframework.cloud",
+        "spring-cloud-starter-sleuth",
+        "io.micrometer",
+        "micrometer-tracing-bridge-brave",
+        "1.0.12",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
+                          <groupId>org.springframework.cloud</groupId>
+                          <artifactId>spring-cloud-dependencies</artifactId>
+                          <version>2021.0.0</version>
+                          <type>pom</type>
+                          <scope>import</scope>
                       </dependency>
                   </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4514")
-    @Test
-    void shouldNotAddNewIfDependencyAlreadyExistsManagedWithVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.1",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>sample</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.springframework.cloud</groupId>
+                      <artifactId>spring-cloud-starter-sleuth</artifactId>
+                      <version>3.1.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                      </dependency>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
+                          <groupId>org.springframework.cloud</groupId>
+                          <artifactId>spring-cloud-dependencies</artifactId>
+                          <version>2021.0.0</version>
+                          <type>pom</type>
+                          <scope>import</scope>
                       </dependency>
                   </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>sample</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.micrometer</groupId>
+                      <artifactId>micrometer-tracing-bridge-brave</artifactId>
+                      <version>1.0.12</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeManagedDependencyArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger.core.v3",
-            "swagger-annotations",
-            null,
-            "swagger-annotations-jakarta",
-            null,
-            null
-          )),
-          pomXml(
+  @Test
+  void parentAndBomManagedToJustParentManaged() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.springframework.cloud",
+        "spring-cloud-starter-sleuth",
+        "io.micrometer",
+        "micrometer-tracing-bridge-brave",
+        "1.0.12",
+        null
+      )),
+      mavenProject(
+        "parent",
+        //language=xml
+        pomXml(
+          """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>parent</artifactId>
+                <version>1</version>
+                <properties>
+                    <dep.version>3.1.1</dep.version>
+                </properties>
+                <packaging>pom</packaging>
+                <modules>
+                    <module>child</module>
+                </modules>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.springframework.cloud</groupId>
+                            <artifactId>spring-cloud-starter-sleuth</artifactId>
+                            <version>${dep.version}</version>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """,
+          """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>parent</artifactId>
+                <version>1</version>
+                <properties>
+                    <dep.version>1.0.12</dep.version>
+                </properties>
+                <packaging>pom</packaging>
+                <modules>
+                    <module>child</module>
+                </modules>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>io.micrometer</groupId>
+                            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+                            <version>${dep.version}</version>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
             """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>io.swagger.core.v3</groupId>
-                              <artifactId>swagger-annotations</artifactId>
-                              <version>2.1.10</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>io.swagger.core.v3</groupId>
-                              <artifactId>swagger-annotations-jakarta</artifactId>
-                              <version>2.1.10</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeManagedDependencyGroupIdAndArtifactIdAndVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.2</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotIntroducePropertyWhenChangingFromManagedWithInheritedVersionProperty() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new ChangeDependencyGroupIdAndArtifactId(
-              "com.fasterxml.jackson.core",
-              "jackson-core",
-              "org.apache.commons",
-              "commons-csv",
-              "1.14.1",
-              null
-            )
-          ),
+        ),
+        mavenProject(
+          "child",
           //language=xml
           pomXml(
             """
               <project>
-                <groupId>com.example</groupId>
-                <artifactId>project</artifactId>
-                <version>1</version>
-                <parent>
-                  <groupId>com.fasterxml.jackson</groupId>
-                  <artifactId>jackson-bom</artifactId>
-                  <version>2.20.0</version>
-                </parent>
-                <dependencyManagement>
-                  <dependencies>
-                    <dependency>
-                      <groupId>com.fasterxml.jackson.core</groupId>
-                      <artifactId>jackson-core</artifactId>
-                      <version>${jackson.version.core}</version>
-                    </dependency>
-                  </dependencies>
-                </dependencyManagement>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.fasterxml.jackson.core</groupId>
-                    <artifactId>jackson-core</artifactId>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>project</artifactId>
-                <version>1</version>
-                <parent>
-                  <groupId>com.fasterxml.jackson</groupId>
-                  <artifactId>jackson-bom</artifactId>
-                  <version>2.20.0</version>
-                </parent>
-                <dependencyManagement>
-                  <dependencies>
-                    <dependency>
-                      <groupId>org.apache.commons</groupId>
-                      <artifactId>commons-csv</artifactId>
-                      <version>1.14.1</version>
-                    </dependency>
-                  </dependencies>
-                </dependencyManagement>
-                <dependencies>
-                  <dependency>
-                    <groupId>org.apache.commons</groupId>
-                    <artifactId>commons-csv</artifactId>
-                  </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeProfileManagedDependencyGroupIdAndArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "2.1.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
                   <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
+                  <artifactId>child</artifactId>
                   <version>1</version>
-                  <profiles>
-                    <profile>
-                      <dependencyManagement>
-                          <dependencies>
-                              <dependency>
-                                  <groupId>javax.activation</groupId>
-                                  <artifactId>javax.activation-api</artifactId>
-                                  <version>1.2.0</version>
-                              </dependency>
-                          </dependencies>
-                      </dependencyManagement>
-                    </profile>
-                  </profiles>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <profiles>
-                    <profile>
-                      <dependencyManagement>
-                          <dependencies>
-                              <dependency>
-                                  <groupId>jakarta.activation</groupId>
-                                  <artifactId>jakarta.activation-api</artifactId>
-                                  <version>2.1.0</version>
-                              </dependency>
-                          </dependencies>
-                      </dependencyManagement>
-                    </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-java-dependencies/issues/55")
-    @Test
-    void requireNewGroupIdOrNewArtifactId() {
-       var recipe = new ChangeDependencyGroupIdAndArtifactId("javax.activation", "javax.activation-api", null, null, null, null);;
-        assertThat(recipe.validate().failures()).extracting(Validated.Invalid::getMessage)
-            .contains("newGroupId OR newArtifactId must be different from before");
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-java-dependencies/issues/55")
-    @Test
-    void requireNewGroupIdOrNewArtifactIdToBeDifferentFromBefore() {
-        var recipe = new ChangeDependencyGroupIdAndArtifactId("javax.activation", "javax.activation-api", "javax.activation", null, null, null);
-        assertThat(recipe.validate().failures()).extracting(Validated.Invalid::getMessage)
-            .contains("newGroupId OR newArtifactId must be different from before");
-    }
-
-    @Test
-    void overrideManagedDependency() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.1",
-            null,
-            true,
-            false
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                      </dependency>
-                  </dependencies>
+                  <parent>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1</version>
+                  </parent>
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.2</version>
+                              <groupId>org.springframework.cloud</groupId>
+                              <artifactId>spring-cloud-dependencies</artifactId>
+                              <version>2021.0.0</version>
+                              <type>pom</type>
+                              <scope>import</scope>
                           </dependency>
                       </dependencies>
                   </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.springframework.cloud</groupId>
+                          <artifactId>spring-cloud-starter-sleuth</artifactId>
+                      </dependency>
+                  </dependencies>
               </project>
               """,
             """
               <project>
-                  <modelVersion>4.0.0</modelVersion>
                   <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
+                  <artifactId>child</artifactId>
                   <version>1</version>
+                  <parent>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1</version>
+                  </parent>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.springframework.cloud</groupId>
+                              <artifactId>spring-cloud-dependencies</artifactId>
+                              <version>2021.0.0</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>io.micrometer</groupId>
+                          <artifactId>micrometer-tracing-bridge-brave</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void unmanagedToManaged() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.2",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>jakarta.activation</groupId>
@@ -1208,1283 +1650,1037 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <version>1.2.1</version>
                       </dependency>
                   </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.2</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void updatesManagedAndDirect() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.2",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>jakarta.activation</groupId>
                           <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.1</version>
                       </dependency>
                   </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.2</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void managedToUnmanagedWithoutChangeManagedDependency() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.2",
-            null,
-            false,
-            false
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @Test
+  void unmanagedToManagedWithOverrideManagedVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.2",
+        null,
+        true,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>jakarta.activation</groupId>
                           <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.2</version>
+                          <version>1.2.1</version>
                       </dependency>
                   </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.activation</groupId>
-                              <artifactId>javax.activation-api</artifactId>
-                              <version>1.2.0</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.2</version>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.1</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void managedToUnmanagedExternalizedDepMgmt() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.springframework.cloud",
-            "spring-cloud-starter-sleuth",
-            "io.micrometer",
-            "micrometer-tracing-bridge-brave",
-            "1.0.12",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.springframework.cloud</groupId>
-                              <artifactId>spring-cloud-dependencies</artifactId>
-                              <version>2021.0.0</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1</version>
+  @Test
+  void unmanagedToManagedWithOverrideManagedVersionNull() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.2",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.1</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>1.2.1</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void unmanagedToManagedExternalizedDepMgmt() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.micrometer",
+        "micrometer-tracing-bridge-brave",
+        "org.springframework.cloud",
+        "spring-cloud-starter-sleuth",
+        "2021.0.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>org.springframework.cloud</groupId>
-                          <artifactId>spring-cloud-starter-sleuth</artifactId>
+                          <artifactId>spring-cloud-dependencies</artifactId>
+                          <version>2021.0.0</version>
+                          <type>pom</type>
+                          <scope>import</scope>
                       </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.springframework.cloud</groupId>
-                              <artifactId>spring-cloud-dependencies</artifactId>
-                              <version>2021.0.0</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.micrometer</groupId>
-                          <artifactId>micrometer-tracing-bridge-brave</artifactId>
-                          <version>1.0.12</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void managedToUnmanagedExternalizedDepMgmtWithDirectVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.springframework.cloud",
-            "spring-cloud-starter-sleuth",
-            "io.micrometer",
-            "micrometer-tracing-bridge-brave",
-            "1.0.12",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.springframework.cloud</groupId>
-                              <artifactId>spring-cloud-dependencies</artifactId>
-                              <version>2021.0.0</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>sample</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.micrometer</groupId>
+                      <artifactId>micrometer-tracing-bridge-brave</artifactId>
+                      <version>1.0.12</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>org.springframework.cloud</groupId>
-                          <artifactId>spring-cloud-starter-sleuth</artifactId>
-                          <version>3.1.0</version>
+                          <artifactId>spring-cloud-dependencies</artifactId>
+                          <version>2021.0.0</version>
+                          <type>pom</type>
+                          <scope>import</scope>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>sample</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.springframework.cloud</groupId>
+                      <artifactId>spring-cloud-starter-sleuth</artifactId>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/8145")
+  @Test
+  void providedDependencyManagedByLocalParentDoesNotGetExplicitVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.servlet", "javax.servlet-api",
+        "jakarta.servlet", "jakarta.servlet-api",
+        "5.0.x", null)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+                <groupId>com.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1.0-SNAPSHOT</version>
+                <packaging>pom</packaging>
+                <modules>
+                    <module>child</module>
+                </modules>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>javax.servlet</groupId>
+                            <artifactId>javax.servlet-api</artifactId>
+                            <version>4.0.0</version>
+                            <scope>provided</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """,
+          """
+            <project>
+                <groupId>com.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1.0-SNAPSHOT</version>
+                <packaging>pom</packaging>
+                <modules>
+                    <module>child</module>
+                </modules>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>jakarta.servlet</groupId>
+                            <artifactId>jakarta.servlet-api</artifactId>
+                            <version>5.0.0</version>
+                            <scope>provided</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                  <parent>
+                      <groupId>com.example</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0-SNAPSHOT</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+                  <dependencies>
+                      <dependency>
+                          <groupId>javax.servlet</groupId>
+                          <artifactId>javax.servlet-api</artifactId>
+                          <scope>provided</scope>
                       </dependency>
                   </dependencies>
               </project>
               """,
             """
               <project>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.springframework.cloud</groupId>
-                              <artifactId>spring-cloud-dependencies</artifactId>
-                              <version>2021.0.0</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1</version>
+                  <parent>
+                      <groupId>com.example</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0-SNAPSHOT</version>
+                  </parent>
+                  <artifactId>child</artifactId>
                   <dependencies>
                       <dependency>
-                          <groupId>io.micrometer</groupId>
-                          <artifactId>micrometer-tracing-bridge-brave</artifactId>
-                          <version>1.0.12</version>
+                          <groupId>jakarta.servlet</groupId>
+                          <artifactId>jakarta.servlet-api</artifactId>
+                          <scope>provided</scope>
                       </dependency>
                   </dependencies>
               </project>
               """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void parentAndBomManagedToJustParentManaged() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.springframework.cloud",
-            "spring-cloud-starter-sleuth",
-            "io.micrometer",
-            "micrometer-tracing-bridge-brave",
-            "1.0.12",
-            null
-          )),
-          mavenProject(
-            "parent",
-            //language=xml
-            pomXml(
-              """
-                <project>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>parent</artifactId>
-                    <version>1</version>
-                    <properties>
-                        <dep.version>3.1.1</dep.version>
-                    </properties>
-                    <packaging>pom</packaging>
-                    <modules>
-                        <module>child</module>
-                    </modules>
-                    <dependencyManagement>
-                        <dependencies>
-                            <dependency>
-                                <groupId>org.springframework.cloud</groupId>
-                                <artifactId>spring-cloud-starter-sleuth</artifactId>
-                                <version>${dep.version}</version>
-                            </dependency>
-                        </dependencies>
-                    </dependencyManagement>
-                </project>
-                """,
-              """
-                <project>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>parent</artifactId>
-                    <version>1</version>
-                    <properties>
-                        <dep.version>1.0.12</dep.version>
-                    </properties>
-                    <packaging>pom</packaging>
-                    <modules>
-                        <module>child</module>
-                    </modules>
-                    <dependencyManagement>
-                        <dependencies>
-                            <dependency>
-                                <groupId>io.micrometer</groupId>
-                                <artifactId>micrometer-tracing-bridge-brave</artifactId>
-                                <version>${dep.version}</version>
-                            </dependency>
-                        </dependencies>
-                    </dependencyManagement>
-                </project>
-                """
-            ),
-            mavenProject(
-              "child",
-              //language=xml
-              pomXml(
-                """
-                  <project>
-                      <groupId>com.mycompany.app</groupId>
-                      <artifactId>child</artifactId>
-                      <version>1</version>
-                      <parent>
-                          <groupId>com.mycompany.app</groupId>
-                          <artifactId>parent</artifactId>
-                          <version>1</version>
-                      </parent>
-                      <dependencyManagement>
-                          <dependencies>
-                              <dependency>
-                                  <groupId>org.springframework.cloud</groupId>
-                                  <artifactId>spring-cloud-dependencies</artifactId>
-                                  <version>2021.0.0</version>
-                                  <type>pom</type>
-                                  <scope>import</scope>
-                              </dependency>
-                          </dependencies>
-                      </dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.springframework.cloud</groupId>
-                              <artifactId>spring-cloud-starter-sleuth</artifactId>
-                          </dependency>
-                      </dependencies>
-                  </project>
-                  """,
-                """
-                  <project>
-                      <groupId>com.mycompany.app</groupId>
-                      <artifactId>child</artifactId>
-                      <version>1</version>
-                      <parent>
-                          <groupId>com.mycompany.app</groupId>
-                          <artifactId>parent</artifactId>
-                          <version>1</version>
-                      </parent>
-                      <dependencyManagement>
-                          <dependencies>
-                              <dependency>
-                                  <groupId>org.springframework.cloud</groupId>
-                                  <artifactId>spring-cloud-dependencies</artifactId>
-                                  <version>2021.0.0</version>
-                                  <type>pom</type>
-                                  <scope>import</scope>
-                              </dependency>
-                          </dependencies>
-                      </dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>io.micrometer</groupId>
-                              <artifactId>micrometer-tracing-bridge-brave</artifactId>
-                          </dependency>
-                      </dependencies>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
+  @Test
+  void latestPatch() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "latest.patch",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.2</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void unmanagedToManaged() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.2",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                          <version>1.2.0</version>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void changeOnlyArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.openrewrite",
+        "rewrite-java-8",
+        "org.openrewrite",
+        "rewrite-java-11",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.openrewrite</groupId>
+                      <artifactId>rewrite-java-8</artifactId>
+                      <version>7.20.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.openrewrite</groupId>
+                      <artifactId>rewrite-java-11</artifactId>
+                      <version>7.20.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void unmanagedToManagedWithOverrideManagedVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.2",
-            null,
-            true,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                          <version>1.2.0</version>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.2</version>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void doNotChangeUnlessBothGroupIdAndArtifactIdMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.openrewrite.recipe",
+        "rewrite-testing-frameworks",
+        "org.openrewrite.recipe",
+        "rewrite-migrate-java",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.openrewrite.recipe</groupId>
+                      <artifactId>rewrite-spring</artifactId>
+                      <version>4.12.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void unmanagedToManagedWithOverrideManagedVersionNull() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.2",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                          <version>1.2.0</version>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>1.2.1</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void changeDependencyGroupIdAndArtifactIdAndVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "2.1.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>1.2.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>2.1.0</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void unmanagedToManagedExternalizedDepMgmt() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.micrometer",
-            "micrometer-tracing-bridge-brave",
-            "org.springframework.cloud",
-            "spring-cloud-starter-sleuth",
-            "2021.0.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.springframework.cloud</groupId>
-                              <artifactId>spring-cloud-dependencies</artifactId>
-                              <version>2021.0.0</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.micrometer</groupId>
-                          <artifactId>micrometer-tracing-bridge-brave</artifactId>
-                          <version>1.0.12</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.springframework.cloud</groupId>
-                              <artifactId>spring-cloud-dependencies</artifactId>
-                              <version>2021.0.0</version>
-                              <type>pom</type>
-                              <scope>import</scope>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>sample</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.springframework.cloud</groupId>
-                          <artifactId>spring-cloud-starter-sleuth</artifactId>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/8145")
-    @Test
-    void providedDependencyManagedByLocalParentDoesNotGetExplicitVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.servlet", "javax.servlet-api",
-            "jakarta.servlet", "jakarta.servlet-api",
-            "5.0.x", null)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                    <groupId>com.example</groupId>
-                    <artifactId>parent</artifactId>
-                    <version>1.0-SNAPSHOT</version>
-                    <packaging>pom</packaging>
-                    <modules>
-                        <module>child</module>
-                    </modules>
-                    <dependencyManagement>
-                        <dependencies>
-                            <dependency>
-                                <groupId>javax.servlet</groupId>
-                                <artifactId>javax.servlet-api</artifactId>
-                                <version>4.0.0</version>
-                                <scope>provided</scope>
-                            </dependency>
-                        </dependencies>
-                    </dependencyManagement>
-                </project>
-                """,
-              """
-                <project>
-                    <groupId>com.example</groupId>
-                    <artifactId>parent</artifactId>
-                    <version>1.0-SNAPSHOT</version>
-                    <packaging>pom</packaging>
-                    <modules>
-                        <module>child</module>
-                    </modules>
-                    <dependencyManagement>
-                        <dependencies>
-                            <dependency>
-                                <groupId>jakarta.servlet</groupId>
-                                <artifactId>jakarta.servlet-api</artifactId>
-                                <version>5.0.0</version>
-                                <scope>provided</scope>
-                            </dependency>
-                        </dependencies>
-                    </dependencyManagement>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                      <parent>
-                          <groupId>com.example</groupId>
-                          <artifactId>parent</artifactId>
-                          <version>1.0-SNAPSHOT</version>
-                      </parent>
-                      <artifactId>child</artifactId>
-                      <dependencies>
-                          <dependency>
-                              <groupId>javax.servlet</groupId>
-                              <artifactId>javax.servlet-api</artifactId>
-                              <scope>provided</scope>
-                          </dependency>
-                      </dependencies>
-                  </project>
-                  """,
-                """
-                  <project>
-                      <parent>
-                          <groupId>com.example</groupId>
-                          <artifactId>parent</artifactId>
-                          <version>1.0-SNAPSHOT</version>
-                      </parent>
-                      <artifactId>child</artifactId>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.servlet</groupId>
-                              <artifactId>jakarta.servlet-api</artifactId>
-                              <scope>provided</scope>
-                          </dependency>
-                      </dependencies>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void latestPatch() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "latest.patch",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                          <version>1.2.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.2</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeOnlyArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.openrewrite",
-            "rewrite-java-8",
-            "org.openrewrite",
-            "rewrite-java-11",
-            null,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.openrewrite</groupId>
-                          <artifactId>rewrite-java-8</artifactId>
-                          <version>7.20.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.openrewrite</groupId>
-                          <artifactId>rewrite-java-11</artifactId>
-                          <version>7.20.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeUnlessBothGroupIdAndArtifactIdMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.openrewrite.recipe",
-            "rewrite-testing-frameworks",
-            "org.openrewrite.recipe",
-            "rewrite-migrate-java",
-            null,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.openrewrite.recipe</groupId>
-                          <artifactId>rewrite-spring</artifactId>
-                          <version>4.12.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeDependencyGroupIdAndArtifactIdAndVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "2.1.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                          <version>1.2.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>2.1.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeDependencyGroupIdAndArtifactIdWithDeepHierarchy() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-              "io.quarkus",
-              "quarkus-core",
-              "io.quarkus",
-              "quarkus-arc",
-              null,
-              null
-            )
-          ),
-          pomXml(
-            """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                      <module>child</module>
-                  </modules>
-              </project>
-              """
-          ),
-          mavenProject("child",
-            pomXml(
-              """
-                <project>
-                        <parent>
-                            <groupId>com.mycompany.app</groupId>
-                            <artifactId>parent</artifactId>
-                            <version>1</version>
-                        </parent>
+  @Test
+  void changeDependencyGroupIdAndArtifactIdWithDeepHierarchy() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-core",
+        "io.quarkus",
+        "quarkus-arc",
+        null,
+        null
+      )
+      ),
+      pomXml(
+        """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>parent</artifactId>
+              <version>1</version>
+              <packaging>pom</packaging>
+              <modules>
+                  <module>child</module>
+              </modules>
+          </project>
+          """
+      ),
+      mavenProject("child",
+        pomXml(
+          """
+            <project>
+                    <parent>
                         <groupId>com.mycompany.app</groupId>
-                        <artifactId>child</artifactId>
+                        <artifactId>parent</artifactId>
                         <version>1</version>
-                        <packaging>pom</packaging>
-                        <modules>
-                            <module>subchild</module>
-                        </modules>
-                    </project>
-                """
-            ),
-            mavenProject("subchild",
-              pomXml(
-                """
-                      <project>
-                          <parent>
-                              <groupId>com.mycompany.app</groupId>
-                              <artifactId>child</artifactId>
-                              <version>1</version>
-                          </parent>
-                          <groupId>com.mycompany.app</groupId>
-                          <artifactId>subchild</artifactId>
-                          <version>1</version>
-                          <dependencies>
-                              <dependency>
-                                  <groupId>io.quarkus</groupId>
-                                  <artifactId>quarkus-core</artifactId>
-                                  <version>2.8.0.Final</version>
-                              </dependency>
-                          </dependencies>
-                      </project>
-                  """,
-                """
-                      <project>
-                          <parent>
-                              <groupId>com.mycompany.app</groupId>
-                              <artifactId>child</artifactId>
-                              <version>1</version>
-                          </parent>
-                          <groupId>com.mycompany.app</groupId>
-                          <artifactId>subchild</artifactId>
-                          <version>1</version>
-                          <dependencies>
-                              <dependency>
-                                  <groupId>io.quarkus</groupId>
-                                  <artifactId>quarkus-arc</artifactId>
-                                  <version>2.8.0.Final</version>
-                              </dependency>
-                          </dependencies>
-                      </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1717")
-    @Test
-    void changeDependencyGroupIdAndArtifactIdWithDependencyManagementScopeTest() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.quarkus",
-            "quarkus-core",
-            "io.quarkus",
-            "quarkus-arc",
-            null,
-            null,
-            false,
-            false
-          )),
+                    </parent>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>child</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <modules>
+                        <module>subchild</module>
+                    </modules>
+                </project>
+            """
+        ),
+        mavenProject("subchild",
           pomXml(
             """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                      <module>child</module>
-                  </modules>
-                  <dependencyManagement>
+                  <project>
+                      <parent>
+                          <groupId>com.mycompany.app</groupId>
+                          <artifactId>child</artifactId>
+                          <version>1</version>
+                      </parent>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>subchild</artifactId>
+                      <version>1</version>
                       <dependencies>
                           <dependency>
                               <groupId>io.quarkus</groupId>
                               <artifactId>quarkus-core</artifactId>
                               <version>2.8.0.Final</version>
-                              <scope>test</scope>
                           </dependency>
+                      </dependencies>
+                  </project>
+              """,
+            """
+                  <project>
+                      <parent>
+                          <groupId>com.mycompany.app</groupId>
+                          <artifactId>child</artifactId>
+                          <version>1</version>
+                      </parent>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>subchild</artifactId>
+                      <version>1</version>
+                      <dependencies>
                           <dependency>
                               <groupId>io.quarkus</groupId>
                               <artifactId>quarkus-arc</artifactId>
                               <version>2.8.0.Final</version>
-                              <scope>test</scope>
                           </dependency>
                       </dependencies>
-                  </dependencyManagement>
-              </project>
+                  </project>
               """
-          ),
-          mavenProject("child",
-            pomXml(
-              """
-                    <project>
-                        <parent>
-                            <groupId>com.mycompany.app</groupId>
-                            <artifactId>parent</artifactId>
-                            <version>1</version>
-                        </parent>
+          )
+        )
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1717")
+  @Test
+  void changeDependencyGroupIdAndArtifactIdWithDependencyManagementScopeTest() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.quarkus",
+        "quarkus-core",
+        "io.quarkus",
+        "quarkus-arc",
+        null,
+        null,
+        false,
+        false
+      )),
+      pomXml(
+        """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>parent</artifactId>
+              <version>1</version>
+              <packaging>pom</packaging>
+              <modules>
+                  <module>child</module>
+              </modules>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-core</artifactId>
+                          <version>2.8.0.Final</version>
+                          <scope>test</scope>
+                      </dependency>
+                      <dependency>
+                          <groupId>io.quarkus</groupId>
+                          <artifactId>quarkus-arc</artifactId>
+                          <version>2.8.0.Final</version>
+                          <scope>test</scope>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """
+      ),
+      mavenProject("child",
+        pomXml(
+          """
+                <project>
+                    <parent>
                         <groupId>com.mycompany.app</groupId>
-                        <artifactId>child</artifactId>
+                        <artifactId>parent</artifactId>
                         <version>1</version>
-                        <dependencies>
-                            <dependency>
-                                <groupId>io.quarkus</groupId>
-                                <artifactId>quarkus-core</artifactId>
-                            </dependency>
-                        </dependencies>
-                    </project>
-                """,
-              """
-                    <project>
-                        <parent>
-                            <groupId>com.mycompany.app</groupId>
-                            <artifactId>parent</artifactId>
-                            <version>1</version>
-                        </parent>
+                    </parent>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>child</artifactId>
+                    <version>1</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>io.quarkus</groupId>
+                            <artifactId>quarkus-core</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
+            """,
+          """
+                <project>
+                    <parent>
                         <groupId>com.mycompany.app</groupId>
-                        <artifactId>child</artifactId>
+                        <artifactId>parent</artifactId>
                         <version>1</version>
-                        <dependencies>
-                            <dependency>
-                                <groupId>io.quarkus</groupId>
-                                <artifactId>quarkus-arc</artifactId>
-                            </dependency>
-                        </dependencies>
-                    </project>
-                """
-            )
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1751")
-    @Test
-    void allowNewVersionToBeExpressedAsSemverSelector() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "com.google.guava",
-            "guava-gwt",
-            "com.google.guava",
-            "guava",
-            "32.1.x",
-            "-jre"
-          )),
-          pomXml(
+                    </parent>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>child</artifactId>
+                    <version>1</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>io.quarkus</groupId>
+                            <artifactId>quarkus-arc</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
             """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
+        )
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1751")
+  @Test
+  void allowNewVersionToBeExpressedAsSemverSelector() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "com.google.guava",
+        "guava-gwt",
+        "com.google.guava",
+        "guava",
+        "32.1.x",
+        "-jre"
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava-gwt</artifactId>
+                <version>27.0-jre</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>32.1.3-jre</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeGroupIdOnWildcardArtifacts() {
+    // org.apache.commons:commons-io:1.3.2 relocates to commons-io:commons-io. The tag still declares the old
+    // coordinates, so the recipe changes them.
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.apache.commons",
+        "*",
+        "commons-io",
+        null,
+        "2.11.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
                   <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava-gwt</artifactId>
-                    <version>27.0-jre</version>
+                      <groupId>org.apache.commons</groupId>
+                      <artifactId>commons-io</artifactId>
+                      <version>1.3.2</version>
                   </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
                   <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>32.1.3-jre</version>
+                      <groupId>commons-io</groupId>
+                      <artifactId>commons-io</artifactId>
+                      <version>2.11.0</version>
                   </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeGroupIdOnWildcardArtifacts() {
-        // org.apache.commons:commons-io:1.3.2 relocates to commons-io:commons-io. The tag still declares the old
-        // coordinates, so the recipe changes them.
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.apache.commons",
-            "*",
-            "commons-io",
-            null,
-            "2.11.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.apache.commons</groupId>
-                          <artifactId>commons-io</artifactId>
-                          <version>1.3.2</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>commons-io</groupId>
-                          <artifactId>commons-io</artifactId>
-                          <version>2.11.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void changeManagedRelocatedDependency() {
+    // mysql:mysql-connector-java relocates to com.mysql:mysql-connector-j, which Spring Boot also manages
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "mysql",
+        "mysql-connector-java",
+        "com.mysql",
+        "mysql-connector-j",
+        "8.0.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>2.7.7</version>
+              </parent>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>mysql</groupId>
+                      <artifactId>mysql-connector-java</artifactId>
+                      <scope>runtime</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>2.7.7</version>
+              </parent>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>com.mysql</groupId>
+                      <artifactId>mysql-connector-j</artifactId>
+                      <scope>runtime</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeManagedRelocatedDependency() {
-        // mysql:mysql-connector-java relocates to com.mysql:mysql-connector-j, which Spring Boot also manages
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "mysql",
-            "mysql-connector-java",
-            "com.mysql",
-            "mysql-connector-j",
-            "8.0.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <parent>
+  @Test
+  void changeProfileDependencyGroupIdAndArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "2.1.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <profiles>
+                  <profile>
+                      <dependencies>
+                          <dependency>
+                              <groupId>javax.activation</groupId>
+                              <artifactId>javax.activation-api</artifactId>
+                              <version>1.2.0</version>
+                          </dependency>
+                      </dependencies>
+                  </profile>
+              </profiles>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <profiles>
+                  <profile>
+                      <dependencies>
+                          <dependency>
+                              <groupId>jakarta.activation</groupId>
+                              <artifactId>jakarta.activation-api</artifactId>
+                              <version>2.1.0</version>
+                          </dependency>
+                      </dependencies>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void leavePluginDependenciesWhenDisabled() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.liquibase", "liquibase-core", "org.springframework.boot", "spring-boot-starter-liquibase",
+        "4.0.0", null, null, null, false
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>example</artifactId>
+              <version>1.0</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.liquibase</groupId>
+                          <artifactId>liquibase-maven-plugin</artifactId>
+                          <version>4.24.0</version>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>org.liquibase</groupId>
+                                  <artifactId>liquibase-core</artifactId>
+                                  <version>4.24.0</version>
+                              </dependency>
+                          </dependencies>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeApplicationDependencyButPreserveProfilePluginManagement() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.liquibase", "liquibase-core", "org.springframework.boot", "spring-boot-starter-liquibase",
+        "4.0.0", null, null, null, false
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>example</artifactId>
+              <version>1.0</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.liquibase</groupId>
+                      <artifactId>liquibase-core</artifactId>
+                      <version>4.24.0</version>
+                  </dependency>
+              </dependencies>
+              <profiles>
+                  <profile>
+                      <id>migration</id>
+                      <build>
+                          <pluginManagement>
+                              <plugins>
+                                  <plugin>
+                                      <groupId>org.liquibase</groupId>
+                                      <artifactId>liquibase-maven-plugin</artifactId>
+                                      <version>4.24.0</version>
+                                      <dependencies>
+                                          <dependency>
+                                              <groupId>org.liquibase</groupId>
+                                              <artifactId>liquibase-core</artifactId>
+                                              <version>4.24.0</version>
+                                              <exclusions>
+                                                  <exclusion>
+                                                      <groupId>org.liquibase</groupId>
+                                                      <artifactId>liquibase-core</artifactId>
+                                                  </exclusion>
+                                              </exclusions>
+                                          </dependency>
+                                      </dependencies>
+                                  </plugin>
+                              </plugins>
+                          </pluginManagement>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>example</artifactId>
+              <version>1.0</version>
+              <dependencies>
+                  <dependency>
                       <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>2.7.7</version>
-                  </parent>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>mysql</groupId>
-                          <artifactId>mysql-connector-java</artifactId>
-                          <scope>runtime</scope>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <parent>
-                      <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>2.7.7</version>
-                  </parent>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>com.mysql</groupId>
-                          <artifactId>mysql-connector-j</artifactId>
-                          <scope>runtime</scope>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+                      <artifactId>spring-boot-starter-liquibase</artifactId>
+                      <version>4.0.0</version>
+                  </dependency>
+              </dependencies>
+              <profiles>
+                  <profile>
+                      <id>migration</id>
+                      <build>
+                          <pluginManagement>
+                              <plugins>
+                                  <plugin>
+                                      <groupId>org.liquibase</groupId>
+                                      <artifactId>liquibase-maven-plugin</artifactId>
+                                      <version>4.24.0</version>
+                                      <dependencies>
+                                          <dependency>
+                                              <groupId>org.liquibase</groupId>
+                                              <artifactId>liquibase-core</artifactId>
+                                              <version>4.24.0</version>
+                                              <exclusions>
+                                                  <exclusion>
+                                                      <groupId>org.liquibase</groupId>
+                                                      <artifactId>liquibase-core</artifactId>
+                                                  </exclusion>
+                                              </exclusions>
+                                          </dependency>
+                                      </dependencies>
+                                  </plugin>
+                              </plugins>
+                          </pluginManagement>
+                      </build>
+                  </profile>
+              </profiles>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeProfileDependencyGroupIdAndArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "2.1.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <profiles>
-                      <profile>
+  @Issue("https://github.com/openrewrite/rewrite/issues/4779")
+  @Test
+  void changePluginDependencyGroupIdAndArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>com.mycompany.myplugin</groupId>
+                          <artifactId>my-plugin</artifactId>
+                          <version>1.0.0</version>
                           <dependencies>
                               <dependency>
                                   <groupId>javax.activation</groupId>
@@ -2492,546 +2688,664 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                                   <version>1.2.0</version>
                               </dependency>
                           </dependencies>
-                      </profile>
-                  </profiles>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <profiles>
-                      <profile>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>com.mycompany.myplugin</groupId>
+                          <artifactId>my-plugin</artifactId>
+                          <version>1.0.0</version>
                           <dependencies>
                               <dependency>
                                   <groupId>jakarta.activation</groupId>
                                   <artifactId>jakarta.activation-api</artifactId>
-                                  <version>2.1.0</version>
+                                  <version>1.2.0</version>
                               </dependency>
                           </dependencies>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void leavePluginDependenciesWhenDisabled() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.liquibase", "liquibase-core", "org.springframework.boot", "spring-boot-starter-liquibase",
-            "4.0.0", null, null, null, false
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.example</groupId>
-                  <artifactId>example</artifactId>
-                  <version>1.0</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.liquibase</groupId>
-                              <artifactId>liquibase-maven-plugin</artifactId>
-                              <version>4.24.0</version>
-                              <dependencies>
-                                  <dependency>
-                                      <groupId>org.liquibase</groupId>
-                                      <artifactId>liquibase-core</artifactId>
-                                      <version>4.24.0</version>
-                                  </dependency>
-                              </dependencies>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void changeAnnotationProcessorPathGroupIdAndArtifactId() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.hibernate",
+        "hibernate-jpamodelgen",
+        "org.hibernate.orm",
+        "hibernate-processor",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-compiler-plugin</artifactId>
+                          <version>3.14.1</version>
+                          <configuration>
+                              <annotationProcessorPaths>
+                                  <path>
+                                      <groupId>org.hibernate</groupId>
+                                      <artifactId>hibernate-jpamodelgen</artifactId>
+                                      <version>7.1.10.Final</version>
+                                  </path>
+                              </annotationProcessorPaths>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-compiler-plugin</artifactId>
+                          <version>3.14.1</version>
+                          <configuration>
+                              <annotationProcessorPaths>
+                                  <path>
+                                      <groupId>org.hibernate.orm</groupId>
+                                      <artifactId>hibernate-processor</artifactId>
+                                      <version>7.1.10.Final</version>
+                                  </path>
+                              </annotationProcessorPaths>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeApplicationDependencyButPreserveProfilePluginManagement() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.liquibase", "liquibase-core", "org.springframework.boot", "spring-boot-starter-liquibase",
-            "4.0.0", null, null, null, false
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.example</groupId>
-                  <artifactId>example</artifactId>
-                  <version>1.0</version>
-                  <dependencies>
-                      <dependency>
+  @Test
+  void changeDependencyGroupIdAndArtifactIdWithVersionPropertyUpdatesProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <activation.api>1.2.0</activation.api>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>${activation.api}</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <activation.api>1.2.2</activation.api>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>${activation.api}</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"build", "pluginManagement", "profile", "profilePluginManagement", "buildAlias", "profileAlias"})
+  void preserveVersionPropertyUsedByBuildPlugin(String location) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.liquibase", "liquibase-core", "org.springframework.boot",
+        "spring-boot-starter-liquibase", "4.0.0", null)),
+      pomXml(
+        pluginVersionPropertyLocation("""
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <liquibase.version>3.9.0</liquibase.version>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.liquibase</groupId>
+                      <artifactId>liquibase-core</artifactId>
+                      <version>${liquibase.version}</version>
+                  </dependency>
+              </dependencies>
+              <build>
+                  <plugins>
+                      <plugin>
                           <groupId>org.liquibase</groupId>
-                          <artifactId>liquibase-core</artifactId>
-                          <version>4.24.0</version>
-                      </dependency>
-                  </dependencies>
-                  <profiles>
-                      <profile>
-                          <id>migration</id>
-                          <build>
-                              <pluginManagement>
-                                  <plugins>
-                                      <plugin>
-                                          <groupId>org.liquibase</groupId>
-                                          <artifactId>liquibase-maven-plugin</artifactId>
-                                          <version>4.24.0</version>
-                                          <dependencies>
-                                              <dependency>
-                                                  <groupId>org.liquibase</groupId>
-                                                  <artifactId>liquibase-core</artifactId>
-                                                  <version>4.24.0</version>
-                                                  <exclusions>
-                                                      <exclusion>
-                                                          <groupId>org.liquibase</groupId>
-                                                          <artifactId>liquibase-core</artifactId>
-                                                      </exclusion>
-                                                  </exclusions>
-                                              </dependency>
-                                          </dependencies>
-                                      </plugin>
-                                  </plugins>
-                              </pluginManagement>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.example</groupId>
-                  <artifactId>example</artifactId>
-                  <version>1.0</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.springframework.boot</groupId>
-                          <artifactId>spring-boot-starter-liquibase</artifactId>
-                          <version>4.0.0</version>
-                      </dependency>
-                  </dependencies>
-                  <profiles>
-                      <profile>
-                          <id>migration</id>
-                          <build>
-                              <pluginManagement>
-                                  <plugins>
-                                      <plugin>
-                                          <groupId>org.liquibase</groupId>
-                                          <artifactId>liquibase-maven-plugin</artifactId>
-                                          <version>4.24.0</version>
-                                          <dependencies>
-                                              <dependency>
-                                                  <groupId>org.liquibase</groupId>
-                                                  <artifactId>liquibase-core</artifactId>
-                                                  <version>4.24.0</version>
-                                                  <exclusions>
-                                                      <exclusion>
-                                                          <groupId>org.liquibase</groupId>
-                                                          <artifactId>liquibase-core</artifactId>
-                                                      </exclusion>
-                                                  </exclusions>
-                                              </dependency>
-                                          </dependencies>
-                                      </plugin>
-                                  </plugins>
-                              </pluginManagement>
-                          </build>
-                      </profile>
-                  </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4779")
-    @Test
-    void changePluginDependencyGroupIdAndArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            null,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>com.mycompany.myplugin</groupId>
-                              <artifactId>my-plugin</artifactId>
-                              <version>1.0.0</version>
-                              <dependencies>
-                                  <dependency>
-                                      <groupId>javax.activation</groupId>
-                                      <artifactId>javax.activation-api</artifactId>
-                                      <version>1.2.0</version>
-                                  </dependency>
-                              </dependencies>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>com.mycompany.myplugin</groupId>
-                              <artifactId>my-plugin</artifactId>
-                              <version>1.0.0</version>
-                              <dependencies>
-                                  <dependency>
-                                      <groupId>jakarta.activation</groupId>
-                                      <artifactId>jakarta.activation-api</artifactId>
-                                      <version>1.2.0</version>
-                                  </dependency>
-                              </dependencies>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeAnnotationProcessorPathGroupIdAndArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.hibernate",
-            "hibernate-jpamodelgen",
-            "org.hibernate.orm",
-            "hibernate-processor",
-            null,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.apache.maven.plugins</groupId>
-                              <artifactId>maven-compiler-plugin</artifactId>
-                              <version>3.14.1</version>
-                              <configuration>
-                                  <annotationProcessorPaths>
-                                      <path>
-                                          <groupId>org.hibernate</groupId>
-                                          <artifactId>hibernate-jpamodelgen</artifactId>
-                                          <version>7.1.10.Final</version>
-                                      </path>
-                                  </annotationProcessorPaths>
-                              </configuration>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.apache.maven.plugins</groupId>
-                              <artifactId>maven-compiler-plugin</artifactId>
-                              <version>3.14.1</version>
-                              <configuration>
-                                  <annotationProcessorPaths>
-                                      <path>
-                                          <groupId>org.hibernate.orm</groupId>
-                                          <artifactId>hibernate-processor</artifactId>
-                                          <version>7.1.10.Final</version>
-                                      </path>
-                                  </annotationProcessorPaths>
-                              </configuration>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeDependencyGroupIdAndArtifactIdWithVersionPropertyUpdatesProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <activation.api>1.2.0</activation.api>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                          <version>${activation.api}</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <activation.api>1.2.2</activation.api>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>${activation.api}</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"build", "pluginManagement", "profile", "profilePluginManagement", "buildAlias", "profileAlias"})
-    void preserveVersionPropertyUsedByBuildPlugin(String location) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.liquibase", "liquibase-core", "org.springframework.boot",
-            "spring-boot-starter-liquibase", "4.0.0", null)),
-          pomXml(
-            pluginVersionPropertyLocation("""
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <liquibase.version>3.9.0</liquibase.version>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.liquibase</groupId>
-                          <artifactId>liquibase-core</artifactId>
+                          <artifactId>liquibase-maven-plugin</artifactId>
                           <version>${liquibase.version}</version>
-                      </dependency>
-                  </dependencies>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.liquibase</groupId>
-                              <artifactId>liquibase-maven-plugin</artifactId>
-                              <version>${liquibase.version}</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """, location),
-            pluginVersionPropertyLocation("""
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <liquibase.version>3.9.0</liquibase.version>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.springframework.boot</groupId>
-                          <artifactId>spring-boot-starter-liquibase</artifactId>
-                          <version>4.0.0</version>
-                      </dependency>
-                  </dependencies>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.liquibase</groupId>
-                              <artifactId>liquibase-maven-plugin</artifactId>
-                              <version>${liquibase.version}</version>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """, location)
-          )
-        );
-    }
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """, location),
+        pluginVersionPropertyLocation("""
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <liquibase.version>3.9.0</liquibase.version>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-liquibase</artifactId>
+                      <version>4.0.0</version>
+                  </dependency>
+              </dependencies>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.liquibase</groupId>
+                          <artifactId>liquibase-maven-plugin</artifactId>
+                          <version>${liquibase.version}</version>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """, location)
+      )
+    );
+  }
 
-    private static String pluginVersionPropertyLocation(String pom, String location) {
-        if (location.equals("pluginManagement") || location.equals("profilePluginManagement")) {
-            pom = pom.replace("<plugins>", "<pluginManagement><plugins>")
-              .replace("</plugins>", "</plugins></pluginManagement>");
-        }
-        if (location.endsWith("Alias")) {
-            pom = pom.replace("</liquibase.version>", "</liquibase.version><plugin.version>${liquibase.version}</plugin.version>")
-              .replace("<artifactId>liquibase-maven-plugin</artifactId>\n                <version>${liquibase.version}</version>",
-                "<artifactId>liquibase-maven-plugin</artifactId>\n                <version>${plugin.version}</version>");
-        }
-        if (location.equals("profile") || location.equals("profilePluginManagement") || location.equals("profileAlias")) {
-            pom = pom.replace("<build>", "<profiles><profile><id>migration</id><build>")
-              .replace("</build>", "</build></profile></profiles>");
-        }
-        return pom;
+  private static String pluginVersionPropertyLocation(String pom, String location) {
+    if (location.equals("pluginManagement") || location.equals("profilePluginManagement")) {
+      pom = pom.replace("<plugins>", "<pluginManagement><plugins>")
+        .replace("</plugins>", "</plugins></pluginManagement>");
     }
+    if (location.endsWith("Alias")) {
+      pom = pom.replace("</liquibase.version>", "</liquibase.version><plugin.version>${liquibase.version}</plugin.version>")
+        .replace("<artifactId>liquibase-maven-plugin</artifactId>\n                <version>${liquibase.version}</version>",
+          "<artifactId>liquibase-maven-plugin</artifactId>\n                <version>${plugin.version}</version>");
+    }
+    if (location.equals("profile") || location.equals("profilePluginManagement") || location.equals("profileAlias")) {
+      pom = pom.replace("<build>", "<profiles><profile><id>migration</id><build>")
+        .replace("</build>", "</build></profile></profiles>");
+    }
+    return pom;
+  }
 
-    @Test
-    void changeDependencyGroupIdAndArtifactIdWithVersionPropertyAlreadyInUseLeavesPropertyAndInlines() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.x",
-            null
-          )),
+  @Test
+  void changeDependencyGroupIdAndArtifactIdWithVersionPropertyAlreadyInUseLeavesPropertyAndInlines() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <version.property>1.2.0</version.property>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.activation</groupId>
+                      <artifactId>javax.activation-api</artifactId>
+                      <version>${version.property}</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>org.openrewrite.recipe</groupId>
+                      <artifactId>rewrite-recipe-bom</artifactId>
+                      <version>${version.property}</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <version.property>1.2.0</version.property>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>jakarta.activation</groupId>
+                      <artifactId>jakarta.activation-api</artifactId>
+                      <version>1.2.2</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>org.openrewrite.recipe</groupId>
+                      <artifactId>rewrite-recipe-bom</artifactId>
+                      <version>${version.property}</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Disabled("Requires conversion to a scanning recipe")
+  @Issue("https://github.com/openrewrite/rewrite/pull/5815")
+  @Test
+  void changeVersionPropertyInParentPom() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "1.2.x",
+        null
+      )),
+      pomXml(
+        //language=xml
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>parent-project</artifactId>
+            <version>1</version>
+            <properties>
+              <activation.api.groupId>javax.activation</activation.api.groupId>
+              <activation.api.artifact>javax.activation-api</activation.api.artifact>
+              <activation.api.version>1.2.0</activation.api.version>
+            </properties>
+            <modules>
+              <module>sub-project</module>
+            </modules>
+          </project>
+          """,
+        //language=xml
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>parent-project</artifactId>
+            <version>1</version>
+            <properties>
+              <activation.api.groupId>jakarta.activation</activation.api.groupId>
+              <activation.api.artifact>jakarta.activation-api</activation.api.artifact>
+              <activation.api.version>1.2.2</activation.api.version>
+            </properties>
+            <modules>
+              <module>sub-project</module>
+            </modules>
+          </project>
+          """
+      ),
+      pomXml(
+        //language=xml
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>sub-project</artifactId>
+            <version>1</version>
+            <parent>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>parent-project</artifactId>
+              <version>1</version>
+              <relatiavePath>../pom.xml</relatiavePath>
+            </parent>
+            <dependencies>
+              <dependency>
+                <groupId>${activation.api.groupId}</groupId>
+                <artifactId>${activation.api.artifact}</artifactId>
+                <version>${activation.api.version}</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        spec -> spec.path("sub-project/pom.xml")
+      )
+    );
+  }
+
+  @Issue("https://github.com/moderneinc/customer-requests/issues/1374")
+  @Test
+  void changeVersionPropertyInParentPomSimple() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-annotations",
+        "io.swagger.core.v3",
+        null,
+        "2.2.x",
+        null,
+        null,
+        null
+      )),
+      mavenProject("project",
+        //language=xml
+        pomXml(
+          """
+            <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>parent-project</artifactId>
+              <version>1</version>
+              <properties>
+                <version.swagger>1.5.16</version.swagger>
+              </properties>
+              <packaging>pom</packaging>
+              <modules>
+                <module>sub-project</module>
+              </modules>
+            </project>
+            """,
+          spec -> spec.path("pom.xml").after(actual -> assertThat(actual)
+            .containsPattern("<version\\.swagger>2\\.2\\.\\d+</version\\.swagger>")
+            .doesNotContain("<version.swagger>1.5.16</version.swagger>")
+            .actual())
+        ),
+        mavenProject("sub-project",
+          //language=xml
           pomXml(
             """
               <project>
-                  <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>sub-project</artifactId>
+                <version>1</version>
+                <parent>
                   <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
+                  <artifactId>parent-project</artifactId>
                   <version>1</version>
-                  <properties>
-                      <version.property>1.2.0</version.property>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>javax.activation</groupId>
-                          <artifactId>javax.activation-api</artifactId>
-                          <version>${version.property}</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>org.openrewrite.recipe</groupId>
-                          <artifactId>rewrite-recipe-bom</artifactId>
-                          <version>${version.property}</version>
-                      </dependency>
-                  </dependencies>
+                  <relativePath>../pom.xml</relativePath>
+                </parent>
+                <dependencies>
+                  <dependency>
+                    <groupId>io.swagger</groupId>
+                    <artifactId>swagger-annotations</artifactId>
+                    <version>${version.swagger}</version>
+                  </dependency>
+                </dependencies>
               </project>
               """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <version.property>1.2.0</version.property>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>jakarta.activation</groupId>
-                          <artifactId>jakarta.activation-api</artifactId>
-                          <version>1.2.2</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>org.openrewrite.recipe</groupId>
-                          <artifactId>rewrite-recipe-bom</artifactId>
-                          <version>${version.property}</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
+            spec -> spec.path("sub-project/pom.xml").after(actual -> assertThat(actual)
+              .containsPattern("<groupId>io\\.swagger\\.core\\.v3</groupId>\\s*<artifactId>swagger-annotations</artifactId>\\s*<version>\\$\\{version\\.swagger}</version>")
+              .doesNotContain("<groupId>io.swagger</groupId>")
+              .actual())
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Disabled("Requires conversion to a scanning recipe")
-    @Issue("https://github.com/openrewrite/rewrite/pull/5815")
-    @Test
-    void changeVersionPropertyInParentPom() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "1.2.x",
-            null
-          )),
+  @Issue("https://github.com/openrewrite/rewrite/pull/6630#discussion")
+  @Test
+  void sharedPropertyInParentPomLeavesPropertyUnchangedAndInlinesVersion() {
+    // When a property in the parent POM is shared by multiple dependencies in the child,
+    // and only one dependency matches the change criteria, the property should NOT be updated
+    // (as that would break the non-matching dependency). Instead, the version should be inlined.
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-annotations",
+        "io.swagger.core.v3",
+        null,
+        "2.2.x",
+        null,
+        null,
+        null
+      )),
+      mavenProject("project",
+        //language=xml
+        pomXml(
+          """
+            <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>parent-project</artifactId>
+              <version>1</version>
+              <properties>
+                <version.swagger>1.5.16</version.swagger>
+              </properties>
+              <packaging>pom</packaging>
+              <modules>
+                <module>sub-project</module>
+              </modules>
+            </project>
+            """,
+          spec -> spec.path("pom.xml")
+        ),
+        mavenProject("sub-project",
+          //language=xml
           pomXml(
-            //language=xml
             """
               <project>
                 <groupId>com.mycompany.app</groupId>
-                <artifactId>parent-project</artifactId>
+                <artifactId>sub-project</artifactId>
                 <version>1</version>
-                <properties>
-                  <activation.api.groupId>javax.activation</activation.api.groupId>
-                  <activation.api.artifact>javax.activation-api</activation.api.artifact>
-                  <activation.api.version>1.2.0</activation.api.version>
-                </properties>
-                <modules>
-                  <module>sub-project</module>
-                </modules>
+                <parent>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>parent-project</artifactId>
+                  <version>1</version>
+                  <relativePath>../pom.xml</relativePath>
+                </parent>
+                <dependencies>
+                  <dependency>
+                    <groupId>io.swagger</groupId>
+                    <artifactId>swagger-annotations</artifactId>
+                    <version>${version.swagger}</version>
+                  </dependency>
+                  <dependency>
+                    <groupId>io.swagger</groupId>
+                    <artifactId>swagger-models</artifactId>
+                    <version>${version.swagger}</version>
+                  </dependency>
+                </dependencies>
               </project>
               """,
-            //language=xml
+            spec -> spec.path("sub-project/pom.xml").after(actual -> assertThat(actual)
+              .containsPattern("<groupId>io\\.swagger\\.core\\.v3</groupId>\\s*<artifactId>swagger-annotations</artifactId>\\s*<version>2\\.2\\.\\d+</version>")
+              .containsPattern("<groupId>io\\.swagger</groupId>\\s*<artifactId>swagger-models</artifactId>\\s*<version>\\$\\{version\\.swagger}</version>")
+              .actual())
+          )
+        )
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/pull/6630#discussion")
+  @Test
+  void sharedPropertyInParentPomUsedByDifferentChildrenLeavesPropertyUnchanged() {
+    // When a property in the parent POM is used by dependencies in two different child modules,
+    // and only one child's dependency matches the change criteria, the property should NOT be updated.
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-annotations",
+        "io.swagger.core.v3",
+        null,
+        "2.2.x",
+        null,
+        null,
+        null
+      )),
+      mavenProject("project",
+        //language=xml
+        pomXml(
+          """
+            <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>parent-project</artifactId>
+              <version>1</version>
+              <properties>
+                <version.swagger>1.5.16</version.swagger>
+              </properties>
+              <packaging>pom</packaging>
+              <modules>
+                <module>child-a</module>
+                <module>child-b</module>
+              </modules>
+            </project>
+            """,
+          spec -> spec.path("pom.xml")
+        ),
+        mavenProject("child-a",
+          //language=xml
+          pomXml(
             """
               <project>
                 <groupId>com.mycompany.app</groupId>
-                <artifactId>parent-project</artifactId>
+                <artifactId>child-a</artifactId>
                 <version>1</version>
-                <properties>
-                  <activation.api.groupId>jakarta.activation</activation.api.groupId>
-                  <activation.api.artifact>jakarta.activation-api</activation.api.artifact>
-                  <activation.api.version>1.2.2</activation.api.version>
-                </properties>
-                <modules>
-                  <module>sub-project</module>
-                </modules>
+                <parent>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>parent-project</artifactId>
+                  <version>1</version>
+                  <relativePath>../pom.xml</relativePath>
+                </parent>
+                <dependencies>
+                  <dependency>
+                    <groupId>io.swagger</groupId>
+                    <artifactId>swagger-annotations</artifactId>
+                    <version>${version.swagger}</version>
+                  </dependency>
+                </dependencies>
               </project>
-              """
-          ),
+              """,
+            spec -> spec.path("child-a/pom.xml").after(actual -> assertThat(actual)
+              .containsPattern("<groupId>io\\.swagger\\.core\\.v3</groupId>\\s*<artifactId>swagger-annotations</artifactId>\\s*<version>2\\.2\\.\\d+</version>")
+              .doesNotContain("<version>${version.swagger}</version>")
+              .actual())
+          )
+        ),
+        mavenProject("child-b",
+          //language=xml
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>child-b</artifactId>
+                <version>1</version>
+                <parent>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>parent-project</artifactId>
+                  <version>1</version>
+                  <relativePath>../pom.xml</relativePath>
+                </parent>
+                <dependencies>
+                  <dependency>
+                    <groupId>io.swagger</groupId>
+                    <artifactId>swagger-models</artifactId>
+                    <version>${version.swagger}</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.path("child-b/pom.xml")
+          )
+        )
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/pull/6630#issuecomment-3873627052")
+  @Test
+  void childRedefinesPropertyUsedNonConflictinglyInlinesVersionInParent() {
+    // When a child redefines a parent property and uses it for a non-matching dependency,
+    // the parent property is not updated even though the child would not be affected.
+    // This is overly conservative but safe: ChangePropertyValue via doAfterVisit does not
+    // scope to a single document, so it would also change the child's redefined property.
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-annotations",
+        "io.swagger.core.v3",
+        null,
+        "2.2.x",
+        null,
+        null,
+        null
+      )),
+      mavenProject("project",
+        pomXml(
+          //language=xml
+          """
+            <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>parent-project</artifactId>
+              <version>1</version>
+              <properties>
+                <version.swagger>1.5.16</version.swagger>
+              </properties>
+              <packaging>pom</packaging>
+              <modules>
+                <module>sub-project</module>
+              </modules>
+              <dependencies>
+                <dependency>
+                  <groupId>io.swagger</groupId>
+                  <artifactId>swagger-annotations</artifactId>
+                  <version>${version.swagger}</version>
+                </dependency>
+              </dependencies>
+            </project>
+            """,
+          spec -> spec.path("pom.xml").after(actual -> assertThat(actual)
+            .containsPattern("<groupId>io\\.swagger\\.core\\.v3</groupId>\\s*<artifactId>swagger-annotations</artifactId>\\s*<version>2\\.2\\.\\d+</version>")
+            .contains("<version.swagger>1.5.16</version.swagger>")
+            .actual())
+        ),
+        mavenProject("sub-project",
           pomXml(
             //language=xml
             """
@@ -3043,359 +3357,96 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>parent-project</artifactId>
                   <version>1</version>
-                  <relatiavePath>../pom.xml</relatiavePath>
+                  <relativePath>../pom.xml</relativePath>
                 </parent>
+                <properties>
+                  <version.swagger>1.5.17</version.swagger>
+                </properties>
                 <dependencies>
                   <dependency>
-                    <groupId>${activation.api.groupId}</groupId>
-                    <artifactId>${activation.api.artifact}</artifactId>
-                    <version>${activation.api.version}</version>
+                    <groupId>io.swagger</groupId>
+                    <artifactId>swagger-models</artifactId>
+                    <version>${version.swagger}</version>
                   </dependency>
                 </dependencies>
               </project>
               """,
             spec -> spec.path("sub-project/pom.xml")
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Issue("https://github.com/moderneinc/customer-requests/issues/1374")
-    @Test
-    void changeVersionPropertyInParentPomSimple() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger",
-            "swagger-annotations",
-            "io.swagger.core.v3",
-            null,
-            "2.2.x",
-            null,
-            null,
-            null
-          )),
-          mavenProject("project",
-            //language=xml
-            pomXml(
-              """
-                <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>parent-project</artifactId>
-                  <version>1</version>
-                  <properties>
-                    <version.swagger>1.5.16</version.swagger>
-                  </properties>
-                  <packaging>pom</packaging>
-                  <modules>
-                    <module>sub-project</module>
-                  </modules>
-                </project>
-                """,
-              spec -> spec.path("pom.xml").after(actual -> assertThat(actual)
-                .containsPattern("<version\\.swagger>2\\.2\\.\\d+</version\\.swagger>")
-                .doesNotContain("<version.swagger>1.5.16</version.swagger>")
-                .actual())
-            ),
-            mavenProject("sub-project",
-              //language=xml
-              pomXml(
-                """
-                  <project>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>sub-project</artifactId>
-                    <version>1</version>
-                    <parent>
-                      <groupId>com.mycompany.app</groupId>
-                      <artifactId>parent-project</artifactId>
-                      <version>1</version>
-                      <relativePath>../pom.xml</relativePath>
-                    </parent>
-                    <dependencies>
-                      <dependency>
-                        <groupId>io.swagger</groupId>
-                        <artifactId>swagger-annotations</artifactId>
-                        <version>${version.swagger}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """,
-                spec -> spec.path("sub-project/pom.xml").after(actual -> assertThat(actual)
-                  .containsPattern("<groupId>io\\.swagger\\.core\\.v3</groupId>\\s*<artifactId>swagger-annotations</artifactId>\\s*<version>\\$\\{version\\.swagger}</version>")
-                  .doesNotContain("<groupId>io.swagger</groupId>")
-                  .actual())
-              )
-            )
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/5965")
+  @Test
+  void changeDependencyGroupIdAndArtifactIdForEjbType() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.codeartisans.asadmin",
+        "ejb-example",
+        "it.vige",
+        "school-ejb",
+        "1.1.1",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.codeartisans.asadmin</groupId>
+                      <artifactId>ejb-example</artifactId>
+                      <version>0.12</version>
+                      <type>ejb</type>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>it.vige</groupId>
+                      <artifactId>school-ejb</artifactId>
+                      <version>1.1.1</version>
+                      <type>ejb</type>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/pull/6630#discussion")
-    @Test
-    void sharedPropertyInParentPomLeavesPropertyUnchangedAndInlinesVersion() {
-        // When a property in the parent POM is shared by multiple dependencies in the child,
-        // and only one dependency matches the change criteria, the property should NOT be updated
-        // (as that would break the non-matching dependency). Instead, the version should be inlined.
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger",
-            "swagger-annotations",
-            "io.swagger.core.v3",
-            null,
-            "2.2.x",
-            null,
-            null,
-            null
-          )),
-          mavenProject("project",
-            //language=xml
-            pomXml(
-              """
-                <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>parent-project</artifactId>
-                  <version>1</version>
-                  <properties>
-                    <version.swagger>1.5.16</version.swagger>
-                  </properties>
-                  <packaging>pom</packaging>
-                  <modules>
-                    <module>sub-project</module>
-                  </modules>
-                </project>
-                """,
-              spec -> spec.path("pom.xml")
-            ),
-            mavenProject("sub-project",
-              //language=xml
-              pomXml(
-                """
-                  <project>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>sub-project</artifactId>
-                    <version>1</version>
-                    <parent>
-                      <groupId>com.mycompany.app</groupId>
-                      <artifactId>parent-project</artifactId>
-                      <version>1</version>
-                      <relativePath>../pom.xml</relativePath>
-                    </parent>
-                    <dependencies>
-                      <dependency>
-                        <groupId>io.swagger</groupId>
-                        <artifactId>swagger-annotations</artifactId>
-                        <version>${version.swagger}</version>
-                      </dependency>
-                      <dependency>
-                        <groupId>io.swagger</groupId>
-                        <artifactId>swagger-models</artifactId>
-                        <version>${version.swagger}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """,
-                spec -> spec.path("sub-project/pom.xml").after(actual -> assertThat(actual)
-                  .containsPattern("<groupId>io\\.swagger\\.core\\.v3</groupId>\\s*<artifactId>swagger-annotations</artifactId>\\s*<version>2\\.2\\.\\d+</version>")
-                  .containsPattern("<groupId>io\\.swagger</groupId>\\s*<artifactId>swagger-models</artifactId>\\s*<version>\\$\\{version\\.swagger}</version>")
-                  .actual())
-              )
-            )
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/pull/6630#discussion")
-    @Test
-    void sharedPropertyInParentPomUsedByDifferentChildrenLeavesPropertyUnchanged() {
-        // When a property in the parent POM is used by dependencies in two different child modules,
-        // and only one child's dependency matches the change criteria, the property should NOT be updated.
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger",
-            "swagger-annotations",
-            "io.swagger.core.v3",
-            null,
-            "2.2.x",
-            null,
-            null,
-            null
-          )),
-          mavenProject("project",
-            //language=xml
-            pomXml(
-              """
-                <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>parent-project</artifactId>
-                  <version>1</version>
-                  <properties>
-                    <version.swagger>1.5.16</version.swagger>
-                  </properties>
-                  <packaging>pom</packaging>
-                  <modules>
-                    <module>child-a</module>
-                    <module>child-b</module>
-                  </modules>
-                </project>
-                """,
-              spec -> spec.path("pom.xml")
-            ),
-            mavenProject("child-a",
-              //language=xml
-              pomXml(
-                """
-                  <project>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>child-a</artifactId>
-                    <version>1</version>
-                    <parent>
-                      <groupId>com.mycompany.app</groupId>
-                      <artifactId>parent-project</artifactId>
-                      <version>1</version>
-                      <relativePath>../pom.xml</relativePath>
-                    </parent>
-                    <dependencies>
-                      <dependency>
-                        <groupId>io.swagger</groupId>
-                        <artifactId>swagger-annotations</artifactId>
-                        <version>${version.swagger}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """,
-                spec -> spec.path("child-a/pom.xml").after(actual -> assertThat(actual)
-                  .containsPattern("<groupId>io\\.swagger\\.core\\.v3</groupId>\\s*<artifactId>swagger-annotations</artifactId>\\s*<version>2\\.2\\.\\d+</version>")
-                  .doesNotContain("<version>${version.swagger}</version>")
-                  .actual())
-              )
-            ),
-            mavenProject("child-b",
-              //language=xml
-              pomXml(
-                """
-                  <project>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>child-b</artifactId>
-                    <version>1</version>
-                    <parent>
-                      <groupId>com.mycompany.app</groupId>
-                      <artifactId>parent-project</artifactId>
-                      <version>1</version>
-                      <relativePath>../pom.xml</relativePath>
-                    </parent>
-                    <dependencies>
-                      <dependency>
-                        <groupId>io.swagger</groupId>
-                        <artifactId>swagger-models</artifactId>
-                        <version>${version.swagger}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """,
-                spec -> spec.path("child-b/pom.xml")
-              )
-            )
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/pull/6630#issuecomment-3873627052")
-    @Test
-    void childRedefinesPropertyUsedNonConflictinglyInlinesVersionInParent() {
-        // When a child redefines a parent property and uses it for a non-matching dependency,
-        // the parent property is not updated even though the child would not be affected.
-        // This is overly conservative but safe: ChangePropertyValue via doAfterVisit does not
-        // scope to a single document, so it would also change the child's redefined property.
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger",
-            "swagger-annotations",
-            "io.swagger.core.v3",
-            null,
-            "2.2.x",
-            null,
-            null,
-            null
-          )),
-          mavenProject("project",
-            pomXml(
-              //language=xml
-              """
-                <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>parent-project</artifactId>
-                  <version>1</version>
-                  <properties>
-                    <version.swagger>1.5.16</version.swagger>
-                  </properties>
-                  <packaging>pom</packaging>
-                  <modules>
-                    <module>sub-project</module>
-                  </modules>
-                  <dependencies>
-                    <dependency>
-                      <groupId>io.swagger</groupId>
-                      <artifactId>swagger-annotations</artifactId>
-                      <version>${version.swagger}</version>
-                    </dependency>
-                  </dependencies>
-                </project>
-                """,
-              spec -> spec.path("pom.xml").after(actual -> assertThat(actual)
-                .containsPattern("<groupId>io\\.swagger\\.core\\.v3</groupId>\\s*<artifactId>swagger-annotations</artifactId>\\s*<version>2\\.2\\.\\d+</version>")
-                .contains("<version.swagger>1.5.16</version.swagger>")
-                .actual())
-            ),
-            mavenProject("sub-project",
-              pomXml(
-                //language=xml
-                """
-                  <project>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>sub-project</artifactId>
-                    <version>1</version>
-                    <parent>
-                      <groupId>com.mycompany.app</groupId>
-                      <artifactId>parent-project</artifactId>
-                      <version>1</version>
-                      <relativePath>../pom.xml</relativePath>
-                    </parent>
-                    <properties>
-                      <version.swagger>1.5.17</version.swagger>
-                    </properties>
-                    <dependencies>
-                      <dependency>
-                        <groupId>io.swagger</groupId>
-                        <artifactId>swagger-models</artifactId>
-                        <version>${version.swagger}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """,
-                spec -> spec.path("sub-project/pom.xml")
-              )
-            )
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/5965")
-    @Test
-    void changeDependencyGroupIdAndArtifactIdForEjbType() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.codeartisans.asadmin",
-            "ejb-example",
-            "it.vige",
-            "school-ejb",
-            "1.1.1",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @Issue("https://github.com/openrewrite/rewrite/issues/5965")
+  @Test
+  void changeManagedDependencyGroupIdAndArtifactIdForEjbType() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.codeartisans.asadmin",
+        "ejb-example",
+        "it.vige",
+        "school-ejb",
+        "1.1.1",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>org.codeartisans.asadmin</groupId>
@@ -3404,14 +3455,16 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <type>ejb</type>
                       </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+              </dependencyManagement>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>it.vige</groupId>
@@ -3420,1268 +3473,1216 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <type>ejb</type>
                       </dependency>
                   </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/5965")
-    @Test
-    void changeManagedDependencyGroupIdAndArtifactIdForEjbType() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.codeartisans.asadmin",
-            "ejb-example",
-            "it.vige",
-            "school-ejb",
-            "1.1.1",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.codeartisans.asadmin</groupId>
-                              <artifactId>ejb-example</artifactId>
-                              <version>0.12</version>
-                              <type>ejb</type>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>it.vige</groupId>
-                              <artifactId>school-ejb</artifactId>
-                              <version>1.1.1</version>
-                              <type>ejb</type>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/6533")
-    @Test
-    void pluginDependencyShouldNotUseManagedVersion() {
-        // Plugin dependencies should always have an explicit version since dependencyManagement
-        // does not apply to plugin dependencies in Maven
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "2.1.0",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.test</groupId>
-                  <artifactId>test-app</artifactId>
-                  <version>1.0.0</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>2.1.0</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <artifactId>kotlin-maven-plugin</artifactId>
-                              <groupId>org.jetbrains.kotlin</groupId>
-                              <version>1.9.0</version>
-                              <dependencies>
-                                  <dependency>
-                                      <groupId>javax.activation</groupId>
-                                      <artifactId>javax.activation-api</artifactId>
-                                      <version>1.2.0</version>
-                                  </dependency>
-                              </dependencies>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.test</groupId>
-                  <artifactId>test-app</artifactId>
-                  <version>1.0.0</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>jakarta.activation</groupId>
-                              <artifactId>jakarta.activation-api</artifactId>
-                              <version>2.1.0</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <artifactId>kotlin-maven-plugin</artifactId>
-                              <groupId>org.jetbrains.kotlin</groupId>
-                              <version>1.9.0</version>
-                              <dependencies>
-                                  <dependency>
-                                      <groupId>jakarta.activation</groupId>
-                                      <artifactId>jakarta.activation-api</artifactId>
-                                      <version>2.1.0</version>
-                                  </dependency>
-                              </dependencies>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void handlesGlobCorrectly() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger",
-            "swagger-*",
-            "io.swagger.core.v3",
-            null,
-            "2.2.43",
-            null
-          )),
-          //language=xml
-          pomXml(
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo-child</artifactId>
-                <version>0.0.1-SNAPSHOT</version>
-                <properties>
-                  <version.swagger>1.5.16</version.swagger>
-                </properties>
-                <dependencies>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-annotations</artifactId>
-                    <version>${version.swagger}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-models</artifactId>
-                    <version>${version.swagger}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-core</artifactId>
-                    <version>${version.swagger}</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo-child</artifactId>
-                <version>0.0.1-SNAPSHOT</version>
-                <properties>
-                  <version.swagger>2.2.43</version.swagger>
-                </properties>
-                <dependencies>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-annotations</artifactId>
-                    <version>${version.swagger}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-models</artifactId>
-                    <version>${version.swagger}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-core</artifactId>
-                    <version>${version.swagger}</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void handlesGlobCorrectlyLeavingPropertyIfNecessary() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger",
-            "swagger-*",
-            "io.swagger.core.v3",
-            null,
-            "2.2.0",
-            null
-          )),
-          //language=xml
-          pomXml(
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo-child</artifactId>
-                <version>0.0.1-SNAPSHOT</version>
-                <properties>
-                  <dep.version>1.6.1</dep.version>
-                </properties>
-                <dependencies>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-annotations</artifactId>
-                    <version>${dep.version}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-models</artifactId>
-                    <version>${dep.version}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-core</artifactId>
-                    <version>${dep.version}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>org.openrewrite.recipe</groupId>
-                    <artifactId>rewrite-recipe-bom</artifactId>
-                    <version>${dep.version}</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo-child</artifactId>
-                <version>0.0.1-SNAPSHOT</version>
-                <properties>
-                  <dep.version>1.6.1</dep.version>
-                </properties>
-                <dependencies>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-annotations</artifactId>
-                    <version>2.2.0</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-models</artifactId>
-                    <version>2.2.0</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-core</artifactId>
-                    <version>2.2.0</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>org.openrewrite.recipe</groupId>
-                    <artifactId>rewrite-recipe-bom</artifactId>
-                    <version>${dep.version}</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void handlesGlobCorrectlyWhenAlsoConflictingManagedLeavingPropertyIfNecessary() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger",
-            "swagger-*",
-            "io.swagger.core.v3",
-            null,
-            "2.2.0",
-            null,
-            null,
-            false
-          )),
-          //language=xml
-          pomXml(
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo-child</artifactId>
-                <version>0.0.1-SNAPSHOT</version>
-                <properties>
-                  <dep.version>1.6.1</dep.version>
-                </properties>
-                <dependencyManagement>
+  @Issue("https://github.com/openrewrite/rewrite/issues/6533")
+  @Test
+  void pluginDependencyShouldNotUseManagedVersion() {
+    // Plugin dependencies should always have an explicit version since dependencyManagement
+    // does not apply to plugin dependencies in Maven
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "2.1.0",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.test</groupId>
+              <artifactId>test-app</artifactId>
+              <version>1.0.0</version>
+              <dependencyManagement>
                   <dependencies>
-                    <dependency>
-                      <groupId>io.swagger</groupId>
-                      <artifactId>swagger-hibernate-validations</artifactId>
-                      <version>${dep.version}</version>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>2.1.0</version>
                       </dependency>
                   </dependencies>
-                </dependencyManagement>
-                <dependencies>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-annotations</artifactId>
-                    <version>${dep.version}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-models</artifactId>
-                    <version>${dep.version}</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-core</artifactId>
-                    <version>${dep.version}</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo-child</artifactId>
-                <version>0.0.1-SNAPSHOT</version>
-                <properties>
-                  <dep.version>1.6.1</dep.version>
-                </properties>
-                <dependencyManagement>
+              </dependencyManagement>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <artifactId>kotlin-maven-plugin</artifactId>
+                          <groupId>org.jetbrains.kotlin</groupId>
+                          <version>1.9.0</version>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>javax.activation</groupId>
+                                  <artifactId>javax.activation-api</artifactId>
+                                  <version>1.2.0</version>
+                              </dependency>
+                          </dependencies>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.test</groupId>
+              <artifactId>test-app</artifactId>
+              <version>1.0.0</version>
+              <dependencyManagement>
                   <dependencies>
-                    <dependency>
-                      <groupId>io.swagger</groupId>
-                      <artifactId>swagger-hibernate-validations</artifactId>
-                      <version>${dep.version}</version>
+                      <dependency>
+                          <groupId>jakarta.activation</groupId>
+                          <artifactId>jakarta.activation-api</artifactId>
+                          <version>2.1.0</version>
                       </dependency>
                   </dependencies>
-                </dependencyManagement>
-                <dependencies>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-annotations</artifactId>
-                    <version>2.2.0</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-models</artifactId>
-                    <version>2.2.0</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-core</artifactId>
-                    <version>2.2.0</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <artifactId>kotlin-maven-plugin</artifactId>
+                          <groupId>org.jetbrains.kotlin</groupId>
+                          <version>1.9.0</version>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>jakarta.activation</groupId>
+                                  <artifactId>jakarta.activation-api</artifactId>
+                                  <version>2.1.0</version>
+                              </dependency>
+                          </dependencies>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void handlesGlobCorrectlyWithManagedDependencies() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "io.swagger",
-            "swagger-*",
-            "io.swagger.core.v3",
-            null,
-            "2.2.0",
-            null
-          )),
-          //language=xml
-          pomXml(
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo-child</artifactId>
-                <version>0.0.1-SNAPSHOT</version>
-                <dependencyManagement>
-                  <dependencies>
-                    <dependency>
+  @Test
+  void handlesGlobCorrectly() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-*",
+        "io.swagger.core.v3",
+        null,
+        "2.2.43",
+        null
+      )),
+      //language=xml
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo-child</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <properties>
+              <version.swagger>1.5.16</version.swagger>
+            </properties>
+            <dependencies>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-annotations</artifactId>
+                <version>${version.swagger}</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-models</artifactId>
+                <version>${version.swagger}</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-core</artifactId>
+                <version>${version.swagger}</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo-child</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <properties>
+              <version.swagger>2.2.43</version.swagger>
+            </properties>
+            <dependencies>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-annotations</artifactId>
+                <version>${version.swagger}</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-models</artifactId>
+                <version>${version.swagger}</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-core</artifactId>
+                <version>${version.swagger}</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void handlesGlobCorrectlyLeavingPropertyIfNecessary() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-*",
+        "io.swagger.core.v3",
+        null,
+        "2.2.0",
+        null
+      )),
+      //language=xml
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo-child</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <properties>
+              <dep.version>1.6.1</dep.version>
+            </properties>
+            <dependencies>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-annotations</artifactId>
+                <version>${dep.version}</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-models</artifactId>
+                <version>${dep.version}</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-core</artifactId>
+                <version>${dep.version}</version>
+              </dependency>
+              <dependency>
+                <groupId>org.openrewrite.recipe</groupId>
+                <artifactId>rewrite-recipe-bom</artifactId>
+                <version>${dep.version}</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo-child</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <properties>
+              <dep.version>1.6.1</dep.version>
+            </properties>
+            <dependencies>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-annotations</artifactId>
+                <version>2.2.0</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-models</artifactId>
+                <version>2.2.0</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-core</artifactId>
+                <version>2.2.0</version>
+              </dependency>
+              <dependency>
+                <groupId>org.openrewrite.recipe</groupId>
+                <artifactId>rewrite-recipe-bom</artifactId>
+                <version>${dep.version}</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void handlesGlobCorrectlyWhenAlsoConflictingManagedLeavingPropertyIfNecessary() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-*",
+        "io.swagger.core.v3",
+        null,
+        "2.2.0",
+        null,
+        null,
+        false
+      )),
+      //language=xml
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo-child</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <properties>
+              <dep.version>1.6.1</dep.version>
+            </properties>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>io.swagger</groupId>
+                  <artifactId>swagger-hibernate-validations</artifactId>
+                  <version>${dep.version}</version>
+                  </dependency>
+              </dependencies>
+            </dependencyManagement>
+            <dependencies>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-annotations</artifactId>
+                <version>${dep.version}</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-models</artifactId>
+                <version>${dep.version}</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-core</artifactId>
+                <version>${dep.version}</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo-child</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <properties>
+              <dep.version>1.6.1</dep.version>
+            </properties>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>io.swagger</groupId>
+                  <artifactId>swagger-hibernate-validations</artifactId>
+                  <version>${dep.version}</version>
+                  </dependency>
+              </dependencies>
+            </dependencyManagement>
+            <dependencies>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-annotations</artifactId>
+                <version>2.2.0</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-models</artifactId>
+                <version>2.2.0</version>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-core</artifactId>
+                <version>2.2.0</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void handlesGlobCorrectlyWithManagedDependencies() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-*",
+        "io.swagger.core.v3",
+        null,
+        "2.2.0",
+        null
+      )),
+      //language=xml
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo-child</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>io.swagger</groupId>
+                  <artifactId>swagger-annotations</artifactId>
+                  <version>1.5.16</version>
+                </dependency>
+                <dependency>
+                  <groupId>io.swagger</groupId>
+                  <artifactId>swagger-models</artifactId>
+                  <version>1.5.16</version>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+            <dependencies>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-annotations</artifactId>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger</groupId>
+                <artifactId>swagger-models</artifactId>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>demo-child</artifactId>
+            <version>0.0.1-SNAPSHOT</version>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>io.swagger.core.v3</groupId>
+                  <artifactId>swagger-annotations</artifactId>
+                  <version>2.2.0</version>
+                </dependency>
+                <dependency>
+                  <groupId>io.swagger.core.v3</groupId>
+                  <artifactId>swagger-models</artifactId>
+                  <version>2.2.0</version>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+            <dependencies>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-annotations</artifactId>
+              </dependency>
+              <dependency>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-models</artifactId>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void handlesCollisionInDeepRemoteParent() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "io.swagger",
+        "swagger-annotations",
+        "io.swagger.core.v3",
+        null,
+        "2.2.0",
+        null
+      )),
+      //language=xml
+      pomXml(
+        """
+          <project>
+              <groupId>com.example.myapp</groupId>
+              <artifactId>myapp</artifactId>
+              <version>1</version>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>4.0.1</version>
+              </parent>
+              <properties>
+                  <jsonassert.version>1.5.3</jsonassert.version>
+              </properties>
+              <dependencies>
+                  <dependency>
                       <groupId>io.swagger</groupId>
                       <artifactId>swagger-annotations</artifactId>
-                      <version>1.5.16</version>
-                    </dependency>
-                    <dependency>
-                      <groupId>io.swagger</groupId>
-                      <artifactId>swagger-models</artifactId>
-                      <version>1.5.16</version>
-                    </dependency>
-                  </dependencies>
-                </dependencyManagement>
-                <dependencies>
-                  <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-annotations</artifactId>
+                      <version>${jsonassert.version}</version>
                   </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>com.example.myapp</groupId>
+              <artifactId>myapp</artifactId>
+              <version>1</version>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>4.0.1</version>
+              </parent>
+              <properties>
+                  <jsonassert.version>1.5.3</jsonassert.version>
+              </properties>
+              <dependencies>
                   <dependency>
-                    <groupId>io.swagger</groupId>
-                    <artifactId>swagger-models</artifactId>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>demo-child</artifactId>
-                <version>0.0.1-SNAPSHOT</version>
-                <dependencyManagement>
-                  <dependencies>
-                    <dependency>
                       <groupId>io.swagger.core.v3</groupId>
                       <artifactId>swagger-annotations</artifactId>
                       <version>2.2.0</version>
-                    </dependency>
-                    <dependency>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/moderneinc/customer-requests/issues/1330")
+  @Test
+  void versionNotDroppedWhenDependencyExcludedByOtherDependency() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "com.fasterxml.jackson.jaxrs",
+        "jackson-jaxrs-json-provider",
+        "com.fasterxml.jackson.jakarta.rs",
+        "jackson-jakarta-rs-json-provider",
+        "2.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
                       <groupId>io.swagger.core.v3</groupId>
-                      <artifactId>swagger-models</artifactId>
-                      <version>2.2.0</version>
-                    </dependency>
-                  </dependencies>
-                </dependencyManagement>
+                      <artifactId>swagger-jaxrs2</artifactId>
+                      <version>2.2.20</version>
+                      <scope>provided</scope>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                              <artifactId>*</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+                  <dependency>
+                      <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                      <artifactId>jackson-jaxrs-json-provider</artifactId>
+                      <version>2.9.7</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual -> assertThat(actual)
+          .containsPattern("<groupId>com\\.fasterxml\\.jackson\\.jakarta\\.rs</groupId>\\s*<artifactId>jackson-jakarta-rs-json-provider</artifactId>\\s*<version>2\\.\\d+\\.\\d+</version>")
+          .doesNotContain("<version>2.9.7</version>")
+          .actual())
+      )
+    );
+  }
+
+  @Issue("https://github.com/moderneinc/customer-requests/issues/1330")
+  @Test
+  void versionNotDroppedWhenTransitiveDependencyHasManagedVersion() {
+    // This test verifies that when changing a dependency's GAV, the version is preserved
+    // even when a transitive dependency's parent POM has the new artifact in its dependencyManagement.
+    // The swagger-jaxrs2-jakarta artifact's parent POM (swagger-project-jakarta) has
+    // jackson-jakarta-rs-json-provider in its dependencyManagement, but this should NOT
+    // cause the version to be dropped from our direct dependency.
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "com.fasterxml.jackson.jaxrs",
+        "jackson-jaxrs-json-provider",
+        "com.fasterxml.jackson.jakarta.rs",
+        "jackson-jakarta-rs-json-provider",
+        "2.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.swagger.core.v3</groupId>
+                      <artifactId>swagger-jaxrs2-jakarta</artifactId>
+                      <version>2.2.20</version>
+                      <scope>provided</scope>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                              <artifactId>*</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+                  <dependency>
+                      <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                      <artifactId>jackson-jaxrs-json-provider</artifactId>
+                      <version>2.9.7</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual -> assertThat(actual)
+          .containsPattern("<groupId>com\\.fasterxml\\.jackson\\.jakarta\\.rs</groupId>\\s*<artifactId>jackson-jakarta-rs-json-provider</artifactId>\\s*<version>2\\.\\d+\\.\\d+</version>")
+          .doesNotContain("<version>2.9.7</version>")
+          .actual())
+      )
+    );
+  }
+
+  @Issue("https://github.com/moderneinc/customer-requests/issues/1330")
+  @Test
+  void versionNotDroppedWhenSwaggerMigratedFirst() {
+    // This test reproduces the exact scenario from customer-requests #1330
+    // where both swagger-jaxrs2 and jackson-jaxrs-json-provider are migrated,
+    // and the exclusion is not updated to match the new groupId.
+    rewriteRun(
+      spec -> spec.recipeFromYaml("""
+        ---
+        type: specs.openrewrite.org/v1beta/recipe
+        name: com.example.Test
+        displayName: test
+        description: test recipe.
+        recipeList:
+          - org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId:
+              oldGroupId: io.swagger.core.v3
+              oldArtifactId: swagger-jaxrs2
+              newArtifactId: swagger-jaxrs2-jakarta
+          - org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId:
+              oldGroupId: com.fasterxml.jackson.jaxrs
+              oldArtifactId: jackson-jaxrs-json-provider
+              newGroupId: com.fasterxml.jackson.jakarta.rs
+              newArtifactId: jackson-jakarta-rs-json-provider
+              newVersion: 2.13.0 - 2.13.4
+          - org.openrewrite.maven.ChangeManagedDependencyGroupIdAndArtifactId:
+              oldGroupId: com.fasterxml.jackson.jaxrs
+              oldArtifactId: jackson-jaxrs-json-provider
+              newGroupId: com.fasterxml.jackson.jakarta.rs
+              newArtifactId: jackson-jakarta-rs-json-provider
+              newVersion: 2.13.0 - 2.13.4
+        """, "com.example.Test"),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <swagger-jaxrs2.version>2.2.20</swagger-jaxrs2.version>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.swagger.core.v3</groupId>
+                      <artifactId>swagger-jaxrs2</artifactId>
+                      <version>${swagger-jaxrs2.version}</version>
+                      <scope>provided</scope>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                              <artifactId>*</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+                  <dependency>
+                      <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                      <artifactId>jackson-jaxrs-json-provider</artifactId>
+                      <version>2.9.7</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <properties>
+                  <swagger-jaxrs2.version>2.2.20</swagger-jaxrs2.version>
+              </properties>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.swagger.core.v3</groupId>
+                      <artifactId>swagger-jaxrs2-jakarta</artifactId>
+                      <version>${swagger-jaxrs2.version}</version>
+                      <scope>provided</scope>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                              <artifactId>*</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+                  <dependency>
+                      <groupId>com.fasterxml.jackson.jakarta.rs</groupId>
+                      <artifactId>jackson-jakarta-rs-json-provider</artifactId>
+                      <version>2.13.4</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/moderneinc/customer-requests/issues/1330")
+  @Test
+  void exclusionPreservedAndSiblingAddedWhenDependencyGroupIdChanges() {
+    // When changing a dependency's groupId/artifactId, exclusions that match
+    // the old coordinates should be preserved, and a sibling exclusion for the
+    // new coordinates should be added alongside them.
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "com.fasterxml.jackson.jaxrs",
+        "jackson-jaxrs-json-provider",
+        "com.fasterxml.jackson.jakarta.rs",
+        "jackson-jakarta-rs-json-provider",
+        "2.18.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.swagger.core.v3</groupId>
+                      <artifactId>swagger-jaxrs2-jakarta</artifactId>
+                      <version>2.2.20</version>
+                      <scope>provided</scope>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                              <artifactId>jackson-jaxrs-json-provider</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+                  <dependency>
+                      <groupId>com.fasterxml.jackson.jaxrs</groupId>
+                      <artifactId>jackson-jaxrs-json-provider</artifactId>
+                      <version>2.9.7</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual -> assertThat(actual)
+          // Old exclusion preserved
+          .containsPattern("<exclusion>\\s*<groupId>com\\.fasterxml\\.jackson\\.jaxrs</groupId>\\s*<artifactId>jackson-jaxrs-json-provider</artifactId>\\s*</exclusion>")
+          // Sibling exclusion added for new coordinates
+          .containsPattern("<exclusion>\\s*<groupId>com\\.fasterxml\\.jackson\\.jakarta\\.rs</groupId>\\s*<artifactId>jackson-jakarta-rs-json-provider</artifactId>\\s*</exclusion>")
+          // Version updated
+          .containsPattern("<groupId>com\\.fasterxml\\.jackson\\.jakarta\\.rs</groupId>\\s*<artifactId>jackson-jakarta-rs-json-provider</artifactId>\\s*<version>2\\.\\d+\\.\\d+</version>")
+          .doesNotContain("<version>2.9.7</version>")
+          .actual())
+      )
+    );
+  }
+
+  @Test
+  void exclusionPreservedAndSiblingAddedForNewCoordinates() {
+    // When changing commons-lang:commons-lang to org.apache.commons:commons-lang3,
+    // the old exclusion for commons-lang:commons-lang should be preserved (to block
+    // the vulnerable transitive dependency), and a sibling exclusion for the new
+    // coordinates should be added alongside it.
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "commons-lang",
+        "commons-lang",
+        "org.apache.commons",
+        "commons-lang3",
+        "3.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>commons-lang</groupId>
+                      <artifactId>commons-lang</artifactId>
+                      <version>2.6</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>org.apache.struts</groupId>
+                      <artifactId>struts2-core</artifactId>
+                      <version>2.5.30</version>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>commons-lang</groupId>
+                              <artifactId>commons-lang</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual -> assertThat(actual)
+          // Direct dependency changed to commons-lang3
+          .containsPattern("<groupId>org\\.apache\\.commons</groupId>\\s*<artifactId>commons-lang3</artifactId>\\s*<version>3\\.\\d+\\.\\d+</version>")
+          .doesNotContain("<version>2.6</version>")
+          // Old exclusion preserved
+          .containsPattern("<exclusion>\\s*<groupId>commons-lang</groupId>\\s*<artifactId>commons-lang</artifactId>\\s*</exclusion>")
+          // Sibling exclusion added for new coordinates
+          .containsPattern("<exclusion>\\s*<groupId>org\\.apache\\.commons</groupId>\\s*<artifactId>commons-lang3</artifactId>\\s*</exclusion>")
+          .actual())
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/10140")
+  @Test
+  void noSiblingExclusionWhenOldDependencyIsNotDeclared() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.bouncycastle",
+        "bcutil-jdk15on",
+        null,
+        "bcutil-jdk18on",
+        null,
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>example</artifactId>
+              <version>1.0</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.bouncycastle</groupId>
+                      <artifactId>bcpkix-jdk18on</artifactId>
+                      <version>1.78.1</version>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>org.bouncycastle</groupId>
+                              <artifactId>bcutil-jdk15on</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/10140")
+  @Test
+  void noSiblingExclusionOnStarterWhenOldDependencyIsNotDeclared() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.annotation",
+        "javax.annotation-api",
+        "jakarta.annotation",
+        "jakarta.annotation-api",
+        "1.3.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>3.2.12</version>
+                  <relativePath/>
+              </parent>
+              <groupId>com.example</groupId>
+              <artifactId>example</artifactId>
+              <version>1.0</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter</artifactId>
+                      <exclusions>
+                          <exclusion>
+                              <groupId>javax.annotation</groupId>
+                              <artifactId>javax.annotation-api</artifactId>
+                          </exclusion>
+                      </exclusions>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void shouldNotChangeDependencyWithImplicitlyDefinedVersionProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.junit.jupiter", "junit-jupiter-api",
+        "org.junit.jupiter", "junit-jupiter-engine",
+        "5.x", null, null, null)),
+      pomXml(
+        """
+          <project>
+              <groupId>com.mycompany</groupId>
+              <artifactId>my-parent</artifactId>
+              <version>5.7.2</version>
+              <packaging>pom</packaging>
+          </project>
+          """,
+        SourceSpec::skip
+      ),
+      mavenProject("my-child",
+        pomXml(
+          """
+            <project>
+                <parent>
+                    <groupId>com.mycompany</groupId>
+                    <artifactId>my-parent</artifactId>
+                    <version>5.7.2</version>
+                </parent>
+                <artifactId>my-child</artifactId>
                 <dependencies>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-annotations</artifactId>
-                  </dependency>
-                  <dependency>
-                    <groupId>io.swagger.core.v3</groupId>
-                    <artifactId>swagger-models</artifactId>
-                  </dependency>
+                    <dependency>
+                        <groupId>org.junit.jupiter</groupId>
+                        <artifactId>junit-jupiter-api</artifactId>
+                        <version>${project.parent.version}</version>
+                    </dependency>
                 </dependencies>
-              </project>
+            </project>
+            """
+        )
+      )
+    );
+  }
+
+  @Test
+  void marksProjectDirtyAfterChangingDependencyCoordinates() {
+    InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "javax.activation",
+        "javax.activation-api",
+        "jakarta.activation",
+        "jakarta.activation-api",
+        "2.0.1",
+        null,
+        false,
+        false
+      )).executionContext(ctx),
+      mavenProject("project",
+        srcMainJava(
+          java("class A {}")
+        ),
+        pomXml(
+          """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>javax.activation</groupId>
+                        <artifactId>javax.activation-api</artifactId>
+                        <version>1.2.0</version>
+                    </dependency>
+                </dependencies>
+            </project>
+            """,
+          """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>jakarta.activation</groupId>
+                        <artifactId>jakarta.activation-api</artifactId>
+                        <version>2.0.1</version>
+                    </dependency>
+                </dependencies>
+            </project>
+            """
+        )
+      )
+    );
+
+    Set<String> dirty = JavaSourceSet.dirtyProjects(ctx);
+    assertThat(dirty)
+      .as("Dependency mutation should mark the project dirty so downstream ambiguity-sensitive recipes take the safe path")
+      .isNotNull()
+      .contains("project");
+  }
+
+
+  @Test
+  void composedWithChangePackageUpdatesImports() {
+    InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeDependencyGroupIdAndArtifactId(
+          "javax.activation",
+          "javax.activation-api",
+          "jakarta.activation",
+          "jakarta.activation-api",
+          "2.0.1",
+          null,
+          false,
+          false
+        ),
+        new ChangePackage("javax.activation", "jakarta.activation", true)
+      ).executionContext(ctx)
+        .parser(JavaParser.fromJavaVersion().dependsOn(
+          """
+            package javax.activation;
+            public class DataHandler {}
+            """,
+          """
+            package javax.activation;
+            public class MimeType {}
+            """
+        )),
+      mavenProject("project",
+        srcMainJava(
+          java(
+            """
+              import javax.activation.DataHandler;
+              import javax.activation.MimeType;
+
+              class A {
+                  DataHandler handler;
+                  MimeType type;
+              }
+              """,
+            """
+              import jakarta.activation.DataHandler;
+              import jakarta.activation.MimeType;
+
+              class A {
+                  DataHandler handler;
+                  MimeType type;
+              }
               """
           )
-        );
-    }
+        ),
+        pomXml(
+          """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>javax.activation</groupId>
+                        <artifactId>javax.activation-api</artifactId>
+                        <version>1.2.0</version>
+                    </dependency>
+                </dependencies>
+            </project>
+            """,
+          """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>jakarta.activation</groupId>
+                        <artifactId>jakarta.activation-api</artifactId>
+                        <version>2.0.1</version>
+                    </dependency>
+                </dependencies>
+            </project>
+            """
+        )
+      )
+    );
 
-    @Test
-    void handlesCollisionInDeepRemoteParent() {
-        rewriteRun(
-            spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-              "io.swagger",
-              "swagger-annotations",
-              "io.swagger.core.v3",
-              null,
-              "2.2.0",
-              null
-            )),
+    Set<String> dirty = JavaSourceSet.dirtyProjects(ctx);
+    assertThat(dirty)
+      .as("Composed run should leave the project marked dirty for any downstream ambiguity-sensitive recipe")
+      .isNotNull()
+      .contains("project");
+  }
+
+  @Test
+  void noDependencyManagementSection() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "junit",
+        "junit",
+        "org.junit.jupiter",
+        "junit-jupiter",
+        "5.14.3",
+        null,
+        false,
+        false
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1.0.0</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>junit</groupId>
+                      <artifactId>junit</artifactId>
+                      <version>4.13.2</version>
+                      <scope>test</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        spec -> spec.after(actual -> assertThat(actual)
+          .containsPattern("<groupId>org\\.junit\\.jupiter</groupId>\\s*<artifactId>junit-jupiter</artifactId>\\s*<version>5\\.\\d+(\\.\\d+)?</version>")
+          .doesNotContain("<groupId>junit</groupId>")
+          .actual())
+      )
+    );
+  }
+
+  @Test
+  void globSkipsDependenciesWhoseNewCoordinatesDoNotResolve() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.hibernate",
+        "hibernate-*",
+        "org.hibernate.orm",
+        null,
+        "6.0.x",
+        null
+      )),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.hibernate</groupId>
+                      <artifactId>hibernate-core</artifactId>
+                      <version>5.6.15.Final</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>org.hibernate</groupId>
+                      <artifactId>hibernate-search-orm</artifactId>
+                      <version>5.11.12.Final</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.hibernate.orm</groupId>
+                      <artifactId>hibernate-core</artifactId>
+                      <version>6.0.2.Final</version>
+                  </dependency>
+                  <dependency>
+                      <groupId>org.hibernate</groupId>
+                      <artifactId>hibernate-search-orm</artifactId>
+                      <version>5.11.12.Final</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void globSkipsDependencyWithParentVersionPropertyWhoseNewCoordinatesDoNotResolve() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+        "org.hibernate",
+        "hibernate-*",
+        "org.hibernate.orm",
+        null,
+        "6.0.x",
+        null
+      )),
+      mavenProject("project",
+        //language=xml
+        pomXml(
+          """
+            <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>parent-project</artifactId>
+              <version>1</version>
+              <packaging>pom</packaging>
+              <properties>
+                <search.version>5.11.12.Final</search.version>
+              </properties>
+              <modules>
+                <module>sub-project</module>
+              </modules>
+            </project>
+            """,
+          spec -> spec.path("pom.xml")
+        ),
+        mavenProject("sub-project",
           //language=xml
           pomXml(
             """
               <project>
-                  <groupId>com.example.myapp</groupId>
-                  <artifactId>myapp</artifactId>
-                  <version>1</version>
-                  <parent>
-                      <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>4.0.1</version>
-                  </parent>
-                  <properties>
-                      <jsonassert.version>1.5.3</jsonassert.version>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.swagger</groupId>
-                          <artifactId>swagger-annotations</artifactId>
-                          <version>${jsonassert.version}</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>com.example.myapp</groupId>
-                  <artifactId>myapp</artifactId>
-                  <version>1</version>
-                  <parent>
-                      <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>4.0.1</version>
-                  </parent>
-                  <properties>
-                      <jsonassert.version>1.5.3</jsonassert.version>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.swagger.core.v3</groupId>
-                          <artifactId>swagger-annotations</artifactId>
-                          <version>2.2.0</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/moderneinc/customer-requests/issues/1330")
-    @Test
-    void versionNotDroppedWhenDependencyExcludedByOtherDependency() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "com.fasterxml.jackson.jaxrs",
-            "jackson-jaxrs-json-provider",
-            "com.fasterxml.jackson.jakarta.rs",
-            "jackson-jakarta-rs-json-provider",
-            "2.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.swagger.core.v3</groupId>
-                          <artifactId>swagger-jaxrs2</artifactId>
-                          <version>2.2.20</version>
-                          <scope>provided</scope>
-                          <exclusions>
-                              <exclusion>
-                                  <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                                  <artifactId>*</artifactId>
-                              </exclusion>
-                          </exclusions>
-                      </dependency>
-                      <dependency>
-                          <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                          <artifactId>jackson-jaxrs-json-provider</artifactId>
-                          <version>2.9.7</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual -> assertThat(actual)
-              .containsPattern("<groupId>com\\.fasterxml\\.jackson\\.jakarta\\.rs</groupId>\\s*<artifactId>jackson-jakarta-rs-json-provider</artifactId>\\s*<version>2\\.\\d+\\.\\d+</version>")
-              .doesNotContain("<version>2.9.7</version>")
-              .actual())
-          )
-        );
-    }
-
-    @Issue("https://github.com/moderneinc/customer-requests/issues/1330")
-    @Test
-    void versionNotDroppedWhenTransitiveDependencyHasManagedVersion() {
-        // This test verifies that when changing a dependency's GAV, the version is preserved
-        // even when a transitive dependency's parent POM has the new artifact in its dependencyManagement.
-        // The swagger-jaxrs2-jakarta artifact's parent POM (swagger-project-jakarta) has
-        // jackson-jakarta-rs-json-provider in its dependencyManagement, but this should NOT
-        // cause the version to be dropped from our direct dependency.
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "com.fasterxml.jackson.jaxrs",
-            "jackson-jaxrs-json-provider",
-            "com.fasterxml.jackson.jakarta.rs",
-            "jackson-jakarta-rs-json-provider",
-            "2.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.swagger.core.v3</groupId>
-                          <artifactId>swagger-jaxrs2-jakarta</artifactId>
-                          <version>2.2.20</version>
-                          <scope>provided</scope>
-                          <exclusions>
-                              <exclusion>
-                                  <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                                  <artifactId>*</artifactId>
-                              </exclusion>
-                          </exclusions>
-                      </dependency>
-                      <dependency>
-                          <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                          <artifactId>jackson-jaxrs-json-provider</artifactId>
-                          <version>2.9.7</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual -> assertThat(actual)
-              .containsPattern("<groupId>com\\.fasterxml\\.jackson\\.jakarta\\.rs</groupId>\\s*<artifactId>jackson-jakarta-rs-json-provider</artifactId>\\s*<version>2\\.\\d+\\.\\d+</version>")
-              .doesNotContain("<version>2.9.7</version>")
-              .actual())
-          )
-        );
-    }
-
-    @Issue("https://github.com/moderneinc/customer-requests/issues/1330")
-    @Test
-    void versionNotDroppedWhenSwaggerMigratedFirst() {
-        // This test reproduces the exact scenario from customer-requests #1330
-        // where both swagger-jaxrs2 and jackson-jaxrs-json-provider are migrated,
-        // and the exclusion is not updated to match the new groupId.
-        rewriteRun(
-          spec -> spec.recipeFromYaml("""
-            ---
-            type: specs.openrewrite.org/v1beta/recipe
-            name: com.example.Test
-            displayName: test
-            description: test recipe.
-            recipeList:
-              - org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId:
-                  oldGroupId: io.swagger.core.v3
-                  oldArtifactId: swagger-jaxrs2
-                  newArtifactId: swagger-jaxrs2-jakarta
-              - org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId:
-                  oldGroupId: com.fasterxml.jackson.jaxrs
-                  oldArtifactId: jackson-jaxrs-json-provider
-                  newGroupId: com.fasterxml.jackson.jakarta.rs
-                  newArtifactId: jackson-jakarta-rs-json-provider
-                  newVersion: 2.13.0 - 2.13.4
-              - org.openrewrite.maven.ChangeManagedDependencyGroupIdAndArtifactId:
-                  oldGroupId: com.fasterxml.jackson.jaxrs
-                  oldArtifactId: jackson-jaxrs-json-provider
-                  newGroupId: com.fasterxml.jackson.jakarta.rs
-                  newArtifactId: jackson-jakarta-rs-json-provider
-                  newVersion: 2.13.0 - 2.13.4
-            """, "com.example.Test"),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <swagger-jaxrs2.version>2.2.20</swagger-jaxrs2.version>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.swagger.core.v3</groupId>
-                          <artifactId>swagger-jaxrs2</artifactId>
-                          <version>${swagger-jaxrs2.version}</version>
-                          <scope>provided</scope>
-                          <exclusions>
-                              <exclusion>
-                                  <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                                  <artifactId>*</artifactId>
-                              </exclusion>
-                          </exclusions>
-                      </dependency>
-                      <dependency>
-                          <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                          <artifactId>jackson-jaxrs-json-provider</artifactId>
-                          <version>2.9.7</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <properties>
-                      <swagger-jaxrs2.version>2.2.20</swagger-jaxrs2.version>
-                  </properties>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.swagger.core.v3</groupId>
-                          <artifactId>swagger-jaxrs2-jakarta</artifactId>
-                          <version>${swagger-jaxrs2.version}</version>
-                          <scope>provided</scope>
-                          <exclusions>
-                              <exclusion>
-                                  <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                                  <artifactId>*</artifactId>
-                              </exclusion>
-                          </exclusions>
-                      </dependency>
-                      <dependency>
-                          <groupId>com.fasterxml.jackson.jakarta.rs</groupId>
-                          <artifactId>jackson-jakarta-rs-json-provider</artifactId>
-                          <version>2.13.4</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/moderneinc/customer-requests/issues/1330")
-    @Test
-    void exclusionPreservedAndSiblingAddedWhenDependencyGroupIdChanges() {
-        // When changing a dependency's groupId/artifactId, exclusions that match
-        // the old coordinates should be preserved, and a sibling exclusion for the
-        // new coordinates should be added alongside them.
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "com.fasterxml.jackson.jaxrs",
-            "jackson-jaxrs-json-provider",
-            "com.fasterxml.jackson.jakarta.rs",
-            "jackson-jakarta-rs-json-provider",
-            "2.18.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>io.swagger.core.v3</groupId>
-                          <artifactId>swagger-jaxrs2-jakarta</artifactId>
-                          <version>2.2.20</version>
-                          <scope>provided</scope>
-                          <exclusions>
-                              <exclusion>
-                                  <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                                  <artifactId>jackson-jaxrs-json-provider</artifactId>
-                              </exclusion>
-                          </exclusions>
-                      </dependency>
-                      <dependency>
-                          <groupId>com.fasterxml.jackson.jaxrs</groupId>
-                          <artifactId>jackson-jaxrs-json-provider</artifactId>
-                          <version>2.9.7</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual -> assertThat(actual)
-              // Old exclusion preserved
-              .containsPattern("<exclusion>\\s*<groupId>com\\.fasterxml\\.jackson\\.jaxrs</groupId>\\s*<artifactId>jackson-jaxrs-json-provider</artifactId>\\s*</exclusion>")
-              // Sibling exclusion added for new coordinates
-              .containsPattern("<exclusion>\\s*<groupId>com\\.fasterxml\\.jackson\\.jakarta\\.rs</groupId>\\s*<artifactId>jackson-jakarta-rs-json-provider</artifactId>\\s*</exclusion>")
-              // Version updated
-              .containsPattern("<groupId>com\\.fasterxml\\.jackson\\.jakarta\\.rs</groupId>\\s*<artifactId>jackson-jakarta-rs-json-provider</artifactId>\\s*<version>2\\.\\d+\\.\\d+</version>")
-              .doesNotContain("<version>2.9.7</version>")
-              .actual())
-          )
-        );
-    }
-
-    @Test
-    void exclusionPreservedAndSiblingAddedForNewCoordinates() {
-        // When changing commons-lang:commons-lang to org.apache.commons:commons-lang3,
-        // the old exclusion for commons-lang:commons-lang should be preserved (to block
-        // the vulnerable transitive dependency), and a sibling exclusion for the new
-        // coordinates should be added alongside it.
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "commons-lang",
-            "commons-lang",
-            "org.apache.commons",
-            "commons-lang3",
-            "3.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>commons-lang</groupId>
-                          <artifactId>commons-lang</artifactId>
-                          <version>2.6</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>org.apache.struts</groupId>
-                          <artifactId>struts2-core</artifactId>
-                          <version>2.5.30</version>
-                          <exclusions>
-                              <exclusion>
-                                  <groupId>commons-lang</groupId>
-                                  <artifactId>commons-lang</artifactId>
-                              </exclusion>
-                          </exclusions>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual -> assertThat(actual)
-              // Direct dependency changed to commons-lang3
-              .containsPattern("<groupId>org\\.apache\\.commons</groupId>\\s*<artifactId>commons-lang3</artifactId>\\s*<version>3\\.\\d+\\.\\d+</version>")
-              .doesNotContain("<version>2.6</version>")
-              // Old exclusion preserved
-              .containsPattern("<exclusion>\\s*<groupId>commons-lang</groupId>\\s*<artifactId>commons-lang</artifactId>\\s*</exclusion>")
-              // Sibling exclusion added for new coordinates
-              .containsPattern("<exclusion>\\s*<groupId>org\\.apache\\.commons</groupId>\\s*<artifactId>commons-lang3</artifactId>\\s*</exclusion>")
-              .actual())
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/10140")
-    @Test
-    void noSiblingExclusionWhenOldDependencyIsNotDeclared() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.bouncycastle",
-            "bcutil-jdk15on",
-            null,
-            "bcutil-jdk18on",
-            null,
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>example</artifactId>
-                  <version>1.0</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.bouncycastle</groupId>
-                          <artifactId>bcpkix-jdk18on</artifactId>
-                          <version>1.78.1</version>
-                          <exclusions>
-                              <exclusion>
-                                  <groupId>org.bouncycastle</groupId>
-                                  <artifactId>bcutil-jdk15on</artifactId>
-                              </exclusion>
-                          </exclusions>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/10140")
-    @Test
-    void noSiblingExclusionOnStarterWhenOldDependencyIsNotDeclared() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.annotation",
-            "javax.annotation-api",
-            "jakarta.annotation",
-            "jakarta.annotation-api",
-            "1.3.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <parent>
-                      <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>3.2.12</version>
-                      <relativePath/>
-                  </parent>
-                  <groupId>com.example</groupId>
-                  <artifactId>example</artifactId>
-                  <version>1.0</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.springframework.boot</groupId>
-                          <artifactId>spring-boot-starter</artifactId>
-                          <exclusions>
-                              <exclusion>
-                                  <groupId>javax.annotation</groupId>
-                                  <artifactId>javax.annotation-api</artifactId>
-                              </exclusion>
-                          </exclusions>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void shouldNotChangeDependencyWithImplicitlyDefinedVersionProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.junit.jupiter", "junit-jupiter-api",
-            "org.junit.jupiter", "junit-jupiter-engine",
-            "5.x", null, null, null)),
-          pomXml(
-            """
-              <project>
-                  <groupId>com.mycompany</groupId>
-                  <artifactId>my-parent</artifactId>
-                  <version>5.7.2</version>
-                  <packaging>pom</packaging>
-              </project>
-              """,
-            SourceSpec::skip
-          ),
-          mavenProject("my-child",
-            pomXml(
-              """
-                <project>
-                    <parent>
-                        <groupId>com.mycompany</groupId>
-                        <artifactId>my-parent</artifactId>
-                        <version>5.7.2</version>
-                    </parent>
-                    <artifactId>my-child</artifactId>
-                    <dependencies>
-                        <dependency>
-                            <groupId>org.junit.jupiter</groupId>
-                            <artifactId>junit-jupiter-api</artifactId>
-                            <version>${project.parent.version}</version>
-                        </dependency>
-                    </dependencies>
-                </project>
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void marksProjectDirtyAfterChangingDependencyCoordinates() {
-        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "javax.activation",
-            "javax.activation-api",
-            "jakarta.activation",
-            "jakarta.activation-api",
-            "2.0.1",
-            null,
-            false,
-            false
-          )).executionContext(ctx),
-          mavenProject("project",
-            srcMainJava(
-              java("class A {}")
-            ),
-            pomXml(
-              """
-                <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-app</artifactId>
-                    <version>1</version>
-                    <dependencies>
-                        <dependency>
-                            <groupId>javax.activation</groupId>
-                            <artifactId>javax.activation-api</artifactId>
-                            <version>1.2.0</version>
-                        </dependency>
-                    </dependencies>
-                </project>
-                """,
-              """
-                <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-app</artifactId>
-                    <version>1</version>
-                    <dependencies>
-                        <dependency>
-                            <groupId>jakarta.activation</groupId>
-                            <artifactId>jakarta.activation-api</artifactId>
-                            <version>2.0.1</version>
-                        </dependency>
-                    </dependencies>
-                </project>
-                """
-            )
-          )
-        );
-
-        Set<String> dirty = JavaSourceSet.dirtyProjects(ctx);
-        assertThat(dirty)
-            .as("Dependency mutation should mark the project dirty so downstream ambiguity-sensitive recipes take the safe path")
-            .isNotNull()
-            .contains("project");
-    }
-
-
-    @Test
-    void composedWithChangePackageUpdatesImports() {
-        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-        rewriteRun(
-          spec -> spec.recipes(
-            new ChangeDependencyGroupIdAndArtifactId(
-              "javax.activation",
-              "javax.activation-api",
-              "jakarta.activation",
-              "jakarta.activation-api",
-              "2.0.1",
-              null,
-              false,
-              false
-            ),
-            new ChangePackage("javax.activation", "jakarta.activation", true)
-          ).executionContext(ctx)
-            .parser(JavaParser.fromJavaVersion().dependsOn(
-              """
-                package javax.activation;
-                public class DataHandler {}
-                """,
-              """
-                package javax.activation;
-                public class MimeType {}
-                """
-            )),
-          mavenProject("project",
-            srcMainJava(
-              java(
-                """
-                  import javax.activation.DataHandler;
-                  import javax.activation.MimeType;
-
-                  class A {
-                      DataHandler handler;
-                      MimeType type;
-                  }
-                  """,
-                """
-                  import jakarta.activation.DataHandler;
-                  import jakarta.activation.MimeType;
-
-                  class A {
-                      DataHandler handler;
-                      MimeType type;
-                  }
-                  """
-              )
-            ),
-            pomXml(
-              """
-                <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-app</artifactId>
-                    <version>1</version>
-                    <dependencies>
-                        <dependency>
-                            <groupId>javax.activation</groupId>
-                            <artifactId>javax.activation-api</artifactId>
-                            <version>1.2.0</version>
-                        </dependency>
-                    </dependencies>
-                </project>
-                """,
-              """
-                <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-app</artifactId>
-                    <version>1</version>
-                    <dependencies>
-                        <dependency>
-                            <groupId>jakarta.activation</groupId>
-                            <artifactId>jakarta.activation-api</artifactId>
-                            <version>2.0.1</version>
-                        </dependency>
-                    </dependencies>
-                </project>
-                """
-            )
-          )
-        );
-
-        Set<String> dirty = JavaSourceSet.dirtyProjects(ctx);
-        assertThat(dirty)
-            .as("Composed run should leave the project marked dirty for any downstream ambiguity-sensitive recipe")
-            .isNotNull()
-            .contains("project");
-    }
-
-    @Test
-    void noDependencyManagementSection() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "junit",
-            "junit",
-            "org.junit.jupiter",
-            "junit-jupiter",
-            "5.14.3",
-            null,
-            false,
-            false
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1.0.0</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>junit</groupId>
-                          <artifactId>junit</artifactId>
-                          <version>4.13.2</version>
-                          <scope>test</scope>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            spec -> spec.after(actual -> assertThat(actual)
-              .containsPattern("<groupId>org\\.junit\\.jupiter</groupId>\\s*<artifactId>junit-jupiter</artifactId>\\s*<version>5\\.\\d+(\\.\\d+)?</version>")
-              .doesNotContain("<groupId>junit</groupId>")
-              .actual())
-          )
-        );
-    }
-
-    @Test
-    void globSkipsDependenciesWhoseNewCoordinatesDoNotResolve() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.hibernate",
-            "hibernate-*",
-            "org.hibernate.orm",
-            null,
-            "6.0.x",
-            null
-          )),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.hibernate</groupId>
-                          <artifactId>hibernate-core</artifactId>
-                          <version>5.6.15.Final</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>org.hibernate</groupId>
-                          <artifactId>hibernate-search-orm</artifactId>
-                          <version>5.11.12.Final</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.hibernate.orm</groupId>
-                          <artifactId>hibernate-core</artifactId>
-                          <version>6.0.2.Final</version>
-                      </dependency>
-                      <dependency>
-                          <groupId>org.hibernate</groupId>
-                          <artifactId>hibernate-search-orm</artifactId>
-                          <version>5.11.12.Final</version>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void globSkipsDependencyWithParentVersionPropertyWhoseNewCoordinatesDoNotResolve() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
-            "org.hibernate",
-            "hibernate-*",
-            "org.hibernate.orm",
-            null,
-            "6.0.x",
-            null
-          )),
-          mavenProject("project",
-            //language=xml
-            pomXml(
-              """
-                <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>sub-project</artifactId>
+                <version>1</version>
+                <parent>
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>parent-project</artifactId>
                   <version>1</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <search.version>5.11.12.Final</search.version>
-                  </properties>
-                  <modules>
-                    <module>sub-project</module>
-                  </modules>
-                </project>
-                """,
-              spec -> spec.path("pom.xml")
-            ),
-            mavenProject("sub-project",
-              //language=xml
-              pomXml(
-                """
-                  <project>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>sub-project</artifactId>
-                    <version>1</version>
-                    <parent>
-                      <groupId>com.mycompany.app</groupId>
-                      <artifactId>parent-project</artifactId>
-                      <version>1</version>
-                      <relativePath>../pom.xml</relativePath>
-                    </parent>
-                    <dependencies>
-                      <dependency>
-                        <groupId>org.hibernate</groupId>
-                        <artifactId>hibernate-search-orm</artifactId>
-                        <version>${search.version}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """,
-                spec -> spec.path("sub-project/pom.xml")
-              )
-            )
+                  <relativePath>../pom.xml</relativePath>
+                </parent>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.hibernate</groupId>
+                    <artifactId>hibernate-search-orm</artifactId>
+                    <version>${search.version}</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.path("sub-project/pom.xml")
           )
-        );
-    }
+        )
+      )
+    );
+  }
 }

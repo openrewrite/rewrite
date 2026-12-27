@@ -42,268 +42,268 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 public class HashTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"=>", ":"})
-    void hash(String delimiter) {
-        rewriteRun(
-          ruby(
-            """
-              {a%s 1}
-              """.formatted(delimiter)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"=>", ":"})
+  void hash(String delimiter) {
+    rewriteRun(
+      ruby(
+        """
+          {a%s 1}
+          """.formatted(delimiter)
+      )
+    );
+  }
 
-    @Test
-    void colonHashWithSymbolValue() {
-        rewriteRun(
-          ruby(
-            """
-              {a: :b}
-              """
-          )
-        );
-    }
+  @Test
+  void colonHashWithSymbolValue() {
+    rewriteRun(
+      ruby(
+        """
+          {a: :b}
+          """
+      )
+    );
+  }
 
-    @Test
-    void hashIter() {
-        rewriteRun(
-          ruby(
-            """
-              hash = {:a=>1, :b=>2, :c=>3}
-              hash.each do |key,value|
-                  puts "#{key} => #{value}"
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void hashIter() {
+    rewriteRun(
+      ruby(
+        """
+          hash = {:a=>1, :b=>2, :c=>3}
+          hash.each do |key,value|
+              puts "#{key} => #{value}"
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void empty() {
-        rewriteRun(
-          ruby(
-            """
-              {}
-              """
-          )
-        );
-    }
+  @Test
+  void empty() {
+    rewriteRun(
+      ruby(
+        """
+          {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void keywordArg() {
-        rewriteRun(
-          ruby(
-            """
-              expect(**kw)
-              """
-          )
-        );
-    }
+  @Test
+  void keywordArg() {
+    rewriteRun(
+      ruby(
+        """
+          expect(**kw)
+          """
+      )
+    );
+  }
 
-    @Test
-    void interpolatedStringLabel() {
-        rewriteRun(
-          ruby(
-            """
-              h = { "#{prefix}_URL": 1 }
-              """
-          )
-        );
-    }
+  @Test
+  void interpolatedStringLabel() {
+    rewriteRun(
+      ruby(
+        """
+          h = { "#{prefix}_URL": 1 }
+          """
+      )
+    );
+  }
 
-    @Test
-    void interpolatedStringLabelInArgument() {
-        rewriteRun(
-          ruby(
-            """
-              f(a, "#{x}": 1)
-              """
-          )
-        );
-    }
+  @Test
+  void interpolatedStringLabelInArgument() {
+    rewriteRun(
+      ruby(
+        """
+          f(a, "#{x}": 1)
+          """
+      )
+    );
+  }
 
-    @Test
-    void interpolatedStringRocketKey() {
-        rewriteRun(
-          ruby(
-            """
-              h = { "#{prefix}_URL" => 1, :"#{prefix}" => 2 }
-              """
-          )
-        );
-    }
+  @Test
+  void interpolatedStringRocketKey() {
+    rewriteRun(
+      ruby(
+        """
+          h = { "#{prefix}_URL" => 1, :"#{prefix}" => 2 }
+          """
+      )
+    );
+  }
 
-    @Test
-    void stringLabel() {
-        rewriteRun(
-          ruby(
-            """
-              h = { "literal": 1, 'single': 2 }
-              """
-          )
-        );
-    }
+  @Test
+  void stringLabel() {
+    rewriteRun(
+      ruby(
+        """
+          h = { "literal": 1, 'single': 2 }
+          """
+      )
+    );
+  }
 
-    @Test
-    void bracketedConstructorWithTrailingComma() {
-        rewriteRun(
-          ruby(
-            """
-              x = Hash[
-                'a': 1,
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void bracketedConstructorWithTrailingComma() {
+    rewriteRun(
+      ruby(
+        """
+          x = Hash[
+            'a': 1,
+          ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void bracketedConstructorWithoutTrailingComma() {
-        rewriteRun(
-          ruby(
-            """
-              x = Hash[
-                'a': 1
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void bracketedConstructorWithoutTrailingComma() {
+    rewriteRun(
+      ruby(
+        """
+          x = Hash[
+            'a': 1
+          ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void hashKey() {
-        rewriteRun(
-          ruby(
-            """
-              expect(metrics[0].data).to eq({} => 0)
-              expect(metrics[0].data).to eq({a: 1} => 0)
-              x = {{} => 0}
-              """
-          )
-        );
-    }
+  @Test
+  void hashKey() {
+    rewriteRun(
+      ruby(
+        """
+          expect(metrics[0].data).to eq({} => 0)
+          expect(metrics[0].data).to eq({a: 1} => 0)
+          x = {{} => 0}
+          """
+      )
+    );
+  }
 
-    @Test
-    void shorthandValues() {
-        rewriteRun(
-          ruby(
-            """
-              café = 1
-              {café:, session:, Object: , # after omitted value
-               π: }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                List<Expression> values = new ArrayList<>();
-                new RubyIsoVisitor<List<Expression>>() {
-                    @Override
-                    public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue pair, List<Expression> found) {
-                        found.add(pair.getValue());
-                        assertThat(pair.getMarkers().findFirst(ImplicitValue.class)).isPresent();
-                        return super.visitKeyValue(pair, found);
-                    }
-                }.visit(cu, values);
-                assertThat(values).hasSize(4);
-                assertThat(values.get(0)).isInstanceOf(J.Identifier.class);
-                assertThat(values.get(1)).isInstanceOf(J.Identifier.class);
-                assertThat(values.get(2)).isInstanceOf(J.Identifier.class);
-                assertThat(values.get(3)).isInstanceOf(J.Identifier.class);
-            })
-          )
-        );
-    }
+  @Test
+  void shorthandValues() {
+    rewriteRun(
+      ruby(
+        """
+          café = 1
+          {café:, session:, Object: , # after omitted value
+           π: }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          List<Expression> values = new ArrayList<>();
+          new RubyIsoVisitor<List<Expression>>() {
+            @Override
+            public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue pair, List<Expression> found) {
+              found.add(pair.getValue());
+              assertThat(pair.getMarkers().findFirst(ImplicitValue.class)).isPresent();
+              return super.visitKeyValue(pair, found);
+            }
+          }.visit(cu, values);
+          assertThat(values).hasSize(4);
+          assertThat(values.get(0)).isInstanceOf(J.Identifier.class);
+          assertThat(values.get(1)).isInstanceOf(J.Identifier.class);
+          assertThat(values.get(2)).isInstanceOf(J.Identifier.class);
+          assertThat(values.get(3)).isInstanceOf(J.Identifier.class);
+        })
+      )
+    );
+  }
 
-    @Test
-    void renamedValueUsesRecipeWhitespace() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
-                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
-                  if (!(pair.getValue() instanceof J.Identifier)) {
-                      return pair;
-                  }
-                  return pair.withValue(((J.Identifier) pair.getValue()).withSimpleName("y").withPrefix(Space.SINGLE_SPACE));
-              }
-          })),
-          ruby(
-            """
-              x = 1; y = 2; {x:}
-              """,
-            """
-              x = 1; y = 2; {x: y}
-              """
-          )
-        );
-    }
+  @Test
+  void renamedValueUsesRecipeWhitespace() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+          Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+          if (!(pair.getValue() instanceof J.Identifier)) {
+            return pair;
+          }
+          return pair.withValue(((J.Identifier) pair.getValue()).withSimpleName("y").withPrefix(Space.SINGLE_SPACE));
+        }
+      })),
+      ruby(
+        """
+          x = 1; y = 2; {x:}
+          """,
+        """
+          x = 1; y = 2; {x: y}
+          """
+      )
+    );
+  }
 
-    @Test
-    void renamedKeyPreservesOriginalValue() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
-                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
-                  Rb.Symbol key = (Rb.Symbol) pair.getKey();
-                  return pair.withKey(key.withName(((J.Identifier) key.getName()).withSimpleName("token")))
-                    .withValue(pair.getValue().withPrefix(Space.SINGLE_SPACE));
-              }
-          })),
-          ruby(
-            """
-              {session:}
-              """,
-            """
-              {token: session}
-              """
-          )
-        );
-    }
+  @Test
+  void renamedKeyPreservesOriginalValue() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+          Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+          Rb.Symbol key = (Rb.Symbol) pair.getKey();
+          return pair.withKey(key.withName(((J.Identifier) key.getName()).withSimpleName("token")))
+            .withValue(pair.getValue().withPrefix(Space.SINGLE_SPACE));
+        }
+      })),
+      ruby(
+        """
+          {session:}
+          """,
+        """
+          {token: session}
+          """
+      )
+    );
+  }
 
-    @Test
-    void quotingHashKeyMakesValueExplicit() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
-                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
-                  return pair.withKey(((Rb.Symbol) pair.getKey()).withDelimiter("\""));
-              }
-          })),
-          ruby(
-            """
-              a = 1; {a:}
-              """,
-            """
-              a = 1; {"a":a}
-              """
-          )
-        );
-    }
+  @Test
+  void quotingHashKeyMakesValueExplicit() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+          Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+          return pair.withKey(((Rb.Symbol) pair.getKey()).withDelimiter("\""));
+        }
+      })),
+      ruby(
+        """
+          a = 1; {a:}
+          """,
+        """
+          a = 1; {"a":a}
+          """
+      )
+    );
+  }
 
-    @Test
-    void replacementValueRetainsItsWhitespace() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
-                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
-                  if (!(pair.getValue() instanceof J.Identifier)) {
-                      return pair;
-                  }
-                  return pair.withValue(new J.Literal(Tree.randomId(), Space.format("  "), Markers.EMPTY,
-                    null, "nil", null, JavaType.Primitive.Null));
-              }
-          })),
-          ruby(
-            """
-              {session:}
-              """,
-            """
-              {session:  nil}
-              """
-          )
-        );
-    }
+  @Test
+  void replacementValueRetainsItsWhitespace() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+          Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+          if (!(pair.getValue() instanceof J.Identifier)) {
+            return pair;
+          }
+          return pair.withValue(new J.Literal(Tree.randomId(), Space.format("  "), Markers.EMPTY,
+            null, "nil", null, JavaType.Primitive.Null));
+        }
+      })),
+      ruby(
+        """
+          {session:}
+          """,
+        """
+          {session:  nil}
+          """
+      )
+    );
+  }
 
 }

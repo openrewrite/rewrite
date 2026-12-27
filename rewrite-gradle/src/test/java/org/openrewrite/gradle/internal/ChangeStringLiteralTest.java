@@ -26,24 +26,24 @@ import static org.openrewrite.java.tree.Space.EMPTY;
 
 class ChangeStringLiteralTest {
 
-    @Test
-    void valueSpelledWithAnEscapedDelimiterKeepsItsQuotes() {
-        assertThat(replace("\"x", "\"\\\"x\"")).isEqualTo("\"baz\"");
-    }
+  @Test
+  void valueSpelledWithAnEscapedDelimiterKeepsItsQuotes() {
+    assertThat(replace("\"x", "\"\\\"x\"")).isEqualTo("\"baz\"");
+  }
 
-    @Test
-    void gStringFragmentSpelledWithAnEscapeGetsNoDelimiters() {
-        // A slashy-looking fragment: its value includes the slashes, so they cannot be delimiters
-        assertThat(replace("/x\ny/", "/x\\ny/")).isEqualTo("baz");
-    }
+  @Test
+  void gStringFragmentSpelledWithAnEscapeGetsNoDelimiters() {
+    // A slashy-looking fragment: its value includes the slashes, so they cannot be delimiters
+    assertThat(replace("/x\ny/", "/x\\ny/")).isEqualTo("baz");
+  }
 
-    @Test
-    void dollarSlashyKeepsItsOwnClosingDelimiter() {
-        assertThat(replace("a\nb", "$/a\\nb/$")).isEqualTo("$/baz/$");
-    }
+  @Test
+  void dollarSlashyKeepsItsOwnClosingDelimiter() {
+    assertThat(replace("a\nb", "$/a\\nb/$")).isEqualTo("$/baz/$");
+  }
 
-    private static String replace(String value, String valueSource) {
-        J.Literal l = new J.Literal(randomId(), EMPTY, Markers.EMPTY, value, valueSource, null, JavaType.Primitive.String);
-        return ChangeStringLiteral.withStringValue(l, "baz").getValueSource();
-    }
+  private static String replace(String value, String valueSource) {
+    J.Literal l = new J.Literal(randomId(), EMPTY, Markers.EMPTY, value, valueSource, null, JavaType.Primitive.String);
+    return ChangeStringLiteral.withStringValue(l, "baz").getValueSource();
+  }
 }

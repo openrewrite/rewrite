@@ -23,21 +23,21 @@ import static org.openrewrite.java.Assertions.java;
 
 class RecipeMarkupDemonstrationTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"debug", "info", "warning", "error"})
-    void markup(String level) {
-        rewriteRun(
-          spec -> spec.recipe(new RecipeMarkupDemonstration(level)),
-          java(
-            """
-              class Test {
-              }
-              """,
-            String.format("""
-              /*~~(This is a%s %s message.)~~>*/class Test {
-              }
-              """, "error".equals(level) || "info".equals(level) ? "n" : "", level)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"debug", "info", "warning", "error"})
+  void markup(String level) {
+    rewriteRun(
+      spec -> spec.recipe(new RecipeMarkupDemonstration(level)),
+      java(
+        """
+          class Test {
+          }
+          """,
+        String.format("""
+          /*~~(This is a%s %s message.)~~>*/class Test {
+          }
+          """, "error".equals(level) || "info".equals(level) ? "n" : "", level)
+      )
+    );
+  }
 }

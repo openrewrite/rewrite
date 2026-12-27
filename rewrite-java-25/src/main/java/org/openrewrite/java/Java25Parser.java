@@ -29,78 +29,78 @@ import java.util.Collection;
 import java.util.stream.Stream;
 
 public class Java25Parser implements JavaParser {
-    private final JavaParser delegate;
+  private final JavaParser delegate;
 
-    Java25Parser(JavaParser delegate) {
-        this.delegate = delegate;
+  Java25Parser(JavaParser delegate) {
+    this.delegate = delegate;
+  }
+
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
+    return delegate.parseInputs(sourceFiles, relativeTo, ctx);
+  }
+
+  @Override
+  public JavaParser reset() {
+    delegate.reset();
+    return this;
+  }
+
+  @Override
+  public JavaParser reset(Collection<URI> cus) {
+    delegate.reset(cus);
+    return this;
+  }
+
+  @Override
+  public void setClasspath(Collection<Path> classpath) {
+    delegate.setClasspath(classpath);
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static class Builder extends JavaParser.Builder<Java25Parser, Builder> {
+    @Override
+    protected boolean supportsCompilerConfiguration(@Nullable Integer sourceVersion) {
+      return sourceVersion == null || sourceVersion >= 8 && sourceVersion <= 25;
+    }
+
+    @Nullable
+    private static ClassLoader moduleClassLoader;
+
+    static synchronized void lazyInitClassLoaders() {
+      if (moduleClassLoader != null) {
+        return;
+      }
+
+      ClassLoader appClassLoader = Java25Parser.class.getClassLoader();
+      moduleClassLoader = new JavaUnrestrictedClassLoader(appClassLoader);
     }
 
     @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
-        return delegate.parseInputs(sourceFiles, relativeTo, ctx);
+    public Java25Parser build() {
+      lazyInitClassLoaders();
+
+      try {
+        //Load the parser implementation use the unrestricted module classloader.
+        Class<?> parserImplementation = Class.forName("org.openrewrite.java.isolated.ReloadableJava25Parser", true, moduleClassLoader);
+
+        Constructor<?> parserConstructor = parserImplementation
+          .getDeclaredConstructor(Boolean.TYPE, Boolean.TYPE, Collection.class, Collection.class, Collection.class, Charset.class,
+            Collection.class, JavaTypeCache.class, JavaTypeFactory.class, Path.class, Integer.class);
+
+        parserConstructor.setAccessible(true);
+
+        JavaParser delegate = (JavaParser) parserConstructor
+          .newInstance(logCompilationWarningsAndErrors, typeAttribution, resolvedClasspath(), classBytesClasspath, dependsOn, charset, styles, resolvedTypeCache(), resolvedTypeFactory(), javaPlatform, sourceCompatibility);
+
+        return new Java25Parser(delegate);
+      } catch (Exception e) {
+        throw new IllegalStateException("Unable to construct Java25Parser. java.version: " + System.getProperty("java.version") + ", classpath: " + resolvedClasspath() +
+          "\nhttps://docs.openrewrite.org/reference/faq#im-getting-unable-to-construct-java21parser-or-similar-when-running-my-recipe-what-does-this-mean", e);
+      }
     }
-
-    @Override
-    public JavaParser reset() {
-        delegate.reset();
-        return this;
-    }
-
-    @Override
-    public JavaParser reset(Collection<URI> cus) {
-        delegate.reset(cus);
-        return this;
-    }
-
-    @Override
-    public void setClasspath(Collection<Path> classpath) {
-        delegate.setClasspath(classpath);
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends JavaParser.Builder<Java25Parser, Builder> {
-        @Override
-        protected boolean supportsCompilerConfiguration(@Nullable Integer sourceVersion) {
-            return sourceVersion == null || sourceVersion >= 8 && sourceVersion <= 25;
-        }
-
-        @Nullable
-        private static ClassLoader moduleClassLoader;
-
-        static synchronized void lazyInitClassLoaders() {
-            if (moduleClassLoader != null) {
-                return;
-            }
-
-            ClassLoader appClassLoader = Java25Parser.class.getClassLoader();
-            moduleClassLoader = new JavaUnrestrictedClassLoader(appClassLoader);
-        }
-
-        @Override
-        public Java25Parser build() {
-            lazyInitClassLoaders();
-
-            try {
-                //Load the parser implementation use the unrestricted module classloader.
-                Class<?> parserImplementation = Class.forName("org.openrewrite.java.isolated.ReloadableJava25Parser", true, moduleClassLoader);
-
-                Constructor<?> parserConstructor = parserImplementation
-                        .getDeclaredConstructor(Boolean.TYPE, Boolean.TYPE, Collection.class, Collection.class, Collection.class, Charset.class,
-                                Collection.class, JavaTypeCache.class, JavaTypeFactory.class, Path.class, Integer.class);
-
-                parserConstructor.setAccessible(true);
-
-                JavaParser delegate = (JavaParser) parserConstructor
-                        .newInstance(logCompilationWarningsAndErrors, typeAttribution, resolvedClasspath(), classBytesClasspath, dependsOn, charset, styles, resolvedTypeCache(), resolvedTypeFactory(), javaPlatform, sourceCompatibility);
-
-                return new Java25Parser(delegate);
-            } catch (Exception e) {
-                throw new IllegalStateException("Unable to construct Java25Parser. java.version: " + System.getProperty("java.version") + ", classpath: " + resolvedClasspath() +
-                                                "\nhttps://docs.openrewrite.org/reference/faq#im-getting-unable-to-construct-java21parser-or-similar-when-running-my-recipe-what-does-this-mean", e);
-            }
-        }
-    }
+  }
 }

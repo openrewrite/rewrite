@@ -36,67 +36,67 @@ import java.util.Map;
 @Value
 public class OpenRewriteModel {
 
-    private static final ObjectMapper mapper = new RecipeSerializer().getMapper();
+  private static final ObjectMapper mapper = new RecipeSerializer().getMapper();
 
-    GradleProject gradleProject;
+  GradleProject gradleProject;
 
-    /**
-     * The {@link GradleProject} for every project in the build, keyed by its Gradle path (e.g. {@code ":"},
-     * {@code ":sub"}). Empty when produced by an older version of the tooling plugin that did not provide it.
-     */
-    Map<String, GradleProject> gradleProjectsByPath;
+  /**
+   * The {@link GradleProject} for every project in the build, keyed by its Gradle path (e.g. {@code ":"},
+   * {@code ":sub"}). Empty when produced by an older version of the tooling plugin that did not provide it.
+   */
+  Map<String, GradleProject> gradleProjectsByPath;
 
 
-    org.openrewrite.gradle.marker. @Nullable GradleSettings gradleSettings;
+  org.openrewrite.gradle.marker. @Nullable GradleSettings gradleSettings;
 
-    public static OpenRewriteModel from(OpenRewriteModelProxy proxy) {
-        try {
-            GradleProject project = mapper.readValue(proxy.getGradleProjectBytes(), GradleProject.class);
-            GradleSettings settings = proxy.getGradleSettingsBytes() == null ? null : mapper.readValue(proxy.getGradleSettingsBytes(), GradleSettings.class);
-            deduplicate(project, settings);
+  public static OpenRewriteModel from(OpenRewriteModelProxy proxy) {
+    try {
+      GradleProject project = mapper.readValue(proxy.getGradleProjectBytes(), GradleProject.class);
+      GradleSettings settings = proxy.getGradleSettingsBytes() == null ? null : mapper.readValue(proxy.getGradleSettingsBytes(), GradleSettings.class);
+      deduplicate(project, settings);
 
-            Map<String, GradleProject> projectsByPath = new LinkedHashMap<>();
-            Map<String, byte[]> projectsByPathBytes;
-            try {
-                projectsByPathBytes = proxy.getGradleProjectsByPathBytes();
-            } catch (UnsupportedMethodException e) {
-                projectsByPathBytes = null;
-            }
-            if (projectsByPathBytes != null) {
-                for (Map.Entry<String, byte[]> entry : projectsByPathBytes.entrySet()) {
-                    GradleProject gp = mapper.readValue(entry.getValue(), GradleProject.class);
-                    deduplicate(gp, settings);
-                    projectsByPath.put(entry.getKey(), gp);
-                }
-            }
-            return new OpenRewriteModel(project, projectsByPath, settings);
-        } catch (JsonProcessingException e) {
-            throw new RuntimeException(e);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+      Map<String, GradleProject> projectsByPath = new LinkedHashMap<>();
+      Map<String, byte[]> projectsByPathBytes;
+      try {
+        projectsByPathBytes = proxy.getGradleProjectsByPathBytes();
+      } catch (UnsupportedMethodException e) {
+        projectsByPathBytes = null;
+      }
+      if (projectsByPathBytes != null) {
+        for (Map.Entry<String, byte[]> entry : projectsByPathBytes.entrySet()) {
+          GradleProject gp = mapper.readValue(entry.getValue(), GradleProject.class);
+          deduplicate(gp, settings);
+          projectsByPath.put(entry.getKey(), gp);
         }
+      }
+      return new OpenRewriteModel(project, projectsByPath, settings);
+    } catch (JsonProcessingException e) {
+      throw new RuntimeException(e);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    /**
-     * Depending on ObjectMapper settings there may be multiple different objects representing the same information.
-     */
-    private static void deduplicate(GradleProject gp, @Nullable GradleSettings gs) {
-        Map<String, GradleDependencyConfiguration> configurationCache = new HashMap<>();
-        deduplicateConfigurations(gp.getConfigurations(), configurationCache);
-        deduplicateConfigurations(gp.getBuildscript().getConfigurations(), configurationCache);
+  /**
+   * Depending on ObjectMapper settings there may be multiple different objects representing the same information.
+   */
+  private static void deduplicate(GradleProject gp, @Nullable GradleSettings gs) {
+    Map<String, GradleDependencyConfiguration> configurationCache = new HashMap<>();
+    deduplicateConfigurations(gp.getConfigurations(), configurationCache);
+    deduplicateConfigurations(gp.getBuildscript().getConfigurations(), configurationCache);
+  }
+
+
+  private static void deduplicateConfigurations(List<GradleDependencyConfiguration> configurations, Map<String, GradleDependencyConfiguration> cache) {
+    for (GradleDependencyConfiguration conf : configurations) {
+      cache.putIfAbsent(conf.getName(), conf);
     }
-
-
-    private static void deduplicateConfigurations(List<GradleDependencyConfiguration> configurations, Map<String, GradleDependencyConfiguration> cache) {
-        for (GradleDependencyConfiguration conf : configurations) {
-            cache.putIfAbsent(conf.getName(), conf);
-        }
-        for (GradleDependencyConfiguration conf : configurations) {
-            List<GradleDependencyConfiguration> deduplicatedExtendsFrom = ListUtils.map(conf.getExtendsFrom(), it -> {
-                assert it != null;
-                return cache.getOrDefault(it.getName(), it);
-            });
-            conf.unsafeSetExtendsFrom(deduplicatedExtendsFrom);
-        }
+    for (GradleDependencyConfiguration conf : configurations) {
+      List<GradleDependencyConfiguration> deduplicatedExtendsFrom = ListUtils.map(conf.getExtendsFrom(), it -> {
+        assert it != null;
+        return cache.getOrDefault(it.getName(), it);
+      });
+      conf.unsafeSetExtendsFrom(deduplicatedExtendsFrom);
     }
+  }
 }

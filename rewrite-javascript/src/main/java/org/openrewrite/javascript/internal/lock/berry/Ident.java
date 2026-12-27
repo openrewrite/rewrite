@@ -23,18 +23,18 @@ import org.jspecify.annotations.Nullable;
  */
 @Getter
 class Ident {
-    final String identHash;
-    final @Nullable String scope;
-    final String name;
+  final String identHash;
+  final @Nullable String scope;
+  final String name;
 
-    Ident(String identHash, @Nullable String scope, String name) {
-        this.identHash = identHash;
-        this.scope = scope;
-        this.name = name;
-    }
+  Ident(String identHash, @Nullable String scope, String name) {
+    this.identHash = identHash;
+    this.scope = scope;
+    this.name = name;
+  }
 
-    @Override
-    public String toString() {
-        return StructUtils.stringifyIdent(this);
-    }
+  @Override
+  public String toString() {
+    return StructUtils.stringifyIdent(this);
+  }
 }

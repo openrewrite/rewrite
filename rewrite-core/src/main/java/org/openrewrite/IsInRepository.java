@@ -27,34 +27,34 @@ import java.util.Set;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class IsInRepository extends Recipe {
-    String displayName = "Is in repository";
+  String displayName = "Is in repository";
 
-    String description = "A search recipe which marks files that are in a repository with one of the supplied names. " +
-               "Intended for use as a precondition for other recipes being run over many different repositories.";
+  String description = "A search recipe which marks files that are in a repository with one of the supplied names. " +
+    "Intended for use as a precondition for other recipes being run over many different repositories.";
 
-    @Option(displayName = "Allowed repositories",
-            description = "The names of the repositories that are allowed to be searched. " +
-                          "Determines repository name according to git metadata recorded in the `GitProvenance` marker.",
-            example = "rewrite")
-    Set<String> allowedRepositories;
+  @Option(displayName = "Allowed repositories",
+    description = "The names of the repositories that are allowed to be searched. " +
+      "Determines repository name according to git metadata recorded in the `GitProvenance` marker.",
+    example = "rewrite")
+  Set<String> allowedRepositories;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree == null) {
-                    return null;
-                }
-                Optional<GitProvenance> maybeGp = tree.getMarkers().findFirst(GitProvenance.class);
-                if (maybeGp.isPresent()) {
-                    GitProvenance gp = maybeGp.get();
-                    if (allowedRepositories.contains(gp.getRepositoryName())) {
-                        return SearchResult.found(tree);
-                    }
-                }
-                return tree;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree == null) {
+          return null;
+        }
+        Optional<GitProvenance> maybeGp = tree.getMarkers().findFirst(GitProvenance.class);
+        if (maybeGp.isPresent()) {
+          GitProvenance gp = maybeGp.get();
+          if (allowedRepositories.contains(gp.getRepositoryName())) {
+            return SearchResult.found(tree);
+          }
+        }
+        return tree;
+      }
+    };
+  }
 }

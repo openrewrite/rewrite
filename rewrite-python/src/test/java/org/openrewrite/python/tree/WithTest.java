@@ -23,29 +23,29 @@ import static org.openrewrite.python.Assertions.python;
 
 class WithTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "A()",
-      "A() as a",
-      "A()  as a",
-      "A() as  a",
-      "A() as a ",
-      "A() as a, B() as b",
-      "A()  as a, B() as b",
-      "A() as  a, B() as b",
-      "A() as a , B() as b",
-      "A() as a,  B() as b",
-      "A() as a, B()  as b",
-      "A() as a, B() as  b",
-      "A() as a, B() as b ",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "A()",
+    "A() as a",
+    "A()  as a",
+    "A() as  a",
+    "A() as a ",
+    "A() as a, B() as b",
+    "A()  as a, B() as b",
+    "A() as  a, B() as b",
+    "A() as a , B() as b",
+    "A() as a,  B() as b",
+    "A() as a, B()  as b",
+    "A() as a, B() as  b",
+    "A() as a, B() as b ",
     })
-    void simple(String vars) {
-        rewriteRun(python(
-          """
-            with %s:
-                pass
-            """.formatted(vars)
-        ));
-    }
+  void simple(String vars) {
+    rewriteRun(python(
+      """
+        with %s:
+            pass
+        """.formatted(vars)
+    ));
+  }
 
 }

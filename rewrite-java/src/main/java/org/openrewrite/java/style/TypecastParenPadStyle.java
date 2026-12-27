@@ -23,21 +23,21 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class TypecastParenPadStyle implements Style {
-    /**
-     * Whether to add spacing between the typecast identifier and both the left and right parenthesis.
-     * <p>
-     * When true:
-     * <p>
-     * {@code ( int ) m;}
-     * <p>
-     * When false:
-     * <p>
-     * {@code (int) m;}
-     */
-    Boolean space;
+  /**
+   * Whether to add spacing between the typecast identifier and both the left and right parenthesis.
+   * <p>
+   * When true:
+   * <p>
+   * {@code ( int ) m;}
+   * <p>
+   * When false:
+   * <p>
+   * {@code (int) m;}
+   */
+  Boolean space;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.typecastParenPadStyle(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.typecastParenPadStyle(), this);
+  }
 }

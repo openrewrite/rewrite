@@ -30,23 +30,23 @@ import static org.openrewrite.Tree.randomId;
 
 class GTest {
 
-    @Test
-    void nodesWithDifferentIdsAreNotEqual() {
-        // given
-        J.Empty empty = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        List<J> nodes = List.of(
-          new G.ExpressionStatement(randomId(), empty),
-          new G.ExpressionStatement(randomId(), empty),
-          new G.GString(randomId(), Space.EMPTY, Markers.EMPTY, "\"", emptyList(), null),
-          new G.GString(randomId(), Space.EMPTY, Markers.EMPTY, "\"", emptyList(), null),
-          new G.GString.Value(randomId(), Markers.EMPTY, empty, Space.EMPTY, true),
-          new G.GString.Value(randomId(), Markers.EMPTY, empty, Space.EMPTY, true)
-        );
+  @Test
+  void nodesWithDifferentIdsAreNotEqual() {
+    // given
+    J.Empty empty = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    List<J> nodes = List.of(
+      new G.ExpressionStatement(randomId(), empty),
+      new G.ExpressionStatement(randomId(), empty),
+      new G.GString(randomId(), Space.EMPTY, Markers.EMPTY, "\"", emptyList(), null),
+      new G.GString(randomId(), Space.EMPTY, Markers.EMPTY, "\"", emptyList(), null),
+      new G.GString.Value(randomId(), Markers.EMPTY, empty, Space.EMPTY, true),
+      new G.GString.Value(randomId(), Markers.EMPTY, empty, Space.EMPTY, true)
+    );
 
-        // when
-        Set<J> distinct = new HashSet<>(nodes);
+    // when
+    Set<J> distinct = new HashSet<>(nodes);
 
-        // then
-        assertThat(distinct).hasSize(6);
-    }
+    // then
+    assertThat(distinct).hasSize(6);
+  }
 }

@@ -30,59 +30,59 @@ import org.openrewrite.java.tree.Space;
  * </ul>
  */
 public class BlankLinesVisitor<P> extends GolangVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public BlankLinesVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+  public BlankLinesVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public Space visitSpace(Space space, Space.Location loc, P p) {
-        return collapseBlankLines(space);
-    }
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, P p) {
+    return collapseBlankLines(space);
+  }
 
-    /**
-     * Collapse runs of 2+ blank lines (3+ newlines) to 1 blank line (2 newlines),
-     * preserving the indentation after the last newline.
-     */
-    static Space collapseBlankLines(Space space) {
-        String ws = space.getWhitespace();
-        if (!ws.contains("\n\n\n")) {
-            return space;
-        }
-        // Count newlines and collapse
-        StringBuilder sb = new StringBuilder();
-        int consecutiveNewlines = 0;
-        for (int i = 0; i < ws.length(); i++) {
-            char c = ws.charAt(i);
-            if (c == '\n') {
-                consecutiveNewlines++;
-                if (consecutiveNewlines <= 2) {
-                    sb.append(c);
-                }
-                // skip additional newlines and any whitespace between them
-            } else if (c == '\r') {
-                // skip \r (handled by NormalizeLineBreaks)
-            } else if (c == ' ' || c == '\t') {
-                if (consecutiveNewlines > 2) {
-                    // skip whitespace in collapsed blank lines
-                } else {
-                    sb.append(c);
-                }
-            } else {
-                consecutiveNewlines = 0;
-                sb.append(c);
-            }
-        }
-        // Preserve original indentation after last newline
-        String collapsed = sb.toString();
-        int lastNewline = collapsed.lastIndexOf('\n');
-        int origLastNewline = ws.lastIndexOf('\n');
-        if (lastNewline >= 0 && origLastNewline >= 0) {
-            String origIndent = ws.substring(origLastNewline + 1);
-            collapsed = collapsed.substring(0, lastNewline + 1) + origIndent;
-        }
-        return collapsed.equals(ws) ? space : space.withWhitespace(collapsed);
+  /**
+   * Collapse runs of 2+ blank lines (3+ newlines) to 1 blank line (2 newlines),
+   * preserving the indentation after the last newline.
+   */
+  static Space collapseBlankLines(Space space) {
+    String ws = space.getWhitespace();
+    if (!ws.contains("\n\n\n")) {
+      return space;
     }
+    // Count newlines and collapse
+    StringBuilder sb = new StringBuilder();
+    int consecutiveNewlines = 0;
+    for (int i = 0; i < ws.length(); i++) {
+      char c = ws.charAt(i);
+      if (c == '\n') {
+        consecutiveNewlines++;
+        if (consecutiveNewlines <= 2) {
+          sb.append(c);
+        }
+        // skip additional newlines and any whitespace between them
+      } else if (c == '\r') {
+        // skip \r (handled by NormalizeLineBreaks)
+      } else if (c == ' ' || c == '\t') {
+        if (consecutiveNewlines > 2) {
+          // skip whitespace in collapsed blank lines
+        } else {
+          sb.append(c);
+        }
+      } else {
+        consecutiveNewlines = 0;
+        sb.append(c);
+      }
+    }
+    // Preserve original indentation after last newline
+    String collapsed = sb.toString();
+    int lastNewline = collapsed.lastIndexOf('\n');
+    int origLastNewline = ws.lastIndexOf('\n');
+    if (lastNewline >= 0 && origLastNewline >= 0) {
+      String origIndent = ws.substring(origLastNewline + 1);
+      collapsed = collapsed.substring(0, lastNewline + 1) + origIndent;
+    }
+    return collapsed.equals(ws) ? space : space.withWhitespace(collapsed);
+  }
 }

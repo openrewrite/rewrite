@@ -28,13 +28,13 @@ import org.openrewrite.style.StyleHelper;
 import static java.util.Collections.singletonList;
 
 public class GroovyAutoFormatService extends AutoFormatService {
-    @Override
-    public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
-        return new AutoFormatVisitor<>(stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
+    return new AutoFormatVisitor<>(stopAfter);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
-        return new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(spacesStyle)), stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
+    return new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(spacesStyle)), stopAfter);
+  }
 }

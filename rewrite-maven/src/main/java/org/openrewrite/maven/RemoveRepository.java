@@ -30,45 +30,45 @@ import org.openrewrite.xml.tree.Xml;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RemoveRepository extends Recipe {
-    private static final XPathMatcher REPOS_MATCHER = new XPathMatcher("/project/repositories/repository");
-    private static final XPathMatcher PLUGIN_REPOS_MATCHER = new XPathMatcher("/project/pluginRepositories/pluginRepository");
+  private static final XPathMatcher REPOS_MATCHER = new XPathMatcher("/project/repositories/repository");
+  private static final XPathMatcher PLUGIN_REPOS_MATCHER = new XPathMatcher("/project/pluginRepositories/pluginRepository");
 
-    @Option(example = "repo-id", displayName = "Repository ID",
-            description = "A unique repository ID.",
-            required = false)
-    @Nullable
-    String id;
+  @Option(example = "repo-id", displayName = "Repository ID",
+    description = "A unique repository ID.",
+    required = false)
+  @Nullable
+  String id;
 
-    @Option(example = "http://myrepo.maven.com/repo", displayName = "Repository URL",
-            description = "The URL of the repository.")
-    String url;
+  @Option(example = "http://myrepo.maven.com/repo", displayName = "Repository URL",
+    description = "The URL of the repository.")
+  String url;
 
-    String displayName = "Remove repository";
+  String displayName = "Remove repository";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s`", url);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s`", url);
+  }
 
-    String description = "Removes a matching Maven repository, along with the `repositories` or `pluginRepositories` section it leaves empty.";
+  String description = "Removes a matching Maven repository, along with the `repositories` or `pluginRepositories` section it leaves empty.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
 
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag repo = super.visitTag(tag, ctx);
-                if ((REPOS_MATCHER.matches(getCursor()) || PLUGIN_REPOS_MATCHER.matches(getCursor())) && isSameUrlAndID(repo)) {
-                    doAfterVisit(new RemoveContentVisitor<>(repo, true, true));
-                }
-                return repo;
-            }
-        };
-    }
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag repo = super.visitTag(tag, ctx);
+        if ((REPOS_MATCHER.matches(getCursor()) || PLUGIN_REPOS_MATCHER.matches(getCursor())) && isSameUrlAndID(repo)) {
+          doAfterVisit(new RemoveContentVisitor<>(repo, true, true));
+        }
+        return repo;
+      }
+    };
+  }
 
-    private boolean isSameUrlAndID(Xml.Tag repo) {
-        return (StringUtils.isBlank(this.url) || this.url.equals(repo.getChildValue("url").orElse(null))) &&
-                (StringUtils.isBlank(this.id) || this.id.equals(repo.getChildValue("id").orElse(null)));
-    }
+  private boolean isSameUrlAndID(Xml.Tag repo) {
+    return (StringUtils.isBlank(this.url) || this.url.equals(repo.getChildValue("url").orElse(null))) &&
+      (StringUtils.isBlank(this.id) || this.id.equals(repo.getChildValue("id").orElse(null)));
+  }
 }

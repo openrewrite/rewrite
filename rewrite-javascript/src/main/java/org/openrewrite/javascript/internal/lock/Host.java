@@ -27,17 +27,17 @@ import org.jspecify.annotations.Nullable;
 @Builder(toBuilder = true)
 public class Host {
 
-    public static final Host UNKNOWN = Host.builder().build();
+  public static final Host UNKNOWN = Host.builder().build();
 
-    @Nullable
-    public String nodeVersion;
+  @Nullable
+  public String nodeVersion;
 
-    @Nullable
-    public String os;
+  @Nullable
+  public String os;
 
-    @Nullable
-    public String cpu;
+  @Nullable
+  public String cpu;
 
-    @Nullable
-    public String libc;
+  @Nullable
+  public String libc;
 }

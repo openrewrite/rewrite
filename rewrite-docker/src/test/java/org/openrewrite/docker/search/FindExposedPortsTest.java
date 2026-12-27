@@ -25,215 +25,215 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class FindExposedPortsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindExposedPorts(null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindExposedPorts(null));
+  }
 
-    @DocumentExample
-    @Test
-    void findSinglePort() {
-        rewriteRun(
-          spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
-            """
-              sourceFile,stageName,port,protocol
-              Dockerfile,,80,
-              """
-          ),
-          docker(
-            """
-              FROM nginx:latest
-              EXPOSE 80
-              """,
-            """
-              FROM nginx:latest
-              ~~(80)~~>EXPOSE 80
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findSinglePort() {
+    rewriteRun(
+      spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
+        """
+          sourceFile,stageName,port,protocol
+          Dockerfile,,80,
+          """
+      ),
+      docker(
+        """
+          FROM nginx:latest
+          EXPOSE 80
+          """,
+        """
+          FROM nginx:latest
+          ~~(80)~~>EXPOSE 80
+          """
+      )
+    );
+  }
 
-    @Test
-    void findMultiplePorts() {
-        rewriteRun(
-          spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
-            """
-              sourceFile,stageName,port,protocol
-              Dockerfile,,80,
-              Dockerfile,,443,
-              """
-          ),
-          docker(
-            """
-              FROM nginx:latest
-              EXPOSE 80 443
-              """,
-            """
-              FROM nginx:latest
-              ~~(80, 443)~~>EXPOSE 80 443
-              """
-          )
-        );
-    }
+  @Test
+  void findMultiplePorts() {
+    rewriteRun(
+      spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
+        """
+          sourceFile,stageName,port,protocol
+          Dockerfile,,80,
+          Dockerfile,,443,
+          """
+      ),
+      docker(
+        """
+          FROM nginx:latest
+          EXPOSE 80 443
+          """,
+        """
+          FROM nginx:latest
+          ~~(80, 443)~~>EXPOSE 80 443
+          """
+      )
+    );
+  }
 
-    @Test
-    void findPortWithProtocol() {
-        rewriteRun(
-          spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
-            """
-              sourceFile,stageName,port,protocol
-              Dockerfile,,53,udp
-              Dockerfile,,53,tcp
-              """
-          ),
-          docker(
-            """
-              FROM ubuntu:22.04
-              EXPOSE 53/udp 53/tcp
-              """,
-            """
-              FROM ubuntu:22.04
-              ~~(53/udp, 53/tcp)~~>EXPOSE 53/udp 53/tcp
-              """
-          )
-        );
-    }
+  @Test
+  void findPortWithProtocol() {
+    rewriteRun(
+      spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
+        """
+          sourceFile,stageName,port,protocol
+          Dockerfile,,53,udp
+          Dockerfile,,53,tcp
+          """
+      ),
+      docker(
+        """
+          FROM ubuntu:22.04
+          EXPOSE 53/udp 53/tcp
+          """,
+        """
+          FROM ubuntu:22.04
+          ~~(53/udp, 53/tcp)~~>EXPOSE 53/udp 53/tcp
+          """
+      )
+    );
+  }
 
-    @Test
-    void findPortRange() {
-        rewriteRun(
-          spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
-            """
-              sourceFile,stageName,port,protocol
-              Dockerfile,,8000-8100,
-              """
-          ),
-          docker(
-            """
-              FROM ubuntu:22.04
-              EXPOSE 8000-8100
-              """,
-            """
-              FROM ubuntu:22.04
-              ~~(8000-8100)~~>EXPOSE 8000-8100
-              """
-          )
-        );
-    }
+  @Test
+  void findPortRange() {
+    rewriteRun(
+      spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
+        """
+          sourceFile,stageName,port,protocol
+          Dockerfile,,8000-8100,
+          """
+      ),
+      docker(
+        """
+          FROM ubuntu:22.04
+          EXPOSE 8000-8100
+          """,
+        """
+          FROM ubuntu:22.04
+          ~~(8000-8100)~~>EXPOSE 8000-8100
+          """
+      )
+    );
+  }
 
-    @Test
-    void findPortWithStageName() {
-        rewriteRun(
-          spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
-            """
-              sourceFile,stageName,port,protocol
-              Dockerfile,app,8080,
-              """
-          ),
-          docker(
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
+  @Test
+  void findPortWithStageName() {
+    rewriteRun(
+      spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
+        """
+          sourceFile,stageName,port,protocol
+          Dockerfile,app,8080,
+          """
+      ),
+      docker(
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
 
-              FROM alpine:3.18 AS app
-              EXPOSE 8080
-              COPY --from=builder /app /app
-              """,
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
+          FROM alpine:3.18 AS app
+          EXPOSE 8080
+          COPY --from=builder /app /app
+          """,
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
 
-              FROM alpine:3.18 AS app
-              ~~(8080)~~>EXPOSE 8080
-              COPY --from=builder /app /app
-              """
-          )
-        );
-    }
+          FROM alpine:3.18 AS app
+          ~~(8080)~~>EXPOSE 8080
+          COPY --from=builder /app /app
+          """
+      )
+    );
+  }
 
-    @Test
-    void filterByPortPattern() {
-        rewriteRun(
-          spec -> spec.recipe(new FindExposedPorts("80*"))
-            .dataTableAsCsv(ExposedPorts.class.getName(),
-              """
-                sourceFile,stageName,port,protocol
-                Dockerfile,,80,
-                Dockerfile,,8080,
-                """
-            ),
-          docker(
+  @Test
+  void filterByPortPattern() {
+    rewriteRun(
+      spec -> spec.recipe(new FindExposedPorts("80*"))
+        .dataTableAsCsv(ExposedPorts.class.getName(),
+          """
+            sourceFile,stageName,port,protocol
+            Dockerfile,,80,
+            Dockerfile,,8080,
             """
-              FROM nginx:latest
-              EXPOSE 80 443 8080
-              """,
-            """
-              FROM nginx:latest
-              ~~(80, 8080)~~>EXPOSE 80 443 8080
-              """
-          )
-        );
-    }
+        ),
+      docker(
+        """
+          FROM nginx:latest
+          EXPOSE 80 443 8080
+          """,
+        """
+          FROM nginx:latest
+          ~~(80, 8080)~~>EXPOSE 80 443 8080
+          """
+      )
+    );
+  }
 
-    @Test
-    void filterByProtocol() {
-        rewriteRun(
-          spec -> spec.recipe(new FindExposedPorts("*/udp"))
-            .dataTableAsCsv(ExposedPorts.class.getName(),
-              """
-                sourceFile,stageName,port,protocol
-                Dockerfile,,53,udp
-                """
-            ),
-          docker(
+  @Test
+  void filterByProtocol() {
+    rewriteRun(
+      spec -> spec.recipe(new FindExposedPorts("*/udp"))
+        .dataTableAsCsv(ExposedPorts.class.getName(),
+          """
+            sourceFile,stageName,port,protocol
+            Dockerfile,,53,udp
             """
-              FROM ubuntu:22.04
-              EXPOSE 53/udp 53/tcp
-              """,
-            """
-              FROM ubuntu:22.04
-              ~~(53/udp)~~>EXPOSE 53/udp 53/tcp
-              """
-          )
-        );
-    }
+        ),
+      docker(
+        """
+          FROM ubuntu:22.04
+          EXPOSE 53/udp 53/tcp
+          """,
+        """
+          FROM ubuntu:22.04
+          ~~(53/udp)~~>EXPOSE 53/udp 53/tcp
+          """
+      )
+    );
+  }
 
-    @Test
-    void noMatchWithPattern() {
-        rewriteRun(
-          spec -> spec.recipe(new FindExposedPorts("9999")),
-          docker(
-            """
-              FROM nginx:latest
-              EXPOSE 80 443
-              """
-          )
-        );
-    }
+  @Test
+  void noMatchWithPattern() {
+    rewriteRun(
+      spec -> spec.recipe(new FindExposedPorts("9999")),
+      docker(
+        """
+          FROM nginx:latest
+          EXPOSE 80 443
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleExposeInstructions() {
-        rewriteRun(
-          spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
-            """
-              sourceFile,stageName,port,protocol
-              Dockerfile,,80,
-              Dockerfile,,443,
-              """
-          ),
-          docker(
-            """
-              FROM nginx:latest
-              EXPOSE 80
-              EXPOSE 443
-              """,
-            """
-              FROM nginx:latest
-              ~~(80)~~>EXPOSE 80
-              ~~(443)~~>EXPOSE 443
-              """
-          )
-        );
-    }
+  @Test
+  void multipleExposeInstructions() {
+    rewriteRun(
+      spec -> spec.dataTableAsCsv(ExposedPorts.class.getName(),
+        """
+          sourceFile,stageName,port,protocol
+          Dockerfile,,80,
+          Dockerfile,,443,
+          """
+      ),
+      docker(
+        """
+          FROM nginx:latest
+          EXPOSE 80
+          EXPOSE 443
+          """,
+        """
+          FROM nginx:latest
+          ~~(80)~~>EXPOSE 80
+          ~~(443)~~>EXPOSE 443
+          """
+      )
+    );
+  }
 
 }

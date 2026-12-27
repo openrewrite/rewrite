@@ -23,40 +23,40 @@ import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 
 public interface Expression extends J {
-    @Nullable
-    JavaType getType();
+  @Nullable
+  JavaType getType();
 
-    <T extends J> T withType(@Nullable JavaType type);
+  <T extends J> T withType(@Nullable JavaType type);
 
-    /**
-     * @return A list of the side effects emitted by the statement if the statement was decomposed.
+  /**
+   * @return A list of the side effects emitted by the statement if the statement was decomposed.
      * So for a binary operation, there are up to two potential side effects (the left and right side) and as
      * few as zero if both sides of the expression are something like constants or variable references.
      * Side effects that only happen on some evaluations, such as in a ternary's branches or right of {@code &&}
      * and {@code ||}, cannot be separated from their condition, so the expression containing them is returned whole.
-     */
-    default List<J> getSideEffects() {
-        return emptyList();
-    }
+   */
+  default List<J> getSideEffects() {
+    return emptyList();
+  }
 
-    /**
-     * If this expression is a {@link J.Parentheses} return the expression inside the parentheses {@code this}.
-     * Otherwise, return this. This operation is performed recursively to return the first non-parenthetical
-     * expression.
-     *
-     * @return The expression as if all surround parentheses were removed. Never a {@link J.Parentheses} instance.
-     */
-    default Expression unwrap() {
-        return requireNonNull(unwrap(this));
-    }
+  /**
+   * If this expression is a {@link J.Parentheses} return the expression inside the parentheses {@code this}.
+   * Otherwise, return this. This operation is performed recursively to return the first non-parenthetical
+   * expression.
+   *
+   * @return The expression as if all surround parentheses were removed. Never a {@link J.Parentheses} instance.
+   */
+  default Expression unwrap() {
+    return requireNonNull(unwrap(this));
+  }
 
-    static @Nullable Expression unwrap(@Nullable Expression expr) {
-        if (expr instanceof J.Parentheses<?> && ((J.Parentheses<?>) expr).getTree() instanceof Expression) {
-            return ((Expression) ((J.Parentheses<?>) expr).getTree()).unwrap();
-        } else {
-            return expr;
-        }
+  static @Nullable Expression unwrap(@Nullable Expression expr) {
+    if (expr instanceof J.Parentheses<?> && ((J.Parentheses<?>) expr).getTree() instanceof Expression) {
+      return ((Expression) ((J.Parentheses<?>) expr).getTree()).unwrap();
+    } else {
+      return expr;
     }
+  }
 
-    CoordinateBuilder.Expression getCoordinates();
+  CoordinateBuilder.Expression getCoordinates();
 }

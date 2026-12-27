@@ -22,18 +22,18 @@ import org.openrewrite.Recipe;
 
 public class EffectiveMavenSettings extends DataTable<EffectiveMavenSettings.Row> {
 
-    public EffectiveMavenSettings(Recipe recipe) {
-        super(recipe, "Effective maven settings", "The maven settings file used by each pom.");
-    }
+  public EffectiveMavenSettings(Recipe recipe) {
+    super(recipe, "Effective maven settings", "The maven settings file used by each pom.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "POM",
-                description = "The location of the `pom.xml`.")
-        String pom;
+  @Value
+  public static class Row {
+    @Column(displayName = "POM",
+      description = "The location of the `pom.xml`.")
+    String pom;
 
-        @Column(displayName = "Maven settings",
-                description = "Effective maven settings.")
-        String mavenSettings;
-    }
+    @Column(displayName = "Maven settings",
+      description = "Effective maven settings.")
+    String mavenSettings;
+  }
 }

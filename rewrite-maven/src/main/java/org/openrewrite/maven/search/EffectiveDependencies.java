@@ -36,55 +36,55 @@ import static java.util.Collections.emptyList;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class EffectiveDependencies extends Recipe {
-    transient DependencyGraph dependencyGraph = new DependencyGraph(this);
+  transient DependencyGraph dependencyGraph = new DependencyGraph(this);
 
-    @Option(displayName = "Scope",
-            description = "Match dependencies with the specified scope",
-            valid = {"compile", "test", "runtime", "provided"},
-            example = "compile")
-    String scope;
+  @Option(displayName = "Scope",
+    description = "Match dependencies with the specified scope",
+    valid = {"compile", "test", "runtime", "provided"},
+    example = "compile")
+  String scope;
 
-    String displayName = "Effective dependencies";
+  String displayName = "Effective dependencies";
 
-    String description = "Emit the data of binary dependency relationships.";
+  String description = "Emit the data of binary dependency relationships.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(Validated.test("scope", "scope is a valid Maven scope", scope,
-                s -> Scope.fromName(s) != Scope.Invalid));
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(Validated.test("scope", "scope is a valid Maven scope", scope,
+      s -> Scope.fromName(s) != Scope.Invalid));
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    Scope aScope = Scope.fromName(scope);
+
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        MavenResolutionResult mrr = getResolutionResult();
+        String javaProject = getCursor().firstEnclosingOrThrow(Xml.Document.class).getMarkers()
+          .findFirst(JavaProject.class).map(JavaProject::getProjectName).orElse("");
+        String javaSourceSet = getCursor().firstEnclosingOrThrow(Xml.Document.class).getMarkers()
+          .findFirst(JavaSourceSet.class).map(JavaSourceSet::getName).orElse("main");
+
+        List<ResolvedDependency> directDependencies = ListUtils.filter(
+          mrr.getDependencies().getOrDefault(aScope, emptyList()), ResolvedDependency::isDirect);
+        emitDependency(mrr.getPom().getGav(), directDependencies, ctx, javaProject, javaSourceSet);
+        return document;
+      }
+    };
+  }
+
+  private void emitDependency(ResolvedGroupArtifactVersion gav, List<ResolvedDependency> dependencies,
+    ExecutionContext ctx, String javaProject, String javaSourceSet) {
+    for (ResolvedDependency d : dependencies) {
+      dependencyGraph.insertRow(ctx, new DependencyGraph.Row(
+        javaProject,
+        javaSourceSet,
+        String.format("%s:%s:%s", gav.getGroupId(), gav.getArtifactId(), gav.getVersion()),
+        String.format("%s:%s:%s", d.getGav().getGroupId(), d.getGav().getArtifactId(), d.getGav().getVersion())
+      ));
+      emitDependency(d.getGav(), d.getDependencies(), ctx, javaProject, javaSourceSet);
     }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        Scope aScope = Scope.fromName(scope);
-
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                MavenResolutionResult mrr = getResolutionResult();
-                String javaProject = getCursor().firstEnclosingOrThrow(Xml.Document.class).getMarkers()
-                        .findFirst(JavaProject.class).map(JavaProject::getProjectName).orElse("");
-                String javaSourceSet = getCursor().firstEnclosingOrThrow(Xml.Document.class).getMarkers()
-                        .findFirst(JavaSourceSet.class).map(JavaSourceSet::getName).orElse("main");
-
-                List<ResolvedDependency> directDependencies = ListUtils.filter(
-                        mrr.getDependencies().getOrDefault(aScope, emptyList()), ResolvedDependency::isDirect);
-                emitDependency(mrr.getPom().getGav(), directDependencies, ctx, javaProject, javaSourceSet);
-                return document;
-            }
-        };
-    }
-
-    private void emitDependency(ResolvedGroupArtifactVersion gav, List<ResolvedDependency> dependencies,
-                                ExecutionContext ctx, String javaProject, String javaSourceSet) {
-        for (ResolvedDependency d : dependencies) {
-            dependencyGraph.insertRow(ctx, new DependencyGraph.Row(
-                    javaProject,
-                    javaSourceSet,
-                    String.format("%s:%s:%s", gav.getGroupId(), gav.getArtifactId(), gav.getVersion()),
-                    String.format("%s:%s:%s", d.getGav().getGroupId(), d.getGav().getArtifactId(), d.getGav().getVersion())
-            ));
-            emitDependency(d.getGav(), d.getDependencies(), ctx, javaProject, javaSourceSet);
-        }
-    }
+  }
 }

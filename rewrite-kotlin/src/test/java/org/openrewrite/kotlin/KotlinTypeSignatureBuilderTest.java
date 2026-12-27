@@ -37,301 +37,301 @@ import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class KotlinTypeSignatureBuilderTest {
-    private static final String goat = StringUtils.readFully(KotlinTypeSignatureBuilderTest.class.getResourceAsStream("/KotlinTypeGoat.kt"));
+  private static final String goat = StringUtils.readFully(KotlinTypeSignatureBuilderTest.class.getResourceAsStream("/KotlinTypeGoat.kt"));
 
-    private static final Disposable disposable = Disposer.newDisposable();
-    private static final CompiledSource compiledSource = KotlinParser.builder()
-            .logCompilationWarningsAndErrors(true)
-            .moduleName("test")
-            .build()
-            .parse(singletonList(new Parser.Input(Path.of("KotlinTypeGoat.kt"), () -> new ByteArrayInputStream(goat.getBytes(StandardCharsets.UTF_8)))), disposable,
-                    new ParsingExecutionContextView(new InMemoryExecutionContext(Throwable::printStackTrace)));
+  private static final Disposable disposable = Disposer.newDisposable();
+  private static final CompiledSource compiledSource = KotlinParser.builder()
+    .logCompilationWarningsAndErrors(true)
+    .moduleName("test")
+    .build()
+    .parse(singletonList(new Parser.Input(Path.of("KotlinTypeGoat.kt"), () -> new ByteArrayInputStream(goat.getBytes(StandardCharsets.UTF_8)))), disposable,
+      new ParsingExecutionContextView(new InMemoryExecutionContext(Throwable::printStackTrace)));
 
-    @AfterAll
-    static void afterAll() {
-        Disposer.dispose(disposable);
+  @AfterAll
+  static void afterAll() {
+    Disposer.dispose(disposable);
+  }
+
+  public KotlinTypeSignatureBuilder signatureBuilder() {
+    return new KotlinTypeSignatureBuilder(compiledSource.getFirSession(), Objects.requireNonNull(compiledSource.getSources().iterator().next().getFirFile()));
+  }
+
+  private FirFile getCompiledSource() {
+    FirFile file = compiledSource.getSources().iterator().next().getFirFile();
+    assert file != null;
+    return file;
+  }
+
+  public String constructorSignature() {
+    return signatureBuilder().methodSignature(getCompiledSource().getDeclarations().stream()
+      .filter(FirRegularClass.class::isInstance)
+      .map(FirRegularClass.class::cast)
+      .flatMap(it -> it.getDeclarations().stream())
+      .filter(FirConstructor.class::isInstance)
+      .map(FirFunction.class::cast)
+      .findFirst()
+      .orElseThrow(), getCompiledSource());
+  }
+
+  public Object innerClassSignature(String innerClassSimpleName) {
+    return signatureBuilder().signature(getCompiledSource().getDeclarations().stream()
+      .filter(FirRegularClass.class::isInstance)
+      .map(FirRegularClass.class::cast)
+      .flatMap(it -> it.getDeclarations().stream())
+      .filter(FirRegularClass.class::isInstance)
+      .map(FirRegularClass.class::cast)
+      .filter(it -> innerClassSimpleName.equals(it.getName().asString()))
+      .findFirst()
+      .orElseThrow());
+  }
+
+  public String fieldSignature(String field) {
+    return signatureBuilder().variableSignature(getCompiledSource().getDeclarations().stream()
+      .filter(FirRegularClass.class::isInstance)
+      .map(FirRegularClass.class::cast)
+      .flatMap(it -> it.getDeclarations().stream())
+      .filter(FirProperty.class::isInstance)
+      .map(FirProperty.class::cast)
+      .filter(it -> field.equals(it.getName().asString()))
+      .findFirst()
+      .orElseThrow(), getCompiledSource());
+  }
+
+  public @Nullable FirProperty getProperty(String field) {
+    return getCompiledSource().getDeclarations().stream()
+      .filter(FirRegularClass.class::isInstance)
+      .map(FirRegularClass.class::cast)
+      .flatMap(it -> it.getDeclarations().stream())
+      .filter(FirProperty.class::isInstance)
+      .map(FirProperty.class::cast)
+      .filter(it -> field.equals(it.getName().asString()))
+      .findFirst()
+      .orElse(null);
+  }
+
+  public String fieldPropertyGetterSignature(String field) {
+    FirProperty property = getProperty(field);
+    if (property == null || property.getGetter() == null) {
+      throw new UnsupportedOperationException("No filed or getter for " + field);
     }
+    return signatureBuilder().methodSignature(property.getGetter(), getCompiledSource());
+  }
 
-    public KotlinTypeSignatureBuilder signatureBuilder() {
-        return new KotlinTypeSignatureBuilder(compiledSource.getFirSession(), Objects.requireNonNull(compiledSource.getSources().iterator().next().getFirFile()));
+  public String fieldPropertySetterSignature(String field) {
+    FirProperty property = getProperty(field);
+    if (property == null || property.getSetter() == null) {
+      throw new UnsupportedOperationException("No filed or setter for " + field);
     }
+    return signatureBuilder().methodSignature(property.getSetter(), getCompiledSource());
+  }
 
-    private FirFile getCompiledSource() {
-        FirFile file = compiledSource.getSources().iterator().next().getFirFile();
-        assert file != null;
-        return file;
-    }
+  public Object firstMethodParameterSignature(String methodName) {
+    return signatureBuilder().signature(getCompiledSource().getDeclarations().stream()
+      .filter(FirRegularClass.class::isInstance)
+      .map(FirRegularClass.class::cast)
+      .flatMap(it -> it.getDeclarations().stream())
+      .filter(FirNamedFunction.class::isInstance)
+      .map(FirNamedFunction.class::cast)
+      .filter(it -> methodName.equals(it.getName().asString()))
+      .findFirst()
+      .orElseThrow()
+      .getValueParameters()
+      .getFirst()
+      .getReturnTypeRef());
+  }
 
-    public String constructorSignature() {
-        return signatureBuilder().methodSignature(getCompiledSource().getDeclarations().stream()
-                .filter(FirRegularClass.class::isInstance)
-                .map(FirRegularClass.class::cast)
-                .flatMap(it -> it.getDeclarations().stream())
-                .filter(FirConstructor.class::isInstance)
-                .map(FirFunction.class::cast)
-                .findFirst()
-                .orElseThrow(), getCompiledSource());
-    }
+  public Object lastClassTypeParameter() {
+    return signatureBuilder().signature(getCompiledSource().getDeclarations().stream()
+      .filter(FirRegularClass.class::isInstance)
+      .map(FirRegularClass.class::cast)
+      .findFirst()
+      .orElseThrow()
+      .getTypeParameters()
+      .get(1));
+  }
 
-    public Object innerClassSignature(String innerClassSimpleName) {
-        return signatureBuilder().signature(getCompiledSource().getDeclarations().stream()
-                .filter(FirRegularClass.class::isInstance)
-                .map(FirRegularClass.class::cast)
-                .flatMap(it -> it.getDeclarations().stream())
-                .filter(FirRegularClass.class::isInstance)
-                .map(FirRegularClass.class::cast)
-                .filter(it -> innerClassSimpleName.equals(it.getName().asString()))
-                .findFirst()
-                .orElseThrow());
-    }
+  public String methodSignature(String methodName) {
+    return signatureBuilder().methodSignature(getCompiledSource().getDeclarations().stream()
+      .filter(FirRegularClass.class::isInstance)
+      .map(FirRegularClass.class::cast)
+      .flatMap(it -> it.getDeclarations().stream())
+      .filter(FirNamedFunction.class::isInstance)
+      .map(FirNamedFunction.class::cast)
+      .filter(it -> methodName.equals(it.getName().asString()))
+      .findFirst()
+      .orElseThrow(), getCompiledSource());
+  }
 
-    public String fieldSignature(String field) {
-        return signatureBuilder().variableSignature(getCompiledSource().getDeclarations().stream()
-                .filter(FirRegularClass.class::isInstance)
-                .map(FirRegularClass.class::cast)
-                .flatMap(it -> it.getDeclarations().stream())
-                .filter(FirProperty.class::isInstance)
-                .map(FirProperty.class::cast)
-                .filter(it -> field.equals(it.getName().asString()))
-                .findFirst()
-                .orElseThrow(), getCompiledSource());
-    }
+  @Test
+  void fileField() {
+    FirProperty firProperty = getCompiledSource().getDeclarations().stream()
+      .filter(it -> it instanceof FirProperty fp && "field".equals(fp.getName().asString()))
+      .map(it -> (FirProperty) it).findFirst().orElseThrow();
+    assertThat(signatureBuilder().variableSignature(firProperty, getCompiledSource()))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoatKt{name=field,type=kotlin.Int}");
+  }
 
-    public @Nullable FirProperty getProperty(String field) {
-        return getCompiledSource().getDeclarations().stream()
-                .filter(FirRegularClass.class::isInstance)
-                .map(FirRegularClass.class::cast)
-                .flatMap(it -> it.getDeclarations().stream())
-                .filter(FirProperty.class::isInstance)
-                .map(FirProperty.class::cast)
-                .filter(it -> field.equals(it.getName().asString()))
-                .findFirst()
-                .orElse(null);
-    }
+  @Test
+  void fileFunction() {
+    FirNamedFunction function = getCompiledSource().getDeclarations().stream()
+      .filter(it -> it instanceof FirNamedFunction fsf && "function".equals(fsf.getName().asString()))
+      .map(it -> (FirNamedFunction) it).findFirst().orElseThrow();
+    assertThat(signatureBuilder().methodSignature(function, getCompiledSource()))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoatKt{name=function,return=kotlin.Unit,parameters=[org.openrewrite.kotlin.C]}");
+  }
 
-    public String fieldPropertyGetterSignature(String field) {
-        FirProperty property = getProperty(field);
-        if (property == null || property.getGetter() == null) {
-            throw new UnsupportedOperationException("No filed or getter for " + field);
-        }
-        return signatureBuilder().methodSignature(property.getGetter(), getCompiledSource());
-    }
+  @Test
+  void constructor() {
+    assertThat(constructorSignature())
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=<constructor>,return=org.openrewrite.kotlin.KotlinTypeGoat<Generic{T}, Generic{S extends org.openrewrite.kotlin.PT<Generic{S}> & org.openrewrite.kotlin.C}>,parameters=[]}");
+  }
 
-    public String fieldPropertySetterSignature(String field) {
-        FirProperty property = getProperty(field);
-        if (property == null || property.getSetter() == null) {
-            throw new UnsupportedOperationException("No filed or setter for " + field);
-        }
-        return signatureBuilder().methodSignature(property.getSetter(), getCompiledSource());
-    }
+  @Test
+  void parameterizedField() {
+    assertThat(fieldSignature("parameterizedField"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=parameterizedField,type=org.openrewrite.kotlin.PT<org.openrewrite.kotlin.KotlinTypeGoat$TypeA>}");
+  }
 
-    public Object firstMethodParameterSignature(String methodName) {
-        return signatureBuilder().signature(getCompiledSource().getDeclarations().stream()
-                .filter(FirRegularClass.class::isInstance)
-                .map(FirRegularClass.class::cast)
-                .flatMap(it -> it.getDeclarations().stream())
-                .filter(FirNamedFunction.class::isInstance)
-                .map(FirNamedFunction.class::cast)
-                .filter(it -> methodName.equals(it.getName().asString()))
-                .findFirst()
-                .orElseThrow()
-                .getValueParameters()
-                .getFirst()
-                .getReturnTypeRef());
-    }
+  @Test
+  void fieldType() {
+    assertThat(fieldSignature("field"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=field,type=kotlin.Int}");
+  }
 
-    public Object lastClassTypeParameter() {
-        return signatureBuilder().signature(getCompiledSource().getDeclarations().stream()
-                .filter(FirRegularClass.class::isInstance)
-                .map(FirRegularClass.class::cast)
-                .findFirst()
-                .orElseThrow()
-                .getTypeParameters()
-                .get(1));
-    }
+  @Test
+  void gettableField() {
+    assertThat(fieldPropertyGetterSignature("field"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=getField,return=kotlin.Int,parameters=[]}");
+  }
 
-    public String methodSignature(String methodName) {
-        return signatureBuilder().methodSignature(getCompiledSource().getDeclarations().stream()
-                .filter(FirRegularClass.class::isInstance)
-                .map(FirRegularClass.class::cast)
-                .flatMap(it -> it.getDeclarations().stream())
-                .filter(FirNamedFunction.class::isInstance)
-                .map(FirNamedFunction.class::cast)
-                .filter(it -> methodName.equals(it.getName().asString()))
-                .findFirst()
-                .orElseThrow(), getCompiledSource());
-    }
+  @Test
+  void settableField() {
+    assertThat(fieldPropertySetterSignature("field"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=setField,return=kotlin.Unit,parameters=[kotlin.Int]}");
+  }
 
-    @Test
-    void fileField() {
-        FirProperty firProperty = getCompiledSource().getDeclarations().stream()
-          .filter(it -> it instanceof FirProperty fp && "field".equals(fp.getName().asString()))
-          .map(it -> (FirProperty) it).findFirst().orElseThrow();
-        assertThat(signatureBuilder().variableSignature(firProperty, getCompiledSource()))
-          .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoatKt{name=field,type=kotlin.Int}");
-    }
+  @Test
+  void classSignature() {
+    assertThat(firstMethodParameterSignature("clazz"))
+      .isEqualTo("org.openrewrite.kotlin.C");
+    assertThat(methodSignature("clazz"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=clazz,return=kotlin.Unit,parameters=[org.openrewrite.kotlin.C]}");
+  }
 
-    @Test
-    void fileFunction() {
-        FirNamedFunction function = getCompiledSource().getDeclarations().stream()
-          .filter(it -> it instanceof FirNamedFunction fsf && "function".equals(fsf.getName().asString()))
-          .map(it -> (FirNamedFunction) it).findFirst().orElseThrow();
-        assertThat(signatureBuilder().methodSignature(function, getCompiledSource()))
-          .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoatKt{name=function,return=kotlin.Unit,parameters=[org.openrewrite.kotlin.C]}");
-    }
+  @Test
+  void parameterized() {
+    assertThat(firstMethodParameterSignature("parameterized"))
+      .isEqualTo("org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>");
+    assertThat(methodSignature("parameterized"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=parameterized,return=org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>,parameters=[org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>]}");
+  }
 
-    @Test
-    void constructor() {
-        assertThat(constructorSignature())
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=<constructor>,return=org.openrewrite.kotlin.KotlinTypeGoat<Generic{T}, Generic{S extends org.openrewrite.kotlin.PT<Generic{S}> & org.openrewrite.kotlin.C}>,parameters=[]}");
-    }
+  @Test
+  void parameterizedRecursive() {
+    assertThat(firstMethodParameterSignature("parameterizedRecursive"))
+      .isEqualTo("org.openrewrite.kotlin.PT<org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>>");
+    assertThat(methodSignature("parameterizedRecursive"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=parameterizedRecursive,return=org.openrewrite.kotlin.PT<org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>>,parameters=[org.openrewrite.kotlin.PT<org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>>]}");
+  }
 
-    @Test
-    void parameterizedField() {
-        assertThat(fieldSignature("parameterizedField"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=parameterizedField,type=org.openrewrite.kotlin.PT<org.openrewrite.kotlin.KotlinTypeGoat$TypeA>}");
-    }
+  @Test
+  void generic() {
+    assertThat(firstMethodParameterSignature("generic"))
+      .isEqualTo("org.openrewrite.kotlin.PT<Generic{? extends org.openrewrite.kotlin.C}>");
+    assertThat(methodSignature("generic"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=generic,return=org.openrewrite.kotlin.PT<Generic{? extends org.openrewrite.kotlin.C}>,parameters=[org.openrewrite.kotlin.PT<Generic{? extends org.openrewrite.kotlin.C}>]}");
+  }
 
-    @Test
-    void fieldType() {
-        assertThat(fieldSignature("field"))
-            .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=field,type=kotlin.Int}");
-    }
+  @Test
+  void genericT() {
+    assertThat(firstMethodParameterSignature("genericT"))
+      .isEqualTo("Generic{T}");
+    assertThat(methodSignature("genericT"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericT,return=Generic{T},parameters=[Generic{T}]}");
+  }
 
-    @Test
-    void gettableField() {
-        assertThat(fieldPropertyGetterSignature("field"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=getField,return=kotlin.Int,parameters=[]}");
-    }
+  @Test
+  void genericContravariant() {
+    assertThat(firstMethodParameterSignature("genericContravariant"))
+      .isEqualTo("org.openrewrite.kotlin.PT<Generic{? super org.openrewrite.kotlin.C}>");
+    assertThat(methodSignature("genericContravariant"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericContravariant,return=org.openrewrite.kotlin.PT<Generic{? super org.openrewrite.kotlin.C}>,parameters=[org.openrewrite.kotlin.PT<Generic{? super org.openrewrite.kotlin.C}>]}");
+  }
 
-    @Test
-    void settableField() {
-        assertThat(fieldPropertySetterSignature("field"))
-          .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=setField,return=kotlin.Unit,parameters=[kotlin.Int]}");
-    }
+  @Test
+  void genericUnbounded() {
+    assertThat(firstMethodParameterSignature("genericUnbounded"))
+      .isEqualTo("org.openrewrite.kotlin.PT<Generic{U}>");
+    assertThat(methodSignature("genericUnbounded"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericUnbounded,return=org.openrewrite.kotlin.PT<Generic{U}>,parameters=[org.openrewrite.kotlin.PT<Generic{U}>]}");
+  }
 
-    @Test
-    void classSignature() {
-        assertThat(firstMethodParameterSignature("clazz"))
-                .isEqualTo("org.openrewrite.kotlin.C");
-        assertThat(methodSignature("clazz"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=clazz,return=kotlin.Unit,parameters=[org.openrewrite.kotlin.C]}");
-    }
+  @Test
+  void innerClass() {
+    assertThat(firstMethodParameterSignature("inner"))
+      .isEqualTo("org.openrewrite.kotlin.C$Inner");
+    assertThat(methodSignature("inner"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=inner,return=kotlin.Unit,parameters=[org.openrewrite.kotlin.C$Inner]}");
+  }
 
-    @Test
-    void parameterized() {
-        assertThat(firstMethodParameterSignature("parameterized"))
-                .isEqualTo("org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>");
-        assertThat(methodSignature("parameterized"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=parameterized,return=org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>,parameters=[org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>]}");
-    }
+  @Test
+  void inheritedKotlinTypeGoat() {
+    assertThat(firstMethodParameterSignature("inheritedKotlinTypeGoat"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat$InheritedKotlinTypeGoat<Generic{T}, Generic{U extends org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}>");
+    assertThat(methodSignature("inheritedKotlinTypeGoat"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=inheritedKotlinTypeGoat,return=org.openrewrite.kotlin.KotlinTypeGoat$InheritedKotlinTypeGoat<Generic{T}, Generic{U extends org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}>,parameters=[org.openrewrite.kotlin.KotlinTypeGoat$InheritedKotlinTypeGoat<Generic{T}, Generic{U extends org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}>]}");
+  }
 
-    @Test
-    void parameterizedRecursive() {
-        assertThat(firstMethodParameterSignature("parameterizedRecursive"))
-                .isEqualTo("org.openrewrite.kotlin.PT<org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>>");
-        assertThat(methodSignature("parameterizedRecursive"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=parameterizedRecursive,return=org.openrewrite.kotlin.PT<org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>>,parameters=[org.openrewrite.kotlin.PT<org.openrewrite.kotlin.PT<org.openrewrite.kotlin.C>>]}");
-    }
+  @Disabled("Requires reference of type params from parent class")
+  @Test
+  void extendsJavaTypeGoat() {
+    assertThat(innerClassSignature("ExtendsKotlinTypeGoat"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat$ExtendsKotlinTypeGoat");
+  }
 
-    @Test
-    void generic() {
-        assertThat(firstMethodParameterSignature("generic"))
-                .isEqualTo("org.openrewrite.kotlin.PT<Generic{? extends org.openrewrite.kotlin.C}>");
-        assertThat(methodSignature("generic"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=generic,return=org.openrewrite.kotlin.PT<Generic{? extends org.openrewrite.kotlin.C}>,parameters=[org.openrewrite.kotlin.PT<Generic{? extends org.openrewrite.kotlin.C}>]}");
-    }
+  @Test
+  void genericIntersection() {
+    assertThat(firstMethodParameterSignature("genericIntersection"))
+      .isEqualTo("Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$TypeA & org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}");
+    assertThat(methodSignature("genericIntersection"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericIntersection,return=Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$TypeA & org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C},parameters=[Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$TypeA & org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}]}");
+  }
 
-    @Test
-    void genericT() {
-        assertThat(firstMethodParameterSignature("genericT"))
-                .isEqualTo("Generic{T}");
-        assertThat(methodSignature("genericT"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericT,return=Generic{T},parameters=[Generic{T}]}");
-    }
+  @Test
+  void recursiveIntersection() {
+    assertThat(firstMethodParameterSignature("recursiveIntersection"))
+      .isEqualTo("Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$Extension<Generic{U}> & org.openrewrite.kotlin.Intersection<Generic{U}>}");
+    assertThat(methodSignature("recursiveIntersection"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=recursiveIntersection,return=kotlin.Unit,parameters=[Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$Extension<Generic{U}> & org.openrewrite.kotlin.Intersection<Generic{U}>}]}");
+  }
 
-    @Test
-    void genericContravariant() {
-        assertThat(firstMethodParameterSignature("genericContravariant"))
-                .isEqualTo("org.openrewrite.kotlin.PT<Generic{? super org.openrewrite.kotlin.C}>");
-        assertThat(methodSignature("genericContravariant"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericContravariant,return=org.openrewrite.kotlin.PT<Generic{? super org.openrewrite.kotlin.C}>,parameters=[org.openrewrite.kotlin.PT<Generic{? super org.openrewrite.kotlin.C}>]}");
-    }
+  @Test
+  void genericRecursiveInClassDefinition() {
+    assertThat(lastClassTypeParameter())
+      .isEqualTo("Generic{S extends org.openrewrite.kotlin.PT<Generic{S}> & org.openrewrite.kotlin.C}");
+  }
 
-    @Test
-    void genericUnbounded() {
-        assertThat(firstMethodParameterSignature("genericUnbounded"))
-                .isEqualTo("org.openrewrite.kotlin.PT<Generic{U}>");
-        assertThat(methodSignature("genericUnbounded"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericUnbounded,return=org.openrewrite.kotlin.PT<Generic{U}>,parameters=[org.openrewrite.kotlin.PT<Generic{U}>]}");
-    }
+  @Test
+  void genericRecursiveInMethodDeclaration() {
+    assertThat(firstMethodParameterSignature("genericRecursive"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat<Generic{? extends kotlin.Array<Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat<Generic{U}, Generic{?}>}>}, Generic{?}>");
+    assertThat(methodSignature("genericRecursive"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericRecursive,return=org.openrewrite.kotlin.KotlinTypeGoat<Generic{? extends kotlin.Array<Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat<Generic{U}, Generic{?}>}>}, Generic{?}>,parameters=[org.openrewrite.kotlin.KotlinTypeGoat<Generic{? extends kotlin.Array<Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat<Generic{U}, Generic{?}>}>}, Generic{?}>]}");
+  }
 
-    @Test
-    void innerClass() {
-        assertThat(firstMethodParameterSignature("inner"))
-                .isEqualTo("org.openrewrite.kotlin.C$Inner");
-        assertThat(methodSignature("inner"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=inner,return=kotlin.Unit,parameters=[org.openrewrite.kotlin.C$Inner]}");
-    }
+  @Test
+  void javaReference() {
+    assertThat(firstMethodParameterSignature("javaType"))
+      .isEqualTo("java.lang.Object");
+    assertThat(methodSignature("javaType"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=javaType,return=kotlin.Unit,parameters=[java.lang.Object]}");
+  }
 
-    @Test
-    void inheritedKotlinTypeGoat() {
-        assertThat(firstMethodParameterSignature("inheritedKotlinTypeGoat"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat$InheritedKotlinTypeGoat<Generic{T}, Generic{U extends org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}>");
-        assertThat(methodSignature("inheritedKotlinTypeGoat"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=inheritedKotlinTypeGoat,return=org.openrewrite.kotlin.KotlinTypeGoat$InheritedKotlinTypeGoat<Generic{T}, Generic{U extends org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}>,parameters=[org.openrewrite.kotlin.KotlinTypeGoat$InheritedKotlinTypeGoat<Generic{T}, Generic{U extends org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}>]}");
-    }
-
-    @Disabled("Requires reference of type params from parent class")
-    @Test
-    void extendsJavaTypeGoat() {
-        assertThat(innerClassSignature("ExtendsKotlinTypeGoat"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat$ExtendsKotlinTypeGoat");
-    }
-
-    @Test
-    void genericIntersection() {
-        assertThat(firstMethodParameterSignature("genericIntersection"))
-                .isEqualTo("Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$TypeA & org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}");
-        assertThat(methodSignature("genericIntersection"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericIntersection,return=Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$TypeA & org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C},parameters=[Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$TypeA & org.openrewrite.kotlin.PT<Generic{U}> & org.openrewrite.kotlin.C}]}");
-    }
-
-    @Test
-    void recursiveIntersection() {
-        assertThat(firstMethodParameterSignature("recursiveIntersection"))
-                .isEqualTo("Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$Extension<Generic{U}> & org.openrewrite.kotlin.Intersection<Generic{U}>}");
-        assertThat(methodSignature("recursiveIntersection"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=recursiveIntersection,return=kotlin.Unit,parameters=[Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat$Extension<Generic{U}> & org.openrewrite.kotlin.Intersection<Generic{U}>}]}");
-    }
-
-    @Test
-    void genericRecursiveInClassDefinition() {
-        assertThat(lastClassTypeParameter())
-                .isEqualTo("Generic{S extends org.openrewrite.kotlin.PT<Generic{S}> & org.openrewrite.kotlin.C}");
-    }
-
-    @Test
-    void genericRecursiveInMethodDeclaration() {
-        assertThat(firstMethodParameterSignature("genericRecursive"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat<Generic{? extends kotlin.Array<Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat<Generic{U}, Generic{?}>}>}, Generic{?}>");
-        assertThat(methodSignature("genericRecursive"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=genericRecursive,return=org.openrewrite.kotlin.KotlinTypeGoat<Generic{? extends kotlin.Array<Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat<Generic{U}, Generic{?}>}>}, Generic{?}>,parameters=[org.openrewrite.kotlin.KotlinTypeGoat<Generic{? extends kotlin.Array<Generic{U extends org.openrewrite.kotlin.KotlinTypeGoat<Generic{U}, Generic{?}>}>}, Generic{?}>]}");
-    }
-
-    @Test
-    void javaReference() {
-        assertThat(firstMethodParameterSignature("javaType"))
-          .isEqualTo("java.lang.Object");
-        assertThat(methodSignature("javaType"))
-          .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=javaType,return=kotlin.Unit,parameters=[java.lang.Object]}");
-    }
-
-    @Test
-    void receiver() {
-        assertThat(firstMethodParameterSignature("receiver"))
-                .isEqualTo("org.openrewrite.kotlin.C");
-        assertThat(methodSignature("receiver"))
-                .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=receiver,return=kotlin.Unit,parameters=[org.openrewrite.kotlin.KotlinTypeGoat$TypeA,org.openrewrite.kotlin.C]}");
-    }
+  @Test
+  void receiver() {
+    assertThat(firstMethodParameterSignature("receiver"))
+      .isEqualTo("org.openrewrite.kotlin.C");
+    assertThat(methodSignature("receiver"))
+      .isEqualTo("org.openrewrite.kotlin.KotlinTypeGoat{name=receiver,return=kotlin.Unit,parameters=[org.openrewrite.kotlin.KotlinTypeGoat$TypeA,org.openrewrite.kotlin.C]}");
+  }
 }

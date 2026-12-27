@@ -71,156 +71,156 @@ import static org.openrewrite.test.SourceSpecs.text;
  */
 class RecipeListReferencingJavaRecipeIntegTest implements RewriteTest {
 
-    Environment env = Environment.builder()
-            .scanRuntimeClasspath("org.openrewrite.text")
-            .build();
-    RecipeMarketplace marketplace = env.toMarketplace(runtimeClasspath());
+  Environment env = Environment.builder()
+    .scanRuntimeClasspath("org.openrewrite.text")
+    .build();
+  RecipeMarketplace marketplace = env.toMarketplace(runtimeClasspath());
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
-                .marketplace(marketplace)
-                .resolvers(List.of(new TestRecipeBundleResolver()))
-                .log(tempDir.resolve("python-rpc.log"))
-                .traceRpcMessages());
+  @BeforeEach
+  void before() {
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
+      .marketplace(marketplace)
+      .resolvers(List.of(new TestRecipeBundleResolver()))
+      .log(tempDir.resolve("python-rpc.log"))
+      .traceRpcMessages());
+  }
+
+  @AfterEach
+  void after() throws IOException {
+    PythonRewriteRpc.shutdownCurrent();
+    // Reset factory to default so other tests don't inherit a log path
+    // pointing at this test's (soon-to-be-deleted) temp directory.
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
+    Path log = tempDir.resolve("python-rpc.log");
+    if (Files.exists(log)) {
+      System.out.println("=== Python RPC Log ===");
+      System.out.println(Files.readString(log));
     }
+  }
 
-    @AfterEach
-    void after() throws IOException {
-        PythonRewriteRpc.shutdownCurrent();
-        // Reset factory to default so other tests don't inherit a log path
-        // pointing at this test's (soon-to-be-deleted) temp directory.
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
-        Path log = tempDir.resolve("python-rpc.log");
-        if (Files.exists(log)) {
-            System.out.println("=== Python RPC Log ===");
-            System.out.println(Files.readString(log));
-        }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    // An RpcRecipe is not serializable to/from YAML.
+    spec.validateRecipeSerialization(false);
+  }
+
+  @Test
+  @Timeout(value = 120, unit = TimeUnit.SECONDS)
+  void pureRecipeListCompositeDelegatesToJavaScanningRecipe() throws IOException {
+    installCompositeFixture();
+
+    Recipe composite = client().prepareRecipe(
+      "org.openrewrite.python.test.AppendViaJavaRecipe", Map.of());
+
+    rewriteRun(
+      spec -> spec.recipe(composite),
+      text(
+        """
+          existing
+          """,
+        """
+          existing
+          content
+          """,
+        spec -> spec.path("file.txt").noTrim()
+      )
+    );
+  }
+
+  /**
+   * Write a minimal Python package whose {@code activate()} installs a pure
+   * {@code recipe_list()} composite that references a Java recipe, then install
+   * it into the running peer via the {@code InstallRecipes} RPC.
+   */
+  private void installCompositeFixture() throws IOException {
+    Path pkgRoot = tempDir.resolve("composite_pkg");
+    Path module = pkgRoot.resolve("rewrite_test_composite");
+    Files.createDirectories(module);
+    Files.writeString(pkgRoot.resolve("pyproject.toml"), """
+      [project]
+      name = "rewrite_test_composite"
+      version = "0.0.0"
+      """);
+    Files.writeString(module.resolve("__init__.py"), """
+      from rewrite import Recipe
+      from rewrite.marketplace import Python
+      from rewrite.rpc.rpc_recipe import RpcRecipe
+
+
+      class AppendViaJavaRecipe(Recipe):
+          @property
+          def name(self):
+              return "org.openrewrite.python.test.AppendViaJavaRecipe"
+
+          @property
+          def display_name(self):
+              return "Append via Java recipe"
+
+          @property
+          def description(self):
+              return "Pure recipe_list composite that delegates to a Java ScanningRecipe."
+
+          def recipe_list(self):
+              return [
+                  RpcRecipe(
+                      "org.openrewrite.text.AppendToTextFile",
+                      relativeFileName="file.txt",
+                      content="content",
+                      preamble="preamble",
+                      appendNewline=True,
+                      existingFileStrategy="Continue",
+                  ),
+              ]
+
+
+      def activate(marketplace):
+          marketplace.install(AppendViaJavaRecipe, Python)
+      """);
+    client().installRecipes(pkgRoot.toFile());
+  }
+
+  private PythonRewriteRpc client() {
+    return PythonRewriteRpc.getOrStart();
+  }
+
+  /**
+   * Resolves recipes straight from the runtime-classpath marketplace, so the
+   * JVM's {@code delegatesTo} consumer (which does a marketplace lookup) can
+   * find and natively instantiate the delegated Java recipe. Mirrors the
+   * resolver in {@code RewriteRpcTest}.
+   */
+  class TestRecipeBundleResolver implements RecipeBundleResolver {
+    @Override
+    public String getEcosystem() {
+      return "runtime";
     }
 
     @Override
-    public void defaults(RecipeSpec spec) {
-        // An RpcRecipe is not serializable to/from YAML.
-        spec.validateRecipeSerialization(false);
-    }
-
-    @Test
-    @Timeout(value = 120, unit = TimeUnit.SECONDS)
-    void pureRecipeListCompositeDelegatesToJavaScanningRecipe() throws IOException {
-        installCompositeFixture();
-
-        Recipe composite = client().prepareRecipe(
-                "org.openrewrite.python.test.AppendViaJavaRecipe", Map.of());
-
-        rewriteRun(
-                spec -> spec.recipe(composite),
-                text(
-                        """
-                                existing
-                                """,
-                        """
-                                existing
-                                content
-                                """,
-                        spec -> spec.path("file.txt").noTrim()
-                )
-        );
-    }
-
-    /**
-     * Write a minimal Python package whose {@code activate()} installs a pure
-     * {@code recipe_list()} composite that references a Java recipe, then install
-     * it into the running peer via the {@code InstallRecipes} RPC.
-     */
-    private void installCompositeFixture() throws IOException {
-        Path pkgRoot = tempDir.resolve("composite_pkg");
-        Path module = pkgRoot.resolve("rewrite_test_composite");
-        Files.createDirectories(module);
-        Files.writeString(pkgRoot.resolve("pyproject.toml"), """
-                [project]
-                name = "rewrite_test_composite"
-                version = "0.0.0"
-                """);
-        Files.writeString(module.resolve("__init__.py"), """
-                from rewrite import Recipe
-                from rewrite.marketplace import Python
-                from rewrite.rpc.rpc_recipe import RpcRecipe
-
-
-                class AppendViaJavaRecipe(Recipe):
-                    @property
-                    def name(self):
-                        return "org.openrewrite.python.test.AppendViaJavaRecipe"
-
-                    @property
-                    def display_name(self):
-                        return "Append via Java recipe"
-
-                    @property
-                    def description(self):
-                        return "Pure recipe_list composite that delegates to a Java ScanningRecipe."
-
-                    def recipe_list(self):
-                        return [
-                            RpcRecipe(
-                                "org.openrewrite.text.AppendToTextFile",
-                                relativeFileName="file.txt",
-                                content="content",
-                                preamble="preamble",
-                                appendNewline=True,
-                                existingFileStrategy="Continue",
-                            ),
-                        ]
-
-
-                def activate(marketplace):
-                    marketplace.install(AppendViaJavaRecipe, Python)
-                """);
-        client().installRecipes(pkgRoot.toFile());
-    }
-
-    private PythonRewriteRpc client() {
-        return PythonRewriteRpc.getOrStart();
-    }
-
-    /**
-     * Resolves recipes straight from the runtime-classpath marketplace, so the
-     * JVM's {@code delegatesTo} consumer (which does a marketplace lookup) can
-     * find and natively instantiate the delegated Java recipe. Mirrors the
-     * resolver in {@code RewriteRpcTest}.
-     */
-    class TestRecipeBundleResolver implements RecipeBundleResolver {
+    public RecipeBundleReader resolve(RecipeBundle bundle) {
+      return new RecipeBundleReader() {
         @Override
-        public String getEcosystem() {
-            return "runtime";
+        public RecipeBundle getBundle() {
+          return bundle;
         }
 
         @Override
-        public RecipeBundleReader resolve(RecipeBundle bundle) {
-            return new RecipeBundleReader() {
-                @Override
-                public RecipeBundle getBundle() {
-                    return bundle;
-                }
-
-                @Override
-                public RecipeMarketplace read() {
-                    return marketplace;
-                }
-
-                @Override
-                public RecipeDescriptor describe(RecipeListing listing) {
-                    return env.activateRecipes(listing.getName()).getDescriptor();
-                }
-
-                @Override
-                public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
-                    return new RecipeLoader(null).load(listing.getName(), options);
-                }
-            };
+        public RecipeMarketplace read() {
+          return marketplace;
         }
+
+        @Override
+        public RecipeDescriptor describe(RecipeListing listing) {
+          return env.activateRecipes(listing.getName()).getDescriptor();
+        }
+
+        @Override
+        public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
+          return new RecipeLoader(null).load(listing.getName(), options);
+        }
+      };
     }
+  }
 }

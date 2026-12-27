@@ -28,27 +28,27 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 final class PdmLockFixtures {
 
-    static final String[] ALL_LOCKS = {
-      "a-minimal/pdm.lock",
-      "b-graph/pdm.lock",
-      "c-extras/pdm.lock",
-      "d-groups/pdm.lock",
-      "e-markers/pdm.lock",
-      "f-git/pdm.lock",
-      "g-upgrade/pdm.lock.before",
-      "g-upgrade/pdm.lock.after",
-      "h-lock-version-4-5-1/pdm.lock"
-    };
+  static final String[] ALL_LOCKS = {
+    "a-minimal/pdm.lock",
+    "b-graph/pdm.lock",
+    "c-extras/pdm.lock",
+    "d-groups/pdm.lock",
+    "e-markers/pdm.lock",
+    "f-git/pdm.lock",
+    "g-upgrade/pdm.lock.before",
+    "g-upgrade/pdm.lock.after",
+    "h-lock-version-4-5-1/pdm.lock"
+  };
 
-    private PdmLockFixtures() {
-    }
+  private PdmLockFixtures() {
+  }
 
-    static String resource(String name) {
-        try (InputStream is = PdmLockFixtures.class.getResourceAsStream("/lock/pdm/" + name)) {
-            assertThat(is).as(name).isNotNull();
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  static String resource(String name) {
+    try (InputStream is = PdmLockFixtures.class.getResourceAsStream("/lock/pdm/" + name)) {
+      assertThat(is).as(name).isNotNull();
+      return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 }

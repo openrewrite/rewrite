@@ -33,107 +33,107 @@ import static org.openrewrite.javascript.internal.lock.npm.Js.truthy;
  */
 final class UpdateRootPackageJson {
 
-    private static final List<String> DEP_TYPES = Arrays.asList(
-            "dependencies", "optionalDependencies", "devDependencies", "peerDependencies");
+  private static final List<String> DEP_TYPES = Arrays.asList(
+    "dependencies", "optionalDependencies", "devDependencies", "peerDependencies");
 
-    private UpdateRootPackageJson() {
-    }
+  private UpdateRootPackageJson() {
+  }
 
-    /**
-     * The text the install writes over the root package.json.
-     *
-     * @param pkg          the root's package as arborist read it
-     * @param originalJson the root package.json the install read
-     * @param indent       the indent {@code json-parse-even-better-errors} noted in it, null for none
-     * @param newline      the newline it noted, null for none
-     */
-    static String updateRootPackageJson(Map<String, Object> pkg, String originalJson, @Nullable String indent,
-                                        @Nullable String newline, NpmRelease release) {
-        Map<String, Object> content;
-        if (!release.updatesRootPackageJsonDependencies()) {
-            // reify.js: orderDeps({ ...this.idealTree.package, _id: undefined })
-            content = orderDeps(new LinkedHashMap<>(pkg));
-            content.put("_id", Js.UNDEFINED);
-        } else {
-            Map<String, Object> originalContent = parseJsonSafe(originalJson);
+  /**
+   * The text the install writes over the root package.json.
+   *
+   * @param pkg          the root's package as arborist read it
+   * @param originalJson the root package.json the install read
+   * @param indent       the indent {@code json-parse-even-better-errors} noted in it, null for none
+   * @param newline      the newline it noted, null for none
+   */
+  static String updateRootPackageJson(Map<String, Object> pkg, String originalJson, @Nullable String indent,
+    @Nullable String newline, NpmRelease release) {
+    Map<String, Object> content;
+    if (!release.updatesRootPackageJsonDependencies()) {
+      // reify.js: orderDeps({ ...this.idealTree.package, _id: undefined })
+      content = orderDeps(new LinkedHashMap<>(pkg));
+      content.put("_id", Js.UNDEFINED);
+    } else {
+      Map<String, Object> originalContent = parseJsonSafe(originalJson);
 
-            Map<String, Object> depsData = orderDeps(new LinkedHashMap<>(pkg));
+      Map<String, Object> depsData = orderDeps(new LinkedHashMap<>(pkg));
 
-            Object dependencies = depsData.get("dependencies");
-            if (release.prunesRepeatedOptionalsOfRootPackageJson() && truthy(dependencies)) {
-                Object optionalDependencies = depsData.get("optionalDependencies");
-                if (truthy(optionalDependencies)) {
-                    for (String name : Js.keys(optionalDependencies)) {
-                        Js.deleteSloppy(dependencies, name);
-                    }
-                }
-                if (Js.keys(dependencies).isEmpty()) {
-                    depsData.remove("dependencies");
-                }
-            }
-
-            content = originalContent == null ? depsData : new LinkedHashMap<>(originalContent);
-
-            for (String type : DEP_TYPES) {
-                content.put(type, depsData.containsKey(type) ? depsData.get(type) : Js.UNDEFINED);
-            }
-
-            if (release.copiesPeerSpecsOverDependencies() && originalContent != null) {
-                Object origProd = Js.get(originalContent, "dependencies");
-                Object origPeer = Js.get(originalContent, "peerDependencies");
-                Object newPeer = Js.get(content, "peerDependencies");
-                if (truthy(origProd) && truthy(origPeer) && truthy(newPeer)) {
-                    for (String name : Js.keys(origPeer)) {
-                        if (Js.get(origProd, name) != Js.UNDEFINED && Js.get(newPeer, name) != Js.UNDEFINED) {
-                            Object deps = content.get("dependencies");
-                            if (!truthy(deps)) {
-                                deps = new LinkedHashMap<String, Object>();
-                                content.put("dependencies", deps);
-                            }
-                            assign(deps, name, Js.get(newPeer, name));
-                        }
-                    }
-                }
-            }
+      Object dependencies = depsData.get("dependencies");
+      if (release.prunesRepeatedOptionalsOfRootPackageJson() && truthy(dependencies)) {
+        Object optionalDependencies = depsData.get("optionalDependencies");
+        if (truthy(optionalDependencies)) {
+          for (String name : Js.keys(optionalDependencies)) {
+            Js.deleteSloppy(dependencies, name);
+          }
         }
+        if (Js.keys(dependencies).isEmpty()) {
+          depsData.remove("dependencies");
+        }
+      }
 
-        String format = indent == null ? "  " : indent;
-        String eol = newline == null ? "\n" : newline;
-        return (Js.jsonStringify(content, null, format) + "\n").replace("\n", eol);
-    }
+      content = originalContent == null ? depsData : new LinkedHashMap<>(originalContent);
 
-    // each kind of dependency sorted by name (String.prototype.localeCompare in the default locale)
-    private static Map<String, Object> orderDeps(Map<String, Object> pkg) {
-        for (String type : DEP_TYPES) {
-            Object deps = pkg.get(type);
-            if (truthy(deps)) {
-                List<String> names = Js.keys(deps);
-                names.sort(LocaleCompare::en);
-                Map<String, Object> sorted = new LinkedHashMap<>();
-                for (String name : names) {
-                    assign(sorted, name, Js.get(deps, name));
-                }
-                pkg.put(type, sorted);
+      for (String type : DEP_TYPES) {
+        content.put(type, depsData.containsKey(type) ? depsData.get(type) : Js.UNDEFINED);
+      }
+
+      if (release.copiesPeerSpecsOverDependencies() && originalContent != null) {
+        Object origProd = Js.get(originalContent, "dependencies");
+        Object origPeer = Js.get(originalContent, "peerDependencies");
+        Object newPeer = Js.get(content, "peerDependencies");
+        if (truthy(origProd) && truthy(origPeer) && truthy(newPeer)) {
+          for (String name : Js.keys(origPeer)) {
+            if (Js.get(origProd, name) != Js.UNDEFINED && Js.get(newPeer, name) != Js.UNDEFINED) {
+              Object deps = content.get("dependencies");
+              if (!truthy(deps)) {
+                deps = new LinkedHashMap<String, Object>();
+                content.put("dependencies", deps);
+              }
+              assign(deps, name, Js.get(newPeer, name));
             }
+          }
         }
-        return pkg;
+      }
     }
 
-    // object[key] = value on a plain object, where __proto__ sets the prototype and adds no property
-    @SuppressWarnings("unchecked")
-    private static void assign(Object object, String key, @Nullable Object value) {
-        if (object instanceof Map && !"__proto__".equals(key)) {
-            ((Map<String, Object>) object).put(key, value);
-        }
-    }
+    String format = indent == null ? "  " : indent;
+    String eol = newline == null ? "\n" : newline;
+    return (Js.jsonStringify(content, null, format) + "\n").replace("\n", eol);
+  }
 
-    @SuppressWarnings("unchecked")
-    private static @Nullable Map<String, Object> parseJsonSafe(String json) {
-        try {
-            Object value = JsonParseEvenBetterErrors.parse(json).getValue();
-            return value instanceof Map ? (Map<String, Object>) value : null;
-        } catch (RuntimeException e) {
-            return null;
+  // each kind of dependency sorted by name (String.prototype.localeCompare in the default locale)
+  private static Map<String, Object> orderDeps(Map<String, Object> pkg) {
+    for (String type : DEP_TYPES) {
+      Object deps = pkg.get(type);
+      if (truthy(deps)) {
+        List<String> names = Js.keys(deps);
+        names.sort(LocaleCompare::en);
+        Map<String, Object> sorted = new LinkedHashMap<>();
+        for (String name : names) {
+          assign(sorted, name, Js.get(deps, name));
         }
+        pkg.put(type, sorted);
+      }
     }
+    return pkg;
+  }
+
+  // object[key] = value on a plain object, where __proto__ sets the prototype and adds no property
+  @SuppressWarnings("unchecked")
+  private static void assign(Object object, String key, @Nullable Object value) {
+    if (object instanceof Map && !"__proto__".equals(key)) {
+      ((Map<String, Object>) object).put(key, value);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static @Nullable Map<String, Object> parseJsonSafe(String json) {
+    try {
+      Object value = JsonParseEvenBetterErrors.parse(json).getValue();
+      return value instanceof Map ? (Map<String, Object>) value : null;
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
 }

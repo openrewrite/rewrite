@@ -25,22 +25,22 @@ import org.openrewrite.xml.tree.Xml;
 
 public class DependencyManagementDependencyRequiresVersion extends Recipe {
 
-    @Getter
-    final String displayName = "Dependency management dependencies should have a version";
+  @Getter
+  final String displayName = "Dependency management dependencies should have a version";
 
-    @Getter
-    final String description = "If they don't have a version, they can't possibly affect dependency resolution anywhere, and can be safely removed.";
+  @Getter
+  final String description = "If they don't have a version, they can't possibly affect dependency resolution anywhere, and can be safely removed.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (isManagedDependencyTag() && tag.getChildValue("version").orElse(null) == null) {
-                    doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
-                }
-                return super.visitTag(tag, ctx);
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if (isManagedDependencyTag() && tag.getChildValue("version").orElse(null) == null) {
+          doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
+        }
+        return super.visitTag(tag, ctx);
+      }
+    };
+  }
 }

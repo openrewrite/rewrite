@@ -25,47 +25,47 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class DeserializationErrorTable extends DataTable<DeserializationErrorTable.Row> {
 
-    public DeserializationErrorTable(Recipe recipe) {
-        super(recipe,
-                "Deserialization errors",
-                "Table collecting any LST deserialization errors.");
-    }
+  public DeserializationErrorTable(Recipe recipe) {
+    super(recipe,
+      "Deserialization errors",
+      "Table collecting any LST deserialization errors.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path", description = "The source that failed to be deserialized.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path", description = "The source that failed to be deserialized.")
+    String sourcePath;
 
-        @Column(displayName = "Error message", description = "The error message of the exception that produced the error.")
-        @Nullable
-        String errorMessage;
+    @Column(displayName = "Error message", description = "The error message of the exception that produced the error.")
+    @Nullable
+    String errorMessage;
 
-        @Column(displayName = "Stack trace", description = "The stack trace of the error.")
-        String stackTrace;
+    @Column(displayName = "Stack trace", description = "The stack trace of the error.")
+    String stackTrace;
 
-        @Column(displayName = "Language",
-                description = "Language of source file in case it requires a newer CLI version for the ingestion.")
-        @Nullable
-        String language;
+    @Column(displayName = "Language",
+      description = "Language of source file in case it requires a newer CLI version for the ingestion.")
+    @Nullable
+    String language;
 
-        @Column(displayName = "Minimum CLI version required by language",
-                description = "Minimum CLI version required to be able to successfully ingest sources of this language.")
-        @Nullable
-        String minimumVersion;
+    @Column(displayName = "Minimum CLI version required by language",
+      description = "Minimum CLI version required to be able to successfully ingest sources of this language.")
+    @Nullable
+    String minimumVersion;
 
-        @Column(displayName = "Actual CLI version used for ingestion",
-                description = "Actual CLI version used to ingest this source.")
-        @Nullable
-        String actualVersion;
+    @Column(displayName = "Actual CLI version used for ingestion",
+      description = "Actual CLI version used to ingest this source.")
+    @Nullable
+    String actualVersion;
 
-        @Column(displayName = "Timestamp (epoch millis)",
-                description = "UTC timestamp describing when the LST was produced, in milliseconds since the unix epoch.")
-        @Nullable
-        Long timestampEpochMillis;
+    @Column(displayName = "Timestamp (epoch millis)",
+      description = "UTC timestamp describing when the LST was produced, in milliseconds since the unix epoch.")
+    @Nullable
+    Long timestampEpochMillis;
 
-        @Column(displayName = "Timestamp",
-                description = "UTC timestamp describing when the LST was produced, in ISO-8601 format. e.g.: \"2023‐08‐07T22:24:06+00:00 UTC+00:00\"")
-        @Nullable
-        String timestampUtc;
-    }
+    @Column(displayName = "Timestamp",
+      description = "UTC timestamp describing when the LST was produced, in ISO-8601 format. e.g.: \"2023‐08‐07T22:24:06+00:00 UTC+00:00\"")
+    @Nullable
+    String timestampUtc;
+  }
 }

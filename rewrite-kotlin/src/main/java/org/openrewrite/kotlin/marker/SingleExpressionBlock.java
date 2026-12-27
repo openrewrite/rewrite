@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class SingleExpressionBlock implements Marker {
-    UUID id;
+  UUID id;
 
-    public SingleExpressionBlock(UUID id) {
-        this.id = id;
-    }
+  public SingleExpressionBlock(UUID id) {
+    this.id = id;
+  }
 }

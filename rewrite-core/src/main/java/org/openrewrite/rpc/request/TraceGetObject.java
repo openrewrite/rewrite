@@ -19,6 +19,6 @@ import lombok.Value;
 
 @Value
 public class TraceGetObject implements RpcRequest {
-    boolean receive;
-    boolean send;
+  boolean receive;
+  boolean send;
 }

@@ -36,50 +36,50 @@ import org.openrewrite.style.Style;
 import java.util.function.Supplier;
 
 public class AutoFormatVisitor<P> extends ScalaIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    @SuppressWarnings("unused")
-    public AutoFormatVisitor() {
-        this(null);
+  @SuppressWarnings("unused")
+  public AutoFormatVisitor() {
+    this(null);
+  }
+
+  public AutoFormatVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public J visit(@Nullable Tree tree, P p, Cursor cursor) {
+    if (tree == null) {
+      tree = cursor.getValue();
+    }
+    JavaSourceFile cu = tree instanceof JavaSourceFile ?
+      (JavaSourceFile) tree :
+      cursor.firstEnclosingOrThrow(JavaSourceFile.class);
+    if (!(cu instanceof S.CompilationUnit)) {
+      return (J) tree;
     }
 
-    public AutoFormatVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
+    TabsAndIndentsStyle tabsAndIndents = style(TabsAndIndentsStyle.class, cu, IntelliJ::tabsAndIndents);
+
+    J t = new SpacesVisitor<>(style(SpacesStyle.class, cu, IntelliJ::spaces), stopAfter).visitNonNull(tree, p, cursor.fork());
+    t = new BlankLinesVisitor<>(style(BlankLinesStyle.class, cu, IntelliJ::blankLines), stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new NormalizeTabsOrSpacesVisitor<>(tabsAndIndents, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new TabsAndIndentsVisitor<>(tabsAndIndents, stopAfter).visitNonNull(t, p, cursor.fork());
+    t = new NormalizeLineBreaksVisitor<>(style(GeneralFormatStyle.class, cu, () -> new GeneralFormatStyle(false)), stopAfter).visitNonNull(t, p, cursor.fork());
+    return new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(t, p, cursor.fork());
+  }
+
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof S.CompilationUnit) {
+      return visit(tree, p, getCursor());
     }
+    return (J) tree;
+  }
 
-    @Override
-    public J visit(@Nullable Tree tree, P p, Cursor cursor) {
-        if (tree == null) {
-            tree = cursor.getValue();
-        }
-        JavaSourceFile cu = tree instanceof JavaSourceFile ?
-                (JavaSourceFile) tree :
-                cursor.firstEnclosingOrThrow(JavaSourceFile.class);
-        if (!(cu instanceof S.CompilationUnit)) {
-            return (J) tree;
-        }
-
-        TabsAndIndentsStyle tabsAndIndents = style(TabsAndIndentsStyle.class, cu, IntelliJ::tabsAndIndents);
-
-        J t = new SpacesVisitor<>(style(SpacesStyle.class, cu, IntelliJ::spaces), stopAfter).visitNonNull(tree, p, cursor.fork());
-        t = new BlankLinesVisitor<>(style(BlankLinesStyle.class, cu, IntelliJ::blankLines), stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new NormalizeTabsOrSpacesVisitor<>(tabsAndIndents, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new TabsAndIndentsVisitor<>(tabsAndIndents, stopAfter).visitNonNull(t, p, cursor.fork());
-        t = new NormalizeLineBreaksVisitor<>(style(GeneralFormatStyle.class, cu, () -> new GeneralFormatStyle(false)), stopAfter).visitNonNull(t, p, cursor.fork());
-        return new RemoveTrailingWhitespaceVisitor<>(stopAfter).visitNonNull(t, p, cursor.fork());
-    }
-
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof S.CompilationUnit) {
-            return visit(tree, p, getCursor());
-        }
-        return (J) tree;
-    }
-
-    private static <S extends Style> S style(Class<S> styleClass, JavaSourceFile cu, Supplier<S> defaultStyle) {
-        S style = NamedStyles.merge(styleClass, cu.getMarkers().findAll(NamedStyles.class));
-        return style == null ? defaultStyle.get() : style;
-    }
+  private static <S extends Style> S style(Class<S> styleClass, JavaSourceFile cu, Supplier<S> defaultStyle) {
+    S style = NamedStyles.merge(styleClass, cu.getMarkers().findAll(NamedStyles.class));
+    return style == null ? defaultStyle.get() : style;
+  }
 }

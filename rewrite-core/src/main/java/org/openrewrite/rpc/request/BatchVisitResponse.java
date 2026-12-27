@@ -23,29 +23,29 @@ import java.util.List;
 
 @Value
 public class BatchVisitResponse {
-    List<BatchVisitResult> results;
+  List<BatchVisitResult> results;
+
+  @JsonCreator
+  public BatchVisitResponse(@JsonProperty("results") List<BatchVisitResult> results) {
+    this.results = results;
+  }
+
+  @Value
+  public static class BatchVisitResult {
+    boolean modified;
+    boolean deleted;
+    boolean hasNewMessages;
+    List<String> searchResultIds;
 
     @JsonCreator
-    public BatchVisitResponse(@JsonProperty("results") List<BatchVisitResult> results) {
-        this.results = results;
+    public BatchVisitResult(@JsonProperty("modified") boolean modified,
+      @JsonProperty("deleted") boolean deleted,
+      @JsonProperty("hasNewMessages") boolean hasNewMessages,
+      @JsonProperty("searchResultIds") List<String> searchResultIds) {
+      this.modified = modified;
+      this.deleted = deleted;
+      this.hasNewMessages = hasNewMessages;
+      this.searchResultIds = searchResultIds;
     }
-
-    @Value
-    public static class BatchVisitResult {
-        boolean modified;
-        boolean deleted;
-        boolean hasNewMessages;
-        List<String> searchResultIds;
-
-        @JsonCreator
-        public BatchVisitResult(@JsonProperty("modified") boolean modified,
-                                @JsonProperty("deleted") boolean deleted,
-                                @JsonProperty("hasNewMessages") boolean hasNewMessages,
-                                @JsonProperty("searchResultIds") List<String> searchResultIds) {
-            this.modified = modified;
-            this.deleted = deleted;
-            this.hasNewMessages = hasNewMessages;
-            this.searchResultIds = searchResultIds;
-        }
-    }
+  }
 }

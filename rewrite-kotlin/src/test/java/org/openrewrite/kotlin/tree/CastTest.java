@@ -23,41 +23,41 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class CastTest implements RewriteTest {
 
-    @Test
-    void castAs() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( a : Any ) {
-                  val b = a as String
-                  val c : String ? = a as? String
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void castAs() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( a : Any ) {
+              val b = a as String
+              val c : String ? = a as? String
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/276")
-    @Test
-    void parenthesized() {
-        rewriteRun(
-          kotlin(
-            """
-              val s = "s" as (String?)
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/276")
+  @Test
+  void parenthesized() {
+    rewriteRun(
+      kotlin(
+        """
+          val s = "s" as (String?)
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/276")
-    @Test
-    void nestedParenthesize() {
-        rewriteRun(
-          kotlin(
-            """
-              val b = "s" as (  (   /*c0*/    ( /*c1*/  String? /*c2*/  )   /*c3*/    )      )
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/276")
+  @Test
+  void nestedParenthesize() {
+    rewriteRun(
+      kotlin(
+        """
+          val b = "s" as (  (   /*c0*/    ( /*c1*/  String? /*c2*/  )   /*c3*/    )      )
+          """
+      )
+    );
+  }
 }

@@ -32,125 +32,125 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class MavenPropertyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new MavenProperty.Matcher().asVisitor(property ->
-          SearchResult.found(property.getTree(), property.getName() + " is " + property.getResolvedValue()))));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new MavenProperty.Matcher().asVisitor(property ->
+      SearchResult.found(property.getTree(), property.getName() + " is " + property.getResolvedValue()))));
+  }
 
-    @DocumentExample
-    @Test
-    void projectAndProfileProperties() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+  @DocumentExample
+  @Test
+  void projectAndProfileProperties() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <a>1</a>
+              <b>${a}.2</b>
+              <c>${missing}</c>
+            </properties>
+            <profiles>
+              <profile>
+                <id>p</id>
+                <properties>
+                  <a>3</a>
+                </properties>
+              </profile>
+            </profiles>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <!--~~(a is 1)~~>--><a>1</a>
+              <!--~~(b is 1.2)~~>--><b>${a}.2</b>
+              <!--~~(c is ${missing})~~>--><c>${missing}</c>
+            </properties>
+            <profiles>
+              <profile>
+                <id>p</id>
+                <properties>
+                  <!--~~(a is 3)~~>--><a>3</a>
+                </properties>
+              </profile>
+            </profiles>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void changeOnlyTheProjectsProperty() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new MavenProperty.Matcher().propertyName("a").matchProfiles(false)
+        .<ExecutionContext>asVisitor((property, ctx) -> property.withValue("2").getTree()))),
+      pomXml(
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <a>1</a>
+              <b>1</b>
+            </properties>
+            <profiles>
+              <profile>
+                <id>p</id>
                 <properties>
                   <a>1</a>
-                  <b>${a}.2</b>
-                  <c>${missing}</c>
                 </properties>
-                <profiles>
-                  <profile>
-                    <id>p</id>
-                    <properties>
-                      <a>3</a>
-                    </properties>
-                  </profile>
-                </profiles>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <!--~~(a is 1)~~>--><a>1</a>
-                  <!--~~(b is 1.2)~~>--><b>${a}.2</b>
-                  <!--~~(c is ${missing})~~>--><c>${missing}</c>
-                </properties>
-                <profiles>
-                  <profile>
-                    <id>p</id>
-                    <properties>
-                      <!--~~(a is 3)~~>--><a>3</a>
-                    </properties>
-                  </profile>
-                </profiles>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void changeOnlyTheProjectsProperty() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new MavenProperty.Matcher().propertyName("a").matchProfiles(false)
-            .<ExecutionContext>asVisitor((property, ctx) -> property.withValue("2").getTree()))),
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+              </profile>
+            </profiles>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <properties>
+              <a>2</a>
+              <b>1</b>
+            </properties>
+            <profiles>
+              <profile>
+                <id>p</id>
                 <properties>
                   <a>1</a>
-                  <b>1</b>
                 </properties>
-                <profiles>
-                  <profile>
-                    <id>p</id>
-                    <properties>
-                      <a>1</a>
-                    </properties>
-                  </profile>
-                </profiles>
-              </project>
-              """,
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <properties>
-                  <a>2</a>
-                  <b>1</b>
-                </properties>
-                <profiles>
-                  <profile>
-                    <id>p</id>
-                    <properties>
-                      <a>1</a>
-                    </properties>
-                  </profile>
-                </profiles>
-              </project>
-              """
-          )
-        );
-    }
+              </profile>
+            </profiles>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void xmlThatIsNotAPom() {
-        rewriteRun(
-          xml("<project><properties><a>1</a></properties></project>")
-        );
-    }
+  @Test
+  void xmlThatIsNotAPom() {
+    rewriteRun(
+      xml("<project><properties><a>1</a></properties></project>")
+    );
+  }
 
-    @ParameterizedTest
-    @CsvSource({"${a},a", "${a.version},a.version"})
-    void referenceToOneProperty(String value, String name) {
-        assertThat(MavenProperty.propertyName(value)).isEqualTo(name);
-    }
+  @ParameterizedTest
+  @CsvSource({"${a},a", "${a.version},a.version"})
+  void referenceToOneProperty(String value, String name) {
+    assertThat(MavenProperty.propertyName(value)).isEqualTo(name);
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"1.0", "${a}.1", "1.${a}", "${a}${b}", "$a"})
-    void notAReferenceToOneProperty(String value) {
-        assertThat(MavenProperty.propertyName(value)).isNull();
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"1.0", "${a}.1", "1.${a}", "${a}${b}", "$a"})
+  void notAReferenceToOneProperty(String value) {
+    assertThat(MavenProperty.propertyName(value)).isNull();
+  }
 }

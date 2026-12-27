@@ -23,86 +23,86 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"RedundantOperationOnEmptyContainer", "ResultOfMethodCallIgnored", "Convert2MethodRef"})
 class LambdaTest implements RewriteTest {
 
-    @Test
-    void lambda() {
-        rewriteRun(
-          java(
-            """
-              import java.util.function.Function;
-              class Test {
-                  void test() {
-                      Function<String, String> func = (String s) -> "";
-                  }
+  @Test
+  void lambda() {
+    rewriteRun(
+      java(
+        """
+          import java.util.function.Function;
+          class Test {
+              void test() {
+                  Function<String, String> func = (String s) -> "";
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void untypedLambdaParameter() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              class Test {
-                  void test() {
-                      List<String> list = new ArrayList<>();
-                      list.stream().filter(s -> s.isEmpty());
-                  }
+  @Test
+  void untypedLambdaParameter() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          class Test {
+              void test() {
+                  List<String> list = new ArrayList<>();
+                  list.stream().filter(s -> s.isEmpty());
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void optionalSingleParameterParentheses() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              class Test {
-                  void test() {
-                      List<String> list = new ArrayList<>();
-                      list.stream().filter((s) -> s.isEmpty());
-                  }
+  @Test
+  void optionalSingleParameterParentheses() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          class Test {
+              void test() {
+                  List<String> list = new ArrayList<>();
+                  list.stream().filter((s) -> s.isEmpty());
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void rightSideBlock() {
-        rewriteRun(
-          java(
-            """
-              public class A {
-                  Action a = ( ) -> { };
-              }
+  @Test
+  void rightSideBlock() {
+    rewriteRun(
+      java(
+        """
+          public class A {
+              Action a = ( ) -> { };
+          }
 
-              interface Action {
-                  void call();
-              }
-              """
-          )
-        );
-    }
+          interface Action {
+              void call();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleParameters() {
-        rewriteRun(
-          java(
-            """
-              import java.util.function.BiConsumer;
-              class Test {
-                  void test() {
-                      BiConsumer<String, String> a = (s1, s2) -> { };
-                  }
+  @Test
+  void multipleParameters() {
+    rewriteRun(
+      java(
+        """
+          import java.util.function.BiConsumer;
+          class Test {
+              void test() {
+                  BiConsumer<String, String> a = (s1, s2) -> { };
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

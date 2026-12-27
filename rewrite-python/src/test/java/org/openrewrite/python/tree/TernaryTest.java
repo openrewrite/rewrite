@@ -24,16 +24,16 @@ import static org.openrewrite.python.Assertions.python;
 
 class TernaryTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "x = 3 if True else 1",
-      "x = 3  if True else 1",
-      "x = 3 if  True else 1",
-      "x = 3 if True  else 1",
-      "x = 3 if True else  1",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "x = 3 if True else 1",
+    "x = 3  if True else 1",
+    "x = 3 if  True else 1",
+    "x = 3 if True  else 1",
+    "x = 3 if True else  1",
     })
-    void test(@Language("py") String expr) {
-        rewriteRun(python(expr));
-    }
+  void test(@Language("py") String expr) {
+    rewriteRun(python(expr));
+  }
 
 }

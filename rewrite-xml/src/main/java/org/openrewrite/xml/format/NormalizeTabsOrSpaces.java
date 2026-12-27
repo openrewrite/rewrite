@@ -26,22 +26,22 @@ import org.openrewrite.xml.tree.Xml;
 
 public class NormalizeTabsOrSpaces extends Recipe {
 
-    @Getter
-    final String displayName = "Normalize to tabs or spaces";
+  @Getter
+  final String displayName = "Normalize to tabs or spaces";
 
-    @Getter
-    final String description = "Consistently use either tabs or spaces in indentation.";
+  @Getter
+  final String description = "Consistently use either tabs or spaces in indentation.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TabsAndIndentsFromCompilationUnitStyle();
+  }
+
+  private static class TabsAndIndentsFromCompilationUnitStyle extends XmlIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TabsAndIndentsFromCompilationUnitStyle();
+    public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+      TabsAndIndentsStyle style = Style.from(TabsAndIndentsStyle.class, document, () -> TabsAndIndentsStyle.DEFAULT);
+      return (Xml.Document) new NormalizeTabsOrSpacesVisitor<>(style).visitNonNull(document, ctx);
     }
-
-    private static class TabsAndIndentsFromCompilationUnitStyle extends XmlIsoVisitor<ExecutionContext> {
-        @Override
-        public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-            TabsAndIndentsStyle style = Style.from(TabsAndIndentsStyle.class, document, () -> TabsAndIndentsStyle.DEFAULT);
-            return (Xml.Document) new NormalizeTabsOrSpacesVisitor<>(style).visitNonNull(document, ctx);
-        }
-    }
+  }
 }

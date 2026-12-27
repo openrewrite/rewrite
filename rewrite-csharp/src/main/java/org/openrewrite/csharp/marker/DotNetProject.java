@@ -34,40 +34,40 @@ import java.util.UUID;
 @Value
 @With
 public class DotNetProject implements Marker, RpcCodec<DotNetProject> {
-    UUID id;
+  UUID id;
 
-    String projectName;
+  String projectName;
 
-    /**
-     * Target framework monikers this project targets
-     * (e.g., "net8.0", "net9.0"). A multi-targeting project
-     * will have multiple entries.
-     */
-    List<String> targetFrameworks;
+  /**
+   * Target framework monikers this project targets
+   * (e.g., "net8.0", "net9.0"). A multi-targeting project
+   * will have multiple entries.
+   */
+  List<String> targetFrameworks;
 
-    /**
-     * The SDK attribute from the Project element
-     * (e.g., "Microsoft.NET.Sdk", "Microsoft.NET.Sdk.Web").
-     */
-    @Nullable
-    String sdk;
+  /**
+   * The SDK attribute from the Project element
+   * (e.g., "Microsoft.NET.Sdk", "Microsoft.NET.Sdk.Web").
+   */
+  @Nullable
+  String sdk;
 
-    @Override
-    public void rpcSend(DotNetProject after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, DotNetProject::getProjectName);
-        q.getAndSendList(after, DotNetProject::getTargetFrameworks, s -> s, s ->
-                q.getAndSend(s, x -> x));
-        q.getAndSend(after, DotNetProject::getSdk);
-    }
+  @Override
+  public void rpcSend(DotNetProject after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, DotNetProject::getProjectName);
+    q.getAndSendList(after, DotNetProject::getTargetFrameworks, s -> s, s ->
+      q.getAndSend(s, x -> x));
+    q.getAndSend(after, DotNetProject::getSdk);
+  }
 
-    @Override
-    public DotNetProject rpcReceive(DotNetProject before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.id, UUID::fromString))
-                .withProjectName(q.receive(before.projectName))
-                .withTargetFrameworks(q.receiveList(before.targetFrameworks, s ->
-                        q.<String, String>receiveAndGet(s, x -> x)))
-                .withSdk(q.receive(before.sdk));
-    }
+  @Override
+  public DotNetProject rpcReceive(DotNetProject before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.id, UUID::fromString))
+      .withProjectName(q.receive(before.projectName))
+      .withTargetFrameworks(q.receiveList(before.targetFrameworks, s ->
+        q.<String, String>receiveAndGet(s, x -> x)))
+      .withSdk(q.receive(before.sdk));
+  }
 }

@@ -29,42 +29,43 @@ import java.util.regex.Pattern;
 @Value
 @With
 public class ScalaVersion implements Marker {
-    private static final Pattern VERSION_PATTERN = Pattern.compile("^(\\d+)(?:\\.(\\d+))?(?:[.\\-+].*)?$");
+  private static final Pattern VERSION_PATTERN = Pattern.compile("^(\\d+)(?:\\.(\\d+))?(?:[.\\-+].*)?$");
 
-    @EqualsAndHashCode.Exclude
-    UUID id;
+  @EqualsAndHashCode.Exclude
+  UUID id;
 
-    String version;
-    @Nullable String sourceDialect;
+  String version;
+  @Nullable
+  String sourceDialect;
 
-    @JsonCreator
-    public ScalaVersion(UUID id, String version, @Nullable String sourceDialect) {
-        this.id = id;
-        this.version = version;
-        this.sourceDialect = sourceDialect;
+  @JsonCreator
+  public ScalaVersion(UUID id, String version, @Nullable String sourceDialect) {
+    this.id = id;
+    this.version = version;
+    this.sourceDialect = sourceDialect;
+  }
+
+  public ScalaVersion(UUID id, String version) {
+    this(id, version, null);
+  }
+
+  public int getMajorVersion() {
+    return versionNumber(1);
+  }
+
+  public int getMinorVersion() {
+    return versionNumber(2);
+  }
+
+  private int versionNumber(int group) {
+    Matcher matcher = VERSION_PATTERN.matcher(version);
+    if (!matcher.matches() || matcher.group(group) == null) {
+      return -1;
     }
-
-    public ScalaVersion(UUID id, String version) {
-        this(id, version, null);
+    try {
+      return Integer.parseInt(matcher.group(group));
+    } catch (NumberFormatException e) {
+      return -1;
     }
-
-    public int getMajorVersion() {
-        return versionNumber(1);
-    }
-
-    public int getMinorVersion() {
-        return versionNumber(2);
-    }
-
-    private int versionNumber(int group) {
-        Matcher matcher = VERSION_PATTERN.matcher(version);
-        if (!matcher.matches() || matcher.group(group) == null) {
-            return -1;
-        }
-        try {
-            return Integer.parseInt(matcher.group(group));
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
+  }
 }

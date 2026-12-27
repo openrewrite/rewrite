@@ -23,8 +23,8 @@ import java.nio.file.Path;
 
 @Value
 class InstallRecipesByFile implements RpcRequest {
-    Path recipes;
+  Path recipes;
 
-    @Nullable
-    Path venv;
+  @Nullable
+  Path venv;
 }

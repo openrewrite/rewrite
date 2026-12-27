@@ -20,17 +20,17 @@ import lombok.Getter;
 import org.openrewrite.Recipe;
 
 public class MixedConstructorRecipe extends Recipe {
-    public MixedConstructorRecipe() {
-        this(true);
-    }
+  public MixedConstructorRecipe() {
+    this(true);
+  }
 
-    @JsonCreator
-    public MixedConstructorRecipe(boolean opt) {
-    }
+  @JsonCreator
+  public MixedConstructorRecipe(boolean opt) {
+  }
 
-    @Getter
-    final String displayName = "Mixed constructor";
+  @Getter
+  final String displayName = "Mixed constructor";
 
-    @Getter
-    final String description = "A recipe with more than one constructor, with one marked as the primary.";
+  @Getter
+  final String description = "A recipe with more than one constructor, with one marked as the primary.";
 }

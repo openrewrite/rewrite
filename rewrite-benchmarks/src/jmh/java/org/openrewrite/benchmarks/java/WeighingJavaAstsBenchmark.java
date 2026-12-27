@@ -38,37 +38,37 @@ import static java.util.Collections.newSetFromMap;
 @Threads(4)
 public class WeighingJavaAstsBenchmark {
 
-    @Benchmark
-    public void bloomFilter(JavaCompilationUnitState state, Blackhole blackhole) {
-        Bloom bloom = Bloom.construct(new long[0], 1);
-        long weight = 0;
-        for (SourceFile sourceFile : state.getSourceFiles()) {
-            weight += sourceFile.getWeight(t -> {
-                int id = System.identityHashCode(t);
-                if (bloom.mayContain(id)) {
-                    return false;
-                }
-                bloom.add(id);
-                return true;
-            });
+  @Benchmark
+  public void bloomFilter(JavaCompilationUnitState state, Blackhole blackhole) {
+    Bloom bloom = Bloom.construct(new long[0], 1);
+    long weight = 0;
+    for (SourceFile sourceFile : state.getSourceFiles()) {
+      weight += sourceFile.getWeight(t -> {
+        int id = System.identityHashCode(t);
+        if (bloom.mayContain(id)) {
+          return false;
         }
-        blackhole.consume(weight);
+        bloom.add(id);
+        return true;
+      });
     }
+    blackhole.consume(weight);
+  }
 
-    @Benchmark
-    public void identitySet(JavaCompilationUnitState state, Blackhole blackhole) {
-        Set<Object> uniqueTypes = newSetFromMap(new IdentityHashMap<>());
-        long weight = 0;
-        for (SourceFile sourceFile : state.getSourceFiles()) {
-            weight += sourceFile.getWeight(uniqueTypes::add);
-        }
-        blackhole.consume(weight);
+  @Benchmark
+  public void identitySet(JavaCompilationUnitState state, Blackhole blackhole) {
+    Set<Object> uniqueTypes = newSetFromMap(new IdentityHashMap<>());
+    long weight = 0;
+    for (SourceFile sourceFile : state.getSourceFiles()) {
+      weight += sourceFile.getWeight(uniqueTypes::add);
     }
+    blackhole.consume(weight);
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(WeighingJavaAstsBenchmark.class.getSimpleName())
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(WeighingJavaAstsBenchmark.class.getSimpleName())
+      .build();
+    new Runner(opt).run();
+  }
 }

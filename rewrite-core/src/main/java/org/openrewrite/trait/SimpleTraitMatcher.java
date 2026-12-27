@@ -28,59 +28,59 @@ import java.util.stream.Stream;
 @Incubating(since = "8.30.0")
 public abstract class SimpleTraitMatcher<U extends Trait<?>> implements TraitMatcher<U> {
 
-    @Override
-    public Optional<U> get(Cursor cursor) {
-        return Optional.ofNullable(test(cursor));
-    }
+  @Override
+  public Optional<U> get(Cursor cursor) {
+    return Optional.ofNullable(test(cursor));
+  }
 
-    @Override
-    public Stream<U> higher(Cursor cursor) {
-        Stream.Builder<U> stream = Stream.builder();
-        Iterator<Cursor> cursors = cursor.getPathAsCursors();
-        while (cursors.hasNext()) {
-            Cursor c = cursors.next();
-            if (c != cursor) {
-                U u = test(c);
-                if (u != null) {
-                    stream.add(u);
-                }
-            }
+  @Override
+  public Stream<U> higher(Cursor cursor) {
+    Stream.Builder<U> stream = Stream.builder();
+    Iterator<Cursor> cursors = cursor.getPathAsCursors();
+    while (cursors.hasNext()) {
+      Cursor c = cursors.next();
+      if (c != cursor) {
+        U u = test(c);
+        if (u != null) {
+          stream.add(u);
         }
-        return stream.build();
+      }
     }
+    return stream.build();
+  }
 
-    @Override
-    public Stream<U> lower(Cursor cursor) {
-        Stream.Builder<U> stream = Stream.builder();
-        this.<Stream.Builder<U>>asVisitor((va, sb) -> {
-            sb.add(test(va.getCursor()));
-            return va.getTree();
-        }).visit(cursor.getValue(), stream, cursor.getParentOrThrow());
-        return stream.build();
-    }
+  @Override
+  public Stream<U> lower(Cursor cursor) {
+    Stream.Builder<U> stream = Stream.builder();
+    this.<Stream.Builder<U>>asVisitor((va, sb) -> {
+      sb.add(test(va.getCursor()));
+      return va.getTree();
+    }).visit(cursor.getValue(), stream, cursor.getParentOrThrow());
+    return stream.build();
+  }
 
-    /**
-     * This method is called on every tree. For more performant matching, traits should override
-     * and provide a narrower visitor that only calls {@link #test(Cursor)} against tree types that
-     * could potentially match.
-     *
-     * @param visitor Called for each match of the trait. The function is passed the trait, the cursor at which the
+  /**
+   * This method is called on every tree. For more performant matching, traits should override
+   * and provide a narrower visitor that only calls {@link #test(Cursor)} against tree types that
+   * could potentially match.
+   *
+   * @param visitor Called for each match of the trait. The function is passed the trait, the cursor at which the
      *                trait was found, and a context object.
-     * @param <P>     The type of the context object.
-     * @return A visitor that can be used to locate trees matching the trait.
-     */
-    @Override
-    public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<U, P> visitor) {
-        return new TreeVisitor<Tree, P>() {
-            @Override
-            public Tree preVisit(Tree tree, P p) {
-                U u = test(getCursor());
-                return u != null ?
-                        visitor.visit(u, p) :
-                        tree;
-            }
-        };
-    }
+   * @param <P>     The type of the context object.
+   * @return A visitor that can be used to locate trees matching the trait.
+   */
+  @Override
+  public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<U, P> visitor) {
+    return new TreeVisitor<Tree, P>() {
+      @Override
+      public Tree preVisit(Tree tree, P p) {
+        U u = test(getCursor());
+        return u != null ?
+          visitor.visit(u, p) :
+          tree;
+      }
+    };
+  }
 
-    protected abstract @Nullable U test(Cursor cursor);
+  protected abstract @Nullable U test(Cursor cursor);
 }

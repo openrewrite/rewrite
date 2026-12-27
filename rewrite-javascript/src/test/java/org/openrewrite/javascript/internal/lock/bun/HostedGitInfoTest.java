@@ -29,42 +29,42 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class HostedGitInfoTest {
 
-    @Test
-    void parsesBunsValidUrls() {
-        Json.Expr cases = Json.parse(BunTestData.resource("hosted-git-info-valid"));
-        int count = 0;
-        List<String> failures = new ArrayList<>();
-        for (Json.Property provider : cases.properties()) {
-            for (Json.Property urlCase : provider.value.properties()) {
-                count++;
-                String url = urlCase.key.asString();
-                Json.Expr expected = urlCase.value;
-                HostedGitInfo info = HostedGitInfo.fromUrl(url);
-                if (info == null) {
-                    failures.add(url + ": not parsed");
-                    continue;
-                }
-                check(failures, url, "type", expected, info.hostProvider.name().toLowerCase(Locale.ROOT));
-                check(failures, url, "domain", expected, info.hostProvider.domain);
-                check(failures, url, "user", expected, info.user);
-                check(failures, url, "project", expected, info.project);
-                check(failures, url, "committish", expected, info.committish);
-                check(failures, url, "default", expected, info.defaultRepresentation.name().toLowerCase(Locale.ROOT));
-            }
+  @Test
+  void parsesBunsValidUrls() {
+    Json.Expr cases = Json.parse(BunTestData.resource("hosted-git-info-valid"));
+    int count = 0;
+    List<String> failures = new ArrayList<>();
+    for (Json.Property provider : cases.properties()) {
+      for (Json.Property urlCase : provider.value.properties()) {
+        count++;
+        String url = urlCase.key.asString();
+        Json.Expr expected = urlCase.value;
+        HostedGitInfo info = HostedGitInfo.fromUrl(url);
+        if (info == null) {
+          failures.add(url + ": not parsed");
+          continue;
         }
-        assertThat(count).isGreaterThan(300);
-        assertThat(failures).isEmpty();
+        check(failures, url, "type", expected, info.hostProvider.name().toLowerCase(Locale.ROOT));
+        check(failures, url, "domain", expected, info.hostProvider.domain);
+        check(failures, url, "user", expected, info.user);
+        check(failures, url, "project", expected, info.project);
+        check(failures, url, "committish", expected, info.committish);
+        check(failures, url, "default", expected, info.defaultRepresentation.name().toLowerCase(Locale.ROOT));
+      }
     }
+    assertThat(count).isGreaterThan(300);
+    assertThat(failures).isEmpty();
+  }
 
-    // toMatchObject only checks the fields the case gives a truthy value
-    private static void check(List<String> failures, String url, String field, Json.Expr expected, String actual) {
-        Json.Expr value = expected.get(field);
-        String want = value == null ? null : value.asString();
-        if (want == null || want.isEmpty()) {
-            return;
-        }
-        if (!want.equals(actual)) {
-            failures.add(url + ": " + field + " is " + actual + ", expected " + want);
-        }
+  // toMatchObject only checks the fields the case gives a truthy value
+  private static void check(List<String> failures, String url, String field, Json.Expr expected, String actual) {
+    Json.Expr value = expected.get(field);
+    String want = value == null ? null : value.asString();
+    if (want == null || want.isEmpty()) {
+      return;
     }
+    if (!want.equals(actual)) {
+      failures.add(url + ": " + field + " is " + actual + ", expected " + want);
+    }
+  }
 }

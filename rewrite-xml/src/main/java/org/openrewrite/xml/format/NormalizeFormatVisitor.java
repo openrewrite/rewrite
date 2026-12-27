@@ -21,30 +21,30 @@ import org.openrewrite.xml.XmlIsoVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 public class NormalizeFormatVisitor<P> extends XmlIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public NormalizeFormatVisitor() {
-        this(null);
-    }
+  public NormalizeFormatVisitor() {
+    this(null);
+  }
 
-    public NormalizeFormatVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+  public NormalizeFormatVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public @Nullable Xml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Xml) tree;
-        }
-        return super.visit(tree, p);
+  @Override
+  public @Nullable Xml visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Xml) tree;
     }
+    return super.visit(tree, p);
+  }
 
-    @Override
-    public @Nullable Xml postVisit(Xml tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
+  @Override
+  public @Nullable Xml postVisit(Xml tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
     }
+    return super.postVisit(tree, p);
+  }
 }

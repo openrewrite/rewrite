@@ -24,136 +24,136 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class RemoveLambdaArgumentParenthesesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveLambdaArgumentParentheses());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveLambdaArgumentParentheses());
+  }
 
-    @DocumentExample
-    @Test
-    void removeParenthesesFromLet() {
-        rewriteRun(
-          kotlin(
-            """
-            fun method(number: Int) {
-                val foo = number.let({ it + 1 })
-            }
-            """,
-            """
-            fun method(number: Int) {
-                val foo = number.let { it + 1 }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void removeParenthesesFromFilter() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  val list = listOf(1, 2, 3)
-                  list.filter({ it > 1 })
-              }
-              """,
-            """
-              fun method() {
-                  val list = listOf(1, 2, 3)
-                  list.filter { it > 1 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeParenthesesFromRun() {
-        rewriteRun(
-          kotlin(
+  @DocumentExample
+  @Test
+  void removeParenthesesFromLet() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method(number: Int) {
+              val foo = number.let({ it + 1 })
+          }
+          """,
+        """
+          fun method(number: Int) {
+              val foo = number.let { it + 1 }
+          }
           """
-            fun method() {
-                run({ print("Hello world") })
-            }
-            """,
+      )
+    );
+  }
+
+  @Test
+  void removeParenthesesFromFilter() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              val list = listOf(1, 2, 3)
+              list.filter({ it > 1 })
+          }
+          """,
+        """
+          fun method() {
+              val list = listOf(1, 2, 3)
+              list.filter { it > 1 }
+          }
           """
-            fun method() {
-                run { print("Hello world") }
-            }
-            """
-          )
-        );
-    }
+      )
+    );
+  }
 
-    @Test
-    void removeParentheses() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  val list = listOf(1, 2, 3)
-                  list.filterIndexed({ index, value -> index > 1 && value > 1 })
-              }
-              """,
-                """
-              fun method() {
-                  val list = listOf(1, 2, 3)
-                  list.filterIndexed { index, value -> index > 1 && value > 1 }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void noChangeWhenNotLambda() {
-        rewriteRun(
-          kotlin(
+  @Test
+  void removeParenthesesFromRun() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              run({ print("Hello world") })
+          }
+          """,
+        """
+          fun method() {
+              run { print("Hello world") }
+          }
           """
-            fun method() {
-                val list = listOf(1, 2, 3)
-                fun isEven(num: Int): Boolean = num % 2 == 0
-                list.filter(::isEven)
-            }
-            """
-          ),
-          kotlin(
+      )
+    );
+  }
+
+  @Test
+  void removeParentheses() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              val list = listOf(1, 2, 3)
+              list.filterIndexed({ index, value -> index > 1 && value > 1 })
+          }
+          """,
+        """
+          fun method() {
+              val list = listOf(1, 2, 3)
+              list.filterIndexed { index, value -> index > 1 && value > 1 }
+          }
           """
-            fun method() {
-                run(::println)
-            }
-            """
-          )
-        );
-    }
+      )
+    );
+  }
+
+  @Test
+  void noChangeWhenNotLambda() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              val list = listOf(1, 2, 3)
+              fun isEven(num: Int): Boolean = num % 2 == 0
+              list.filter(::isEven)
+          }
+          """
+      ),
+      kotlin(
+        """
+          fun method() {
+              run(::println)
+          }
+          """
+      )
+    );
+  }
 
 
-    @Test
-    void noChangeWhenHaveLambdaAndArgument() {
-        rewriteRun(
-          kotlin(
-              """
-            fun method() {
-                val testingMethod = {_: () -> Int,  _: () -> Int -> println("Hello, world") }
-                testingMethod({ 1 }) { 1 }
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void noChangeWhenHaveLambdaAndArgument() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              val testingMethod = {_: () -> Int,  _: () -> Int -> println("Hello, world") }
+              testingMethod({ 1 }) { 1 }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noChangeWhenUseLambdaOutsideParentheses() {
-        rewriteRun(
-          kotlin(
-              """
-            fun method() {
-                val list = listOf(1, 2, 3)
-                list.filterIndexed { index, value -> index > 1 && value > 1 }
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void noChangeWhenUseLambdaOutsideParentheses() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              val list = listOf(1, 2, 3)
+              list.filterIndexed { index, value -> index > 1 && value > 1 }
+          }
+          """
+      )
+    );
+  }
 }

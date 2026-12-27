@@ -34,45 +34,45 @@ class HasMinimumJavaVersionTest implements RewriteTest {
     spec.recipe(new HasMinimumJavaVersion("17", false));
   }
 
-    @DocumentExample
-    @Test
-    void groovyOnly() {
-        rewriteRun(
-          groovy(
-            "class A {}",
-            "/*~~(Java version 17)~~>*/class A {}",
-            spec -> spec.markers(javaVersion(17))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void groovyOnly() {
+    rewriteRun(
+      groovy(
+        "class A {}",
+        "/*~~(Java version 17)~~>*/class A {}",
+        spec -> spec.markers(javaVersion(17))
+      )
+    );
+  }
 
-    @Test
-    void mixedJavaAndGroovy() {
-        rewriteRun(
-          java(
-            "class A {}",
-            "/*~~(Java version 17)~~>*/class A {}",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          groovy(
-            "class B {}",
-            "/*~~(Java version 17)~~>*/class B {}",
-            spec -> spec.markers(javaVersion(17))
-          )
-        );
-    }
+  @Test
+  void mixedJavaAndGroovy() {
+    rewriteRun(
+      java(
+        "class A {}",
+        "/*~~(Java version 17)~~>*/class A {}",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      groovy(
+        "class B {}",
+        "/*~~(Java version 17)~~>*/class B {}",
+        spec -> spec.markers(javaVersion(17))
+      )
+    );
+  }
 
-    @Test
-    void groovyBelowMinimumFailsCheck() {
-        rewriteRun(
-          java(
-            "class A {}",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          groovy(
-            "class B {}",
-            spec -> spec.markers(javaVersion(11))
-          )
-        );
-    }
+  @Test
+  void groovyBelowMinimumFailsCheck() {
+    rewriteRun(
+      java(
+        "class A {}",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      groovy(
+        "class B {}",
+        spec -> spec.markers(javaVersion(11))
+      )
+    );
+  }
 }

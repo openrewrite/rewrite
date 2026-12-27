@@ -24,71 +24,71 @@ import static org.openrewrite.python.service.PythonImports.*;
 
 class PythonRemoveImportVisitorTest {
 
-    private static boolean mightChange(String module, String name, Py.CompilationUnit cu) {
-        return new PythonRemoveImportVisitor<>(module, name).mightChange(cu);
-    }
+  private static boolean mightChange(String module, String name, Py.CompilationUnit cu) {
+    return new PythonRemoveImportVisitor<>(module, name).mightChange(cu);
+  }
 
-    @Test
-    void skipsAFileWithNoImports() {
-        assertThat(mightChange("typing", "List", cu())).isFalse();
-    }
+  @Test
+  void skipsAFileWithNoImports() {
+    assertThat(mightChange("typing", "List", cu())).isFalse();
+  }
 
-    @Test
-    void skipsWhenNoImportBindsTheName() {
-        assertThat(mightChange("typing", "List", cu(fromImport("typing", member("Iterable"))))).isFalse();
-    }
+  @Test
+  void skipsWhenNoImportBindsTheName() {
+    assertThat(mightChange("typing", "List", cu(fromImport("typing", member("Iterable"))))).isFalse();
+  }
 
-    @Test
-    void skipsWhenTheModuleDiffers() {
-        assertThat(mightChange("typing", "List", cu(fromImport("collections.abc", member("List"))))).isFalse();
-    }
+  @Test
+  void skipsWhenTheModuleDiffers() {
+    assertThat(mightChange("typing", "List", cu(fromImport("collections.abc", member("List"))))).isFalse();
+  }
 
-    @Test
-    void dispatchesForAMatchingFromImport() {
-        assertThat(mightChange("typing", "List", cu(fromImport("typing", member("List"))))).isTrue();
-    }
+  @Test
+  void dispatchesForAMatchingFromImport() {
+    assertThat(mightChange("typing", "List", cu(fromImport("typing", member("List"))))).isTrue();
+  }
 
-    @Test
-    void dispatchesForAMatchingMemberAmongOthers() {
-        assertThat(mightChange("typing", "List",
-                cu(fromImport("typing", member("Iterable"), member("List"))))).isTrue();
-    }
+  @Test
+  void dispatchesForAMatchingMemberAmongOthers() {
+    assertThat(mightChange("typing", "List",
+      cu(fromImport("typing", member("Iterable"), member("List"))))).isTrue();
+  }
 
-    @Test
-    void dispatchesForACanonicalMatch() {
-        assertThat(mightChange("posixpath", "join",
-                cu(fromImport("os.path", member("join", null, methodType("posixpath", "join")))))).isTrue();
-    }
+  @Test
+  void dispatchesForACanonicalMatch() {
+    assertThat(mightChange("posixpath", "join",
+      cu(fromImport("os.path", member("join", null, methodType("posixpath", "join")))))).isTrue();
+  }
 
-    @Test
-    void skipsWhenTheCanonicalNameDiffers() {
-        assertThat(mightChange("posixpath", "exists",
-                cu(fromImport("os.path", member("exists", null, methodType("genericpath", "exists")))))).isFalse();
-    }
+  @Test
+  void skipsWhenTheCanonicalNameDiffers() {
+    assertThat(mightChange("posixpath", "exists",
+      cu(fromImport("os.path", member("exists", null, methodType("genericpath", "exists")))))).isFalse();
+  }
 
-    @Test
-    void dispatchesForAWholeModuleDirectImport() {
-        assertThat(mightChange("os", null, cu(directImport(member("os"))))).isTrue();
-    }
+  @Test
+  void dispatchesForAWholeModuleDirectImport() {
+    assertThat(mightChange("os", null, cu(directImport(member("os"))))).isTrue();
+  }
 
-    @Test
-    void skipsAWholeModuleRequestAgainstADifferentDirectImport() {
-        assertThat(mightChange("os", null, cu(directImport(member("sys"))))).isFalse();
-    }
+  @Test
+  void skipsAWholeModuleRequestAgainstADifferentDirectImport() {
+    assertThat(mightChange("os", null, cu(directImport(member("sys"))))).isFalse();
+  }
 
-    @Test
-    void dispatchesForAWholeModuleRequestAgainstAModuleBinding() {
-        assertThat(mightChange("os.path", null,
-                cu(fromImport("os", member("path", null, JavaType.ShallowClass.build("os.path")))))).isTrue();
-    }
+  @Test
+  void dispatchesForAWholeModuleRequestAgainstAModuleBinding() {
+    assertThat(mightChange("os.path", null,
+      cu(fromImport("os", member("path", null, JavaType.ShallowClass.build("os.path")))))).isTrue();
+  }
 
-    @Test
-    void skipsAWholeModuleRequestAgainstAMemberOfThatModule() {
-        assertThat(mightChange("typing", null, cu(fromImport("typing", member("List"))))).isFalse();
-    }
+  @Test
+  void skipsAWholeModuleRequestAgainstAMemberOfThatModule() {
+    assertThat(mightChange("typing", null, cu(fromImport("typing", member("List"))))).isFalse();
+  }
 
-    @Test
-    void skipsANamedRequestAgainstADirectImport() {
-        assertThat(mightChange("os", "path", cu(directImport(member("os"))))).isFalse();
-    }
+  @Test
+  void skipsANamedRequestAgainstADirectImport() {
+    assertThat(mightChange("os", "path", cu(directImport(member("os"))))).isFalse();
+  }
 }

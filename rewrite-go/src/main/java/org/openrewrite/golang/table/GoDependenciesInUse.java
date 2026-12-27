@@ -26,40 +26,40 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class GoDependenciesInUse extends DataTable<GoDependenciesInUse.@NonNull Row> {
 
-    public GoDependenciesInUse(Recipe recipe) {
-        super(recipe, "Go dependencies in use", "Direct and transitive dependencies in use in Go modules.");
-    }
+  public GoDependenciesInUse(Recipe recipe) {
+    super(recipe, "Go dependencies in use", "Direct and transitive dependencies in use in Go modules.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Module path",
-                description = "The module path of the project that contains the dependency (from the `module` directive in go.mod).")
-        String modulePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Module path",
+      description = "The module path of the project that contains the dependency (from the `module` directive in go.mod).")
+    String modulePath;
 
-        @Column(displayName = "Project path",
-                description = "The path to the go.mod file.")
-        String projectPath;
+    @Column(displayName = "Project path",
+      description = "The path to the go.mod file.")
+    String projectPath;
 
-        @Column(displayName = "Dependency module",
-                description = "The module path of the Go dependency.")
-        String dependencyModule;
+    @Column(displayName = "Dependency module",
+      description = "The module path of the Go dependency.")
+    String dependencyModule;
 
-        @Column(displayName = "Version",
-                description = "The resolved version of the dependency.")
-        @Nullable
-        String version;
+    @Column(displayName = "Version",
+      description = "The resolved version of the dependency.")
+    @Nullable
+    String version;
 
-        @Column(displayName = "Version constraint",
-                description = "The version as declared in the `require` directive in go.mod.")
-        @Nullable
-        String versionConstraint;
+    @Column(displayName = "Version constraint",
+      description = "The version as declared in the `require` directive in go.mod.")
+    @Nullable
+    String versionConstraint;
 
-        @Column(displayName = "Direct",
-                description = "Whether this is a direct dependency (true) or a transitive dependency (false).")
-        Boolean direct;
+    @Column(displayName = "Direct",
+      description = "Whether this is a direct dependency (true) or a transitive dependency (false).")
+    Boolean direct;
 
-        @Column(displayName = "Count",
-                description = "How many times this dependency appears in the dependency graph.")
-        Integer count;
-    }
+    @Column(displayName = "Count",
+      description = "How many times this dependency appears in the dependency graph.")
+    Integer count;
+  }
 }

@@ -25,33 +25,33 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class JavaTypeCacheTest {
 
-    @Test
-    void lookAlikeKeysKeepTheirOwnValues() {
-        String[] keys = {
-            "java.util.List", "java.util.List<java.lang.String>",
-            // é in Latin-1, and é's UTF-8 bytes read as Latin-1
-            "Café", "CafÃ©",
-            // Ł is UTF-16, and its two bytes, 0x41 and 0x01 in the platform's byte order, also make a Latin-1 key
-            "Ł", "A\u0001", "\u0001A",
-            "中文"
-        };
-        JavaTypeCache cache = new JavaTypeCache();
-        for (String key : keys) {
-            cache.put(key, key);
-        }
-        for (String key : keys) {
-            assertThat(cache.<String>get(new String(key.toCharArray()))).isEqualTo(key);
-        }
+  @Test
+  void lookAlikeKeysKeepTheirOwnValues() {
+    String[] keys = {
+      "java.util.List", "java.util.List<java.lang.String>",
+      // é in Latin-1, and é's UTF-8 bytes read as Latin-1
+      "Café", "CafÃ©",
+      // Ł is UTF-16, and its two bytes, 0x41 and 0x01 in the platform's byte order, also make a Latin-1 key
+      "Ł", "A\u0001", "\u0001A",
+      "中文"
+    };
+    JavaTypeCache cache = new JavaTypeCache();
+    for (String key : keys) {
+      cache.put(key, key);
     }
-
-    @Test
-    void aHashMapCacheGivesEachCloneAMapOfItsOwn() {
-        JavaTypeCache cache = new HashMapJavaTypeCache();
-        cache.put("base", "base");
-
-        JavaTypeCache overlay = cache.clone();
-        overlay.put("overlay", "overlay");
-        assertThat(overlay.<String>get("base")).isEqualTo("base");
-        assertThat(cache.<String>get("overlay")).isNull();
+    for (String key : keys) {
+      assertThat(cache.<String>get(new String(key.toCharArray()))).isEqualTo(key);
     }
+  }
+
+  @Test
+  void aHashMapCacheGivesEachCloneAMapOfItsOwn() {
+    JavaTypeCache cache = new HashMapJavaTypeCache();
+    cache.put("base", "base");
+
+    JavaTypeCache overlay = cache.clone();
+    overlay.put("overlay", "overlay");
+    assertThat(overlay.<String>get("base")).isEqualTo("base");
+    assertThat(cache.<String>get("overlay")).isNull();
+  }
 }

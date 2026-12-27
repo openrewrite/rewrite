@@ -40,102 +40,102 @@ import java.util.function.Predicate;
 
 @RequiredArgsConstructor
 public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
-    private final String groupId;
-    private final String artifactId;
+  private final String groupId;
+  private final String artifactId;
 
-    @Nullable
-    private final String version;
+  @Nullable
+  private final String version;
 
-    @Nullable
-    private final String versionPattern;
+  @Nullable
+  private final String versionPattern;
 
-    private final String configuration;
+  private final String configuration;
 
-    @Nullable
-    private final String classifier;
+  @Nullable
+  private final String classifier;
 
-    @Nullable
-    private final String extension;
+  @Nullable
+  private final String extension;
 
-    @Nullable
-    private final MavenMetadataFailures metadataFailures;
+  @Nullable
+  private final MavenMetadataFailures metadataFailures;
 
-    @Nullable
-    private String resolvedVersion;
+  @Nullable
+  private String resolvedVersion;
 
-    @Nullable
-    private final Predicate<Cursor> insertPredicate;
+  @Nullable
+  private final Predicate<Cursor> insertPredicate;
 
-    @Nullable
-    private final DependencyModifier dependencyModifier;
+  @Nullable
+  private final DependencyModifier dependencyModifier;
 
-    @Nullable
-    private transient GradleProject gradleProject;
+  @Nullable
+  private transient GradleProject gradleProject;
 
-    private transient boolean isKotlinDsl;
+  private transient boolean isKotlinDsl;
 
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile sourceFile = (JavaSourceFile) tree;
-            gradleProject = sourceFile.getMarkers().findFirst(GradleProject.class).orElse(null);
-            if (gradleProject == null) {
-                return sourceFile;
-            }
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile sourceFile = (JavaSourceFile) tree;
+      gradleProject = sourceFile.getMarkers().findFirst(GradleProject.class).orElse(null);
+      if (gradleProject == null) {
+        return sourceFile;
+      }
 
-            GradleDependencyConfiguration gdc = gradleProject.getConfiguration(configuration);
-            if (gdc == null) {
-                return Markup.warn(sourceFile, new IllegalStateException(
-                        "GradleProject has no configuration named '" + configuration +
-                                "'. Available configurations: " + gradleProject.getNameToConfiguration().keySet()));
-            }
-            if (gdc.findRequestedDependency(groupId, artifactId) != null) {
-                return sourceFile;
-            }
-            // As Gradle would fail the build. A marker older than the flag has it on no configuration.
-            if (!gdc.isCanBeDeclared() &&
-                gradleProject.getConfigurations().stream().anyMatch(GradleDependencyConfiguration::isCanBeDeclared)) {
-                return Markup.warn(sourceFile, new IllegalStateException(
-                        "Dependencies can not be declared against the `" + configuration + "` configuration."));
-            }
+      GradleDependencyConfiguration gdc = gradleProject.getConfiguration(configuration);
+      if (gdc == null) {
+        return Markup.warn(sourceFile, new IllegalStateException(
+          "GradleProject has no configuration named '" + configuration +
+            "'. Available configurations: " + gradleProject.getNameToConfiguration().keySet()));
+      }
+      if (gdc.findRequestedDependency(groupId, artifactId) != null) {
+        return sourceFile;
+      }
+      // As Gradle would fail the build. A marker older than the flag has it on no configuration.
+      if (!gdc.isCanBeDeclared() &&
+        gradleProject.getConfigurations().stream().anyMatch(GradleDependencyConfiguration::isCanBeDeclared)) {
+        return Markup.warn(sourceFile, new IllegalStateException(
+          "Dependencies can not be declared against the `" + configuration + "` configuration."));
+      }
 
-            isKotlinDsl = sourceFile instanceof K.CompilationUnit;
-            if (version != null) {
-                if (version.startsWith("$")) {
-                    resolvedVersion = version;
-                } else {
-                    try {
-                        resolvedVersion = VersionSelector.of(version, versionPattern, metadataFailures)
-                                .select(new GroupArtifact(groupId, artifactId), null, new MavenPomDownloader(ctx),
-                                        ProjectRepositories.of(gradleProject).forConfiguration(configuration), ctx);
-                    } catch (MavenDownloadingException e) {
-                        return (J) e.warn(tree);
-                    }
-                }
-            }
-
-            sourceFile = (JavaSourceFile) new org.openrewrite.gradle.internal.AddDependencyVisitor(configuration, groupId, artifactId, resolvedVersion, classifier, extension, insertPredicate, dependencyModifier, isKotlinDsl)
-                    .visitNonNull(sourceFile, ctx);
-
-            if (sourceFile != tree) {
-                String versionWithPattern = StringUtils.isBlank(resolvedVersion) ? null : resolvedVersion;
-                sourceFile = org.openrewrite.gradle.internal.AddDependencyVisitor.addDependency(
-                        sourceFile,
-                        gradleProject.getConfiguration(configuration),
-                        new GroupArtifactVersion(groupId, artifactId, versionWithPattern),
-                        classifier,
-                        dependencyModifier,
-                        ctx
-                );
-            }
-
-            return sourceFile;
+      isKotlinDsl = sourceFile instanceof K.CompilationUnit;
+      if (version != null) {
+        if (version.startsWith("$")) {
+          resolvedVersion = version;
+        } else {
+          try {
+            resolvedVersion = VersionSelector.of(version, versionPattern, metadataFailures)
+              .select(new GroupArtifact(groupId, artifactId), null, new MavenPomDownloader(ctx),
+                ProjectRepositories.of(gradleProject).forConfiguration(configuration), ctx);
+          } catch (MavenDownloadingException e) {
+            return (J) e.warn(tree);
+          }
         }
-        return (J) tree;
-    }
+      }
 
-    public enum DependencyModifier {
-        PLATFORM,
-        ENFORCED_PLATFORM;
+      sourceFile = (JavaSourceFile) new org.openrewrite.gradle.internal.AddDependencyVisitor(configuration, groupId, artifactId, resolvedVersion, classifier, extension, insertPredicate, dependencyModifier, isKotlinDsl)
+        .visitNonNull(sourceFile, ctx);
+
+      if (sourceFile != tree) {
+        String versionWithPattern = StringUtils.isBlank(resolvedVersion) ? null : resolvedVersion;
+        sourceFile = org.openrewrite.gradle.internal.AddDependencyVisitor.addDependency(
+          sourceFile,
+          gradleProject.getConfiguration(configuration),
+          new GroupArtifactVersion(groupId, artifactId, versionWithPattern),
+          classifier,
+          dependencyModifier,
+          ctx
+        );
+      }
+
+      return sourceFile;
     }
+    return (J) tree;
+  }
+
+  public enum DependencyModifier {
+    PLATFORM,
+    ENFORCED_PLATFORM;
+  }
 }

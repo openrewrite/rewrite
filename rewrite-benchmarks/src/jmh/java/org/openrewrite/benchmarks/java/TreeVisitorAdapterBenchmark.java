@@ -44,61 +44,61 @@ import static org.openrewrite.Tree.randomId;
 @Threads(4)
 public class TreeVisitorAdapterBenchmark {
 
-    @Benchmark
-    public void adaptToJava(JavaCompilationUnitState cus) {
-        for (SourceFile cu : cus.getSourceFiles()) {
-            //noinspection unchecked
-            TreeVisitorAdapter.adapt(new TreeVisitor<Tree, Integer>() {
-                @Override
-                public Tree preVisit(Tree tree, Integer p) {
-                    return super.preVisit(tree, p);
-                }
-            }, JavaVisitor.class).visitNonNull(cu, 0);
-        }
-    }
-
-    // What a Java visitor pays at every JS node it reaches through an overridden visit method
-    @Benchmark
-    @BenchmarkMode(Mode.AverageTime)
-    @OutputTimeUnit(TimeUnit.NANOSECONDS)
-    public Object adaptPerNode(AdaptState state) {
-        return state.visitor.adapt(JavaScriptVisitor.class);
-    }
-
-    // As above, plus the adapted visitor's own visit of a tiny tree
-    @Benchmark
-    @BenchmarkMode(Mode.AverageTime)
-    @OutputTimeUnit(TimeUnit.NANOSECONDS)
-    public Object adaptAndVisitPerNode(AdaptState state) {
-        //noinspection unchecked
-        JavaScriptVisitor<Integer> adapted = state.visitor.adapt(JavaScriptVisitor.class);
-        return adapted.visit(state.identifier, 0);
-    }
-
-    @State(Scope.Thread)
-    public static class AdaptState {
-        final JavaIsoVisitor<Integer> visitor = new MethodInvocationVisitor();
-        final J.Identifier identifier = new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "x", null, null);
-    }
-
-    static class MethodInvocationVisitor extends JavaIsoVisitor<Integer> {
+  @Benchmark
+  public void adaptToJava(JavaCompilationUnitState cus) {
+    for (SourceFile cu : cus.getSourceFiles()) {
+      //noinspection unchecked
+      TreeVisitorAdapter.adapt(new TreeVisitor<Tree, Integer>() {
         @Override
-        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
-            return super.visitMethodInvocation(method, p);
+        public Tree preVisit(Tree tree, Integer p) {
+          return super.preVisit(tree, p);
         }
+      }, JavaVisitor.class).visitNonNull(cu, 0);
     }
+  }
 
-    @Benchmark
-    public void noAdaptation(JavaCompilationUnitState cus) {
-        for (SourceFile cu : cus.getSourceFiles()) {
-            new JavaVisitor<>().visitNonNull(cu, 0);
-        }
-    }
+  // What a Java visitor pays at every JS node it reaches through an overridden visit method
+  @Benchmark
+  @BenchmarkMode(Mode.AverageTime)
+  @OutputTimeUnit(TimeUnit.NANOSECONDS)
+  public Object adaptPerNode(AdaptState state) {
+    return state.visitor.adapt(JavaScriptVisitor.class);
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(TreeVisitorAdapterBenchmark.class.getSimpleName())
-                .build();
-        new Runner(opt).run();
+  // As above, plus the adapted visitor's own visit of a tiny tree
+  @Benchmark
+  @BenchmarkMode(Mode.AverageTime)
+  @OutputTimeUnit(TimeUnit.NANOSECONDS)
+  public Object adaptAndVisitPerNode(AdaptState state) {
+    //noinspection unchecked
+    JavaScriptVisitor<Integer> adapted = state.visitor.adapt(JavaScriptVisitor.class);
+    return adapted.visit(state.identifier, 0);
+  }
+
+  @State(Scope.Thread)
+  public static class AdaptState {
+    final JavaIsoVisitor<Integer> visitor = new MethodInvocationVisitor();
+    final J.Identifier identifier = new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "x", null, null);
+  }
+
+  static class MethodInvocationVisitor extends JavaIsoVisitor<Integer> {
+    @Override
+    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+      return super.visitMethodInvocation(method, p);
     }
+  }
+
+  @Benchmark
+  public void noAdaptation(JavaCompilationUnitState cus) {
+    for (SourceFile cu : cus.getSourceFiles()) {
+      new JavaVisitor<>().visitNonNull(cu, 0);
+    }
+  }
+
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(TreeVisitorAdapterBenchmark.class.getSimpleName())
+      .build();
+    new Runner(opt).run();
+  }
 }

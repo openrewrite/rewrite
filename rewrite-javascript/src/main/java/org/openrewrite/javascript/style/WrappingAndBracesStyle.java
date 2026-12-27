@@ -26,55 +26,55 @@ import org.openrewrite.rpc.RpcSendQueue;
 @With
 public class WrappingAndBracesStyle implements JavaScriptStyle, RpcCodec<WrappingAndBracesStyle> {
 
-    IfStatement ifStatement;
-    KeepWhenReformatting keepWhenReformatting;
+  IfStatement ifStatement;
+  KeepWhenReformatting keepWhenReformatting;
+
+  @Override
+  public void rpcSend(WrappingAndBracesStyle after, RpcSendQueue q) {
+    q.getAndSend(after, WrappingAndBracesStyle::getIfStatement);
+    q.getAndSend(after, WrappingAndBracesStyle::getKeepWhenReformatting);
+  }
+
+  @Override
+  public WrappingAndBracesStyle rpcReceive(WrappingAndBracesStyle before, RpcReceiveQueue q) {
+    return before
+      .withIfStatement(q.receive(before.getIfStatement()))
+      .withKeepWhenReformatting(q.receive(before.getKeepWhenReformatting()));
+  }
+
+  @Value
+  @With
+  public static class IfStatement implements RpcCodec<IfStatement> {
+    Boolean elseOnNewLine;
 
     @Override
-    public void rpcSend(WrappingAndBracesStyle after, RpcSendQueue q) {
-        q.getAndSend(after, WrappingAndBracesStyle::getIfStatement);
-        q.getAndSend(after, WrappingAndBracesStyle::getKeepWhenReformatting);
+    public void rpcSend(IfStatement after, RpcSendQueue q) {
+      q.getAndSend(after, IfStatement::getElseOnNewLine);
     }
 
     @Override
-    public WrappingAndBracesStyle rpcReceive(WrappingAndBracesStyle before, RpcReceiveQueue q) {
-        return before
-                .withIfStatement(q.receive(before.getIfStatement()))
-                .withKeepWhenReformatting(q.receive(before.getKeepWhenReformatting()));
+    public IfStatement rpcReceive(IfStatement before, RpcReceiveQueue q) {
+      return before.withElseOnNewLine(q.receive(before.getElseOnNewLine()));
+    }
+  }
+
+  @Value
+  @With
+  public static class KeepWhenReformatting implements RpcCodec<KeepWhenReformatting> {
+    Boolean simpleBlocksInOneLine;
+    Boolean simpleMethodsInOneLine;
+
+    @Override
+    public void rpcSend(KeepWhenReformatting after, RpcSendQueue q) {
+      q.getAndSend(after, KeepWhenReformatting::getSimpleBlocksInOneLine);
+      q.getAndSend(after, KeepWhenReformatting::getSimpleMethodsInOneLine);
     }
 
-    @Value
-    @With
-    public static class IfStatement implements RpcCodec<IfStatement> {
-        Boolean elseOnNewLine;
-
-        @Override
-        public void rpcSend(IfStatement after, RpcSendQueue q) {
-            q.getAndSend(after, IfStatement::getElseOnNewLine);
-        }
-
-        @Override
-        public IfStatement rpcReceive(IfStatement before, RpcReceiveQueue q) {
-            return before.withElseOnNewLine(q.receive(before.getElseOnNewLine()));
-        }
+    @Override
+    public KeepWhenReformatting rpcReceive(KeepWhenReformatting before, RpcReceiveQueue q) {
+      return before
+        .withSimpleBlocksInOneLine(q.receive(before.getSimpleBlocksInOneLine()))
+        .withSimpleMethodsInOneLine(q.receive(before.getSimpleMethodsInOneLine()));
     }
-
-    @Value
-    @With
-    public static class KeepWhenReformatting implements RpcCodec<KeepWhenReformatting> {
-        Boolean simpleBlocksInOneLine;
-        Boolean simpleMethodsInOneLine;
-
-        @Override
-        public void rpcSend(KeepWhenReformatting after, RpcSendQueue q) {
-            q.getAndSend(after, KeepWhenReformatting::getSimpleBlocksInOneLine);
-            q.getAndSend(after, KeepWhenReformatting::getSimpleMethodsInOneLine);
-        }
-
-        @Override
-        public KeepWhenReformatting rpcReceive(KeepWhenReformatting before, RpcReceiveQueue q) {
-            return before
-                    .withSimpleBlocksInOneLine(q.receive(before.getSimpleBlocksInOneLine()))
-                    .withSimpleMethodsInOneLine(q.receive(before.getSimpleMethodsInOneLine()));
-        }
-    }
+  }
 }

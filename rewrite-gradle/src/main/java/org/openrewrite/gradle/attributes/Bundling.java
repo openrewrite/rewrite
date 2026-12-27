@@ -23,38 +23,38 @@ import org.openrewrite.maven.attributes.Attribute;
  * Attribute representing the <a href="https://docs.gradle.org/current/javadoc/org/gradle/api/attributes/Bundling.html">bundling</a> of a dependency variant.
  */
 public enum Bundling implements Attribute {
-    /**
-     * Dependencies are provided externally at runtime (not bundled)
-     */
-    EXTERNAL,
+  /**
+   * Dependencies are provided externally at runtime (not bundled)
+   */
+  EXTERNAL,
 
-    /**
-     * Dependencies are embedded inside the artifact (fat jar)
-     */
-    EMBEDDED,
+  /**
+   * Dependencies are embedded inside the artifact (fat jar)
+   */
+  EMBEDDED,
 
-    /**
-     * Dependencies are shadowed (relocated) inside the artifact
-     */
-    SHADOWED;
+  /**
+   * Dependencies are shadowed (relocated) inside the artifact
+   */
+  SHADOWED;
 
-    public static String key() {
-        return "org.gradle.dependency.bundling";
+  public static String key() {
+    return "org.gradle.dependency.bundling";
+  }
+
+  public static @Nullable Bundling from(@Nullable String bundling) {
+    if (bundling == null) {
+      return null;
     }
-
-    public static @Nullable Bundling from(@Nullable String bundling) {
-        if (bundling == null) {
-            return null;
-        }
-        switch (bundling) {
-            case "external":
-                return Bundling.EXTERNAL;
-            case "embedded":
-                return Bundling.EMBEDDED;
-            case "shadowed":
-                return Bundling.SHADOWED;
-            default:
-                return null;
-        }
+    switch(bundling) {
+      case "external":
+        return Bundling.EXTERNAL;
+      case "embedded":
+        return Bundling.EMBEDDED;
+      case "shadowed":
+        return Bundling.SHADOWED;
+      default:
+        return null;
     }
+  }
 }

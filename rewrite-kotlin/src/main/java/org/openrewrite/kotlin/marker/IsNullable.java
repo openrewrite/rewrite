@@ -26,11 +26,11 @@ import java.util.UUID;
 @Value
 @With
 public class IsNullable implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    public IsNullable(UUID id, Space prefix) {
-        this.id = id;
-        this.prefix = prefix;
-    }
+  public IsNullable(UUID id, Space prefix) {
+    this.id = id;
+    this.prefix = prefix;
+  }
 }

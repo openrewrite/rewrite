@@ -22,16 +22,16 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.kotlin.format.ImportReorderingVisitor;
 
 public class OrderImports extends Recipe {
-    @Getter
-    final String displayName = "Order Kotlin imports";
+  @Getter
+  final String displayName = "Order Kotlin imports";
 
-    @Getter
-    final String description = "Groups and orders import statements. If a [style has been defined](https://docs.openrewrite.org/concepts-and-explanations/styles), " +
-        "this recipe will order the imports according to that style. If no style is detected, this recipe will default to ordering " +
-        "imports in the same way that IntelliJ IDEA does.";
+  @Getter
+  final String description = "Groups and orders import statements. If a [style has been defined](https://docs.openrewrite.org/concepts-and-explanations/styles), " +
+    "this recipe will order the imports according to that style. If no style is detected, this recipe will default to ordering " +
+    "imports in the same way that IntelliJ IDEA does.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new ImportReorderingVisitor<>();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new ImportReorderingVisitor<>();
+  }
 }

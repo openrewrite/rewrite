@@ -30,41 +30,41 @@ import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.groovy.Assertions.groovy;
 
 class OmitParenthesesFormatTest implements RewriteTest {
-    final SourceSpecs closureApi = groovy(
-      """
-        class Test {
-          static void test(Closure closure) {
-          }
+  final SourceSpecs closureApi = groovy(
+    """
+      class Test {
+        static void test(Closure closure) {
         }
-        """
+      }
+      """
+  );
+
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new OmitParenthesesFormat());
+  }
+
+  @DocumentExample
+  @Test
+  void omitParenthesesByDefault() {
+    rewriteRun(
+      closureApi,
+      groovy(
+        "Test.test({ it })",
+        "Test.test { it }"
+      )
     );
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new OmitParenthesesFormat());
-    }
-
-    @DocumentExample
-    @Test
-    void omitParenthesesByDefault() {
-        rewriteRun(
-          closureApi,
-          groovy(
-            "Test.test({ it })",
-            "Test.test { it }"
-          )
-        );
-    }
-
-    @Test
-    void keepParenthesesWhenStyleDisablesIt() {
-        rewriteRun(
-          closureApi,
-          groovy(
-            "Test.test({ it })",
-            spec -> spec.markers(new NamedStyles(randomId(), "keep-parentheses", "Keep parentheses", null, emptySet(),
-              List.of(new OmitParenthesesStyle(false))))
-          )
-        );
-    }
+  @Test
+  void keepParenthesesWhenStyleDisablesIt() {
+    rewriteRun(
+      closureApi,
+      groovy(
+        "Test.test({ it })",
+        spec -> spec.markers(new NamedStyles(randomId(), "keep-parentheses", "Keep parentheses", null, emptySet(),
+          List.of(new OmitParenthesesStyle(false))))
+      )
+    );
+  }
 }

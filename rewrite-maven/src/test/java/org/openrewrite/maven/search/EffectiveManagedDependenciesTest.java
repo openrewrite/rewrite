@@ -26,54 +26,54 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class EffectiveManagedDependenciesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new EffectiveManagedDependencies());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new EffectiveManagedDependencies());
+  }
 
-    @DocumentExample
-    @Test
-    void emitParentAndInheritedManagedDependencies() {
-        rewriteRun(
-          spec -> spec.dataTable(ManagedDependencyGraph.Row.class, rows ->
-            assertThat(rows).containsExactlyInAnyOrder(
-              new ManagedDependencyGraph.Row("com.example:child:1.0", "com.example:parent:1.0"),
-              new ManagedDependencyGraph.Row("com.example:child:1.0", "com.google.guava:guava:33.0.0-jre"))),
-          pomXml(
-            """
-              <project>
+  @DocumentExample
+  @Test
+  void emitParentAndInheritedManagedDependencies() {
+    rewriteRun(
+      spec -> spec.dataTable(ManagedDependencyGraph.Row.class, rows ->
+        assertThat(rows).containsExactlyInAnyOrder(
+          new ManagedDependencyGraph.Row("com.example:child:1.0", "com.example:parent:1.0"),
+          new ManagedDependencyGraph.Row("com.example:child:1.0", "com.google.guava:guava:33.0.0-jre"))),
+      pomXml(
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0</version>
+              <packaging>pom</packaging>
+              <modules>
+                  <module>child</module>
+              </modules>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.google.guava</groupId>
+                          <artifactId>guava</artifactId>
+                          <version>33.0.0-jre</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """
+      ),
+      pomXml(
+        """
+          <project>
+              <parent>
                   <groupId>com.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                      <module>child</module>
-                  </modules>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>com.google.guava</groupId>
-                              <artifactId>guava</artifactId>
-                              <version>33.0.0-jre</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          ),
-          pomXml(
-            """
-              <project>
-                  <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0</version>
-                  </parent>
-                  <artifactId>child</artifactId>
-              </project>
-              """,
-            spec -> spec.path("child/pom.xml")
-          )
-        );
-    }
+              </parent>
+              <artifactId>child</artifactId>
+          </project>
+          """,
+        spec -> spec.path("child/pom.xml")
+      )
+    );
+  }
 }

@@ -41,164 +41,164 @@ import static java.util.Collections.emptySet;
  */
 @RequiredArgsConstructor
 public class DependencyGraph {
-    private final @Nullable Node root;
+  private final @Nullable Node root;
 
-    @Getter
-    private final int size;
+  @Getter
+  private final int size;
 
-    /**
-     * Build one inverse dependency graph per matching dependency reachable from {@code roots}.
-     *
-     * @param configOrScope the scope (Maven) or configuration name (Gradle) the roots belong to
-     * @param roots         the direct dependencies to search
-     * @param matcher       the matcher identifying the dependencies of interest
-     * @return matched coordinate → its inverse dependency graph, in the order matches are first seen
-     */
-    public static Map<ResolvedGroupArtifactVersion, DependencyGraph> build(
-            String configOrScope, List<ResolvedDependency> roots, DependencyMatcher matcher) {
-        Map<String, Node> nodes = new HashMap<>();
-        Map<String, ResolvedGroupArtifactVersion> matched = new LinkedHashMap<>();
-        Set<GroupArtifactVersion> explored = new HashSet<>();
-        for (ResolvedDependency root : roots) {
-            Node rootNode = intern(nodes, root.getGav());
-            rootNode.getChildren().add(new ConfigurationNode(configOrScope));
-            collect(root, rootNode, nodes, matched, explored, matcher);
-        }
-
-        Map<ResolvedGroupArtifactVersion, DependencyGraph> graphs = new LinkedHashMap<>();
-        for (Map.Entry<String, ResolvedGroupArtifactVersion> match : matched.entrySet()) {
-            Node node = nodes.get(match.getKey());
-            long paths = countPaths(node, new HashMap<>(), new HashSet<>());
-            graphs.put(match.getValue(), new DependencyGraph(node, (int) Math.min(paths, Integer.MAX_VALUE)));
-        }
-        return graphs;
+  /**
+   * Build one inverse dependency graph per matching dependency reachable from {@code roots}.
+   *
+   * @param configOrScope the scope (Maven) or configuration name (Gradle) the roots belong to
+   * @param roots         the direct dependencies to search
+   * @param matcher       the matcher identifying the dependencies of interest
+   * @return matched coordinate → its inverse dependency graph, in the order matches are first seen
+   */
+  public static Map<ResolvedGroupArtifactVersion, DependencyGraph> build(
+    String configOrScope, List<ResolvedDependency> roots, DependencyMatcher matcher) {
+    Map<String, Node> nodes = new HashMap<>();
+    Map<String, ResolvedGroupArtifactVersion> matched = new LinkedHashMap<>();
+    Set<GroupArtifactVersion> explored = new HashSet<>();
+    for (ResolvedDependency root : roots) {
+      Node rootNode = intern(nodes, root.getGav());
+      rootNode.getChildren().add(new ConfigurationNode(configOrScope));
+      collect(root, rootNode, nodes, matched, explored, matcher);
     }
 
-    private static void collect(ResolvedDependency dependency, Node node,
-                                Map<String, Node> nodes, Map<String, ResolvedGroupArtifactVersion> matched,
-                                Set<GroupArtifactVersion> explored, DependencyMatcher matcher) {
-        if (matcher.matches(dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion())) {
-            matched.putIfAbsent(node.getId(), dependency.getGav());
-        }
-        // A single visited-set spanning the whole traversal: each subtree is walked once, and each
-        // parent→child edge is recorded once, regardless of how many paths reach the child.
-        if (!explored.add(dependency.getGav().asGroupArtifactVersion())) {
-            return;
-        }
-        for (ResolvedDependency child : dependency.getDependencies()) {
-            Node childNode = intern(nodes, child.getGav());
-            childNode.getChildren().add(node); // inverse edge: the parent becomes a child in this graph
-            collect(child, childNode, nodes, matched, explored, matcher);
-        }
+    Map<ResolvedGroupArtifactVersion, DependencyGraph> graphs = new LinkedHashMap<>();
+    for (Map.Entry<String, ResolvedGroupArtifactVersion> match : matched.entrySet()) {
+      Node node = nodes.get(match.getKey());
+      long paths = countPaths(node, new HashMap<>(), new HashSet<>());
+      graphs.put(match.getValue(), new DependencyGraph(node, (int) Math.min(paths, Integer.MAX_VALUE)));
+    }
+    return graphs;
+  }
+
+  private static void collect(ResolvedDependency dependency, Node node,
+    Map<String, Node> nodes, Map<String, ResolvedGroupArtifactVersion> matched,
+    Set<GroupArtifactVersion> explored, DependencyMatcher matcher) {
+    if (matcher.matches(dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion())) {
+      matched.putIfAbsent(node.getId(), dependency.getGav());
+    }
+    // A single visited-set spanning the whole traversal: each subtree is walked once, and each
+    // parent→child edge is recorded once, regardless of how many paths reach the child.
+    if (!explored.add(dependency.getGav().asGroupArtifactVersion())) {
+      return;
+    }
+    for (ResolvedDependency child : dependency.getDependencies()) {
+      Node childNode = intern(nodes, child.getGav());
+      childNode.getChildren().add(node); // inverse edge: the parent becomes a child in this graph
+      collect(child, childNode, nodes, matched, explored, matcher);
+    }
+  }
+
+  private static Node intern(Map<String, Node> nodes, ResolvedGroupArtifactVersion gav) {
+    return nodes.computeIfAbsent(formatDependency(gav), DependencyGraph::createEmptyNode);
+  }
+
+  /**
+   * Counts distinct paths from {@code node} down to the configuration/scope leaves — i.e. the
+   * number of distinct root→match paths — by dynamic programming over the DAG, so a diamond graph
+   * is counted in {@code O(nodes + edges)} rather than by enumerating exponentially many paths.
+   */
+  private static long countPaths(@Nullable Node node, Map<Node, Long> memo, Set<Node> onPath) {
+    if (node instanceof ConfigurationNode) {
+      return 1;
+    }
+    if (node == null || !onPath.add(node)) {
+      return 0; // null guard, and break any cycle just as per-path traversal would
+    }
+    Long cached = memo.get(node);
+    if (cached != null) {
+      onPath.remove(node);
+      return cached;
+    }
+    long total = 0;
+    for (Node child : node.getChildren()) {
+      total += countPaths(child, memo, onPath);
+    }
+    onPath.remove(node);
+    memo.put(node, total);
+    return total;
+  }
+
+  public @Nullable String print() {
+    if (root == null) {
+      return null;
     }
 
-    private static Node intern(Map<String, Node> nodes, ResolvedGroupArtifactVersion gav) {
-        return nodes.computeIfAbsent(formatDependency(gav), DependencyGraph::createEmptyNode);
+    StringBuilder sb = new StringBuilder();
+    sb.append(root.getId()).append("\n");
+    Set<Node> visited = new HashSet<>();
+    int i = 0;
+    for (Node child : root.getChildren()) {
+      print0(sb, new StringBuilder(), child, visited, i++ == root.getChildren().size() - 1);
     }
+    return sb.toString();
+  }
 
-    /**
-     * Counts distinct paths from {@code node} down to the configuration/scope leaves — i.e. the
-     * number of distinct root→match paths — by dynamic programming over the DAG, so a diamond graph
-     * is counted in {@code O(nodes + edges)} rather than by enumerating exponentially many paths.
-     */
-    private static long countPaths(@Nullable Node node, Map<Node, Long> memo, Set<Node> onPath) {
-        if (node instanceof ConfigurationNode) {
-            return 1;
-        }
-        if (node == null || !onPath.add(node)) {
-            return 0; // null guard, and break any cycle just as per-path traversal would
-        }
-        Long cached = memo.get(node);
-        if (cached != null) {
-            onPath.remove(node);
-            return cached;
-        }
-        long total = 0;
-        for (Node child : node.getChildren()) {
-            total += countPaths(child, memo, onPath);
-        }
-        onPath.remove(node);
-        memo.put(node, total);
-        return total;
+  private void print0(StringBuilder sb, StringBuilder prefix, Node node, Set<Node> visited, boolean lastChild) {
+    boolean alreadySeen = !visited.add(node);
+
+    sb.append(prefix).append(lastChild ? "\\--- " : "+--- ").append(node.getId());
+    if (alreadySeen) {
+      sb.append(" (*)\n");
+      return;
     }
+    sb.append("\n");
 
-    public @Nullable String print() {
-        if (root == null) {
-            return null;
-        }
-
-        StringBuilder sb = new StringBuilder();
-        sb.append(root.getId()).append("\n");
-        Set<Node> visited = new HashSet<>();
-        int i = 0;
-        for (Node child : root.getChildren()) {
-            print0(sb, new StringBuilder(), child, visited, i++ == root.getChildren().size() - 1);
-        }
-        return sb.toString();
+    prefix.append(lastChild ? "     " : "|    ");
+    int i = 0;
+    for (Node child : node.getChildren()) {
+      print0(sb, prefix, child, visited, i++ == node.getChildren().size() - 1);
     }
-
-    private void print0(StringBuilder sb, StringBuilder prefix, Node node, Set<Node> visited, boolean lastChild) {
-        boolean alreadySeen = !visited.add(node);
-
-        sb.append(prefix).append(lastChild ? "\\--- " : "+--- ").append(node.getId());
-        if (alreadySeen) {
-            sb.append(" (*)\n");
-            return;
-        }
-        sb.append("\n");
-
-        prefix.append(lastChild ? "     " : "|    ");
-        int i = 0;
-        for (Node child : node.getChildren()) {
-            print0(sb, prefix, child, visited, i++ == node.getChildren().size() - 1);
-        }
-        if (prefix.length() > 0) {
-            prefix.setLength(prefix.length() - 5);
-        }
+    if (prefix.length() > 0) {
+      prefix.setLength(prefix.length() - 5);
     }
+  }
 
-    public boolean isEmpty() {
-        return size == 0;
+  public boolean isEmpty() {
+    return size == 0;
+  }
+
+  private static String formatDependency(ResolvedGroupArtifactVersion gav) {
+    return gav.getGroupId() + ":" + gav.getArtifactId() + ":" + gav.getVersion();
+  }
+
+  private static Node createEmptyNode(String id) {
+    return new DependencyNode(id, new TreeSet<>());
+  }
+
+  private interface Node extends Comparable<Node> {
+    String getId();
+
+    Set<Node> getChildren();
+
+    @Override
+    default int compareTo(Node other) {
+      if (this instanceof ConfigurationNode && other instanceof ConfigurationNode) {
+        return getId().compareTo(other.getId());
+      } else if (this instanceof ConfigurationNode) {
+        return -1;
+      } else if (other instanceof ConfigurationNode) {
+        return 1;
+      }
+      return getId().compareTo(other.getId());
     }
+  }
 
-    private static String formatDependency(ResolvedGroupArtifactVersion gav) {
-        return gav.getGroupId() + ":" + gav.getArtifactId() + ":" + gav.getVersion();
-    }
+  @Value
+  @EqualsAndHashCode(onlyExplicitlyIncluded = true)
+  private static class DependencyNode implements Node {
+    @EqualsAndHashCode.Include
+    String id;
+    Set<Node> children;
+  }
 
-    private static Node createEmptyNode(String id) {
-        return new DependencyNode(id, new TreeSet<>());
-    }
-
-    private interface Node extends Comparable<Node> {
-        String getId();
-
-        Set<Node> getChildren();
-
-        @Override
-        default int compareTo(Node other) {
-            if (this instanceof ConfigurationNode && other instanceof ConfigurationNode) {
-                return getId().compareTo(other.getId());
-            } else if (this instanceof ConfigurationNode) {
-                return -1;
-            } else if (other instanceof ConfigurationNode) {
-                return 1;
-            }
-            return getId().compareTo(other.getId());
-        }
-    }
-
-    @Value
-    @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-    private static class DependencyNode implements Node {
-        @EqualsAndHashCode.Include
-        String id;
-        Set<Node> children;
-    }
-
-    @RequiredArgsConstructor
-    @Getter
-    private static class ConfigurationNode implements Node {
-        final String id;
-        Set<Node> children = emptySet();
-    }
+  @RequiredArgsConstructor
+  @Getter
+  private static class ConfigurationNode implements Node {
+    final String id;
+    Set<Node> children = emptySet();
+  }
 }

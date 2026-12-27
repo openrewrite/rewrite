@@ -24,8 +24,8 @@ import java.util.List;
 
 @Value
 public class PomDownloadResult {
-    GroupArtifactVersion requested;
-    List<MavenRepository> repositories;
-    String errors;
-    Pom pom;
+  GroupArtifactVersion requested;
+  List<MavenRepository> repositories;
+  String errors;
+  Pom pom;
 }

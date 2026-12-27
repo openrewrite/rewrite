@@ -25,20 +25,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class HttpSenderTest {
 
-    @Test
-    void responseHeadersAreFoundWhateverTheirCase() {
-        Map<String, List<String>> received = new LinkedHashMap<>();
-        // HttpURLConnection has the status line under a null name
-        received.put(null, List.of("HTTP/1.1 200 OK"));
-        received.put("content-length", List.of("42"));
-        received.put("Set-Cookie", List.of("a=1"));
-        received.put("set-cookie", List.of("b=2"));
+  @Test
+  void responseHeadersAreFoundWhateverTheirCase() {
+    Map<String, List<String>> received = new LinkedHashMap<>();
+    // HttpURLConnection has the status line under a null name
+    received.put(null, List.of("HTTP/1.1 200 OK"));
+    received.put("content-length", List.of("42"));
+    received.put("Set-Cookie", List.of("a=1"));
+    received.put("set-cookie", List.of("b=2"));
 
-        Map<String, List<String>> headers = new HttpSender.Response(200, null, received, () -> {
-        }).getHeaders();
+    Map<String, List<String>> headers = new HttpSender.Response(200, null, received, () -> {
+    }).getHeaders();
 
-        assertThat(headers.get("Content-Length")).containsExactly("42");
-        assertThat(headers.get("SET-COOKIE")).containsExactly("a=1", "b=2");
-        assertThat(headers.get(null)).containsExactly("HTTP/1.1 200 OK");
-    }
+    assertThat(headers.get("Content-Length")).containsExactly("42");
+    assertThat(headers.get("SET-COOKIE")).containsExactly("a=1", "b=2");
+    assertThat(headers.get(null)).containsExactly("HTTP/1.1 200 OK");
+  }
 }

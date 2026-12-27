@@ -28,34 +28,34 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class TreeObserverTest implements RewriteTest {
 
-    @DocumentExample("Observer Property Change in a tree.")
-    @Test
-    void observePropertyChange() {
-        var observed = new AtomicInteger(0);
+  @DocumentExample("Observer Property Change in a tree.")
+  @Test
+  void observePropertyChange() {
+    var observed = new AtomicInteger(0);
 
-        rewriteRun(
-          spec -> spec
-            .recipe(toRecipe(() -> new PlainTextVisitor<>() {
-                @Override
-                public PlainText visitText(PlainText text, ExecutionContext executionContext) {
-                    return text.withText("hello jonathan");
-                }
-            }))
-            .executionContext(new InMemoryExecutionContext().addObserver(new TreeObserver.Subscription(new TreeObserver() {
-                @Override
-                public Tree propertyChanged(String property, Cursor cursor, Tree newTree, Object oldValue, Object newValue) {
-                    if ("text".equals(property)) {
-                        observed.incrementAndGet();
-                    }
-                    return newTree;
-                }
-            }, true).subscribeToType(PlainText.class))),
-          text(
-            "hello jon",
-            "hello jonathan"
-          )
-        );
+    rewriteRun(
+      spec -> spec
+        .recipe(toRecipe(() -> new PlainTextVisitor<>() {
+          @Override
+          public PlainText visitText(PlainText text, ExecutionContext executionContext) {
+            return text.withText("hello jonathan");
+          }
+        }))
+        .executionContext(new InMemoryExecutionContext().addObserver(new TreeObserver.Subscription(new TreeObserver() {
+          @Override
+          public Tree propertyChanged(String property, Cursor cursor, Tree newTree, Object oldValue, Object newValue) {
+            if ("text".equals(property)) {
+              observed.incrementAndGet();
+            }
+            return newTree;
+          }
+        }, true).subscribeToType(PlainText.class))),
+      text(
+        "hello jon",
+        "hello jonathan"
+      )
+    );
 
-        assertThat(observed.get()).isEqualTo(1);
-    }
+    assertThat(observed.get()).isEqualTo(1);
+  }
 }

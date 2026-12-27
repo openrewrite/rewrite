@@ -26,31 +26,31 @@ import org.openrewrite.gradle.trait.ExtraProperty;
 @EqualsAndHashCode(callSuper = false)
 public class ChangeExtraProperty extends Recipe {
 
-    String displayName = "Change Extra Property";
+  String displayName = "Change Extra Property";
 
-    String description = "Gradle's [ExtraPropertiesExtension](https://docs.gradle.org/current/dsl/org.gradle.api.plugins.ExtraPropertiesExtension.html) " +
-            "is a commonly used mechanism for setting arbitrary key/value pairs on a project. " +
-            "This recipe will change the value of a property with the given key name if that key can be found. " +
-            "It assumes that the value being set is a String literal. " +
-            "Does not add the value if it does not already exist.";
+  String description = "Gradle's [ExtraPropertiesExtension](https://docs.gradle.org/current/dsl/org.gradle.api.plugins.ExtraPropertiesExtension.html) " +
+    "is a commonly used mechanism for setting arbitrary key/value pairs on a project. " +
+    "This recipe will change the value of a property with the given key name if that key can be found. " +
+    "It assumes that the value being set is a String literal. " +
+    "Does not add the value if it does not already exist.";
 
-    @Option(displayName = "Key",
-            description = "The key of the property to change.",
-            example = "foo")
-    String key;
+  @Option(displayName = "Key",
+    description = "The key of the property to change.",
+    example = "foo")
+  String key;
 
-    @Option(displayName = "Value",
-            description = "The new value to set. The value will be treated the contents of a string literal.",
-            example = "bar")
-    String value;
+  @Option(displayName = "Value",
+    description = "The new value to set. The value will be treated the contents of a string literal.",
+    example = "bar")
+  String value;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(
-                new FindGradleProject(FindGradleProject.SearchCriteria.File).getVisitor(),
-                new ExtraProperty.Matcher()
-                        .propertyName(key)
-                        .asVisitor((prop, ctx) -> prop.withValue(value).getTree())
-        );
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(
+      new FindGradleProject(FindGradleProject.SearchCriteria.File).getVisitor(),
+      new ExtraProperty.Matcher()
+        .propertyName(key)
+        .asVisitor((prop, ctx) -> prop.withValue(value).getTree())
+    );
+  }
 }

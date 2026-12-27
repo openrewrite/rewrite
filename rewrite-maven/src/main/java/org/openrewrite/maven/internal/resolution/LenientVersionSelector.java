@@ -28,21 +28,21 @@ import org.eclipse.aether.util.graph.transformer.ConflictResolver;
  */
 class LenientVersionSelector extends ConflictResolver.VersionSelector {
 
-    private final ConfigurableVersionSelector.Nearest nearest = new ConfigurableVersionSelector.Nearest();
-    private final ConfigurableVersionSelector strict = new ConfigurableVersionSelector(nearest);
+  private final ConfigurableVersionSelector.Nearest nearest = new ConfigurableVersionSelector.Nearest();
+  private final ConfigurableVersionSelector strict = new ConfigurableVersionSelector(nearest);
 
-    @Override
-    public void selectVersion(ConflictResolver.ConflictContext context) throws RepositoryException {
-        try {
-            strict.selectVersion(context);
-        } catch (UnsolvableVersionConflictException e) {
-            ConflictResolver.ConflictItem winner = null;
-            for (ConflictResolver.ConflictItem candidate : context.getItems()) {
-                if (winner == null || nearest.isBetter(candidate, winner)) {
-                    winner = candidate;
-                }
-            }
-            context.setWinner(winner);
+  @Override
+  public void selectVersion(ConflictResolver.ConflictContext context) throws RepositoryException {
+    try {
+      strict.selectVersion(context);
+    } catch (UnsolvableVersionConflictException e) {
+      ConflictResolver.ConflictItem winner = null;
+      for (ConflictResolver.ConflictItem candidate : context.getItems()) {
+        if (winner == null || nearest.isBetter(candidate, winner)) {
+          winner = candidate;
         }
+      }
+      context.setWinner(winner);
     }
+  }
 }

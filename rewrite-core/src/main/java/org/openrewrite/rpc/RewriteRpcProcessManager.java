@@ -24,50 +24,50 @@ import java.util.function.Supplier;
  * Rewrite RPC subprocess per thread.
  */
 public class RewriteRpcProcessManager<R extends RewriteRpc> {
-    private final ThreadLocal<R> rpc = new ThreadLocal<>();
-    private final ThreadLocal<Supplier<R>> factory;
+  private final ThreadLocal<R> rpc = new ThreadLocal<>();
+  private final ThreadLocal<Supplier<R>> factory;
 
-    public RewriteRpcProcessManager(Supplier<R> defaultFactory) {
-        this.factory = ThreadLocal.withInitial(() -> defaultFactory);
-    }
+  public RewriteRpcProcessManager(Supplier<R> defaultFactory) {
+    this.factory = ThreadLocal.withInitial(() -> defaultFactory);
+  }
 
-    public @Nullable R get() {
-        return rpc.get();
-    }
+  public @Nullable R get() {
+    return rpc.get();
+  }
 
-    public R getOrStart() {
-        R current = rpc.get();
-        //noinspection ConstantValue
-        if (current == null) {
-            current = factory.get().get();
-            rpc.set(current);
-        }
-        return current;
+  public R getOrStart() {
+    R current = rpc.get();
+    //noinspection ConstantValue
+    if (current == null) {
+      current = factory.get().get();
+      rpc.set(current);
     }
+    return current;
+  }
 
-    public void setFactory(Supplier<R> factory) {
-        this.factory.set(factory);
-    }
+  public void setFactory(Supplier<R> factory) {
+    this.factory.set(factory);
+  }
 
-    // Needed by tests for isolation
-    public void resetFactory() {
-        this.factory.remove();
-    }
+  // Needed by tests for isolation
+  public void resetFactory() {
+    this.factory.remove();
+  }
 
-    public void reset() {
-        R current = rpc.get();
-        //noinspection ConstantValue
-        if (current != null) {
-            current.reset();
-        }
+  public void reset() {
+    R current = rpc.get();
+    //noinspection ConstantValue
+    if (current != null) {
+      current.reset();
     }
+  }
 
-    public void shutdown() {
-        R current = rpc.get();
-        //noinspection ConstantValue
-        if (current != null) {
-            current.shutdown();
-            rpc.remove();
-        }
+  public void shutdown() {
+    R current = rpc.get();
+    //noinspection ConstantValue
+    if (current != null) {
+      current.shutdown();
+      rpc.remove();
     }
+  }
 }

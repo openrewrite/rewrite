@@ -31,80 +31,80 @@ import java.util.Scanner;
  */
 @Incubating(since = "7.4.0")
 public class MaybeUsesImport<P> extends JavaIsoVisitor<P> {
-    private final List<String> fullyQualifiedTypeSegments;
+  private final List<String> fullyQualifiedTypeSegments;
 
-    public MaybeUsesImport(String fullyQualifiedType) {
-        Scanner scanner = new Scanner(fullyQualifiedType);
-        scanner.useDelimiter("\\.");
-        this.fullyQualifiedTypeSegments = new ArrayList<>();
-        while (scanner.hasNext()) {
-            fullyQualifiedTypeSegments.add(scanner.next());
-        }
+  public MaybeUsesImport(String fullyQualifiedType) {
+    Scanner scanner = new Scanner(fullyQualifiedType);
+    scanner.useDelimiter("\\.");
+    this.fullyQualifiedTypeSegments = new ArrayList<>();
+    while (scanner.hasNext()) {
+      fullyQualifiedTypeSegments.add(scanner.next());
     }
+  }
 
-    @Override
-    public J.Import visitImport(J.Import _import, P p) {
-        J.Import i = super.visitImport(_import, p);
-        if (matchesType(i)) {
-            i = SearchResult.found(i);
-        }
-        return i;
+  @Override
+  public J.Import visitImport(J.Import _import, P p) {
+    J.Import i = super.visitImport(_import, p);
+    if (matchesType(i)) {
+      i = SearchResult.found(i);
     }
+    return i;
+  }
 
-    private boolean matchesType(J.Import i) {
-        Expression prior = null;
-        for (String segment : fullyQualifiedTypeSegments) {
-            for (Expression expr = i.getQualid(); expr != prior; ) {
-                if (expr instanceof J.Identifier) {
-                    // this can only be the first segment
-                    prior = expr;
-                    if (!((J.Identifier) expr).getSimpleName().equals(segment)) {
-                        return false;
-                    }
-                } else if (expr instanceof J.FieldAccess) {
-                    J.FieldAccess fa = (J.FieldAccess) expr;
-                    if (fa.getTarget() == prior) {
-                        String simpleName = fa.getSimpleName();
-                        if (!"*".equals(segment) && !simpleName.equals(segment) && !"*".equals(simpleName)) {
-                            return false;
-                        }
-                        prior = fa;
-                        continue;
-                    }
-                    expr = fa.getTarget();
-                } else {
-                    // prevent endless loop; see https://github.com/openrewrite/rewrite-kotlin/issues/601
-                    break;
-                }
-            }
-        }
-
-        for (Expression expr = i.getQualid(); expr != prior; ) {
-            if (!(expr instanceof J.FieldAccess)) {
-                return false; // don't think this can ever happen
-            }
-
-            J.FieldAccess fa = (J.FieldAccess) expr;
+  private boolean matchesType(J.Import i) {
+    Expression prior = null;
+    for (String segment : fullyQualifiedTypeSegments) {
+      for (Expression expr = i.getQualid(); expr != prior; ) {
+        if (expr instanceof J.Identifier) {
+          // this can only be the first segment
+          prior = expr;
+          if (!((J.Identifier) expr).getSimpleName().equals(segment)) {
+            return false;
+          }
+        } else if (expr instanceof J.FieldAccess) {
+          J.FieldAccess fa = (J.FieldAccess) expr;
+          if (fa.getTarget() == prior) {
             String simpleName = fa.getSimpleName();
-            if (simpleName.isEmpty()) {
-                return false;
+            if (!"*".equals(segment) && !simpleName.equals(segment) && !"*".equals(simpleName)) {
+              return false;
             }
-            if (Character.isLowerCase(simpleName.charAt(0))) {
-                return fa == i.getQualid() && i.isStatic();
-            }
-            expr = fa.getTarget();
+            prior = fa;
+            continue;
+          }
+          expr = fa.getTarget();
+        } else {
+          // prevent endless loop; see https://github.com/openrewrite/rewrite-kotlin/issues/601
+          break;
         }
-
-        return true;
+      }
     }
 
-    @Override
-    public J.Annotation visitAnnotation(J.Annotation annotation, P p) {
-        return annotation;
+    for (Expression expr = i.getQualid(); expr != prior; ) {
+      if (!(expr instanceof J.FieldAccess)) {
+        return false; // don't think this can ever happen
+      }
+
+      J.FieldAccess fa = (J.FieldAccess) expr;
+      String simpleName = fa.getSimpleName();
+      if (simpleName.isEmpty()) {
+        return false;
+      }
+      if (Character.isLowerCase(simpleName.charAt(0))) {
+        return fa == i.getQualid() && i.isStatic();
+      }
+      expr = fa.getTarget();
     }
 
-    @Override
-    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
-        return classDecl;
-    }
+    return true;
+  }
+
+  @Override
+  public J.Annotation visitAnnotation(J.Annotation annotation, P p) {
+    return annotation;
+  }
+
+  @Override
+  public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
+    return classDecl;
+  }
 }

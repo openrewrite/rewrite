@@ -24,9 +24,9 @@ import java.nio.file.Path;
 
 class Java21ParserTest implements RewriteTest {
 
-    @Test
-    void shouldLoadResourceFromClasspath() throws Exception {
-        Files.deleteIfExists(Path.of(System.getProperty("user.home"), ".rewrite", "classpath", "jackson-annotations-2.17.1.jar"));
-        rewriteRun(spec -> spec.parser(JavaParser.fromJavaVersion().classpathFromResources(new InMemoryExecutionContext(), "jackson-annotations")));
-    }
+  @Test
+  void shouldLoadResourceFromClasspath() throws Exception {
+    Files.deleteIfExists(Path.of(System.getProperty("user.home"), ".rewrite", "classpath", "jackson-annotations-2.17.1.jar"));
+    rewriteRun(spec -> spec.parser(JavaParser.fromJavaVersion().classpathFromResources(new InMemoryExecutionContext(), "jackson-annotations")));
+  }
 }

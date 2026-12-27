@@ -29,29 +29,29 @@ import org.openrewrite.marker.SearchResult;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindContent extends Recipe {
-    @Option(
-            displayName = "Content path",
-            description = "A JSONPath expression specifying the block to find.",
-            example = "$.provider"
-    )
-    String contentPath;
+  @Option(
+    displayName = "Content path",
+    description = "A JSONPath expression specifying the block to find.",
+    example = "$.provider"
+  )
+  String contentPath;
 
-    String displayName = "Find content";
+  String displayName = "Find content";
 
-    String description = "Find HCL content by path.";
+  String description = "Find HCL content by path.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        JsonPathMatcher pathMatcher = new JsonPathMatcher(contentPath);
-        return new HclIsoVisitor<ExecutionContext>() {
-            @Override
-            public BodyContent visitBodyContent(BodyContent bodyContent, ExecutionContext ctx) {
-                BodyContent b = super.visitBodyContent(bodyContent, ctx);
-                if (pathMatcher.matches(getCursor())) {
-                    return SearchResult.found(b);
-                }
-                return b;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    JsonPathMatcher pathMatcher = new JsonPathMatcher(contentPath);
+    return new HclIsoVisitor<ExecutionContext>() {
+      @Override
+      public BodyContent visitBodyContent(BodyContent bodyContent, ExecutionContext ctx) {
+        BodyContent b = super.visitBodyContent(bodyContent, ctx);
+        if (pathMatcher.matches(getCursor())) {
+          return SearchResult.found(b);
+        }
+        return b;
+      }
+    };
+  }
 }

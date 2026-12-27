@@ -25,25 +25,25 @@ import org.openrewrite.javascript.internal.LockFileRegeneration.Reason;
 @Getter
 @RequiredArgsConstructor
 public enum SharedError {
-    /**
-     * The registry has no such package (npm E404, pnpm ERR_PNPM_FETCH_404, Yarn's and Bun's 404).
-     */
-    PACKAGE_NOT_FOUND(Reason.PACKAGE_NOT_FOUND),
+  /**
+   * The registry has no such package (npm E404, pnpm ERR_PNPM_FETCH_404, Yarn's and Bun's 404).
+   */
+  PACKAGE_NOT_FOUND(Reason.PACKAGE_NOT_FOUND),
 
-    /**
-     * No version of the package satisfies the range (npm ETARGET, pnpm ERR_PNPM_NO_MATCHING_VERSION).
-     */
-    NO_MATCHING_VERSION(Reason.VERSION_NOT_FOUND),
+  /**
+   * No version of the package satisfies the range (npm ETARGET, pnpm ERR_PNPM_NO_MATCHING_VERSION).
+   */
+  NO_MATCHING_VERSION(Reason.VERSION_NOT_FOUND),
 
-    /**
-     * The package's engines exclude the host (npm EBADENGINE, pnpm ERR_PNPM_UNSUPPORTED_ENGINE).
-     */
-    UNSUPPORTED_ENGINE(Reason.UNSUPPORTED_ENTRY_TYPE),
+  /**
+   * The package's engines exclude the host (npm EBADENGINE, pnpm ERR_PNPM_UNSUPPORTED_ENGINE).
+   */
+  UNSUPPORTED_ENGINE(Reason.UNSUPPORTED_ENTRY_TYPE),
 
-    /**
-     * The package's os, cpu or libc exclude the host (npm EBADPLATFORM, pnpm ERR_PNPM_UNSUPPORTED_PLATFORM).
-     */
-    UNSUPPORTED_PLATFORM(Reason.UNSUPPORTED_ENTRY_TYPE);
+  /**
+   * The package's os, cpu or libc exclude the host (npm EBADPLATFORM, pnpm ERR_PNPM_UNSUPPORTED_PLATFORM).
+   */
+  UNSUPPORTED_PLATFORM(Reason.UNSUPPORTED_ENTRY_TYPE);
 
-    private final Reason reason;
+  private final Reason reason;
 }

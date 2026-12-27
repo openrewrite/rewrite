@@ -24,34 +24,34 @@ import org.openrewrite.java.tree.JavaSourceFile;
 
 public class Spaces extends Recipe {
 
-    @Getter
-    final String displayName = "Spaces";
+  @Getter
+  final String displayName = "Spaces";
 
-    @Getter
-    final String description = "Format whitespace in Java code.";
+  @Getter
+  final String description = "Format whitespace in Java code.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-                return sourceFile instanceof J.CompilationUnit;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+        return sourceFile instanceof J.CompilationUnit;
+      }
 
-            @Override
-            public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof JavaSourceFile) {
-                    JavaSourceFile cu = (JavaSourceFile) tree;
-                    return new SpacesVisitor<>(cu, null).visit(cu, ctx);
-                }
-                return super.visit(tree, ctx);
-            }
-        };
-    }
+      @Override
+      public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof JavaSourceFile) {
+          JavaSourceFile cu = (JavaSourceFile) tree;
+          return new SpacesVisitor<>(cu, null).visit(cu, ctx);
+        }
+        return super.visit(tree, ctx);
+      }
+    };
+  }
 
-    public static <J2 extends J> J2 formatSpaces(J j, Cursor cursor) {
-        SourceFile cu = cursor.firstEnclosingOrThrow(SourceFile.class);
-        //noinspection unchecked
-        return (J2) new SpacesVisitor<>(cu, null).visitNonNull(j, 0, cursor);
-    }
+  public static <J2 extends J> J2 formatSpaces(J j, Cursor cursor) {
+    SourceFile cu = cursor.firstEnclosingOrThrow(SourceFile.class);
+    //noinspection unchecked
+    return (J2) new SpacesVisitor<>(cu, null).visitNonNull(j, 0, cursor);
+  }
 }

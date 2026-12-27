@@ -24,66 +24,66 @@ import org.openrewrite.maven.attributes.Attribute;
  * See <a href="https://docs.gradle.org/current/javadoc/org/gradle/api/attributes/Usage.html">usage javadoc</a>
  */
 public enum Usage implements Attribute {
-    /**
-     * The Java API of a library, packaged as class path elements, either a JAR or a classes directory.
-     */
-    JAVA_API,
+  /**
+   * The Java API of a library, packaged as class path elements, either a JAR or a classes directory.
+   */
+  JAVA_API,
 
-    /**
-     * The Java runtime of a component, packaged as class path elements, either a JAR or a classes directory.
-     */
-    JAVA_RUNTIME,
+  /**
+   * The Java runtime of a component, packaged as class path elements, either a JAR or a classes directory.
+   */
+  JAVA_RUNTIME,
 
-    /**
-     * The C++ API of a library, packaged as header directories.
-     */
-    C_PLUS_PLUS_API,
+  /**
+   * The C++ API of a library, packaged as header directories.
+   */
+  C_PLUS_PLUS_API,
 
-    /**
-     * The native link files of a library, packaged as static or shared library.
-     */
-    NATIVE_LINK,
+  /**
+   * The native link files of a library, packaged as static or shared library.
+   */
+  NATIVE_LINK,
 
-    /**
-     * The native runtime files of a library, packaged as a shared library.
-     */
-    NATIVE_RUNTIME,
+  /**
+   * The native runtime files of a library, packaged as a shared library.
+   */
+  NATIVE_RUNTIME,
 
-    /**
-     * The Swift API of a library, packaged as swiftmodule files.
-     */
-    SWIFT_API,
+  /**
+   * The Swift API of a library, packaged as swiftmodule files.
+   */
+  SWIFT_API,
 
-    /**
-     * A version catalog, packaged as TOML files, for use as recommendations for dependency and plugin versions.
-     */
-    VERSION_CATALOG;
+  /**
+   * A version catalog, packaged as TOML files, for use as recommendations for dependency and plugin versions.
+   */
+  VERSION_CATALOG;
 
-    public static String key() {
-        return "org.gradle.usage";
+  public static String key() {
+    return "org.gradle.usage";
+  }
+
+  public static @Nullable Usage from(@Nullable String usage) {
+    if (usage == null) {
+      return null;
     }
-
-    public static @Nullable Usage from(@Nullable String usage) {
-        if (usage == null) {
-            return null;
-        }
-        switch (usage) {
-            case "java-api":
-                return Usage.JAVA_API;
-            case "java-runtime":
-                return Usage.JAVA_RUNTIME;
-            case "cplusplus-api":
-                return Usage.C_PLUS_PLUS_API;
-            case "native-link":
-                return Usage.NATIVE_LINK;
-            case "native-runtime":
-                return Usage.NATIVE_RUNTIME;
-            case "swift-api":
-                return Usage.SWIFT_API;
-            case "version-catalog":
-                return Usage.VERSION_CATALOG;
-            default:
-                return null;
-        }
+    switch(usage) {
+      case "java-api":
+        return Usage.JAVA_API;
+      case "java-runtime":
+        return Usage.JAVA_RUNTIME;
+      case "cplusplus-api":
+        return Usage.C_PLUS_PLUS_API;
+      case "native-link":
+        return Usage.NATIVE_LINK;
+      case "native-runtime":
+        return Usage.NATIVE_RUNTIME;
+      case "swift-api":
+        return Usage.SWIFT_API;
+      case "version-catalog":
+        return Usage.VERSION_CATALOG;
+      default:
+        return null;
     }
+  }
 }

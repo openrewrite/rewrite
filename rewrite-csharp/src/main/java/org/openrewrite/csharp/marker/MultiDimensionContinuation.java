@@ -32,15 +32,15 @@ import java.util.UUID;
 @Value
 @With
 public class MultiDimensionContinuation implements Marker, RpcCodec<MultiDimensionContinuation> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(MultiDimensionContinuation after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(MultiDimensionContinuation after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public MultiDimensionContinuation rpcReceive(MultiDimensionContinuation before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public MultiDimensionContinuation rpcReceive(MultiDimensionContinuation before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

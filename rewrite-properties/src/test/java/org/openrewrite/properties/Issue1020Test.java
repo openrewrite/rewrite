@@ -24,30 +24,30 @@ import static org.openrewrite.properties.Assertions.properties;
 @SuppressWarnings("UnusedProperty")
 class Issue1020Test implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1020")
-    @Test
-    void removalOfDoublePound() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePropertyKey("server.port", "chassis.name", null, null)),
-          properties(
-            """
-              key=**##**chassis.management.metrics.export.cloudwatch.awsAccessKey
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1020")
+  @Test
+  void removalOfDoublePound() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePropertyKey("server.port", "chassis.name", null, null)),
+      properties(
+        """
+          key=**##**chassis.management.metrics.export.cloudwatch.awsAccessKey
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1020")
-    @Test
-    void removalOfSlashPound() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePropertyValue("server.tomcat.accesslog.enabled", "true", null, false, null)),
-          properties(
-            """
-              boot.features=https://docs.spring.io/spring-boot/docs/current/reference/htmlsingle**/#**boot-features-jersey
-              server.tomcat.accesslog.enabled=true
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1020")
+  @Test
+  void removalOfSlashPound() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePropertyValue("server.tomcat.accesslog.enabled", "true", null, false, null)),
+      properties(
+        """
+          boot.features=https://docs.spring.io/spring-boot/docs/current/reference/htmlsingle**/#**boot-features-jersey
+          server.tomcat.accesslog.enabled=true
+          """
+      )
+    );
+  }
 }

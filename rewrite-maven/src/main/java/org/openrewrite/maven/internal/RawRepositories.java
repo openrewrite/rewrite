@@ -29,44 +29,44 @@ import static java.util.Collections.emptyList;
 @Getter
 @Setter
 public class RawRepositories {
-    @JacksonXmlProperty(localName = "repository")
-    @JacksonXmlElementWrapper(useWrapping = false)
-    List<Repository> repositories = emptyList();
+  @JacksonXmlProperty(localName = "repository")
+  @JacksonXmlElementWrapper(useWrapping = false)
+  List<Repository> repositories = emptyList();
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Data
-    public static class Repository {
-        @Nullable
-        String id;
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Data
+  public static class Repository {
+    @Nullable
+    String id;
 
-        @With
-        String url;
+    @With
+    String url;
 
-        @Nullable
-        ArtifactPolicy releases;
+    @Nullable
+    ArtifactPolicy releases;
 
-        @Nullable
-        ArtifactPolicy snapshots;
+    @Nullable
+    ArtifactPolicy snapshots;
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @EqualsAndHashCode
+  @Getter
+  public static class ArtifactPolicy {
+
+    @Nullable
+    String enabled;
+
+    public ArtifactPolicy(@Nullable String enabled) {
+      this.enabled = enabled;
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @EqualsAndHashCode
-    @Getter
-    public static class ArtifactPolicy {
-
-        @Nullable
-        String enabled;
-
-        public ArtifactPolicy(@Nullable String enabled) {
-            this.enabled = enabled;
-        }
-
-        /**
-         * Used by Jackson in the event there is an empty tag in the POM.
-         */
-        @SuppressWarnings("unused")
-        public ArtifactPolicy() {
-            this("true");
-        }
+    /**
+     * Used by Jackson in the event there is an empty tag in the POM.
+     */
+    @SuppressWarnings("unused")
+    public ArtifactPolicy() {
+      this("true");
     }
+  }
 }

@@ -27,30 +27,30 @@ import java.util.function.Consumer;
 @CheckReturnValue
 public class Assertions {
 
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    public static SourceSpecs json(@Language("json") @Nullable String before) {
-        return json(before, s -> {
-        });
-    }
+  public static SourceSpecs json(@Language("json") @Nullable String before) {
+    return json(before, s -> {
+    });
+  }
 
-    public static SourceSpecs json(@Language("json") @Nullable String before, Consumer<SourceSpec<Json.Document>> spec) {
-        SourceSpec<Json.Document> json = new SourceSpec<>(Json.Document.class, null, JsonParser.builder(), before, null);
-        spec.accept(json);
-        return json;
-    }
+  public static SourceSpecs json(@Language("json") @Nullable String before, Consumer<SourceSpec<Json.Document>> spec) {
+    SourceSpec<Json.Document> json = new SourceSpec<>(Json.Document.class, null, JsonParser.builder(), before, null);
+    spec.accept(json);
+    return json;
+  }
 
-    public static SourceSpecs json(@Language("json") @Nullable String before, @Language("json") @Nullable String after) {
-        return json(before, after, s -> {
-        });
-    }
+  public static SourceSpecs json(@Language("json") @Nullable String before, @Language("json") @Nullable String after) {
+    return json(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs json(@Language("json") @Nullable String before, @Language("json") @Nullable String after,
-                             Consumer<SourceSpec<Json.Document>> spec) {
-        SourceSpec<Json.Document> json = new SourceSpec<>(Json.Document.class, null, JsonParser.builder(), before, s -> after);
-        spec.accept(json);
-        return json;
-    }
+  public static SourceSpecs json(@Language("json") @Nullable String before, @Language("json") @Nullable String after,
+    Consumer<SourceSpec<Json.Document>> spec) {
+    SourceSpec<Json.Document> json = new SourceSpec<>(Json.Document.class, null, JsonParser.builder(), before, s -> after);
+    spec.accept(json);
+    return json;
+  }
 
 }

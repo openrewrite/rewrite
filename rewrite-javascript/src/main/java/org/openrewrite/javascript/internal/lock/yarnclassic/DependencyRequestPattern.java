@@ -27,22 +27,22 @@ import java.util.List;
 @Getter
 @Builder(toBuilder = true)
 final class DependencyRequestPattern {
-    private final String pattern;
+  private final String pattern;
 
-    private final String registry;
+  private final String registry;
 
-    private final boolean optional;
+  private final boolean optional;
 
-    /**
-     * {@code dev}, {@code optional}, {@code resolution}, {@code workspaces} or none.
-     */
-    private final @Nullable String hint;
+  /**
+   * {@code dev}, {@code optional}, {@code resolution}, {@code workspaces} or none.
+   */
+  private final @Nullable String hint;
 
-    private final @Nullable List<String> parentNames;
+  private final @Nullable List<String> parentNames;
 
-    private final @Nullable PackageRequest parentRequest;
+  private final @Nullable PackageRequest parentRequest;
 
-    private final @Nullable String workspaceName;
+  private final @Nullable String workspaceName;
 
-    private final @Nullable String workspaceLoc;
+  private final @Nullable String workspaceLoc;
 }

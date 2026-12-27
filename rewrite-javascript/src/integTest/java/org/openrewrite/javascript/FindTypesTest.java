@@ -28,49 +28,49 @@ import static org.openrewrite.javascript.Assertions.*;
 
 @SuppressWarnings({"TypeScriptCheckImport", "JSUnusedLocalSymbols"})
 class FindTypesTest implements RewriteTest {
-    @AfterEach
-    void after() {
-        JavaScriptRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    JavaScriptRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void findTypes(@TempDir Path projectDir) {
-        rewriteRun(
-          spec -> spec.recipe(new FindTypes("React.Component", true)),
-          npm(
-            projectDir,
-            tsx(
-              """
-                import { ClipLoader } from 'react-spinners';
+  @Test
+  void findTypes(@TempDir Path projectDir) {
+    rewriteRun(
+      spec -> spec.recipe(new FindTypes("React.Component", true)),
+      npm(
+        projectDir,
+        tsx(
+          """
+            import { ClipLoader } from 'react-spinners';
 
-                const App = () => {
-                  return <ClipLoader color="#36d7b7" />;
-                };
-                """,
-              """
-                import { /*~~>*/ClipLoader } from 'react-spinners';
+            const App = () => {
+              return <ClipLoader color="#36d7b7" />;
+            };
+            """,
+          """
+            import { /*~~>*/ClipLoader } from 'react-spinners';
 
-                const App = () => {
-                  return </*~~>*/ClipLoader color="#36d7b7" />;
-                };
-                """
-            ),
-            packageJson(
-              """
-                {
-                  "name": "test-project",
-                  "version": "1.0.0",
-                  "dependencies": {
-                    "react": "^16.8.0",
-                    "react-spinners": "^0.5.0"
-                  },
-                  "devDependencies": {
-                    "@types/react": "^16.8.0"
-                  }
-                }
-                """
-            )
-          )
-        );
-    }
+            const App = () => {
+              return </*~~>*/ClipLoader color="#36d7b7" />;
+            };
+            """
+        ),
+        packageJson(
+          """
+            {
+              "name": "test-project",
+              "version": "1.0.0",
+              "dependencies": {
+                "react": "^16.8.0",
+                "react-spinners": "^0.5.0"
+              },
+              "devDependencies": {
+                "@types/react": "^16.8.0"
+              }
+            }
+            """
+        )
+      )
+    );
+  }
 }

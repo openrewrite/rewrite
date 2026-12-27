@@ -22,50 +22,50 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class ParenthesesTest implements RewriteTest {
 
-    @Test
-    void parentheses() {
-        rewriteRun(
-          ruby(
-            """
-              (42)
-              """
-          )
-        );
-    }
+  @Test
+  void parentheses() {
+    rewriteRun(
+      ruby(
+        """
+          (42)
+          """
+      )
+    );
+  }
 
-    @Test
-    void parenthesizedExpression() {
-        rewriteRun(
-          ruby(
-            """
-              @lockfile if defined?(@lockfile)
-              @lockfile = nil
-              """
-          )
-        );
-    }
+  @Test
+  void parenthesizedExpression() {
+    rewriteRun(
+      ruby(
+        """
+          @lockfile if defined?(@lockfile)
+          @lockfile = nil
+          """
+      )
+    );
+  }
 
-    @Test
-    void ambiguousOpenParens() {
-        rewriteRun(
-          ruby(
-            // do the first parentheses belong to the WHOLE expression or a part? it isn't immediately
-            // obvious when you pass that first open parentheses
-            """
-              (((1 + 2)) + 3) + 4
-              """
-          )
-        );
-    }
+  @Test
+  void ambiguousOpenParens() {
+    rewriteRun(
+      ruby(
+        // do the first parentheses belong to the WHOLE expression or a part? it isn't immediately
+        // obvious when you pass that first open parentheses
+        """
+          (((1 + 2)) + 3) + 4
+          """
+      )
+    );
+  }
 
-    @Test
-    void assignment() {
-        rewriteRun(
-          ruby(
-            """
-              (a = 1)
-              """
-          )
-        );
-    }
+  @Test
+  void assignment() {
+    rewriteRun(
+      ruby(
+        """
+          (a = 1)
+          """
+      )
+    );
+  }
 }

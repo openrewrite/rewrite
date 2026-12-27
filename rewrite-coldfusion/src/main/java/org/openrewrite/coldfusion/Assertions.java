@@ -26,62 +26,62 @@ import java.util.function.Consumer;
 @CheckReturnValue
 public class Assertions {
 
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    private static final ColdFusionParser.Builder parser = ColdFusionParser.builder();
+  private static final ColdFusionParser.Builder parser = ColdFusionParser.builder();
 
-    /**
-     * A template, parsed as {@code template.cfm}.
-     */
-    public static SourceSpecs cfm(@Nullable String before) {
-        return cfm(before, s -> {
-        });
-    }
+  /**
+   * A template, parsed as {@code template.cfm}.
+   */
+  public static SourceSpecs cfm(@Nullable String before) {
+    return cfm(before, s -> {
+    });
+  }
 
-    public static SourceSpecs cfm(@Nullable String before, Consumer<SourceSpec<Cf.CompilationUnit>> spec) {
-        SourceSpec<Cf.CompilationUnit> cfm = new SourceSpec<>(Cf.CompilationUnit.class, null, parser, before, null)
-                .path("template.cfm");
-        spec.accept(cfm);
-        return cfm;
-    }
+  public static SourceSpecs cfm(@Nullable String before, Consumer<SourceSpec<Cf.CompilationUnit>> spec) {
+    SourceSpec<Cf.CompilationUnit> cfm = new SourceSpec<>(Cf.CompilationUnit.class, null, parser, before, null)
+      .path("template.cfm");
+    spec.accept(cfm);
+    return cfm;
+  }
 
-    public static SourceSpecs cfm(@Nullable String before, @Nullable String after) {
-        return cfm(before, after, s -> {
-        });
-    }
+  public static SourceSpecs cfm(@Nullable String before, @Nullable String after) {
+    return cfm(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs cfm(@Nullable String before, @Nullable String after, Consumer<SourceSpec<Cf.CompilationUnit>> spec) {
-        SourceSpec<Cf.CompilationUnit> cfm = new SourceSpec<>(Cf.CompilationUnit.class, null, parser, before, s -> after)
-                .path("template.cfm");
-        spec.accept(cfm);
-        return cfm;
-    }
+  public static SourceSpecs cfm(@Nullable String before, @Nullable String after, Consumer<SourceSpec<Cf.CompilationUnit>> spec) {
+    SourceSpec<Cf.CompilationUnit> cfm = new SourceSpec<>(Cf.CompilationUnit.class, null, parser, before, s -> after)
+      .path("template.cfm");
+    spec.accept(cfm);
+    return cfm;
+  }
 
-    /**
-     * A component, in tag or script syntax, parsed as {@code Component.cfc}.
-     */
-    public static SourceSpecs cfc(@Nullable String before) {
-        return cfc(before, s -> {
-        });
-    }
+  /**
+   * A component, in tag or script syntax, parsed as {@code Component.cfc}.
+   */
+  public static SourceSpecs cfc(@Nullable String before) {
+    return cfc(before, s -> {
+    });
+  }
 
-    public static SourceSpecs cfc(@Nullable String before, Consumer<SourceSpec<Cf.CompilationUnit>> spec) {
-        SourceSpec<Cf.CompilationUnit> cfc = new SourceSpec<>(Cf.CompilationUnit.class, null, parser, before, null)
-                .path("Component.cfc");
-        spec.accept(cfc);
-        return cfc;
-    }
+  public static SourceSpecs cfc(@Nullable String before, Consumer<SourceSpec<Cf.CompilationUnit>> spec) {
+    SourceSpec<Cf.CompilationUnit> cfc = new SourceSpec<>(Cf.CompilationUnit.class, null, parser, before, null)
+      .path("Component.cfc");
+    spec.accept(cfc);
+    return cfc;
+  }
 
-    public static SourceSpecs cfc(@Nullable String before, @Nullable String after) {
-        return cfc(before, after, s -> {
-        });
-    }
+  public static SourceSpecs cfc(@Nullable String before, @Nullable String after) {
+    return cfc(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs cfc(@Nullable String before, @Nullable String after, Consumer<SourceSpec<Cf.CompilationUnit>> spec) {
-        SourceSpec<Cf.CompilationUnit> cfc = new SourceSpec<>(Cf.CompilationUnit.class, null, parser, before, s -> after)
-                .path("Component.cfc");
-        spec.accept(cfc);
-        return cfc;
-    }
+  public static SourceSpecs cfc(@Nullable String before, @Nullable String after, Consumer<SourceSpec<Cf.CompilationUnit>> spec) {
+    SourceSpec<Cf.CompilationUnit> cfc = new SourceSpec<>(Cf.CompilationUnit.class, null, parser, before, s -> after)
+      .path("Component.cfc");
+    spec.accept(cfc);
+    return cfc;
+  }
 }

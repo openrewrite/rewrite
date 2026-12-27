@@ -25,24 +25,24 @@ import java.util.List;
 
 class RecipeLoadingTest implements RewriteTest {
 
-    private static final String PACKAGE = "org.openrewrite.gradle";
+  private static final String PACKAGE = "org.openrewrite.gradle";
 
-    @Test
-    void recipesMakeNoChangeWithoutSources() {
-        List<Recipe> recipes = Environment.builder()
-                .scanRuntimeClasspath(PACKAGE)
-                .build()
-                .listRecipes();
-        SoftAssertions softly = new SoftAssertions();
-        for (Recipe recipe : recipes) {
-            // Building blocks that require options cannot be instantiated without them, so the
-            // environment's copy never validates; only recipes a user could run as-is are checked.
-            if (recipe.getName().startsWith(PACKAGE) && recipe.validate().isValid()) {
-                softly.assertThatCode(() -> rewriteRun(spec -> spec.recipe(recipe)))
-                        .as(recipe.getName())
-                        .doesNotThrowAnyException();
-            }
-        }
-        softly.assertAll();
+  @Test
+  void recipesMakeNoChangeWithoutSources() {
+    List<Recipe> recipes = Environment.builder()
+      .scanRuntimeClasspath(PACKAGE)
+      .build()
+      .listRecipes();
+    SoftAssertions softly = new SoftAssertions();
+    for (Recipe recipe : recipes) {
+      // Building blocks that require options cannot be instantiated without them, so the
+      // environment's copy never validates; only recipes a user could run as-is are checked.
+      if (recipe.getName().startsWith(PACKAGE) && recipe.validate().isValid()) {
+        softly.assertThatCode(() -> rewriteRun(spec -> spec.recipe(recipe)))
+          .as(recipe.getName())
+          .doesNotThrowAnyException();
+      }
     }
+    softly.assertAll();
+  }
 }

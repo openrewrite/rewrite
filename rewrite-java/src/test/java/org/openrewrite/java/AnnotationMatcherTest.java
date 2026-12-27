@@ -32,105 +32,105 @@ import static org.openrewrite.java.Assertions.java;
 
 class AnnotationMatcherTest implements RewriteTest {
 
-    @Nested
-    class Whitespace {
-        @Test
-        void spacesAroundEquals() {
-            var matcher = new AnnotationMatcher("@java.lang.SuppressWarnings(value = \"foo\")");
-            rewriteRun(
-              java(
-                """
-                  class Test {
-                      @SuppressWarnings(value = "foo")
-                      void method() {
-                      }
-                  }
-                  """,
-                spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
-                    @Override
-                    public J.Annotation visitAnnotation(J.Annotation annotation, Integer p) {
-                        assertThat(matcher.matches(annotation)).isTrue();
-                        return annotation;
-                    }
-                }.visit(cu, 0))
-              )
-            );
-        }
-
-        @Test
-        void spacesAroundDots() {
-            var matcher = new AnnotationMatcher("@ java .lang. SuppressWarnings");
-            rewriteRun(
-              java(
-                """
-                  class Test {
-                      @SuppressWarnings("foo")
-                      void method() {
-                      }
-                  }
-                  """,
-                spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
-                    @Override
-                    public J.Annotation visitAnnotation(J.Annotation annotation, Integer p) {
-                        assertThat(matcher.matches(annotation)).isTrue();
-                        return annotation;
-                    }
-                }.visit(cu, 0))
-              )
-            );
-        }
+  @Nested
+  class Whitespace {
+    @Test
+    void spacesAroundEquals() {
+      var matcher = new AnnotationMatcher("@java.lang.SuppressWarnings(value = \"foo\")");
+      rewriteRun(
+        java(
+          """
+            class Test {
+                @SuppressWarnings(value = "foo")
+                void method() {
+                }
+            }
+            """,
+          spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.Annotation visitAnnotation(J.Annotation annotation, Integer p) {
+              assertThat(matcher.matches(annotation)).isTrue();
+              return annotation;
+            }
+          }.visit(cu, 0))
+        )
+      );
     }
 
     @Test
-    void failsToParse() {
-        assertThatThrownBy(() -> new AnnotationMatcher("@foo|bar"))
-          .isInstanceOf(IllegalArgumentException.class);
+    void spacesAroundDots() {
+      var matcher = new AnnotationMatcher("@ java .lang. SuppressWarnings");
+      rewriteRun(
+        java(
+          """
+            class Test {
+                @SuppressWarnings("foo")
+                void method() {
+                }
+            }
+            """,
+          spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.Annotation visitAnnotation(J.Annotation annotation, Integer p) {
+              assertThat(matcher.matches(annotation)).isTrue();
+              return annotation;
+            }
+          }.visit(cu, 0))
+        )
+      );
     }
+  }
 
-    @Test
-    void dotNetGenericAttributeIsNamedWithItsArity() {
-        var matcher = new AnnotationMatcher("@N.GenAttribute`1");
-        assertThat(matcher.getAnnotationName()).isEqualTo("N.GenAttribute`1");
-        assertThat(matcher.matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute`1"))).isTrue();
-        assertThat(matcher.matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute"))).isFalse();
-        assertThat(new AnnotationMatcher("@N.GenAttribute")
-          .matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute`1"))).isFalse();
-    }
+  @Test
+  void failsToParse() {
+    assertThatThrownBy(() -> new AnnotationMatcher("@foo|bar"))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
 
-    @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
-      @Foo("unused")                            | true
-      @Foo("other")                             | false
-      @Foo({"a", "unused"})                     | true
-      @Foo(value = "unused", name = "x")        | true
-      @Foo(name = "x", value = "unused")        | true
-      @Foo(name = "x", value = {"a", "unused"}) | true
-      @Foo(name = "x", value = "other")         | false
-      @Foo(name = "unused", value = "other")    | false
-      @Foo(name = "unused")                     | false
-      @Foo()                                    | false
-      @Foo                                      | false
-      """)
-    @ParameterizedTest
-    void singleValuePatternChecksEveryArgument(String annotation, boolean expected) {
-        assertThat(new AnnotationMatcher("@Foo(\"unused\")").matches(parseAnnotation(annotation))).isEqualTo(expected);
-    }
+  @Test
+  void dotNetGenericAttributeIsNamedWithItsArity() {
+    var matcher = new AnnotationMatcher("@N.GenAttribute`1");
+    assertThat(matcher.getAnnotationName()).isEqualTo("N.GenAttribute`1");
+    assertThat(matcher.matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute`1"))).isTrue();
+    assertThat(matcher.matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute"))).isFalse();
+    assertThat(new AnnotationMatcher("@N.GenAttribute")
+      .matchesAnnotationOrMetaAnnotation(JavaType.ShallowClass.build("N.GenAttribute`1"))).isFalse();
+  }
 
-    private J.Annotation parseAnnotation(String annotation) {
-        List<J.Annotation> annotations = new ArrayList<>();
-        rewriteRun(
-          java(
-            """
-              @interface Foo {
-                  String name() default "";
-                  String[] value() default {};
-              }
-              """
-          ),
-          java(
-            annotation + "\nclass Test {\n}\n",
-            spec -> spec.afterRecipe(cu -> annotations.addAll(cu.getClasses().getFirst().getLeadingAnnotations()))
-          )
-        );
-        return annotations.getFirst();
-    }
+  @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+    @Foo("unused")                            | true
+    @Foo("other")                             | false
+    @Foo({"a", "unused"})                     | true
+    @Foo(value = "unused", name = "x")        | true
+    @Foo(name = "x", value = "unused")        | true
+    @Foo(name = "x", value = {"a", "unused"}) | true
+    @Foo(name = "x", value = "other")         | false
+    @Foo(name = "unused", value = "other")    | false
+    @Foo(name = "unused")                     | false
+    @Foo()                                    | false
+    @Foo                                      | false
+    """)
+  @ParameterizedTest
+  void singleValuePatternChecksEveryArgument(String annotation, boolean expected) {
+    assertThat(new AnnotationMatcher("@Foo(\"unused\")").matches(parseAnnotation(annotation))).isEqualTo(expected);
+  }
+
+  private J.Annotation parseAnnotation(String annotation) {
+    List<J.Annotation> annotations = new ArrayList<>();
+    rewriteRun(
+      java(
+        """
+          @interface Foo {
+              String name() default "";
+              String[] value() default {};
+          }
+          """
+      ),
+      java(
+        annotation + "\nclass Test {\n}\n",
+        spec -> spec.afterRecipe(cu -> annotations.addAll(cu.getClasses().getFirst().getLeadingAnnotations()))
+      )
+    );
+    return annotations.getFirst();
+  }
 }

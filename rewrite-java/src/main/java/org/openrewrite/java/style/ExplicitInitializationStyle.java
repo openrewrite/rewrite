@@ -23,10 +23,10 @@ import org.openrewrite.style.StyleHelper;
 @With
 @Value
 public class ExplicitInitializationStyle implements Style {
-    Boolean onlyObjectReferences;
+  Boolean onlyObjectReferences;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.explicitInitialization(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.explicitInitialization(), this);
+  }
 }

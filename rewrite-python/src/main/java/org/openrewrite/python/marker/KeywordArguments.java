@@ -31,15 +31,15 @@ import java.util.UUID;
 @Value
 @With
 public class KeywordArguments implements Marker, RpcCodec<KeywordArguments> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(KeywordArguments after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(KeywordArguments after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public KeywordArguments rpcReceive(KeywordArguments before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public KeywordArguments rpcReceive(KeywordArguments before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

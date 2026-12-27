@@ -27,73 +27,73 @@ import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
 
 public class ImplementInterface<P> extends JavaIsoVisitor<P> {
-    private final J.ClassDeclaration scope;
-    private final JavaType.FullyQualified interfaceType;
-    private final @Nullable List<Expression> typeParameters;
+  private final J.ClassDeclaration scope;
+  private final JavaType.FullyQualified interfaceType;
+  private final @Nullable List<Expression> typeParameters;
 
-    public ImplementInterface(J.ClassDeclaration scope, JavaType.FullyQualified interfaceType, @Nullable List<Expression> typeParameters) {
-        this.scope = scope;
-        this.interfaceType = interfaceType;
-        this.typeParameters = typeParameters;
-    }
+  public ImplementInterface(J.ClassDeclaration scope, JavaType.FullyQualified interfaceType, @Nullable List<Expression> typeParameters) {
+    this.scope = scope;
+    this.interfaceType = interfaceType;
+    this.typeParameters = typeParameters;
+  }
 
-    public ImplementInterface(J.ClassDeclaration scope, String interface_, @Nullable List<Expression> typeParameters) {
-        this(scope, ListUtils.nullIfEmpty(typeParameters) != null ?
-                new JavaType.Parameterized(null, JavaType.ShallowClass.build(interface_), typeParameters.stream().map(Expression::getType).collect(toList())) :
-                JavaType.ShallowClass.build(interface_),
-                typeParameters
+  public ImplementInterface(J.ClassDeclaration scope, String interface_, @Nullable List<Expression> typeParameters) {
+    this(scope, ListUtils.nullIfEmpty(typeParameters) != null ?
+        new JavaType.Parameterized(null, JavaType.ShallowClass.build(interface_), typeParameters.stream().map(Expression::getType).collect(toList())) :
+        JavaType.ShallowClass.build(interface_),
+      typeParameters
+    );
+  }
+
+  public ImplementInterface(J.ClassDeclaration scope, JavaType.FullyQualified interfaceType) {
+    this(scope, interfaceType, null);
+  }
+
+  public ImplementInterface(J.ClassDeclaration scope, String interface_) {
+    this(scope, interface_, null);
+  }
+
+  @Override
+  public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
+    J.ClassDeclaration c = super.visitClassDeclaration(classDecl, p);
+    if (c.isScope(scope) && (c.getImplements() == null || c.getImplements().stream()
+      .noneMatch(f -> TypeUtils.isAssignableTo(f.getType(), interfaceType)))) {
+
+      if (!classDecl.getSimpleName().equals(interfaceType.getClassName())) {
+        maybeAddImport(interfaceType);
+      }
+
+      TypeTree impl = TypeTree.build(classDecl.getSimpleName().equals(interfaceType.getClassName()) ?
+        interfaceType.getFullyQualifiedName() : interfaceType.getClassName())
+        .withType(interfaceType);
+
+      if (typeParameters != null && !typeParameters.isEmpty()) {
+        typeParameters.stream()
+          .map(Expression::getType)
+          .map(t -> (t instanceof JavaType.FullyQualified) ? (JavaType.FullyQualified) t : null)
+          .filter(Objects::nonNull)
+          .forEach(t -> maybeAddImport(t.getFullyQualifiedName()));
+
+        List<JRightPadded<Expression>> elements = typeParameters.stream()
+          .map(t -> new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY))
+          .collect(toList());
+
+        J.ParameterizedType typedImpl = new J.ParameterizedType(
+          randomId(),
+          Space.SINGLE_SPACE,
+          Markers.EMPTY,
+          interfaceType instanceof JavaType.Parameterized ? impl.withType(((JavaType.Parameterized) interfaceType).getType()) : impl,
+          JContainer.build(Space.EMPTY, elements, Markers.EMPTY),
+          interfaceType
         );
+
+        c = c.withImplements(ListUtils.concat(c.getImplements(), typedImpl));
+      } else {
+        TypeTree spacedImpl = impl.withPrefix(Space.SINGLE_SPACE);
+        c = c.withImplements(ListUtils.concat(c.getImplements(), spacedImpl));
+      }
     }
 
-    public ImplementInterface(J.ClassDeclaration scope, JavaType.FullyQualified interfaceType) {
-        this(scope, interfaceType, null);
-    }
-
-    public ImplementInterface(J.ClassDeclaration scope, String interface_) {
-        this(scope, interface_, null);
-    }
-
-    @Override
-    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
-        J.ClassDeclaration c = super.visitClassDeclaration(classDecl, p);
-        if (c.isScope(scope) && (c.getImplements() == null || c.getImplements().stream()
-                .noneMatch(f -> TypeUtils.isAssignableTo(f.getType(), interfaceType)))) {
-
-            if (!classDecl.getSimpleName().equals(interfaceType.getClassName())) {
-                maybeAddImport(interfaceType);
-            }
-
-            TypeTree impl = TypeTree.build(classDecl.getSimpleName().equals(interfaceType.getClassName()) ?
-                            interfaceType.getFullyQualifiedName() : interfaceType.getClassName())
-                    .withType(interfaceType);
-
-            if (typeParameters != null && !typeParameters.isEmpty()) {
-                typeParameters.stream()
-                        .map(Expression::getType)
-                        .map(t -> (t instanceof JavaType.FullyQualified) ? (JavaType.FullyQualified) t : null)
-                        .filter(Objects::nonNull)
-                        .forEach(t -> maybeAddImport(t.getFullyQualifiedName()));
-
-                List<JRightPadded<Expression>> elements = typeParameters.stream()
-                        .map(t -> new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY))
-                        .collect(toList());
-
-                J.ParameterizedType typedImpl = new J.ParameterizedType(
-                        randomId(),
-                        Space.SINGLE_SPACE,
-                        Markers.EMPTY,
-                        interfaceType instanceof JavaType.Parameterized ? impl.withType(((JavaType.Parameterized) interfaceType).getType()) : impl,
-                        JContainer.build(Space.EMPTY, elements, Markers.EMPTY),
-                        interfaceType
-                );
-
-                c = c.withImplements(ListUtils.concat(c.getImplements(), typedImpl));
-            } else {
-                TypeTree spacedImpl = impl.withPrefix(Space.SINGLE_SPACE);
-                c = c.withImplements(ListUtils.concat(c.getImplements(), spacedImpl));
-            }
-        }
-
-        return c;
-    }
+    return c;
+  }
 }

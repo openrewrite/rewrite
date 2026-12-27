@@ -26,28 +26,28 @@ import static org.openrewrite.java.Assertions.java;
 
 class ClassDefinitionLengthTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ClassDefinitionLength());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ClassDefinitionLength());
+  }
 
-    @DocumentExample
-    @Test
-    void countTokensOfClass() {
-        rewriteRun(
-          spec -> spec.dataTable(TokenCount.Row.class, rows ->
-            assertThat(rows).singleElement().satisfies(row -> {
-                assertThat(row.getCodeSnippet()).isEqualTo("Test");
-                assertThat(row.getTokens()).isPositive();
-            })),
-          java(
-            """
-              class Test {
-                  void test() {
-                  }
+  @DocumentExample
+  @Test
+  void countTokensOfClass() {
+    rewriteRun(
+      spec -> spec.dataTable(TokenCount.Row.class, rows ->
+        assertThat(rows).singleElement().satisfies(row -> {
+          assertThat(row.getCodeSnippet()).isEqualTo("Test");
+          assertThat(row.getTokens()).isPositive();
+        })),
+      java(
+        """
+          class Test {
+              void test() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

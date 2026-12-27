@@ -35,63 +35,63 @@ import static org.openrewrite.Tree.randomId;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindProperties extends Recipe {
-    String displayName = "Find property";
+  String displayName = "Find property";
 
-    String description = "Finds occurrences of a property key.";
+  String description = "Finds occurrences of a property key.";
 
-    @Option(displayName = "Property key",
-            description = "The property key to look for.",
-            example = "management.metrics.binders.files.enabled")
-    String propertyKey;
+  @Option(displayName = "Property key",
+    description = "The property key to look for.",
+    example = "management.metrics.binders.files.enabled")
+  String propertyKey;
 
-    @Option(displayName = "Use relaxed binding",
-            description = "Whether to match the `propertyKey` using [relaxed binding](https://docs.spring.io/spring-boot/docs/2.5.6/reference/html/features.html#features.external-config.typesafe-configuration-properties.relaxed-binding) " +
-                    "rules. Default is `true`. Set to `false`  to use exact matching.",
-            required = false)
-    @Nullable
-    Boolean relaxedBinding;
+  @Option(displayName = "Use relaxed binding",
+    description = "Whether to match the `propertyKey` using [relaxed binding](https://docs.spring.io/spring-boot/docs/2.5.6/reference/html/features.html#features.external-config.typesafe-configuration-properties.relaxed-binding) " +
+      "rules. Default is `true`. Set to `false`  to use exact matching.",
+    required = false)
+  @Nullable
+  Boolean relaxedBinding;
 
-    /**
-     * Find a set of matching {@link Properties}.
-     *
-     * @param p              The set of properties to search over.
-     * @param propertyKey    The name of property key to look for.
-     * @param relaxedBinding Whether to match the propertyKey using relaxed binding rules. Default is true. Explicitly set to "false" to use exact matching.
-     * @return The set of found properties matching the propertyKey.
-     */
-    public static Set<Properties.Entry> find(Properties p, String propertyKey, @Nullable Boolean relaxedBinding) {
-        NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
-                NameCaseConvention.LOWER_CAMEL :
-                NameCaseConvention.EXACT).compile(propertyKey);
+  /**
+   * Find a set of matching {@link Properties}.
+   *
+   * @param p              The set of properties to search over.
+   * @param propertyKey    The name of property key to look for.
+   * @param relaxedBinding Whether to match the propertyKey using relaxed binding rules. Default is true. Explicitly set to "false" to use exact matching.
+   * @return The set of found properties matching the propertyKey.
+   */
+  public static Set<Properties.Entry> find(Properties p, String propertyKey, @Nullable Boolean relaxedBinding) {
+    NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
+      NameCaseConvention.LOWER_CAMEL :
+      NameCaseConvention.EXACT).compile(propertyKey);
 
-        PropertiesVisitor<Set<Properties.Entry>> findVisitor = new PropertiesVisitor<Set<Properties.Entry>>() {
-            @Override
-            public Properties visitEntry(Properties.Entry entry, Set<Properties.Entry> ps) {
-                if (keyMatcher.matchesGlob(entry.getKey())) {
-                    ps.add(entry);
-                }
-                return super.visitEntry(entry, ps);
-            }
-        };
+    PropertiesVisitor<Set<Properties.Entry>> findVisitor = new PropertiesVisitor<Set<Properties.Entry>>() {
+      @Override
+      public Properties visitEntry(Properties.Entry entry, Set<Properties.Entry> ps) {
+        if (keyMatcher.matchesGlob(entry.getKey())) {
+          ps.add(entry);
+        }
+        return super.visitEntry(entry, ps);
+      }
+    };
 
-        return findVisitor.reduce(p, new HashSet<>());
-    }
+    return findVisitor.reduce(p, new HashSet<>());
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
-                NameCaseConvention.LOWER_CAMEL :
-                NameCaseConvention.EXACT).compile(propertyKey);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
+      NameCaseConvention.LOWER_CAMEL :
+      NameCaseConvention.EXACT).compile(propertyKey);
 
-        return new PropertiesVisitor<ExecutionContext>() {
-            @Override
-            public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-                if (keyMatcher.matchesGlob(entry.getKey())) {
-                    entry = entry.withValue(entry.getValue().withMarkers(entry.getValue().getMarkers()
-                            .computeByType(new SearchResult(randomId(), null), (s1, s2) -> s1 == null ? s2 : s1)));
-                }
-                return super.visitEntry(entry, ctx);
-            }
-        };
-    }
+    return new PropertiesVisitor<ExecutionContext>() {
+      @Override
+      public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
+        if (keyMatcher.matchesGlob(entry.getKey())) {
+          entry = entry.withValue(entry.getValue().withMarkers(entry.getValue().getMarkers()
+            .computeByType(new SearchResult(randomId(), null), (s1, s2) -> s1 == null ? s2 : s1)));
+        }
+        return super.visitEntry(entry, ctx);
+      }
+    };
+  }
 }

@@ -29,35 +29,35 @@ import org.openrewrite.xml.tree.Xml;
 @EqualsAndHashCode(callSuper = false)
 public class RemovePlugin extends Recipe {
 
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
-            example = "org.openrewrite.maven")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
+    example = "org.openrewrite.maven")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
-            example = "rewrite-maven-plugin")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
+    example = "rewrite-maven-plugin")
+  String artifactId;
 
-    String displayName = "Remove Maven plugin";
+  String displayName = "Remove Maven plugin";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s`", groupId, artifactId);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s`", groupId, artifactId);
+  }
 
-    String description = "Remove the specified Maven plugin from the POM.";
+  String description = "Remove the specified Maven plugin from the POM.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                for (Xml.Tag plugin : FindPlugin.find(document, groupId, artifactId)) {
-                    doAfterVisit(new RemoveContentVisitor<>(plugin, true, true));
-                }
-                return super.visitDocument(document, ctx);
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        for (Xml.Tag plugin : FindPlugin.find(document, groupId, artifactId)) {
+          doAfterVisit(new RemoveContentVisitor<>(plugin, true, true));
+        }
+        return super.visitDocument(document, ctx);
+      }
+    };
+  }
 }

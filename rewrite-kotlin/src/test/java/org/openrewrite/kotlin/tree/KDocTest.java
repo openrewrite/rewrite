@@ -22,18 +22,18 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class KDocTest implements RewriteTest {
 
-    @Test
-    void kdoc() {
-        rewriteRun(
-          kotlin(
-            """
-              /**
-               * comment
-               */
-               class Test
-              """
-          )
-        );
-    }
+  @Test
+  void kdoc() {
+    rewriteRun(
+      kotlin(
+        """
+          /**
+           * comment
+           */
+           class Test
+          """
+      )
+    );
+  }
 
 }

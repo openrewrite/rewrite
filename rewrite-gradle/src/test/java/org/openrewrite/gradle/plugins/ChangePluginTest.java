@@ -35,110 +35,110 @@ import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class ChangePluginTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi())
-          .recipe(new ChangePlugin("org.openrewrite.rewrite", "io.moderne.rewrite", "0.x"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi())
+      .recipe(new ChangePlugin("org.openrewrite.rewrite", "io.moderne.rewrite", "0.x"));
+  }
 
-    @DocumentExample
-    @Test
-    void changePlugin() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "org.openrewrite.rewrite" version "6.0.0"
-              }
-              """,
-            """
-              plugins {
-                  id "io.moderne.rewrite" version "0.39.0"
-              }
-              """,
-            spec -> spec.afterRecipe(g -> {
-                Optional<GradleProject> maybeGp = g.getMarkers().findFirst(GradleProject.class);
-                assertThat(maybeGp).isPresent()
-                  .hasValueSatisfying(gp -> assertThat(gp.getPlugins()).filteredOn(plugin -> "org.openrewrite.rewrite".equals(plugin.getId())).isEmpty())
-                  .hasValueSatisfying(gp -> assertThat(gp.getPlugins()).filteredOn(plugin -> "io.moderne.rewrite".equals(plugin.getId())).hasSize(1));
-            })
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void changePlugin() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id "org.openrewrite.rewrite" version "6.0.0"
+          }
+          """,
+        """
+          plugins {
+              id "io.moderne.rewrite" version "0.39.0"
+          }
+          """,
+        spec -> spec.afterRecipe(g -> {
+          Optional<GradleProject> maybeGp = g.getMarkers().findFirst(GradleProject.class);
+          assertThat(maybeGp).isPresent()
+            .hasValueSatisfying(gp -> assertThat(gp.getPlugins()).filteredOn(plugin -> "org.openrewrite.rewrite".equals(plugin.getId())).isEmpty())
+            .hasValueSatisfying(gp -> assertThat(gp.getPlugins()).filteredOn(plugin -> "io.moderne.rewrite".equals(plugin.getId())).hasSize(1));
+        })
+      )
+    );
+  }
 
-    @Test
-    void changeApplyPluginSyntax() {
-        rewriteRun(
-          spec -> spec.recipes(
-              new ChangeDependency("org.openrewrite", "plugin", "io.moderne", "moderne-gradle-plugin", "0.x", null, null, true),
-            new ChangePlugin("org.openrewrite.rewrite", "io.moderne.rewrite", null)
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-                  dependencies {
-                      classpath "org.openrewrite:plugin:6.0.0"
-                  }
+  @Test
+  void changeApplyPluginSyntax() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new ChangeDependency("org.openrewrite", "plugin", "io.moderne", "moderne-gradle-plugin", "0.x", null, null, true),
+        new ChangePlugin("org.openrewrite.rewrite", "io.moderne.rewrite", null)
+      ),
+      buildGradle(
+        """
+          buildscript {
+              repositories {
+                  gradlePluginPortal()
               }
-              apply plugin: "org.openrewrite.rewrite"
-              """,
-            """
-              buildscript {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-                  dependencies {
-                      classpath "io.moderne:moderne-gradle-plugin:0.39.0"
-                  }
+              dependencies {
+                  classpath "org.openrewrite:plugin:6.0.0"
               }
-              apply plugin: "io.moderne.rewrite"
-              """
-          )
-        );
-    }
+          }
+          apply plugin: "org.openrewrite.rewrite"
+          """,
+        """
+          buildscript {
+              repositories {
+                  gradlePluginPortal()
+              }
+              dependencies {
+                  classpath "io.moderne:moderne-gradle-plugin:0.39.0"
+              }
+          }
+          apply plugin: "io.moderne.rewrite"
+          """
+      )
+    );
+  }
 
-    @Test
-    void upgradesToLatestRelease() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePlugin("org.openrewrite.rewrite", "io.moderne.rewrite", "latest.release")),
-          buildGradle(
-            """
-              plugins {
-                  id 'org.openrewrite.rewrite' version '6.0.0'
-              }
-              """,
-            spec -> spec.after(after -> {
-                Matcher versionMatcher = Pattern.compile("id 'io\\.moderne\\.rewrite' version '(.*?)'").matcher(after);
-                assertThat(versionMatcher.find()).isTrue();
-                String version = versionMatcher.group(1);
-                VersionComparator versionComparator = requireNonNull(Semver.validate("[1.0.34,)", null).getValue());
-                assertThat(versionComparator.compare(null, "1.0.34", version)).isLessThanOrEqualTo(0);
+  @Test
+  void upgradesToLatestRelease() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePlugin("org.openrewrite.rewrite", "io.moderne.rewrite", "latest.release")),
+      buildGradle(
+        """
+          plugins {
+              id 'org.openrewrite.rewrite' version '6.0.0'
+          }
+          """,
+        spec -> spec.after(after -> {
+          Matcher versionMatcher = Pattern.compile("id 'io\\.moderne\\.rewrite' version '(.*?)'").matcher(after);
+          assertThat(versionMatcher.find()).isTrue();
+          String version = versionMatcher.group(1);
+          VersionComparator versionComparator = requireNonNull(Semver.validate("[1.0.34,)", null).getValue());
+          assertThat(versionComparator.compare(null, "1.0.34", version)).isLessThanOrEqualTo(0);
 
-                //language=gradle
-                return """
-                  plugins {
-                      id 'io.moderne.rewrite' version '%s'
-                  }
-                  """.formatted(version);
-            })
-          )
-        );
-    }
+          //language=gradle
+          return """
+            plugins {
+                id 'io.moderne.rewrite' version '%s'
+            }
+            """.formatted(version);
+        })
+      )
+    );
+  }
 
-    @Test
-    void dontChangeExisting() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'io.moderne.rewrite' version '1.0.34'
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void dontChangeExisting() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'io.moderne.rewrite' version '1.0.34'
+          }
+          """
+      )
+    );
+  }
 }

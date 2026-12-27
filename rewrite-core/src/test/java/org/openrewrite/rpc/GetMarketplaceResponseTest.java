@@ -32,44 +32,44 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class GetMarketplaceResponseTest {
 
-    private static RecipeDescriptor descriptor(String name) {
-        return new RecipeDescriptor(name, name, name, name, emptySet(), null,
-                emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), URI.create("https://example.com"));
-    }
+  private static RecipeDescriptor descriptor(String name) {
+    return new RecipeDescriptor(name, name, name, name, emptySet(), null,
+      emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), URI.create("https://example.com"));
+  }
 
-    @Test
-    void filtersForeignOriginAndAttributesTheRestToRequestedBundle() {
-        GetMarketplaceResponse response = new GetMarketplaceResponse();
-        // Row from a different package than the one requested: it belongs to that bundle's own reader,
-        // so this read must filter it out.
-        response.add(new GetMarketplaceResponse.Row(descriptor("recipe.FromCore"),
-                List.of(List.of(new CategoryDescriptor("Cat", "", "", emptySet(), false, 0, false))),
-                "Core"));
-        // Row with no origin: must fall back to the requested bundle.
-        response.add(new GetMarketplaceResponse.Row(descriptor("recipe.Unattributed"),
-                List.of(List.of(new CategoryDescriptor("Cat", "", "", emptySet(), false, 0, false))),
-                null));
-        // Row whose origin equals the requested bundle's packageName: attributed to the requested
-        // bundle (with its version preserved).
-        response.add(new GetMarketplaceResponse.Row(descriptor("recipe.OwnPinned"),
-                List.of(List.of(new CategoryDescriptor("Cat", "", "", emptySet(), false, 0, false))),
-                "Migration"));
+  @Test
+  void filtersForeignOriginAndAttributesTheRestToRequestedBundle() {
+    GetMarketplaceResponse response = new GetMarketplaceResponse();
+    // Row from a different package than the one requested: it belongs to that bundle's own reader,
+    // so this read must filter it out.
+    response.add(new GetMarketplaceResponse.Row(descriptor("recipe.FromCore"),
+      List.of(List.of(new CategoryDescriptor("Cat", "", "", emptySet(), false, 0, false))),
+      "Core"));
+    // Row with no origin: must fall back to the requested bundle.
+    response.add(new GetMarketplaceResponse.Row(descriptor("recipe.Unattributed"),
+      List.of(List.of(new CategoryDescriptor("Cat", "", "", emptySet(), false, 0, false))),
+      null));
+    // Row whose origin equals the requested bundle's packageName: attributed to the requested
+    // bundle (with its version preserved).
+    response.add(new GetMarketplaceResponse.Row(descriptor("recipe.OwnPinned"),
+      List.of(List.of(new CategoryDescriptor("Cat", "", "", emptySet(), false, 0, false))),
+      "Migration"));
 
-        RecipeBundle requested = new RecipeBundle("nuget", "Migration", null, "1.0.0", null);
-        RecipeMarketplace marketplace = response.toMarketplace(requested);
+    RecipeBundle requested = new RecipeBundle("nuget", "Migration", null, "1.0.0", null);
+    RecipeMarketplace marketplace = response.toMarketplace(requested);
 
-        // Foreign-origin row is excluded — its own bundle's reader contributes it instead.
-        assertThat(marketplace.findRecipe("recipe.FromCore")).isNull();
+    // Foreign-origin row is excluded — its own bundle's reader contributes it instead.
+    assertThat(marketplace.findRecipe("recipe.FromCore")).isNull();
 
-        // Null-origin row falls back to the requested bundle.
-        RecipeListing unattributed = marketplace.findRecipe("recipe.Unattributed");
-        assertThat(unattributed).isNotNull();
-        assertThat(unattributed.getBundle().getPackageName()).isEqualTo("Migration");
+    // Null-origin row falls back to the requested bundle.
+    RecipeListing unattributed = marketplace.findRecipe("recipe.Unattributed");
+    assertThat(unattributed).isNotNull();
+    assertThat(unattributed.getBundle().getPackageName()).isEqualTo("Migration");
 
-        // Own-origin row is attributed to the requested bundle, preserving its version.
-        RecipeListing ownPinned = marketplace.findRecipe("recipe.OwnPinned");
-        assertThat(ownPinned).isNotNull();
-        assertThat(ownPinned.getBundle().getPackageName()).isEqualTo("Migration");
-        assertThat(ownPinned.getBundle().getVersion()).isEqualTo("1.0.0");
-    }
+    // Own-origin row is attributed to the requested bundle, preserving its version.
+    RecipeListing ownPinned = marketplace.findRecipe("recipe.OwnPinned");
+    assertThat(ownPinned).isNotNull();
+    assertThat(ownPinned.getBundle().getPackageName()).isEqualTo("Migration");
+    assertThat(ownPinned.getBundle().getVersion()).isEqualTo("1.0.0");
+  }
 }

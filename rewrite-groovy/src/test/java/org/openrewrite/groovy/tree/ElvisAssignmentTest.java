@@ -22,86 +22,86 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class ElvisAssignmentTest implements RewriteTest {
 
-    @Test
-    void simpleElvisAssignment() {
-        rewriteRun(
-          groovy(
-            """
-              def x = null
-              x ?= 42
+  @Test
+  void simpleElvisAssignment() {
+    rewriteRun(
+      groovy(
+        """
+          def x = null
+          x ?= 42
 
-              def y = 44
-              y ?= 46
-              """
-          )
-        );
-    }
+          def y = 44
+          y ?= 46
+          """
+      )
+    );
+  }
 
-    @Test
-    void elvisAssignmentWithMethodCall() {
-        rewriteRun(
-          groovy(
-            """
-              def value = null
-              value ?= computeDefault()
+  @Test
+  void elvisAssignmentWithMethodCall() {
+    rewriteRun(
+      groovy(
+        """
+          def value = null
+          value ?= computeDefault()
 
-              def computeDefault() {
-                  return "Groovy"
+          def computeDefault() {
+              return "Groovy"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void elvisAssignmentWithBinaryExpression() {
+    rewriteRun(
+      groovy(
+        """
+          def count = null
+          count ?= 10 + 5
+          """
+      )
+    );
+  }
+
+  @Test
+  void elvisAssignmentToFieldInClass() {
+    rewriteRun(
+      groovy(
+        """
+          class A {
+              def name
+
+              void init() {
+                  name ?= "default"
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void elvisAssignmentWithBinaryExpression() {
-        rewriteRun(
-          groovy(
-            """
-              def count = null
-              count ?= 10 + 5
-              """
-          )
-        );
-    }
+  @Test
+  void elvisAssignmentWithArrayParam() {
+    rewriteRun(
+      groovy(
+        """
+          import java.util.HashSet
+          import java.util.Set
+          import java.util.regex.Pattern
 
-    @Test
-    void elvisAssignmentToFieldInClass() {
-        rewriteRun(
-          groovy(
-            """
-              class A {
-                  def name
+          class A {
+              Set excludes
 
-                  void init() {
-                      name ?= "default"
-                  }
+              void setExcludes(String... excludes) {
+                  excludes ?= new String[0]
+                  this.excludes = new HashSet<>(excludes.length)
+                  excludes.each { this.excludes.add(Pattern.compile(it)) }
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void elvisAssignmentWithArrayParam() {
-        rewriteRun(
-          groovy(
-            """
-              import java.util.HashSet
-              import java.util.Set
-              import java.util.regex.Pattern
-
-              class A {
-                  Set excludes
-
-                  void setExcludes(String... excludes) {
-                      excludes ?= new String[0]
-                      this.excludes = new HashSet<>(excludes.length)
-                      excludes.each { this.excludes.add(Pattern.compile(it)) }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

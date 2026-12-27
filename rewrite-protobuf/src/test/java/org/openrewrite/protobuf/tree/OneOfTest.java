@@ -22,20 +22,20 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class OneOfTest implements RewriteTest {
 
-    @Test
-    void oneOf() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                oneof qux {
-                  string quux = 3;
-                  string name = 4;
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void oneOf() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            oneof qux {
+              string quux = 3;
+              string name = 4;
+            }
+          }
+          """
+      )
+    );
+  }
 }

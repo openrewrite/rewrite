@@ -41,77 +41,77 @@ import java.lang.reflect.Method;
 
 @Getter
 public class RecipeSerializer {
-    private final ObjectMapper mapper;
+  private final ObjectMapper mapper;
 
-    public RecipeSerializer() {
-        SmileFactory f = new SmileFactory();
-        f.configure(SmileGenerator.Feature.CHECK_SHARED_STRING_VALUES, true);
+  public RecipeSerializer() {
+    SmileFactory f = new SmileFactory();
+    f.configure(SmileGenerator.Feature.CHECK_SHARED_STRING_VALUES, true);
 
-        ObjectMapper m = JsonMapper.builder(f)
-                // to be able to construct classes that have @Data and a single field
-                // see https://cowtowncoder.medium.com/jackson-2-12-most-wanted-3-5-246624e2d3d0
-                .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
-                .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
-                .build()
-                .registerModules(new ParameterNamesModule(), new JavaTimeModule(), new BackwardCompatibleObjectIdModule())
-                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        maybeAddKotlinModule(m);
+    ObjectMapper m = JsonMapper.builder(f)
+      // to be able to construct classes that have @Data and a single field
+      // see https://cowtowncoder.medium.com/jackson-2-12-most-wanted-3-5-246624e2d3d0
+      .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
+      .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
+      .build()
+      .registerModules(new ParameterNamesModule(), new JavaTimeModule(), new BackwardCompatibleObjectIdModule())
+      .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+      .setSerializationInclusion(JsonInclude.Include.NON_NULL);
+    maybeAddKotlinModule(m);
 
-        this.mapper = m.setVisibility(m.getSerializationConfig().getDefaultVisibilityChecker()
-                .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
-                .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
-                .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
-                .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
+    this.mapper = m.setVisibility(m.getSerializationConfig().getDefaultVisibilityChecker()
+      .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
+      .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
+  }
+
+  public void write(Recipe recipe, OutputStream out) {
+    try {
+      mapper.writeValue(out, recipe);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    public void write(Recipe recipe, OutputStream out) {
-        try {
-            mapper.writeValue(out, recipe);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  public byte[] write(Recipe recipe) {
+    try {
+      return mapper.writeValueAsBytes(recipe);
+    } catch (JsonProcessingException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    public byte[] write(Recipe recipe) {
-        try {
-            return mapper.writeValueAsBytes(recipe);
-        } catch (JsonProcessingException e) {
-            throw new UncheckedIOException(e);
-        }
+  public Recipe read(InputStream input) {
+    try {
+      return mapper.readValue(input, Recipe.class);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    public Recipe read(InputStream input) {
-        try {
-            return mapper.readValue(input, Recipe.class);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  public Recipe read(byte[] bytes) {
+    try {
+      return mapper.readValue(bytes, Recipe.class);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    public Recipe read(byte[] bytes) {
-        try {
-            return mapper.readValue(bytes, Recipe.class);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  /**
+   * If it is available on the runtime classpath, add jackson's Kotlin module to the provided object mapper.
+   * Does nothing if jackson's kotlin module is not available.
+   */
+  public static void maybeAddKotlinModule(ObjectMapper mapper) {
+    try {
+      Class<?> kmbClass = RecipeSerializer.class.getClassLoader()
+        .loadClass("com.fasterxml.jackson.module.kotlin.KotlinModule$Builder");
+      Constructor<?> kmbConstructor = kmbClass.getConstructor();
+      Object kotlinModuleBuilder = kmbConstructor.newInstance();
+      Method kmbBuildMethod = kmbClass.getMethod("build");
+      Module kotlinModule = (Module) kmbBuildMethod.invoke(kotlinModuleBuilder);
+      mapper.registerModule(kotlinModule);
+    } catch (ClassNotFoundException | NoSuchMethodException | InvocationTargetException | InstantiationException | IllegalAccessException e) {
+      // KotlinModule is optional
     }
-
-    /**
-     * If it is available on the runtime classpath, add jackson's Kotlin module to the provided object mapper.
-     * Does nothing if jackson's kotlin module is not available.
-     */
-    public static void maybeAddKotlinModule(ObjectMapper mapper) {
-        try {
-            Class<?> kmbClass = RecipeSerializer.class.getClassLoader()
-                    .loadClass("com.fasterxml.jackson.module.kotlin.KotlinModule$Builder");
-            Constructor<?> kmbConstructor = kmbClass.getConstructor();
-            Object kotlinModuleBuilder = kmbConstructor.newInstance();
-            Method kmbBuildMethod = kmbClass.getMethod("build");
-            Module kotlinModule = (Module) kmbBuildMethod.invoke(kotlinModuleBuilder);
-            mapper.registerModule(kotlinModule);
-        } catch (ClassNotFoundException | NoSuchMethodException | InvocationTargetException  | InstantiationException | IllegalAccessException e) {
-            // KotlinModule is optional
-        }
-    }
+  }
 }

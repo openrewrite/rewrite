@@ -20,18 +20,18 @@ import org.openrewrite.TreeVisitor;
 
 public class QuarkVisitor<P> extends TreeVisitor<Quark, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof Quark;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof Quark;
+  }
 
-    @Override
-    public String getLanguage() {
-        return "other";
-    }
+  @Override
+  public String getLanguage() {
+    return "other";
+  }
 
-    public Quark visitQuark(Quark quark, P p) {
-        Quark q = quark;
-        return q.withMarkers(visitMarkers(q.getMarkers(), p));
-    }
+  public Quark visitQuark(Quark quark, P p) {
+    Quark q = quark;
+    return q.withMarkers(visitMarkers(q.getMarkers(), p));
+  }
 }

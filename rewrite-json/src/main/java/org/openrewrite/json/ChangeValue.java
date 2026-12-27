@@ -28,67 +28,67 @@ import java.util.Optional;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeValue extends Recipe {
-    @Option(displayName = "Key path",
-            description = "A [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expression to locate a JSON entry.",
-            example = "$.subjects.kind")
-    String oldKeyPath;
+  @Option(displayName = "Key path",
+    description = "A [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expression to locate a JSON entry.",
+    example = "$.subjects.kind")
+  String oldKeyPath;
 
-    @Option(displayName = "New value",
-            description = "The new JSON value to set for the key identified by oldKeyPath.",
-            example = "'Deployment'")
-    @Language("json")
-    String value;
+  @Option(displayName = "New value",
+    description = "The new JSON value to set for the key identified by oldKeyPath.",
+    example = "'Deployment'")
+  @Language("json")
+  String value;
 
-    String displayName = "Change value";
+  String displayName = "Change value";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`", oldKeyPath, value);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s` to `%s`", oldKeyPath, value);
+  }
 
-    String description = "Change a JSON mapping entry value leaving the key intact.";
+  String description = "Change a JSON mapping entry value leaving the key intact.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        JsonPathMatcher matcher = new JsonPathMatcher(oldKeyPath);
-        // Parse the value once here, outside the visitor
-        // Try as keyword/number/array/object first, fallback to string
-        Optional<JsonValue> jsonValue = parseValues(firstParserInput(), '"' + value + '"');
-        return new JsonIsoVisitor<ExecutionContext>() {
-            @Override
-            public Json.Member visitMember(Json.Member member, ExecutionContext ctx) {
-                Json.Member m = super.visitMember(member, ctx);
-                if (matcher.matches(getCursor())) {
-                    if (!jsonValue.isPresent()) {
-                        return SearchResult.found(m, "Could not parse value: " + value);
-                    }
-                    JsonValue parsedValue = jsonValue.get().withPrefix(m.getValue().getPrefix());
-                    if (!parsedValue.print(getCursor()).equals(m.getValue().print(getCursor()))) {
-                        return m.withValue(parsedValue);
-                    }
-                }
-                return m;
-            }
-        };
-    }
-
-    private String firstParserInput() {
-        if (value.startsWith("'") && value.endsWith("'")) {
-            // Our parser tolerates single quotes for strings, which we want to convert to double quotes.
-            if (value.startsWith("'\"") && value.endsWith("\"'") && value.length() > 3) {
-                return "\"'\\\"" + value.substring(2, value.length() - 2) + "\\\"'\"";
-            }
-            return '"' + value + '"';
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    JsonPathMatcher matcher = new JsonPathMatcher(oldKeyPath);
+    // Parse the value once here, outside the visitor
+    // Try as keyword/number/array/object first, fallback to string
+    Optional<JsonValue> jsonValue = parseValues(firstParserInput(), '"' + value + '"');
+    return new JsonIsoVisitor<ExecutionContext>() {
+      @Override
+      public Json.Member visitMember(Json.Member member, ExecutionContext ctx) {
+        Json.Member m = super.visitMember(member, ctx);
+        if (matcher.matches(getCursor())) {
+          if (!jsonValue.isPresent()) {
+            return SearchResult.found(m, "Could not parse value: " + value);
+          }
+          JsonValue parsedValue = jsonValue.get().withPrefix(m.getValue().getPrefix());
+          if (!parsedValue.print(getCursor()).equals(m.getValue().print(getCursor()))) {
+            return m.withValue(parsedValue);
+          }
         }
-        return value;
-    }
+        return m;
+      }
+    };
+  }
 
-    private static Optional<JsonValue> parseValues(@Language("json") String... values) {
-        return JsonParser.builder().build()
-                .parse(values)
-                .filter(Json.Document.class::isInstance)
-                .map(Json.Document.class::cast)
-                .findFirst()
-                .map(Json.Document::getValue);
+  private String firstParserInput() {
+    if (value.startsWith("'") && value.endsWith("'")) {
+      // Our parser tolerates single quotes for strings, which we want to convert to double quotes.
+      if (value.startsWith("'\"") && value.endsWith("\"'") && value.length() > 3) {
+        return "\"'\\\"" + value.substring(2, value.length() - 2) + "\\\"'\"";
+      }
+      return '"' + value + '"';
     }
+    return value;
+  }
+
+  private static Optional<JsonValue> parseValues(@Language("json") String... values) {
+    return JsonParser.builder().build()
+      .parse(values)
+      .filter(Json.Document.class::isInstance)
+      .map(Json.Document.class::cast)
+      .findFirst()
+      .map(Json.Document::getValue);
+  }
 }

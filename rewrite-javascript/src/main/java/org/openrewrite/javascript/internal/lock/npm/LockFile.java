@@ -23,29 +23,29 @@ import org.jspecify.annotations.Nullable;
  */
 public final class LockFile {
 
-    @Getter
-    private final String text;
+  @Getter
+  private final String text;
 
-    private JsonParseEvenBetterErrors.@Nullable Parsed parsed;
+  private JsonParseEvenBetterErrors.@Nullable Parsed parsed;
 
-    private @Nullable RuntimeException error;
+  private @Nullable RuntimeException error;
 
-    public LockFile(String text) {
-        this.text = text;
+  public LockFile(String text) {
+    this.text = text;
+  }
+
+  JsonParseEvenBetterErrors.Parsed parsed() {
+    if (error != null) {
+      throw error;
     }
-
-    JsonParseEvenBetterErrors.Parsed parsed() {
-        if (error != null) {
-            throw error;
-        }
-        if (parsed == null) {
-            try {
-                parsed = JsonParseEvenBetterErrors.parse(text);
-            } catch (RuntimeException e) {
-                error = e;
-                throw e;
-            }
-        }
-        return parsed;
+    if (parsed == null) {
+      try {
+        parsed = JsonParseEvenBetterErrors.parse(text);
+      } catch (RuntimeException e) {
+        error = e;
+        throw e;
+      }
     }
+    return parsed;
+  }
 }

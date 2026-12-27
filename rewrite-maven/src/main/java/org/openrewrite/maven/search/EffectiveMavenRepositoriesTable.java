@@ -24,20 +24,20 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class EffectiveMavenRepositoriesTable extends DataTable<EffectiveMavenRepositoriesTable.Row> {
 
-    public EffectiveMavenRepositoriesTable(Recipe recipe) {
-        super(recipe,
-                "Effective Maven repositories",
-                "Table showing which Maven repositories were used in dependency resolution for this POM.");
-    }
+  public EffectiveMavenRepositoriesTable(Recipe recipe) {
+    super(recipe,
+      "Effective Maven repositories",
+      "Table showing which Maven repositories were used in dependency resolution for this POM.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "POM path",
-                description = "The path to the POM file.")
-        String pomPath;
+  @Value
+  public static class Row {
+    @Column(displayName = "POM path",
+      description = "The path to the POM file.")
+    String pomPath;
 
-        @Column(displayName = "Repository URI",
-                description = "The URI of the Maven repository.")
-        String repositoryUri;
-    }
+    @Column(displayName = "Repository URI",
+      description = "The URI of the Maven repository.")
+    String repositoryUri;
+  }
 }

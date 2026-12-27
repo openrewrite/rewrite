@@ -27,19 +27,19 @@ import java.util.UUID;
 @Value
 @With
 public class OmitBraces implements Marker, RpcCodec<OmitBraces> {
-    UUID id;
+  UUID id;
 
-    public OmitBraces(UUID id) {
-        this.id = id;
-    }
+  public OmitBraces(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public void rpcSend(OmitBraces after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(OmitBraces after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public OmitBraces rpcReceive(OmitBraces before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public OmitBraces rpcReceive(OmitBraces before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

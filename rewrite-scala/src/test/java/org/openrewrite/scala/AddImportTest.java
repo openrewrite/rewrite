@@ -28,302 +28,302 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class AddImportTest implements RewriteTest {
 
-    private static ScalaVisitor<ExecutionContext> addImport(String fullyQualifiedName, boolean onlyIfReferenced) {
-        return new ScalaVisitor<>() {
-            @Override
-            public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                maybeAddImport(fullyQualifiedName, onlyIfReferenced);
-                return super.visitClassDeclaration(classDecl, ctx);
-            }
-        };
-    }
+  private static ScalaVisitor<ExecutionContext> addImport(String fullyQualifiedName, boolean onlyIfReferenced) {
+    return new ScalaVisitor<>() {
+      @Override
+      public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+        maybeAddImport(fullyQualifiedName, onlyIfReferenced);
+        return super.visitClassDeclaration(classDecl, ctx);
+      }
+    };
+  }
 
-    @DocumentExample
-    @Test
-    void addsInOrder() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", false))),
-          scala(
-            """
-              package p
+  @DocumentExample
+  @Test
+  void addsInOrder() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", false))),
+      scala(
+        """
+          package p
 
-              import akka.actor.ActorSystem
+          import akka.actor.ActorSystem
 
-              import java.util.ArrayList
-              import scala.concurrent.Future
+          import java.util.ArrayList
+          import scala.concurrent.Future
 
-              class A
-              """,
-            """
-              package p
+          class A
+          """,
+        """
+          package p
 
-              import akka.actor.ActorSystem
+          import akka.actor.ActorSystem
 
-              import java.util.ArrayList
-              import java.util.UUID
-              import scala.concurrent.Future
+          import java.util.ArrayList
+          import java.util.UUID
+          import scala.concurrent.Future
 
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """
+      )
+    );
+  }
 
-    @Test
-    void addsAheadOfTheFirstStatementWhenThereAreNoImports() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", false))),
-          scala(
-            """
-              package p
+  @Test
+  void addsAheadOfTheFirstStatementWhenThereAreNoImports() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", false))),
+      scala(
+        """
+          package p
 
-              class A
-              """,
-            """
-              package p
+          class A
+          """,
+        """
+          package p
 
-              import java.util.UUID
+          import java.util.UUID
 
-              class A
-              """
-          ),
+          class A
+          """
+      ),
 
-          scala(
-            """
-              class B
-              """,
-            """
-              import java.util.UUID
+      scala(
+        """
+          class B
+          """,
+        """
+          import java.util.UUID
 
-              class B
-              """
-          )
-        );
-    }
+          class B
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipsNameImportedBySelectorOrWildcard() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
-              @Override
-              public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                  maybeAddImport("java.util.UUID", false);
-                  maybeAddImport("java.time.Instant", false);
-                  return super.visitClassDeclaration(classDecl, ctx);
-              }
-          })),
-          scala(
-            """
-              import java.util.{List, UUID}
-              import java.time._
+  @Test
+  void skipsNameImportedBySelectorOrWildcard() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+        @Override
+        public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+          maybeAddImport("java.util.UUID", false);
+          maybeAddImport("java.time.Instant", false);
+          return super.visitClassDeclaration(classDecl, ctx);
+        }
+      })),
+      scala(
+        """
+          import java.util.{List, UUID}
+          import java.time._
 
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """
+      )
+    );
+  }
 
-    @Test
-    void findsNameImportedAfterARenameOfIt() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> addImport("java.util.List", false))),
-          scala(
-            """
-              import java.util.{List => JList}
-              import java.util.List
+  @Test
+  void findsNameImportedAfterARenameOfIt() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> addImport("java.util.List", false))),
+      scala(
+        """
+          import java.util.{List => JList}
+          import java.util.List
 
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """
+      )
+    );
+  }
 
-    @Test
-    void defaultImportIsVisibleUnlessAWildcardImportMayShadowIt() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
-              @Override
-              public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                  maybeAddImport("scala.collection.immutable.List", false);
-                  maybeAddImport("scala.collection.immutable.Map", false);
-                  maybeAddImport("scala.Option", false);
-                  return super.visitClassDeclaration(classDecl, ctx);
-              }
-          })),
-          scala(
-            """
-              class A
-              """
-          ),
+  @Test
+  void defaultImportIsVisibleUnlessAWildcardImportMayShadowIt() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+        @Override
+        public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+          maybeAddImport("scala.collection.immutable.List", false);
+          maybeAddImport("scala.collection.immutable.Map", false);
+          maybeAddImport("scala.Option", false);
+          return super.visitClassDeclaration(classDecl, ctx);
+        }
+      })),
+      scala(
+        """
+          class A
+          """
+      ),
 
-          scala(
-            """
-              import java.util._
+      scala(
+        """
+          import java.util._
 
-              class B
-              """,
-            """
-              import java.util._
-              import scala.Option
-              import scala.collection.immutable.List
-              import scala.collection.immutable.Map
+          class B
+          """,
+        """
+          import java.util._
+          import scala.Option
+          import scala.collection.immutable.List
+          import scala.collection.immutable.Map
 
-              class B
-              """
-          )
-        );
-    }
+          class B
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepsSelectorOfAScalaAlias() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> addImport("scala.collection.immutable.List", false))),
-          scala(
-            """
-              import scala.{List, Seq}
+  @Test
+  void keepsSelectorOfAScalaAlias() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> addImport("scala.collection.immutable.List", false))),
+      scala(
+        """
+          import scala.{List, Seq}
 
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepsSelectorOfATypeAlias() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> addImport("java.lang.String", true))),
-          scala(
-            """
-              package t
-              object T {
-                type Str = String
-              }
-              """
-          ),
-          scala(
-            """
-              package u
-              import t.T.{Str}
-              class A {
-                val s: Str = null
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void keepsSelectorOfATypeAlias() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> addImport("java.lang.String", true))),
+      scala(
+        """
+          package t
+          object T {
+            type Str = String
+          }
+          """
+      ),
+      scala(
+        """
+          package u
+          import t.T.{Str}
+          class A {
+            val s: Str = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void importOfAMemberIsStatic() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
-              @Override
-              public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                  maybeAddImport("java.util.Collections", "emptyList", false);
-                  return super.visitClassDeclaration(classDecl, ctx);
-              }
-          })),
-          scala(
-            """
-              class A
-              """,
-            """
-              import java.util.Collections.emptyList
+  @Test
+  void importOfAMemberIsStatic() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+        @Override
+        public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+          maybeAddImport("java.util.Collections", "emptyList", false);
+          return super.visitClassDeclaration(classDecl, ctx);
+        }
+      })),
+      scala(
+        """
+          class A
+          """,
+        """
+          import java.util.Collections.emptyList
 
-              class A
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(((J.Import) ((S.CompilationUnit) cu).getStatements().get(0)).isStatic()).isTrue())
-          )
-        );
-    }
+          class A
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(((J.Import) ((S.CompilationUnit) cu).getStatements().get(0)).isStatic()).isTrue())
+      )
+    );
+  }
 
-    @Test
-    void doesNotFoldIntoWildcard() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", false))),
-          scala(
-            """
-              import java.util.ArrayList
-              import java.util.HashMap
-              import java.util.HashSet
-              import java.util.LinkedList
-              import java.util.List
+  @Test
+  void doesNotFoldIntoWildcard() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", false))),
+      scala(
+        """
+          import java.util.ArrayList
+          import java.util.HashMap
+          import java.util.HashSet
+          import java.util.LinkedList
+          import java.util.List
 
-              class A
-              """,
-            """
-              import java.util.ArrayList
-              import java.util.HashMap
-              import java.util.HashSet
-              import java.util.LinkedList
-              import java.util.List
-              import java.util.UUID
+          class A
+          """,
+        """
+          import java.util.ArrayList
+          import java.util.HashMap
+          import java.util.HashSet
+          import java.util.LinkedList
+          import java.util.List
+          import java.util.UUID
 
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """
+      )
+    );
+  }
 
-    @Test
-    void onlyIfReferenced() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", true))),
-          scala(
-            """
-              class A {
-                val u = java.util.UUID.randomUUID()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void onlyIfReferenced() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> addImport("java.util.UUID", true))),
+      scala(
+        """
+          class A {
+            val u = java.util.UUID.randomUUID()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addsAfterPackageClauseOfFileWithoutStatements() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
-              @Override
-              public J visitCompilationUnit(S.CompilationUnit cu, ExecutionContext ctx) {
-                  maybeAddImport("java.util.UUID", false);
-                  return super.visitCompilationUnit(cu, ctx);
-              }
-          })),
-          scala(
-            """
-              package p
-              """,
-            """
-              package p
+  @Test
+  void addsAfterPackageClauseOfFileWithoutStatements() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+        @Override
+        public J visitCompilationUnit(S.CompilationUnit cu, ExecutionContext ctx) {
+          maybeAddImport("java.util.UUID", false);
+          return super.visitCompilationUnit(cu, ctx);
+        }
+      })),
+      scala(
+        """
+          package p
+          """,
+        """
+          package p
 
-              import java.util.UUID
-              """
-          )
-        );
-    }
+          import java.util.UUID
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcardImportDoesNotProvideARename() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
-              @Override
-              public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                  maybeAddImport("java.util", "List", null, "JList", false);
-                  return super.visitClassDeclaration(classDecl, ctx);
-              }
-          })),
-          scala(
-            """
-              import java.util._
+  @Test
+  void wildcardImportDoesNotProvideARename() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+        @Override
+        public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+          maybeAddImport("java.util", "List", null, "JList", false);
+          return super.visitClassDeclaration(classDecl, ctx);
+        }
+      })),
+      scala(
+        """
+          import java.util._
 
-              class A
-              """,
-            """
-              import java.util._
-              import java.util.{List => JList}
+          class A
+          """,
+        """
+          import java.util._
+          import java.util.{List => JList}
 
-              class A
-              """
-          )
-        );
-    }
+          class A
+          """
+      )
+    );
+  }
 }

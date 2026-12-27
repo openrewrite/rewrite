@@ -25,103 +25,103 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 @SuppressWarnings("GroovyAssignabilityCheck")
 class ChangeExtraPropertyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangeExtraProperty("foo", "baz"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangeExtraProperty("foo", "baz"));
+  }
 
-    @DocumentExample
-    @Test
-    void closureStyle() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      foo = "bar"
-                  }
-              }
+  @DocumentExample
+  @Test
+  void closureStyle() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
               ext {
                   foo = "bar"
               }
-              """,
-            """
-              buildscript {
-                  ext {
-                      foo = "baz"
-                  }
-              }
+          }
+          ext {
+              foo = "bar"
+          }
+          """,
+        """
+          buildscript {
               ext {
                   foo = "baz"
               }
-              """
-          )
-        );
-    }
+          }
+          ext {
+              foo = "baz"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void propertyAssignment() {
-        rewriteRun(
-          buildGradle(
-            """
-              project.ext.foo = "bar"
-              ext.foo = "bar"
-              """,
-            """
-              project.ext.foo = "baz"
-              ext.foo = "baz"
-              """
-          )
-        );
-    }
+  @Test
+  void propertyAssignment() {
+    rewriteRun(
+      buildGradle(
+        """
+          project.ext.foo = "bar"
+          ext.foo = "bar"
+          """,
+        """
+          project.ext.foo = "baz"
+          ext.foo = "baz"
+          """
+      )
+    );
+  }
 
-    @Test
-    void maintainQuoteStyle() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-                foo = 'bar'
-              }
-              """,
-            """
-              ext {
-                foo = 'baz'
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void maintainQuoteStyle() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+            foo = 'bar'
+          }
+          """,
+        """
+          ext {
+            foo = 'baz'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void setMethodSyntax() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext.set("foo", "bar")
-              """,
-            """
-              ext.set("foo", "baz")
-              """
-          )
-        );
-    }
+  @Test
+  void setMethodSyntax() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext.set("foo", "bar")
+          """,
+        """
+          ext.set("foo", "baz")
+          """
+      )
+    );
+  }
 
-    @Test
-    void escapeSequenceInOldValue() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-                  foo = "a\\nb"
-              }
-              """,
-            """
-              ext {
-                  foo = "baz"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void escapeSequenceInOldValue() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+              foo = "a\\nb"
+          }
+          """,
+        """
+          ext {
+              foo = "baz"
+          }
+          """
+      )
+    );
+  }
 }

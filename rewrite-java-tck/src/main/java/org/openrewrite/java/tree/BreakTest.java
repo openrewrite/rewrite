@@ -23,35 +23,35 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings("LoopStatementThatDoesntLoop")
 class BreakTest implements RewriteTest {
 
-    @Test
-    void breakFromWhileLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      while(true) break;
-                  }
+  @Test
+  void breakFromWhileLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  while(true) break;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("UnnecessaryLabelOnBreakStatement")
-    @Test
-    void breakFromLabeledWhileLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      labeled: while(true)
-                          break labeled;
-                  }
+  @SuppressWarnings("UnnecessaryLabelOnBreakStatement")
+  @Test
+  void breakFromLabeledWhileLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  labeled: while(true)
+                      break labeled;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

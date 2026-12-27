@@ -24,41 +24,41 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class GStringCurlyBracesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new GStringCurlyBraces());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new GStringCurlyBraces());
+  }
 
-    @DocumentExample
-    @Test
-    void basic() {
-        rewriteRun(
-          groovy(
-                """
-            def name = 'world'
-            "Hello $name!"
-            """,
-            """
-            def name = 'world'
-            "Hello ${name}!"
-            """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void basic() {
+    rewriteRun(
+      groovy(
+        """
+          def name = 'world'
+          "Hello $name!"
+          """,
+        """
+          def name = 'world'
+          "Hello ${name}!"
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldAccess() {
-        rewriteRun(
-          groovy(
-                """
-            def to = [ you : 'world']
-            "Hello $to.you!"
-            """,
-            """
-            def to = [ you : 'world']
-            "Hello ${to.you}!"
-            """
-          )
-        );
-    }
+  @Test
+  void fieldAccess() {
+    rewriteRun(
+      groovy(
+        """
+          def to = [ you : 'world']
+          "Hello $to.you!"
+          """,
+        """
+          def to = [ you : 'world']
+          "Hello ${to.you}!"
+          """
+      )
+    );
+  }
 }

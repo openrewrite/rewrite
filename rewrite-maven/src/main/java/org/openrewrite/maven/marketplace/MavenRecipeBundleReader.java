@@ -45,151 +45,151 @@ import static java.util.stream.Collectors.toList;
 
 @RequiredArgsConstructor
 public class MavenRecipeBundleReader implements RecipeBundleReader {
-    private static final Map<ResolvedGroupArtifactVersion, Lock> DEPENDENCY_LOCKS = new ConcurrentHashMap<>();
+  private static final Map<ResolvedGroupArtifactVersion, Lock> DEPENDENCY_LOCKS = new ConcurrentHashMap<>();
 
-    private final @Getter RecipeBundle bundle;
-    private final MavenResolutionResult mrr;
-    private final MavenArtifactDownloader downloader;
-    private final RecipeClassLoaderFactory classLoaderFactory;
+  private final @Getter RecipeBundle bundle;
+  private final MavenResolutionResult mrr;
+  private final MavenArtifactDownloader downloader;
+  private final RecipeClassLoaderFactory classLoaderFactory;
 
-    private transient @Nullable Environment environment;
-    transient @Nullable Path recipeJar;
-    transient @Nullable List<Path> classpath;
-    private transient @Nullable RecipeClassLoader classLoader;
+  private transient @Nullable Environment environment;
+  transient @Nullable Path recipeJar;
+  transient @Nullable List<Path> classpath;
+  private transient @Nullable RecipeClassLoader classLoader;
 
-    @Override
-    public RecipeMarketplace read() {
-        if (recipeJar == null) {
-            for (ResolvedDependency resolvedDependency : mrr.getDependencies().get(Scope.Runtime)) {
-                if (isResolvedBundle(resolvedDependency)) {
-                    recipeJar = downloader.downloadArtifact(resolvedDependency);
-                    break;
-                }
-            }
-            if (recipeJar != null) {
-                try (JarFile jarFile = new JarFile(recipeJar.toFile())) {
-                    JarEntry entry = jarFile.getJarEntry("META-INF/rewrite/recipes.csv");
-                    if (entry != null) {
-                        try (InputStream recipesCsv = jarFile.getInputStream(entry)) {
-                            // The CSV's own bundle columns are not trusted; RecipeMarketplace.install
-                            // binds every listing to the resolved bundle.
-                            return new RecipeMarketplaceReader().fromCsv(recipesCsv);
-                        }
-                    }
-                } catch (IOException e) {
-                    // If we can't read the recipes.csv, fall back to full classpath scanning
-                }
-            }
+  @Override
+  public RecipeMarketplace read() {
+    if (recipeJar == null) {
+      for (ResolvedDependency resolvedDependency : mrr.getDependencies().get(Scope.Runtime)) {
+        if (isResolvedBundle(resolvedDependency)) {
+          recipeJar = downloader.downloadArtifact(resolvedDependency);
+          break;
         }
-
-        return marketplaceFromClasspathScan();
-    }
-
-    /**
-     * @return Build a marketplace that consists of just the recipes found via classpath scanning
-     * in the resolved recipe JAR (not including its dependencies)
-     */
-    RecipeMarketplace marketplaceFromClasspathScan() {
-        String[] ga = bundle.getPackageName().split(":");
-        RecipeMarketplace marketplace = new RecipeMarketplace();
-        List<Path> classpath = classpath();
-        try (RecipeClassLoader classLoader = new RecipeClassLoader(requireNonNull(recipeJar), classpath)) {
-            // Scan the recipe jar for recipes, with dependency loaders providing
-            // category descriptors and cross-dependency YAML recipe resolution.
-            Environment env = Environment.builder().scanJar(
-                    requireNonNull(recipeJar).toAbsolutePath(),
-                    classpath.stream().map(Path::toAbsolutePath).collect(toList()),
-                    classLoader
-            ).build();
-
-            GroupArtifactVersion gav = new GroupArtifactVersion(ga[0], ga[1], bundle.getEffectiveVersion());
-
-            for (RecipeDescriptor descriptor : env.listRecipeDescriptors()) {
-                marketplace.install(
-                        RecipeListing.fromDescriptor(descriptor, new RecipeBundle(
-                                "maven", gav.getGroupId() + ":" + gav.getArtifactId(),
-                                bundle.getRequestedVersion(), bundle.getVersion(), null)),
-                        descriptor.inferCategoriesFromName(env)
-                );
+      }
+      if (recipeJar != null) {
+        try (JarFile jarFile = new JarFile(recipeJar.toFile())) {
+          JarEntry entry = jarFile.getJarEntry("META-INF/rewrite/recipes.csv");
+          if (entry != null) {
+            try (InputStream recipesCsv = jarFile.getInputStream(entry)) {
+              // The CSV's own bundle columns are not trusted; RecipeMarketplace.install
+              // binds every listing to the resolved bundle.
+              return new RecipeMarketplaceReader().fromCsv(recipesCsv);
             }
-            return marketplace;
+          }
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+          // If we can't read the recipes.csv, fall back to full classpath scanning
         }
+      }
     }
 
-    @Override
-    public RecipeDescriptor describe(RecipeListing listing) {
-        return environment().activateRecipes(listing.getName()).getDescriptor();
-    }
+    return marketplaceFromClasspathScan();
+  }
 
-    @Override
-    public Recipe prepare(RecipeListing listing, @Nullable Map<String, Object> options) {
-        Recipe r = environment().activateRecipes(listing.getName());
-        return r.withOptions(options);
-    }
+  /**
+   * @return Build a marketplace that consists of just the recipes found via classpath scanning
+     * in the resolved recipe JAR (not including its dependencies)
+   */
+  RecipeMarketplace marketplaceFromClasspathScan() {
+    String[] ga = bundle.getPackageName().split(":");
+    RecipeMarketplace marketplace = new RecipeMarketplace();
+    List<Path> classpath = classpath();
+    try (RecipeClassLoader classLoader = new RecipeClassLoader(requireNonNull(recipeJar), classpath)) {
+      // Scan the recipe jar for recipes, with dependency loaders providing
+      // category descriptors and cross-dependency YAML recipe resolution.
+      Environment env = Environment.builder().scanJar(
+        requireNonNull(recipeJar).toAbsolutePath(),
+        classpath.stream().map(Path::toAbsolutePath).collect(toList()),
+        classLoader
+      ).build();
 
-    @Override
-    public void close() throws IOException {
-        if (classLoader != null) {
-            classLoader.close();
+      GroupArtifactVersion gav = new GroupArtifactVersion(ga[0], ga[1], bundle.getEffectiveVersion());
+
+      for (RecipeDescriptor descriptor : env.listRecipeDescriptors()) {
+        marketplace.install(
+          RecipeListing.fromDescriptor(descriptor, new RecipeBundle(
+            "maven", gav.getGroupId() + ":" + gav.getArtifactId(),
+            bundle.getRequestedVersion(), bundle.getVersion(), null)),
+          descriptor.inferCategoriesFromName(env)
+        );
+      }
+      return marketplace;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  @Override
+  public RecipeDescriptor describe(RecipeListing listing) {
+    return environment().activateRecipes(listing.getName()).getDescriptor();
+  }
+
+  @Override
+  public Recipe prepare(RecipeListing listing, @Nullable Map<String, Object> options) {
+    Recipe r = environment().activateRecipes(listing.getName());
+    return r.withOptions(options);
+  }
+
+  @Override
+  public void close() throws IOException {
+    if (classLoader != null) {
+      classLoader.close();
+    }
+  }
+
+  private Environment environment() {
+    if (environment == null) {
+      environment = Environment.builder()
+        .load(new ClasspathScanningLoader(new Properties(), classLoader()))
+        .build();
+    }
+    return environment;
+  }
+
+  private ClassLoader classLoader() {
+    if (classLoader == null) {
+      // Create an isolated classloader with controlled parent delegation
+      // This ensures maximum isolation while still allowing necessary shared types
+      List<Path> classpath = classpath();
+      classLoader = classLoaderFactory.create(requireNonNull(recipeJar), classpath);
+    }
+    return classLoader;
+  }
+
+  List<Path> classpath() {
+    if (classpath == null) {
+      List<Path> resolved = new ArrayList<>();
+      Path resolvedRecipeJar = recipeJar;
+      for (ResolvedDependency resolvedDependency : mrr.getDependencies().get(Scope.Runtime)) {
+        if (recipeJar != null && isResolvedBundle(resolvedDependency)) {
+          // recipeJar may be non-null if the read() method was previously
+          // used and the recipe JAR contains a recipes.csv that didn't necessitate
+          // the whole classpath to be scanned.
+          resolved.add(recipeJar);
+          continue;
         }
-    }
-
-    private Environment environment() {
-        if (environment == null) {
-            environment = Environment.builder()
-                    .load(new ClasspathScanningLoader(new Properties(), classLoader()))
-                    .build();
+        Lock lock = DEPENDENCY_LOCKS.computeIfAbsent(resolvedDependency.getGav(), g -> new ReentrantLock());
+        lock.lock();
+        try {
+          Path path = downloader.downloadArtifact(resolvedDependency);
+          if (path == null) {
+            throw new IllegalStateException("Unable to download dependency " + resolvedDependency.getGav());
+          }
+          if (resolvedDependency.isDirect()) {
+            resolvedRecipeJar = path;
+          }
+          resolved.add(path);
+        } finally {
+          lock.unlock();
         }
-        return environment;
+      }
+      recipeJar = resolvedRecipeJar;
+      classpath = resolved;
     }
+    return classpath;
+  }
 
-    private ClassLoader classLoader() {
-        if (classLoader == null) {
-            // Create an isolated classloader with controlled parent delegation
-            // This ensures maximum isolation while still allowing necessary shared types
-            List<Path> classpath = classpath();
-            classLoader = classLoaderFactory.create(requireNonNull(recipeJar), classpath);
-        }
-        return classLoader;
-    }
-
-    List<Path> classpath() {
-        if (classpath == null) {
-            List<Path> resolved = new ArrayList<>();
-            Path resolvedRecipeJar = recipeJar;
-            for (ResolvedDependency resolvedDependency : mrr.getDependencies().get(Scope.Runtime)) {
-                if (recipeJar != null && isResolvedBundle(resolvedDependency)) {
-                    // recipeJar may be non-null if the read() method was previously
-                    // used and the recipe JAR contains a recipes.csv that didn't necessitate
-                    // the whole classpath to be scanned.
-                    resolved.add(recipeJar);
-                    continue;
-                }
-                Lock lock = DEPENDENCY_LOCKS.computeIfAbsent(resolvedDependency.getGav(), g -> new ReentrantLock());
-                lock.lock();
-                try {
-                    Path path = downloader.downloadArtifact(resolvedDependency);
-                    if (path == null) {
-                        throw new IllegalStateException("Unable to download dependency " + resolvedDependency.getGav());
-                    }
-                    if (resolvedDependency.isDirect()) {
-                        resolvedRecipeJar = path;
-                    }
-                    resolved.add(path);
-                } finally {
-                    lock.unlock();
-                }
-            }
-            recipeJar = resolvedRecipeJar;
-            classpath = resolved;
-        }
-        return classpath;
-    }
-
-    private boolean isResolvedBundle(ResolvedDependency resolvedDependency) {
-        return resolvedDependency.isDirect() && bundle.getPackageName()
-                .equals(resolvedDependency.getGroupId() + ":" + resolvedDependency.getArtifactId());
-    }
+  private boolean isResolvedBundle(ResolvedDependency resolvedDependency) {
+    return resolvedDependency.isDirect() && bundle.getPackageName()
+      .equals(resolvedDependency.getGroupId() + ":" + resolvedDependency.getArtifactId());
+  }
 }

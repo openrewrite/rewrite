@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class Infix implements Marker {
-    UUID id;
+  UUID id;
 
-    public Infix(UUID id) {
-        this.id = id;
-    }
+  public Infix(UUID id) {
+    this.id = id;
+  }
 }

@@ -30,55 +30,55 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PartialFailureCompleteModelTest {
 
-    @Test
-    void unresolvableTestScopedDirectDependencyKeepsCompleteModel() {
-        try (MockMavenRepo repo = new MockMavenRepo()) {
-            repo.serve(MockMavenRepo.pomPath("org.example", "a", "1.0", "1.0"),
-              MockMavenRepo.pomXml("org.example", "a", "1.0"));
-            // org.example:down answers with a server error, so its POM is unavailable rather than missing
-            repo.serve(MockMavenRepo.pomPath("org.example", "down", "1.0", "1.0"),
-              request -> new MockResponse().setResponseCode(500));
+  @Test
+  void unresolvableTestScopedDirectDependencyKeepsCompleteModel() {
+    try (MockMavenRepo repo = new MockMavenRepo()) {
+      repo.serve(MockMavenRepo.pomPath("org.example", "a", "1.0", "1.0"),
+        MockMavenRepo.pomXml("org.example", "a", "1.0"));
+      // org.example:down answers with a server error, so its POM is unavailable rather than missing
+      repo.serve(MockMavenRepo.pomPath("org.example", "down", "1.0", "1.0"),
+        request -> new MockResponse().setResponseCode(500));
 
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              SyntheticHarness.rootPom(
-                SyntheticHarness.repositories("mock=" + repo.url()) +
-                """
-                <dependencies>
-                    <dependency><groupId>org.example</groupId><artifactId>a</artifactId><version>1.0</version></dependency>
-                    <dependency><groupId>org.example</groupId><artifactId>down</artifactId><version>1.0</version><scope>test</scope></dependency>
-                </dependencies>
-                """),
-              ctx -> {
-              });
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        SyntheticHarness.rootPom(
+          SyntheticHarness.repositories("mock=" + repo.url()) +
+            """
+              <dependencies>
+                  <dependency><groupId>org.example</groupId><artifactId>a</artifactId><version>1.0</version></dependency>
+                  <dependency><groupId>org.example</groupId><artifactId>down</artifactId><version>1.0</version><scope>test</scope></dependency>
+              </dependencies>
+              """),
+        ctx -> {
+        });
 
-            assertThat(resolution.failed()).isFalse();
-            MavenResolutionResult marker = resolution.marker();
-            assertThat(marker.findDependencies("org.example", "a", Scope.Compile)).isNotEmpty();
-            assertThat(marker.getDependencies()).containsKeys(Scope.Compile, Scope.Runtime, Scope.Provided);
-            assertThat(marker.getDependencies()).doesNotContainKey(Scope.Test);
-            assertThat(resolution.errors())
-              .anySatisfy(t -> assertThat(t).isInstanceOf(MavenDownloadingException.class)
-                .hasMessageContaining("org.example:down:1.0"));
-        }
+      assertThat(resolution.failed()).isFalse();
+      MavenResolutionResult marker = resolution.marker();
+      assertThat(marker.findDependencies("org.example", "a", Scope.Compile)).isNotEmpty();
+      assertThat(marker.getDependencies()).containsKeys(Scope.Compile, Scope.Runtime, Scope.Provided);
+      assertThat(marker.getDependencies()).doesNotContainKey(Scope.Test);
+      assertThat(resolution.errors())
+        .anySatisfy(t -> assertThat(t).isInstanceOf(MavenDownloadingException.class)
+          .hasMessageContaining("org.example:down:1.0"));
     }
+  }
 
-    @Test
-    void allScopesFailingStillKeepsTheMarker() {
-        try (MockMavenRepo repo = new MockMavenRepo()) {
-            repo.serve(MockMavenRepo.pomPath("org.example", "down", "1.0", "1.0"),
-              request -> new MockResponse().setResponseCode(500));
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              SyntheticHarness.rootPom(
-                SyntheticHarness.repositories("mock=" + repo.url()) +
-                SyntheticHarness.dependencies("org.example:down:1.0")),
-              ctx -> {
-              });
+  @Test
+  void allScopesFailingStillKeepsTheMarker() {
+    try (MockMavenRepo repo = new MockMavenRepo()) {
+      repo.serve(MockMavenRepo.pomPath("org.example", "down", "1.0", "1.0"),
+        request -> new MockResponse().setResponseCode(500));
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        SyntheticHarness.rootPom(
+          SyntheticHarness.repositories("mock=" + repo.url()) +
+            SyntheticHarness.dependencies("org.example:down:1.0")),
+        ctx -> {
+        });
 
-            assertThat(resolution.failed()).isFalse();
-            assertThat(resolution.errored()).isTrue();
-            // A compile dependency is not part of the provided scope, which resolves, empty
-            assertThat(resolution.marker().getDependencies()).containsOnlyKeys(Scope.Provided);
-            assertThat(resolution.marker().getDependencies().get(Scope.Provided)).isEmpty();
-        }
+      assertThat(resolution.failed()).isFalse();
+      assertThat(resolution.errored()).isTrue();
+      // A compile dependency is not part of the provided scope, which resolves, empty
+      assertThat(resolution.marker().getDependencies()).containsOnlyKeys(Scope.Provided);
+      assertThat(resolution.marker().getDependencies().get(Scope.Provided)).isEmpty();
     }
+  }
 }

@@ -34,32 +34,32 @@ import org.openrewrite.java.tree.Space;
  */
 @FieldDefaults(makeFinal = true, level = AccessLevel.PROTECTED)
 public abstract class JavaTemplateLanguageExtension {
-    JavaTemplateParser templateParser;
-    Substitutions substitutions;
-    String substitutedTemplate;
-    JavaCoordinates coordinates;
-    Tree insertionPoint;
-    Space.Location loc;
-    JavaCoordinates.Mode mode;
+  JavaTemplateParser templateParser;
+  Substitutions substitutions;
+  String substitutedTemplate;
+  JavaCoordinates coordinates;
+  Tree insertionPoint;
+  Space.Location loc;
+  JavaCoordinates.Mode mode;
 
-    /**
-     * Whether the mixin visitor found {@link #insertionPoint} and applied the template to it. When this remains
-     * {@code false} after the visit, the template silently made no change, which callers almost never expect.
-     */
-    @Getter
-    @NonFinal
-    boolean substituted;
+  /**
+   * Whether the mixin visitor found {@link #insertionPoint} and applied the template to it. When this remains
+   * {@code false} after the visit, the template silently made no change, which callers almost never expect.
+   */
+  @Getter
+  @NonFinal
+  boolean substituted;
 
-    public JavaTemplateLanguageExtension(JavaTemplateParser templateParser, Substitutions substitutions,
-                                         String substitutedTemplate, JavaCoordinates coordinates) {
-        this.templateParser = templateParser;
-        this.substitutions = substitutions;
-        this.substitutedTemplate = substitutedTemplate;
-        this.coordinates = coordinates;
-        this.insertionPoint = coordinates.getTree();
-        this.loc = coordinates.getSpaceLocation();
-        this.mode = coordinates.getMode();
-    }
+  public JavaTemplateLanguageExtension(JavaTemplateParser templateParser, Substitutions substitutions,
+    String substitutedTemplate, JavaCoordinates coordinates) {
+    this.templateParser = templateParser;
+    this.substitutions = substitutions;
+    this.substitutedTemplate = substitutedTemplate;
+    this.coordinates = coordinates;
+    this.insertionPoint = coordinates.getTree();
+    this.loc = coordinates.getSpaceLocation();
+    this.mode = coordinates.getMode();
+  }
 
-    public abstract TreeVisitor<? extends J, Integer> getMixin();
+  public abstract TreeVisitor<? extends J, Integer> getMixin();
 }

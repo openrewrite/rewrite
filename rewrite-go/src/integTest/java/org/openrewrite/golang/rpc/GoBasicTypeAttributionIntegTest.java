@@ -49,184 +49,184 @@ import static org.openrewrite.golang.Assertions.go;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class GoBasicTypeAttributionIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log"))
-                .traceRpcMessages());
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log"))
+      .traceRpcMessages());
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.typeValidationOptions(TypeValidation.builder()
-                .build());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.typeValidationOptions(TypeValidation.builder()
+      .build());
+  }
 
-    @Test
-    void basicTypesArriveUnderTheirGoNames() {
-        rewriteRun(
-                go(
-                        """
-                                package main
+  @Test
+  void basicTypesArriveUnderTheirGoNames() {
+    rewriteRun(
+      go(
+        """
+          package main
 
-                                func main() {
-                                \tvar i int
-                                \tvar i32 int32
-                                \tvar i64 int64
-                                \tvar u8 uint8
-                                \tvar b byte
-                                \tvar r rune
-                                \tvar f64 float64
-                                \tvar c128 complex128
-                                \tvar s string
-                                \tvar ok bool
-                                \t_, _, _, _, _, _, _, _, _, _ = i, i32, i64, u8, b, r, f64, c128, s, ok
-                                }
-                                """,
-                        spec -> spec.afterRecipe(cu -> {
-                            expectType(cu, "i", "int");
-                            expectType(cu, "i32", "int32");
-                            expectType(cu, "i64", "int64");
-                            expectType(cu, "u8", "uint8");
-                            expectType(cu, "b", "byte");
-                            expectType(cu, "r", "rune");
-                            expectType(cu, "f64", "float64");
-                            expectType(cu, "c128", "complex128");
-                            expectType(cu, "s", "string");
-                            expectType(cu, "ok", "bool");
-                        })
-                )
-        );
-    }
+          func main() {
+          \tvar i int
+          \tvar i32 int32
+          \tvar i64 int64
+          \tvar u8 uint8
+          \tvar b byte
+          \tvar r rune
+          \tvar f64 float64
+          \tvar c128 complex128
+          \tvar s string
+          \tvar ok bool
+          \t_, _, _, _, _, _, _, _, _, _ = i, i32, i64, u8, b, r, f64, c128, s, ok
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          expectType(cu, "i", "int");
+          expectType(cu, "i32", "int32");
+          expectType(cu, "i64", "int64");
+          expectType(cu, "u8", "uint8");
+          expectType(cu, "b", "byte");
+          expectType(cu, "r", "rune");
+          expectType(cu, "f64", "float64");
+          expectType(cu, "c128", "complex128");
+          expectType(cu, "s", "string");
+          expectType(cu, "ok", "bool");
+        })
+      )
+    );
+  }
 
-    @Test
-    void collidingTypesArriveDistinct() {
-        rewriteRun(
-                go(
-                        """
-                                package main
+  @Test
+  void collidingTypesArriveDistinct() {
+    rewriteRun(
+      go(
+        """
+          package main
 
-                                func main() {
-                                \tvar i int
-                                \tvar i32 int32
-                                \tvar b byte
-                                \tvar i8 int8
-                                \tvar u8 uint8
-                                \tvar f64 float64
-                                \tvar c128 complex128
-                                \tvar r rune
-                                \t_, _, _, _, _, _, _, _ = i, i32, b, i8, u8, f64, c128, r
-                                }
-                                """,
-                        spec -> spec.afterRecipe(cu -> {
-                            Map<String, JavaType> types = declaredTypes(cu);
-                            assertThat(types.get("i")).isNotEqualTo(types.get("i32"));
-                            assertThat(types.get("b")).isNotEqualTo(types.get("i8"));
-                            assertThat(types.get("f64")).isNotEqualTo(types.get("c128"));
-                            // rune is int32 and byte is uint8, so each pair is one Go
-                            // type under two spellings that attribution keeps apart.
-                            assertThat(types.get("r")).isNotEqualTo(types.get("i32"));
-                            assertThat(types.get("b")).isNotEqualTo(types.get("u8"));
-                        })
-                )
-        );
-    }
+          func main() {
+          \tvar i int
+          \tvar i32 int32
+          \tvar b byte
+          \tvar i8 int8
+          \tvar u8 uint8
+          \tvar f64 float64
+          \tvar c128 complex128
+          \tvar r rune
+          \t_, _, _, _, _, _, _, _ = i, i32, b, i8, u8, f64, c128, r
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          Map<String, JavaType> types = declaredTypes(cu);
+          assertThat(types.get("i")).isNotEqualTo(types.get("i32"));
+          assertThat(types.get("b")).isNotEqualTo(types.get("i8"));
+          assertThat(types.get("f64")).isNotEqualTo(types.get("c128"));
+          // rune is int32 and byte is uint8, so each pair is one Go
+          // type under two spellings that attribution keeps apart.
+          assertThat(types.get("r")).isNotEqualTo(types.get("i32"));
+          assertThat(types.get("b")).isNotEqualTo(types.get("u8"));
+        })
+      )
+    );
+  }
 
-    /**
-     * A Go int constant is 64-bit, so one above {@code Integer.MAX_VALUE} arrives
-     * as {@code long}: the LST deserializer rebuilds an {@code int}-keyword
-     * literal through {@code Integer.valueOf}, which throws on it.
-     * Reproduces moderneinc/recipes-go#55.
-     */
-    @Test
-    void literalsKeepAPrimitiveAcrossTheBoundary() {
-        rewriteRun(
-                go(
-                        """
-                                package main
+  /**
+   * A Go int constant is 64-bit, so one above {@code Integer.MAX_VALUE} arrives
+   * as {@code long}: the LST deserializer rebuilds an {@code int}-keyword
+   * literal through {@code Integer.valueOf}, which throws on it.
+   * Reproduces moderneinc/recipes-go#55.
+   */
+  @Test
+  void literalsKeepAPrimitiveAcrossTheBoundary() {
+    rewriteRun(
+      go(
+        """
+          package main
 
-                                func main() {
-                                \tbig := 5243700879
-                                \tsmall := 42
-                                \tname := "x"
-                                \t_, _, _ = big, small, name
-                                }
-                                """,
-                        spec -> spec.afterRecipe(cu -> {
-                            Map<String, JavaType.Primitive> literals = literalTypes(cu);
-                            assertThat(literals.get("5243700879")).isEqualTo(JavaType.Primitive.Long);
-                            assertThat(literals.get("42")).isEqualTo(JavaType.Primitive.Int);
-                            assertThat(literals.get("\"x\"")).isEqualTo(JavaType.Primitive.String);
-                        })
-                )
-        );
-    }
+          func main() {
+          \tbig := 5243700879
+          \tsmall := 42
+          \tname := "x"
+          \t_, _, _ = big, small, name
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          Map<String, JavaType.Primitive> literals = literalTypes(cu);
+          assertThat(literals.get("5243700879")).isEqualTo(JavaType.Primitive.Long);
+          assertThat(literals.get("42")).isEqualTo(JavaType.Primitive.Int);
+          assertThat(literals.get("\"x\"")).isEqualTo(JavaType.Primitive.String);
+        })
+      )
+    );
+  }
 
-    private static Map<String, JavaType.Primitive> literalTypes(Tree cu) {
-        Map<String, JavaType.Primitive> types = new LinkedHashMap<>();
-        new JavaIsoVisitor<Integer>() {
+  private static Map<String, JavaType.Primitive> literalTypes(Tree cu) {
+    Map<String, JavaType.Primitive> types = new LinkedHashMap<>();
+    new JavaIsoVisitor<Integer>() {
+      @Override
+      public J.Literal visitLiteral(J.Literal literal, Integer p) {
+        types.putIfAbsent(literal.getValueSource(), literal.getType());
+        return literal;
+      }
+    }.visit(cu, 0);
+    return types;
+  }
+
+  @Test
+  void builtinsAndAnyArriveIntact() {
+    rewriteRun(
+      go(
+        """
+          package main
+
+          func main() {
+          \tvar a any
+          \tb := []byte("x")
+          \t_ = len(b)
+          \t_, _ = a, b
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          expectType(cu, "a", "any");
+          AtomicReference<J.MethodInvocation> len = new AtomicReference<>();
+          new JavaIsoVisitor<Integer>() {
             @Override
-            public J.Literal visitLiteral(J.Literal literal, Integer p) {
-                types.putIfAbsent(literal.getValueSource(), literal.getType());
-                return literal;
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation m, Integer p) {
+              if ("len".equals(m.getSimpleName())) {
+                len.set(m);
+              }
+              return super.visitMethodInvocation(m, p);
             }
-        }.visit(cu, 0);
-        return types;
-    }
+          }.visit(cu, 0);
+          assertThat(len.get()).isNotNull();
+          assertThat(len.get().getMethodType()).isNotNull();
+          assertThat(len.get().getMethodType().getDeclaringType().getFullyQualifiedName()).isEqualTo("builtin");
+        })
+      )
+    );
+  }
 
-    @Test
-    void builtinsAndAnyArriveIntact() {
-        rewriteRun(
-                go(
-                        """
-                                package main
-
-                                func main() {
-                                \tvar a any
-                                \tb := []byte("x")
-                                \t_ = len(b)
-                                \t_, _ = a, b
-                                }
-                                """,
-                        spec -> spec.afterRecipe(cu -> {
-                            expectType(cu, "a", "any");
-                            AtomicReference<J.MethodInvocation> len = new AtomicReference<>();
-                            new JavaIsoVisitor<Integer>() {
-                                @Override
-                                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation m, Integer p) {
-                                    if ("len".equals(m.getSimpleName())) {
-                                        len.set(m);
-                                    }
-                                    return super.visitMethodInvocation(m, p);
-                                }
-                            }.visit(cu, 0);
-                            assertThat(len.get()).isNotNull();
-                            assertThat(len.get().getMethodType()).isNotNull();
-                            assertThat(len.get().getMethodType().getDeclaringType().getFullyQualifiedName()).isEqualTo("builtin");
-                        })
-                )
-        );
-    }
-
-    private static Map<String, JavaType> declaredTypes(Tree cu) {
-        Map<String, JavaType> types = new LinkedHashMap<>();
-        new JavaIsoVisitor<Integer>() {
-            @Override
-            public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
-                types.putIfAbsent(identifier.getSimpleName(), identifier.getType());
-                return identifier;
-            }
-        }.visit(cu, 0);
-        return types;
-    }
+  private static Map<String, JavaType> declaredTypes(Tree cu) {
+    Map<String, JavaType> types = new LinkedHashMap<>();
+    new JavaIsoVisitor<Integer>() {
+      @Override
+      public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
+        types.putIfAbsent(identifier.getSimpleName(), identifier.getType());
+        return identifier;
+      }
+    }.visit(cu, 0);
+    return types;
+  }
 }

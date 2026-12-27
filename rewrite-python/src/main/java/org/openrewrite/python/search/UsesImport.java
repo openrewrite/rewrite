@@ -53,108 +53,108 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @EqualsAndHashCode(callSuper = false)
 public class UsesImport extends Recipe {
 
-    @Option(displayName = "Module",
-            description = "The dotted module path to match against `import` statements, e.g. `datetime` " +
-                          "or `os.path`. A file matches if it imports that module, a submodule of it, or " +
-                          "a parent module of it. Matched against import syntax, not type attribution.",
-            example = "datetime")
-    String module;
+  @Option(displayName = "Module",
+    description = "The dotted module path to match against `import` statements, e.g. `datetime` " +
+      "or `os.path`. A file matches if it imports that module, a submodule of it, or " +
+      "a parent module of it. Matched against import syntax, not type attribution.",
+    example = "datetime")
+  String module;
 
-    String displayName = "Find Python files that import a module";
+  String displayName = "Find Python files that import a module";
 
-    String description = "Marks Python source files that import the given module, matching the as-written " +
-                         "import path rather than type attribution. Robust to type-checker canonicalization " +
-                         "and to removed or unresolvable symbols, which makes it usable as a precondition for " +
-                         "import-migration recipes where `HasType` would miss the file.";
+  String description = "Marks Python source files that import the given module, matching the as-written " +
+    "import path rather than type attribution. Robust to type-checker canonicalization " +
+    "and to removed or unresolvable symbols, which makes it usable as a precondition for " +
+    "import-migration recipes where `HasType` would miss the file.";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s`", module);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s`", module);
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-                return sourceFile instanceof Py.CompilationUnit;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+        return sourceFile instanceof Py.CompilationUnit;
+      }
+
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (!(tree instanceof Py.CompilationUnit)) {
+          return tree;
+        }
+        Py.CompilationUnit cu = (Py.CompilationUnit) tree;
+        AtomicBoolean found = new PythonIsoVisitor<AtomicBoolean>() {
+          @Override
+          public Py.MultiImport visitMultiImport(Py.MultiImport multiImport, AtomicBoolean f) {
+            if (f.get()) {
+              return multiImport;
             }
-
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (!(tree instanceof Py.CompilationUnit)) {
-                    return tree;
-                }
-                Py.CompilationUnit cu = (Py.CompilationUnit) tree;
-                AtomicBoolean found = new PythonIsoVisitor<AtomicBoolean>() {
-                    @Override
-                    public Py.MultiImport visitMultiImport(Py.MultiImport multiImport, AtomicBoolean f) {
-                        if (f.get()) {
-                            return multiImport;
-                        }
-                        if (multiImport.getFrom() != null) {
-                            // `from <module> import ...` — the module is the `from` clause. The
-                            // imported names are symbols, not modules, so we do not descend.
-                            if (importPathMatches(dottedName(multiImport.getFrom()), module)) {
-                                f.set(true);
-                            }
-                            return multiImport;
-                        }
-                        // `import <a>, <b>` — each name's qualid is itself a module.
-                        for (J.Import name : multiImport.getNames()) {
-                            if (importPathMatches(dottedName(name.getQualid()), module)) {
-                                f.set(true);
-                                return multiImport;
-                            }
-                        }
-                        return multiImport;
-                    }
-
-                    @Override
-                    public J.Import visitImport(J.Import import_, AtomicBoolean f) {
-                        // A standalone `import <module>` statement (the parser emits a bare
-                        // J.Import for these, not a MultiImport). Children of a MultiImport are
-                        // never reached here because visitMultiImport does not descend.
-                        if (f.get()) {
-                            return import_;
-                        }
-                        if (importPathMatches(dottedName(import_.getQualid()), module)) {
-                            f.set(true);
-                        }
-                        return import_;
-                    }
-                }.reduce(cu, new AtomicBoolean(false));
-                return found.get() ? SearchResult.found(cu) : cu;
+            if (multiImport.getFrom() != null) {
+              // `from <module> import ...` — the module is the `from` clause. The
+              // imported names are symbols, not modules, so we do not descend.
+              if (importPathMatches(dottedName(multiImport.getFrom()), module)) {
+                f.set(true);
+              }
+              return multiImport;
             }
-        };
-    }
+            // `import <a>, <b>` — each name's qualid is itself a module.
+            for (J.Import name : multiImport.getNames()) {
+              if (importPathMatches(dottedName(name.getQualid()), module)) {
+                f.set(true);
+                return multiImport;
+              }
+            }
+            return multiImport;
+          }
 
-    /**
-     * Reconstruct a dotted module path from an import qualid or `from` clause,
-     * handling both {@link J.Identifier} (single segment) and nested
-     * {@link J.FieldAccess} (e.g. {@code os.path}). Mirrors the Python parser's
-     * {@code get_name_string} / {@code get_qualid_name} helpers.
-     */
-    private static @Nullable String dottedName(@Nullable J expr) {
-        if (expr instanceof J.Identifier) {
-            return ((J.Identifier) expr).getSimpleName();
-        }
-        if (expr instanceof J.FieldAccess) {
-            J.FieldAccess fa = (J.FieldAccess) expr;
-            Expression target = fa.getTarget();
-            String targetName = dottedName(target);
-            return targetName == null ? fa.getSimpleName() : targetName + "." + fa.getSimpleName();
-        }
-        return null;
-    }
+          @Override
+          public J.Import visitImport(J.Import import_, AtomicBoolean f) {
+            // A standalone `import <module>` statement (the parser emits a bare
+            // J.Import for these, not a MultiImport). Children of a MultiImport are
+            // never reached here because visitMultiImport does not descend.
+            if (f.get()) {
+              return import_;
+            }
+            if (importPathMatches(dottedName(import_.getQualid()), module)) {
+              f.set(true);
+            }
+            return import_;
+          }
+        }.reduce(cu, new AtomicBoolean(false));
+        return found.get() ? SearchResult.found(cu) : cu;
+      }
+    };
+  }
 
-    private static boolean importPathMatches(@Nullable String imported, String query) {
-        if (imported == null || imported.isEmpty() || query.isEmpty()) {
-            return false;
-        }
-        // Dotted-boundary aware so `os` does not match `ossaudiodev`.
-        return imported.equals(query) ||
-               imported.startsWith(query + ".") ||
-               query.startsWith(imported + ".");
+  /**
+   * Reconstruct a dotted module path from an import qualid or `from` clause,
+   * handling both {@link J.Identifier} (single segment) and nested
+   * {@link J.FieldAccess} (e.g. {@code os.path}). Mirrors the Python parser's
+   * {@code get_name_string} / {@code get_qualid_name} helpers.
+   */
+  private static @Nullable String dottedName(@Nullable J expr) {
+    if (expr instanceof J.Identifier) {
+      return ((J.Identifier) expr).getSimpleName();
     }
+    if (expr instanceof J.FieldAccess) {
+      J.FieldAccess fa = (J.FieldAccess) expr;
+      Expression target = fa.getTarget();
+      String targetName = dottedName(target);
+      return targetName == null ? fa.getSimpleName() : targetName + "." + fa.getSimpleName();
+    }
+    return null;
+  }
+
+  private static boolean importPathMatches(@Nullable String imported, String query) {
+    if (imported == null || imported.isEmpty() || query.isEmpty()) {
+      return false;
+    }
+    // Dotted-boundary aware so `os` does not match `ossaudiodev`.
+    return imported.equals(query) ||
+      imported.startsWith(query + ".") ||
+      query.startsWith(imported + ".");
+  }
 }

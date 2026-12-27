@@ -35,46 +35,46 @@ import static java.util.Arrays.asList;
 @EqualsAndHashCode(callSuper = false)
 @Value
 public class FindVendoredOrBundled extends Recipe {
-    private static final List<String> PATH_PATTERNS = asList(
-            "**/node_modules/**",
-            "**/bower_components/**",
-            "**/vendor/**",
-            "**/dist/**",
-            "**/*.min.*",
-            "**/*.bundle.*"
-    );
+  private static final List<String> PATH_PATTERNS = asList(
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/dist/**",
+    "**/*.min.*",
+    "**/*.bundle.*"
+  );
 
-    String displayName = "Find vendored or bundled JavaScript";
+  String displayName = "Find vendored or bundled JavaScript";
 
-    String description = "Find JavaScript and TypeScript sources that are vendored, bundled or build output, " +
-                         "based on their path (`node_modules/`, `bower_components/`, `vendor/`, `dist/`, `*.min.*`, `*.bundle.*`) " +
-                         "or a trailing `sourceMappingURL` comment.";
+  String description = "Find JavaScript and TypeScript sources that are vendored, bundled or build output, " +
+    "based on their path (`node_modules/`, `bower_components/`, `vendor/`, `dist/`, `*.min.*`, `*.bundle.*`) " +
+    "or a trailing `sourceMappingURL` comment.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                if (tree instanceof JS.CompilationUnit && isVendoredOrBundled((JS.CompilationUnit) tree)) {
-                    return SearchResult.found(tree);
-                }
-                return tree;
-            }
-        };
-    }
-
-    private static boolean isVendoredOrBundled(JS.CompilationUnit cu) {
-        for (String pattern : PATH_PATTERNS) {
-            if (PathUtils.matchesGlob(cu.getSourcePath(), pattern)) {
-                return true;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree preVisit(Tree tree, ExecutionContext ctx) {
+        stopAfterPreVisit();
+        if (tree instanceof JS.CompilationUnit && isVendoredOrBundled((JS.CompilationUnit) tree)) {
+          return SearchResult.found(tree);
         }
-        List<Comment> comments = cu.getEof().getComments();
-        if (!comments.isEmpty() && comments.get(comments.size() - 1) instanceof TextComment) {
-            String text = ((TextComment) comments.get(comments.size() - 1)).getText().trim();
-            return text.startsWith("# sourceMappingURL=") || text.startsWith("@ sourceMappingURL=");
-        }
-        return false;
+        return tree;
+      }
+    };
+  }
+
+  private static boolean isVendoredOrBundled(JS.CompilationUnit cu) {
+    for (String pattern : PATH_PATTERNS) {
+      if (PathUtils.matchesGlob(cu.getSourcePath(), pattern)) {
+        return true;
+      }
     }
+    List<Comment> comments = cu.getEof().getComments();
+    if (!comments.isEmpty() && comments.get(comments.size() - 1) instanceof TextComment) {
+      String text = ((TextComment) comments.get(comments.size() - 1)).getText().trim();
+      return text.startsWith("# sourceMappingURL=") || text.startsWith("@ sourceMappingURL=");
+    }
+    return false;
+  }
 }

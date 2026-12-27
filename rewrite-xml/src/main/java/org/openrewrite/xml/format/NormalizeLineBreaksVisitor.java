@@ -24,40 +24,40 @@ import org.openrewrite.xml.tree.Xml;
 import static org.openrewrite.format.LineBreaks.normalizeNewLines;
 
 public class NormalizeLineBreaksVisitor<P> extends XmlIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    private final GeneralFormatStyle style;
+  private final GeneralFormatStyle style;
 
-    public NormalizeLineBreaksVisitor(GeneralFormatStyle style) {
-        this(style, null);
+  public NormalizeLineBreaksVisitor(GeneralFormatStyle style) {
+    this(style, null);
+  }
+
+  public NormalizeLineBreaksVisitor(GeneralFormatStyle style, @Nullable Tree stopAfter) {
+    this.style = style;
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public @Nullable Xml visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Xml) tree;
     }
 
-    public NormalizeLineBreaksVisitor(GeneralFormatStyle style, @Nullable Tree stopAfter) {
-        this.style = style;
-        this.stopAfter = stopAfter;
+    if (tree instanceof Xml) {
+      Xml x = super.visit(tree, p);
+      assert x != null;
+      return x.withPrefix(normalizeNewLines(x.getPrefix(), style.isUseCRLFNewLines()));
     }
 
-    @Override
-    public @Nullable Xml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Xml) tree;
-        }
+    return super.visit(tree, p);
+  }
 
-        if (tree instanceof Xml) {
-            Xml x = super.visit(tree, p);
-            assert x != null;
-            return x.withPrefix(normalizeNewLines(x.getPrefix(), style.isUseCRLFNewLines()));
-        }
-
-        return super.visit(tree, p);
+  @Override
+  public @Nullable Xml postVisit(Xml tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
     }
-
-    @Override
-    public @Nullable Xml postVisit(Xml tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
-    }
+    return super.postVisit(tree, p);
+  }
 }

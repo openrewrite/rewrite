@@ -25,93 +25,93 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class AddLicenseHeaderTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AddLicenseHeader("My license header"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AddLicenseHeader("My license header"));
+  }
 
-    @Test
-    void addLicenseHeader() {
-        rewriteRun(
-          groovy(
-            """
-              println "Hello"
-              """,
-            """
-              /*
-               * My license header
-               */
-              println "Hello"
-              """
-          )
-        );
-    }
+  @Test
+  void addLicenseHeader() {
+    rewriteRun(
+      groovy(
+        """
+          println "Hello"
+          """,
+        """
+          /*
+           * My license header
+           */
+          println "Hello"
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/5762")
-    @Test
-    void dontChangeExistingHeader() {
-        rewriteRun(
-          groovy(
-            """
-              /*
-               * My license header
-               */
-              println "Hello"
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/5762")
+  @Test
+  void dontChangeExistingHeader() {
+    rewriteRun(
+      groovy(
+        """
+          /*
+           * My license header
+           */
+          println "Hello"
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/5762")
-    @Test
-    void dontChangeExistingHeaderOnClass() {
-        rewriteRun(
-          groovy(
-            """
-              /*
-               * My license header
-               */
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/5762")
+  @Test
+  void dontChangeExistingHeaderOnClass() {
+    rewriteRun(
+      groovy(
+        """
+          /*
+           * My license header
+           */
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addLicenseHeaderToClassWithPackage() {
-        rewriteRun(
-          groovy(
-            """
-              package com.sample
+  @Test
+  void addLicenseHeaderToClassWithPackage() {
+    rewriteRun(
+      groovy(
+        """
+          package com.sample
 
-              class Test {
-              }
-              """,
-            """
-              /*
-               * My license header
-               */
-              package com.sample
+          class Test {
+          }
+          """,
+        """
+          /*
+           * My license header
+           */
+          package com.sample
 
-              class Test {
-              }
-              """
-          )
-        );
-    }
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/5762")
-    @Test
-    void dontChangeCommentOnlySource() {
-        rewriteRun(
-          groovy(
-            """
-              /*
-               * My license header
-               */
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/5762")
+  @Test
+  void dontChangeCommentOnlySource() {
+    rewriteRun(
+      groovy(
+        """
+          /*
+           * My license header
+           */
+          """
+      )
+    );
+  }
 }

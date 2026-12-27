@@ -25,355 +25,355 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class OrderPomElementsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new OrderPomElements());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new OrderPomElements());
+  }
 
-    @DocumentExample
-    @Test
-    void updatePluginChildTagOrder() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <artifactId>my-project</artifactId>
-                  <groupId>my.org.project</groupId>
-                  <version>4.3.0</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <configuration>
-                                  <source>1.8</source>
-                                  <target>1.8</target>
-                              </configuration>
-                              <version>3.8.1</version>
-                              <artifactId>maven-compiler-plugin</artifactId>
-                              <groupId>org.apache.maven.plugins</groupId>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>my.org.project</groupId>
-                  <artifactId>my-project</artifactId>
-                  <version>4.3.0</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.apache.maven.plugins</groupId>
-                              <artifactId>maven-compiler-plugin</artifactId>
-                              <version>3.8.1</version>
-                              <configuration>
-                                  <source>1.8</source>
-                                  <target>1.8</target>
-                              </configuration>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void updatePluginChildTagOrder() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <artifactId>my-project</artifactId>
+              <groupId>my.org.project</groupId>
+              <version>4.3.0</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <configuration>
+                              <source>1.8</source>
+                              <target>1.8</target>
+                          </configuration>
+                          <version>3.8.1</version>
+                          <artifactId>maven-compiler-plugin</artifactId>
+                          <groupId>org.apache.maven.plugins</groupId>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>my.org.project</groupId>
+              <artifactId>my-project</artifactId>
+              <version>4.3.0</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-compiler-plugin</artifactId>
+                          <version>3.8.1</version>
+                          <configuration>
+                              <source>1.8</source>
+                              <target>1.8</target>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void validOrderNoChange() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
+  @Test
+  void validOrderNoChange() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
 
-                  <groupId>my.org.project</groupId>
-                  <artifactId>my-project</artifactId>
-                  <version>4.3.0</version>
+              <groupId>my.org.project</groupId>
+              <artifactId>my-project</artifactId>
+              <version>4.3.0</version>
 
-                  <name>Some Project</name>
-                  <description>Some project desc</description>
+              <name>Some Project</name>
+              <description>Some project desc</description>
 
-                  <properties>
-                  </properties>
+              <properties>
+              </properties>
 
-                  <dependencyManagement>
-                      <dependencies>
-                      </dependencies>
-                  </dependencyManagement>
-
+              <dependencyManagement>
                   <dependencies>
                   </dependencies>
+              </dependencyManagement>
 
-                  <repositories>
-                  </repositories>
+              <dependencies>
+              </dependencies>
 
-                  <pluginRepositories>
-                  </pluginRepositories>
+              <repositories>
+              </repositories>
 
-                  <build>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
+              <pluginRepositories>
+              </pluginRepositories>
 
-    @Test
-    void keepFormattingOfElementsThatDoNotMove() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0</version>
-                  <properties>
-                         <java.version>17</java.version>
-                  </properties>
-                  <build>
-                      <plugins>
-                      </plugins>
-                  </build>
-                  <dependencies>
-                  </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0</version>
-                  <properties>
-                         <java.version>17</java.version>
-                  </properties>
-                  <dependencies>
-                  </dependencies>
-                  <build>
-                      <plugins>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
+              <build>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1228")
-    @Test
-    void updateDependencyChildTagOrder() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <parent>
-                      <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>2.5.0</version>
-                  </parent>
-                  <!-- modelVersion1 -->
+  @Test
+  void keepFormattingOfElementsThatDoNotMove() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0</version>
+              <properties>
+                     <java.version>17</java.version>
+              </properties>
+              <build>
+                  <plugins>
+                  </plugins>
+              </build>
+              <dependencies>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0</version>
+              <properties>
+                     <java.version>17</java.version>
+              </properties>
+              <dependencies>
+              </dependencies>
+              <build>
+                  <plugins>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 
-                  <!-- modelVersion2 -->
-                  <modelVersion>4.0.0</modelVersion>
-                  <artifactId>my-project</artifactId>
-                  <groupId>my.org.project</groupId>
-                  <version>4.3.0</version>
-                  <properties>
-                  </properties>
-                  <description>Some project desc</description>
-                  <name>Some Project</name>
-                  <dependencies>
-                      <dependency>
-                          <!-- artifact content
-                              comment -->
-                          <artifactId>my-project</artifactId>
-                          <scope>test</scope>
-                          <!-- group content -->
-                          <groupId>my.org.project</groupId>
-                          <!-- version content -->
-                          <version>4.3.0</version>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependency>
-                          <type>pom</type>
-                          <version>2</version>
-                          <groupId>my.org.project</groupId>
-                          <scope>import</scope>
-                          <artifactId>my-project-thing</artifactId>
-                      </dependency>
-                  </dependencyManagement>
-                  <repositories>
-                  </repositories>
-                  <pluginRepositories>
-                  </pluginRepositories>
-                  <build>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <!-- modelVersion1 -->
+  @Issue("https://github.com/openrewrite/rewrite/issues/1228")
+  @Test
+  void updateDependencyChildTagOrder() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>2.5.0</version>
+              </parent>
+              <!-- modelVersion1 -->
 
-                  <!-- modelVersion2 -->
-                  <modelVersion>4.0.0</modelVersion>
-                  <parent>
-                      <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>2.5.0</version>
-                  </parent>
-                  <groupId>my.org.project</groupId>
-                  <artifactId>my-project</artifactId>
-                  <version>4.3.0</version>
-                  <name>Some Project</name>
-                  <description>Some project desc</description>
-                  <properties>
-                  </properties>
-                  <dependencyManagement>
-                      <dependency>
-                          <groupId>my.org.project</groupId>
-                          <artifactId>my-project-thing</artifactId>
-                          <version>2</version>
-                          <type>pom</type>
-                          <scope>import</scope>
-                      </dependency>
-                  </dependencyManagement>
-                  <dependencies>
-                      <dependency>
-                          <!-- group content -->
-                          <groupId>my.org.project</groupId>
-                          <!-- artifact content
-                              comment -->
-                          <artifactId>my-project</artifactId>
-                          <!-- version content -->
-                          <version>4.3.0</version>
-                          <scope>test</scope>
-                      </dependency>
-                  </dependencies>
-                  <repositories>
-                  </repositories>
-                  <pluginRepositories>
-                  </pluginRepositories>
-                  <build>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
+              <!-- modelVersion2 -->
+              <modelVersion>4.0.0</modelVersion>
+              <artifactId>my-project</artifactId>
+              <groupId>my.org.project</groupId>
+              <version>4.3.0</version>
+              <properties>
+              </properties>
+              <description>Some project desc</description>
+              <name>Some Project</name>
+              <dependencies>
+                  <dependency>
+                      <!-- artifact content
+                          comment -->
+                      <artifactId>my-project</artifactId>
+                      <scope>test</scope>
+                      <!-- group content -->
+                      <groupId>my.org.project</groupId>
+                      <!-- version content -->
+                      <version>4.3.0</version>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependency>
+                      <type>pom</type>
+                      <version>2</version>
+                      <groupId>my.org.project</groupId>
+                      <scope>import</scope>
+                      <artifactId>my-project-thing</artifactId>
+                  </dependency>
+              </dependencyManagement>
+              <repositories>
+              </repositories>
+              <pluginRepositories>
+              </pluginRepositories>
+              <build>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <!-- modelVersion1 -->
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1230")
-    @Test
-    void updateOrderCorrectNewLines() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <parent>
-                      <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>2.5.0</version>
-                  </parent>
+              <!-- modelVersion2 -->
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>2.5.0</version>
+              </parent>
+              <groupId>my.org.project</groupId>
+              <artifactId>my-project</artifactId>
+              <version>4.3.0</version>
+              <name>Some Project</name>
+              <description>Some project desc</description>
+              <properties>
+              </properties>
+              <dependencyManagement>
+                  <dependency>
+                      <groupId>my.org.project</groupId>
+                      <artifactId>my-project-thing</artifactId>
+                      <version>2</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                  </dependency>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <!-- group content -->
+                      <groupId>my.org.project</groupId>
+                      <!-- artifact content
+                          comment -->
+                      <artifactId>my-project</artifactId>
+                      <!-- version content -->
+                      <version>4.3.0</version>
+                      <scope>test</scope>
+                  </dependency>
+              </dependencies>
+              <repositories>
+              </repositories>
+              <pluginRepositories>
+              </pluginRepositories>
+              <build>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 
-                  <!-- model version comment -->
+  @Issue("https://github.com/openrewrite/rewrite/issues/1230")
+  @Test
+  void updateOrderCorrectNewLines() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>2.5.0</version>
+              </parent>
 
-                  <!-- model version comment 2 -->
-                  <modelVersion>4.0.0</modelVersion>
+              <!-- model version comment -->
 
-                  <artifactId>my-project</artifactId>
-                  <groupId>my.org.project</groupId>
-                  <version>4.3.0</version>
+              <!-- model version comment 2 -->
+              <modelVersion>4.0.0</modelVersion>
 
-                  <properties>
-                  </properties>
+              <artifactId>my-project</artifactId>
+              <groupId>my.org.project</groupId>
+              <version>4.3.0</version>
 
-                  <description>Some project desc</description>
-                  <name>Some Project</name>
+              <properties>
+              </properties>
 
-                  <dependencies>
-                      <dependency>
-                          <!-- artifact content
-                              comment -->
-                          <artifactId>my-project</artifactId>
-                          <!-- group content -->
-                          <groupId>my.org.project</groupId>
-                          <!-- version content -->
-                          <version>4.3.0</version>
-                      </dependency>
-                  </dependencies>
-                  <dependencyManagement>
-                      <dependency>
-                          <version>2</version>
-                          <groupId>my.org.project</groupId>
-                          <artifactId>my-project-thing</artifactId>
-                      </dependency>
-                  </dependencyManagement>
+              <description>Some project desc</description>
+              <name>Some Project</name>
 
-                  <repositories>
-                  </repositories>
-                  <pluginRepositories>
-                  </pluginRepositories>
+              <dependencies>
+                  <dependency>
+                      <!-- artifact content
+                          comment -->
+                      <artifactId>my-project</artifactId>
+                      <!-- group content -->
+                      <groupId>my.org.project</groupId>
+                      <!-- version content -->
+                      <version>4.3.0</version>
+                  </dependency>
+              </dependencies>
+              <dependencyManagement>
+                  <dependency>
+                      <version>2</version>
+                      <groupId>my.org.project</groupId>
+                      <artifactId>my-project-thing</artifactId>
+                  </dependency>
+              </dependencyManagement>
 
-                  <build>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <!-- model version comment -->
+              <repositories>
+              </repositories>
+              <pluginRepositories>
+              </pluginRepositories>
 
-                  <!-- model version comment 2 -->
-                  <modelVersion>4.0.0</modelVersion>
+              <build>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <!-- model version comment -->
 
-                  <parent>
-                      <groupId>org.springframework.boot</groupId>
-                      <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>2.5.0</version>
-                  </parent>
+              <!-- model version comment 2 -->
+              <modelVersion>4.0.0</modelVersion>
 
-                  <groupId>my.org.project</groupId>
-                  <artifactId>my-project</artifactId>
-                  <version>4.3.0</version>
+              <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>2.5.0</version>
+              </parent>
 
-                  <name>Some Project</name>
+              <groupId>my.org.project</groupId>
+              <artifactId>my-project</artifactId>
+              <version>4.3.0</version>
 
-                  <description>Some project desc</description>
-                  <properties>
-                  </properties>
+              <name>Some Project</name>
 
-                  <dependencyManagement>
-                      <dependency>
-                          <groupId>my.org.project</groupId>
-                          <artifactId>my-project-thing</artifactId>
-                          <version>2</version>
-                      </dependency>
-                  </dependencyManagement>
-                  <dependencies>
-                      <dependency>
-                          <!-- group content -->
-                          <groupId>my.org.project</groupId>
-                          <!-- artifact content
-                              comment -->
-                          <artifactId>my-project</artifactId>
-                          <!-- version content -->
-                          <version>4.3.0</version>
-                      </dependency>
-                  </dependencies>
+              <description>Some project desc</description>
+              <properties>
+              </properties>
 
-                  <repositories>
-                  </repositories>
-                  <pluginRepositories>
-                  </pluginRepositories>
+              <dependencyManagement>
+                  <dependency>
+                      <groupId>my.org.project</groupId>
+                      <artifactId>my-project-thing</artifactId>
+                      <version>2</version>
+                  </dependency>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <!-- group content -->
+                      <groupId>my.org.project</groupId>
+                      <!-- artifact content
+                          comment -->
+                      <artifactId>my-project</artifactId>
+                      <!-- version content -->
+                      <version>4.3.0</version>
+                  </dependency>
+              </dependencies>
 
-                  <build>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
+              <repositories>
+              </repositories>
+              <pluginRepositories>
+              </pluginRepositories>
+
+              <build>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 }

@@ -32,42 +32,42 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class NpmTagResolverTest {
 
-    @Test
-    void aDocumentWithoutDistTagsFailsAsOneWhoseDistTagsIsNull() {
-        BerryScenarios.Scenario scenario = null;
-        for (BerryScenarios.Scenario s : BerryScenarios.discover()) {
-            if ("open-tag-dist-tags-null".equals(s.getLabel())) {
-                scenario = s;
-            }
-        }
-        assertThat(scenario).isNotNull();
-        String before = scenario.file("before");
-        assertThat(before).isNotNull();
-        BerryScenarios.ScenarioRegistry recorded = scenario.registry();
-        RegistrySource withoutDistTags = new RegistrySource() {
-            @Override
-            public @Nullable String packument(String registry, String name, boolean full,
-                                              @Nullable String authorization) {
-                String text = recorded.packument(registry, name, full, authorization);
-                if (text == null) {
-                    return null;
-                }
-                Map<?, ?> document = (Map<?, ?>) Js.jsonParse(text);
-                assertThat(document.remove("dist-tags")).isNull();
-                assertThat(document.containsKey("dist-tags")).isFalse();
-                return Js.jsonStringify(document);
-            }
-
-            @Override
-            public byte @Nullable [] tarball(String url, String name, String version, @Nullable String authorization) {
-                return recorded.tarball(url, name, version, authorization);
-            }
-        };
-        Failure failure = new YarnBerryLockRegenerator(scenario.inputs(Phase.AFTER, before),
-                withoutDistTags).regenerate().getFailure();
-        assertThat(failure).isNotNull();
-        assertThat(failure.getKind()).isEqualTo(Kind.PM_FAILS);
-        assertThat(failure.getDetail()).isEqualTo("yarn fails on this edit: YN0001 TypeError: lwt-dist@npm:latest: " +
-                                                  "Cannot convert undefined or null to object");
+  @Test
+  void aDocumentWithoutDistTagsFailsAsOneWhoseDistTagsIsNull() {
+    BerryScenarios.Scenario scenario = null;
+    for (BerryScenarios.Scenario s : BerryScenarios.discover()) {
+      if ("open-tag-dist-tags-null".equals(s.getLabel())) {
+        scenario = s;
+      }
     }
+    assertThat(scenario).isNotNull();
+    String before = scenario.file("before");
+    assertThat(before).isNotNull();
+    BerryScenarios.ScenarioRegistry recorded = scenario.registry();
+    RegistrySource withoutDistTags = new RegistrySource() {
+      @Override
+      public @Nullable String packument(String registry, String name, boolean full,
+        @Nullable String authorization) {
+        String text = recorded.packument(registry, name, full, authorization);
+        if (text == null) {
+          return null;
+        }
+        Map<?, ?> document = (Map<?, ?>) Js.jsonParse(text);
+        assertThat(document.remove("dist-tags")).isNull();
+        assertThat(document.containsKey("dist-tags")).isFalse();
+        return Js.jsonStringify(document);
+      }
+
+      @Override
+      public byte @Nullable [] tarball(String url, String name, String version, @Nullable String authorization) {
+        return recorded.tarball(url, name, version, authorization);
+      }
+    };
+    Failure failure = new YarnBerryLockRegenerator(scenario.inputs(Phase.AFTER, before),
+      withoutDistTags).regenerate().getFailure();
+    assertThat(failure).isNotNull();
+    assertThat(failure.getKind()).isEqualTo(Kind.PM_FAILS);
+    assertThat(failure.getDetail()).isEqualTo("yarn fails on this edit: YN0001 TypeError: lwt-dist@npm:latest: " +
+      "Cannot convert undefined or null to object");
+  }
 }

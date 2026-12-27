@@ -38,44 +38,44 @@ import java.util.List;
  */
 public interface RewriteRunner {
 
-    /**
-     * A ready-to-use no-override instance for {@link RewriteTest#runner()} defaults.
-     * Behaves as plain in-process execution via the default {@link #run} below.
-     */
-    RewriteRunner IN_PROCESS = new RewriteRunner() {};
+  /**
+   * A ready-to-use no-override instance for {@link RewriteTest#runner()} defaults.
+   * Behaves as plain in-process execution via the default {@link #run} below.
+   */
+  RewriteRunner IN_PROCESS = new RewriteRunner() {};
+
+  /**
+   * Default in-JVM behavior, which lets the test harness see each recipe's edits.
+   * Out-of-process runners override this.
+   */
+  default RecipeRun run(Recipe recipe, Context context) {
+    ExecutionContext ctx = context.getExecutionContext();
+    return CheckingScheduler.of(context.getSources(), ctx).scheduleRun(recipe, context.getSources(), ctx,
+      context.getCycles(), context.getExpectedCyclesThatMakeChanges() + 1);
+  }
+
+  /**
+   * Everything a runner might want from the surrounding {@link RewriteTest}
+   * invocation. New runners can ignore most of this and just delegate to
+   * {@link Recipe#run}; out-of-process runners need the source specs (to re-parse
+   * mutated files using the same parsers) and the two recipe specs (to honor
+   * test-level options like execution-context customizers).
+   */
+  @Value
+  class Context {
+    LargeSourceSet sources;
 
     /**
-     * Default in-JVM behavior, which lets the test harness see each recipe's edits.
-     * Out-of-process runners override this.
+     * The parsed source files in their original (pre-recipe) form. Out-of-process
+     * runners need these to stage the project on disk before invoking the backend.
      */
-    default RecipeRun run(Recipe recipe, Context context) {
-        ExecutionContext ctx = context.getExecutionContext();
-        return CheckingScheduler.of(context.getSources(), ctx).scheduleRun(recipe, context.getSources(), ctx,
-                context.getCycles(), context.getExpectedCyclesThatMakeChanges() + 1);
-    }
+    List<SourceFile> parsedSources;
 
-    /**
-     * Everything a runner might want from the surrounding {@link RewriteTest}
-     * invocation. New runners can ignore most of this and just delegate to
-     * {@link Recipe#run}; out-of-process runners need the source specs (to re-parse
-     * mutated files using the same parsers) and the two recipe specs (to honor
-     * test-level options like execution-context customizers).
-     */
-    @Value
-    class Context {
-        LargeSourceSet sources;
-
-        /**
-         * The parsed source files in their original (pre-recipe) form. Out-of-process
-         * runners need these to stage the project on disk before invoking the backend.
-         */
-        List<SourceFile> parsedSources;
-
-        ExecutionContext executionContext;
-        int cycles;
-        int expectedCyclesThatMakeChanges;
-        Collection<SourceSpec<?>> sourceSpecs;
-        RecipeSpec testClassSpec;
-        RecipeSpec testMethodSpec;
-    }
+    ExecutionContext executionContext;
+    int cycles;
+    int expectedCyclesThatMakeChanges;
+    Collection<SourceSpec<?>> sourceSpecs;
+    RecipeSpec testClassSpec;
+    RecipeSpec testMethodSpec;
+  }
 }

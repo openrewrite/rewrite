@@ -20,14 +20,14 @@ import lombok.RequiredArgsConstructor;
 
 public class CfLeftPadded {
 
-    @RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
-    @Getter
-    public enum Location {
-        ASSIGNMENT_OPERATION_OPERATOR(CfSpace.Location.ASSIGNMENT_OPERATION_OPERATOR),
-        BINARY_OPERATOR(CfSpace.Location.BINARY_OPERATOR),
-        KEY_VALUE_SEPARATOR(CfSpace.Location.KEY_VALUE_SEPARATOR),
-        TAG_ATTRIBUTE_VALUE(CfSpace.Location.TAG_ATTRIBUTE_VALUE);
+  @RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
+  @Getter
+  public enum Location {
+    ASSIGNMENT_OPERATION_OPERATOR(CfSpace.Location.ASSIGNMENT_OPERATION_OPERATOR),
+    BINARY_OPERATOR(CfSpace.Location.BINARY_OPERATOR),
+    KEY_VALUE_SEPARATOR(CfSpace.Location.KEY_VALUE_SEPARATOR),
+    TAG_ATTRIBUTE_VALUE(CfSpace.Location.TAG_ATTRIBUTE_VALUE);
 
-        private final CfSpace.Location beforeLocation;
-    }
+    private final CfSpace.Location beforeLocation;
+  }
 }

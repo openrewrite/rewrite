@@ -24,155 +24,155 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class AddUserInstructionTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AddUserInstruction("appuser", null, null, null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AddUserInstruction("appuser", null, null, null));
+  }
 
-    @DocumentExample
-    @Test
-    void addUserToFinalStage() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update
-              """,
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update
-              USER appuser
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void addUserToFinalStage() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update
+          """,
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update
+          USER appuser
+          """
+      )
+    );
+  }
 
-    @Test
-    void addUserWithGroup() {
-        rewriteRun(
-          spec -> spec.recipe(new AddUserInstruction("appuser", "appgroup", null, null)),
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update
-              """,
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update
-              USER appuser:appgroup
-              """
-          )
-        );
-    }
+  @Test
+  void addUserWithGroup() {
+    rewriteRun(
+      spec -> spec.recipe(new AddUserInstruction("appuser", "appgroup", null, null)),
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update
+          """,
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update
+          USER appuser:appgroup
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipIfUserAlreadyExists() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              USER existinguser
-              RUN apt-get update
-              """
-          )
-        );
-    }
+  @Test
+  void skipIfUserAlreadyExists() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          USER existinguser
+          RUN apt-get update
+          """
+      )
+    );
+  }
 
-    @Test
-    void addEvenIfUserExists() {
-        rewriteRun(
-          spec -> spec.recipe(new AddUserInstruction("appuser", null, null, false)),
-          docker(
-            """
-              FROM ubuntu:22.04
-              USER root
-              RUN apt-get update
-              """,
-            """
-              FROM ubuntu:22.04
-              USER root
-              RUN apt-get update
-              USER appuser
-              """
-          )
-        );
-    }
+  @Test
+  void addEvenIfUserExists() {
+    rewriteRun(
+      spec -> spec.recipe(new AddUserInstruction("appuser", null, null, false)),
+      docker(
+        """
+          FROM ubuntu:22.04
+          USER root
+          RUN apt-get update
+          """,
+        """
+          FROM ubuntu:22.04
+          USER root
+          RUN apt-get update
+          USER appuser
+          """
+      )
+    );
+  }
 
-    @Test
-    void onlyModifiesFinalStage() {
-        rewriteRun(
-          docker(
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
+  @Test
+  void onlyModifiesFinalStage() {
+    rewriteRun(
+      docker(
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
 
-              FROM alpine:3.18
-              COPY --from=builder /app /app
-              """,
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
+          FROM alpine:3.18
+          COPY --from=builder /app /app
+          """,
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
 
-              FROM alpine:3.18
-              COPY --from=builder /app /app
-              USER appuser
-              """
-          )
-        );
-    }
+          FROM alpine:3.18
+          COPY --from=builder /app /app
+          USER appuser
+          """
+      )
+    );
+  }
 
-    @Test
-    void addToNamedStage() {
-        rewriteRun(
-          spec -> spec.recipe(new AddUserInstruction("builduser", null, "builder", null)),
-          docker(
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
+  @Test
+  void addToNamedStage() {
+    rewriteRun(
+      spec -> spec.recipe(new AddUserInstruction("builduser", null, "builder", null)),
+      docker(
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
 
-              FROM alpine:3.18
-              COPY --from=builder /app /app
-              """,
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
-              USER builduser
+          FROM alpine:3.18
+          COPY --from=builder /app /app
+          """,
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
+          USER builduser
 
-              FROM alpine:3.18
-              COPY --from=builder /app /app
-              """
-          )
-        );
-    }
+          FROM alpine:3.18
+          COPY --from=builder /app /app
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleStagesAddToFinal() {
-        rewriteRun(
-          docker(
-            """
-              FROM node:18 AS frontend
-              RUN npm run build
+  @Test
+  void multipleStagesAddToFinal() {
+    rewriteRun(
+      docker(
+        """
+          FROM node:18 AS frontend
+          RUN npm run build
 
-              FROM golang:1.21 AS backend
-              RUN go build -o app .
+          FROM golang:1.21 AS backend
+          RUN go build -o app .
 
-              FROM alpine:3.18
-              COPY --from=frontend /dist /dist
-              COPY --from=backend /app /app
-              """,
-            """
-              FROM node:18 AS frontend
-              RUN npm run build
+          FROM alpine:3.18
+          COPY --from=frontend /dist /dist
+          COPY --from=backend /app /app
+          """,
+        """
+          FROM node:18 AS frontend
+          RUN npm run build
 
-              FROM golang:1.21 AS backend
-              RUN go build -o app .
+          FROM golang:1.21 AS backend
+          RUN go build -o app .
 
-              FROM alpine:3.18
-              COPY --from=frontend /dist /dist
-              COPY --from=backend /app /app
-              USER appuser
-              """
-          )
-        );
-    }
+          FROM alpine:3.18
+          COPY --from=frontend /dist /dist
+          COPY --from=backend /app /app
+          USER appuser
+          """
+      )
+    );
+  }
 }

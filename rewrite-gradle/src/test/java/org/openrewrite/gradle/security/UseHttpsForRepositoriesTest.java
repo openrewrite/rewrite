@@ -26,110 +26,110 @@ import static org.openrewrite.gradle.Assertions.buildGradleKts;
 @SuppressWarnings("HttpUrlsUsage")
 class UseHttpsForRepositoriesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new UseHttpsForRepositories());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new UseHttpsForRepositories());
+  }
 
-    @DocumentExample
-    @Test
-    void updateUnwrappedInvocationToUseHttpsSingleQuote() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-                  maven { url 'http://repo.spring.example.com/libs-release-local' }
-              }
-              """,
-            """
-              repositories {
-                  maven { url 'https://repo.spring.example.com/libs-release-local' }
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void updateUnwrappedInvocationToUseHttpsSingleQuote() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+              maven { url 'http://repo.spring.example.com/libs-release-local' }
+          }
+          """,
+        """
+          repositories {
+              maven { url 'https://repo.spring.example.com/libs-release-local' }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unchangedUseOfHttps() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-                  maven { url 'https://repo.spring.example.com/libs-release-local' }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void unchangedUseOfHttps() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+              maven { url 'https://repo.spring.example.com/libs-release-local' }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void updateUnwrappedInvocationToUseHttpsDoubleQuote() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-                  maven { url "http://repo.spring.example.com/libs-release-local" }
-              }
-              """,
-            """
-              repositories {
-                  maven { url "https://repo.spring.example.com/libs-release-local" }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void updateUnwrappedInvocationToUseHttpsDoubleQuote() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+              maven { url "http://repo.spring.example.com/libs-release-local" }
+          }
+          """,
+        """
+          repositories {
+              maven { url "https://repo.spring.example.com/libs-release-local" }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void updateUnwrappedInvocationToUseHttpsGString() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-                  maven {
-                      def subRepo = properties.snapshot ? 'snapshot' : 'release'
-                      url "http://repo.spring.example.com/libs-release-local/$subRepo"
-                  }
+  @Test
+  void updateUnwrappedInvocationToUseHttpsGString() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+              maven {
+                  def subRepo = properties.snapshot ? 'snapshot' : 'release'
+                  url "http://repo.spring.example.com/libs-release-local/$subRepo"
               }
-              """,
-            """
-              repositories {
-                  maven {
-                      def subRepo = properties.snapshot ? 'snapshot' : 'release'
-                      url "https://repo.spring.example.com/libs-release-local/$subRepo"
-                  }
+          }
+          """,
+        """
+          repositories {
+              maven {
+                  def subRepo = properties.snapshot ? 'snapshot' : 'release'
+                  url "https://repo.spring.example.com/libs-release-local/$subRepo"
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinDSLSupport() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              repositories {
-                   maven { url = uri("http://repo.spring.example.com/libs-release-local") }
-                   maven { url = uri("http://repo.spring.example.com/libs-release-local") }
-                   maven {
-                       val subRepo = if (properties["snapshot"] as Boolean? == true) "snapshot" else "release"
-                       url = uri("http://repo.spring.example.com/libs-release-local/$subRepo")
-                   }
+  @Test
+  void kotlinDSLSupport() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          repositories {
+               maven { url = uri("http://repo.spring.example.com/libs-release-local") }
+               maven { url = uri("http://repo.spring.example.com/libs-release-local") }
+               maven {
+                   val subRepo = if (properties["snapshot"] as Boolean? == true) "snapshot" else "release"
+                   url = uri("http://repo.spring.example.com/libs-release-local/$subRepo")
                }
-              """,
-            """
-              repositories {
-                   maven { url = uri("https://repo.spring.example.com/libs-release-local") }
-                   maven { url = uri("https://repo.spring.example.com/libs-release-local") }
-                   maven {
-                       val subRepo = if (properties["snapshot"] as Boolean? == true) "snapshot" else "release"
-                       url = uri("https://repo.spring.example.com/libs-release-local/$subRepo")
-                   }
+           }
+          """,
+        """
+          repositories {
+               maven { url = uri("https://repo.spring.example.com/libs-release-local") }
+               maven { url = uri("https://repo.spring.example.com/libs-release-local") }
+               maven {
+                   val subRepo = if (properties["snapshot"] as Boolean? == true) "snapshot" else "release"
+                   url = uri("https://repo.spring.example.com/libs-release-local/$subRepo")
                }
-              """
-          )
-        );
-    }
+           }
+          """
+      )
+    );
+  }
 }

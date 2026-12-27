@@ -28,17 +28,17 @@ import static org.openrewrite.Preconditions.not;
 @EqualsAndHashCode(callSuper = false)
 public class DoesNotUseNamespaceUri extends Recipe {
 
-    @Option(displayName = "Namespace URI",
-            description = "The Namespace URI to check.",
-            example = "http://www.w3.org/2001/XMLSchema-instance")
-    String namespaceUri;
+  @Option(displayName = "Namespace URI",
+    description = "The Namespace URI to check.",
+    example = "http://www.w3.org/2001/XMLSchema-instance")
+  String namespaceUri;
 
-    String displayName = "Find files without Namespace URI";
+  String displayName = "Find files without Namespace URI";
 
-    String description = "Find XML root elements that do not have a specific Namespace URI, optionally restricting the search by an XPath expression.";
+  String description = "Find XML root elements that do not have a specific Namespace URI, optionally restricting the search by an XPath expression.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-            return not(new HasNamespaceUri(namespaceUri, null).getVisitor());
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return not(new HasNamespaceUri(namespaceUri, null).getVisitor());
+  }
 }

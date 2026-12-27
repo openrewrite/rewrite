@@ -23,25 +23,25 @@ import static org.openrewrite.java.Assertions.java;
 
 class Java21JavadocTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/5825")
-    @Test
-    void snippet() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  /**
-                   * This is a snippet:
-                   * {@snippet :
-                   *   int x = 1;
-                   *   int y = 2;
-                   *   System.out.println(x + y);
-                   * }
-                   */
-                  void method() {}
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/5825")
+  @Test
+  void snippet() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              /**
+               * This is a snippet:
+               * {@snippet :
+               *   int x = 1;
+               *   int y = 2;
+               *   System.out.println(x + y);
+               * }
+               */
+              void method() {}
+          }
+          """
+      )
+    );
+  }
 }

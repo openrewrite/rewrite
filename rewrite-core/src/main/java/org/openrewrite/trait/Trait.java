@@ -28,9 +28,9 @@ import org.openrewrite.Tree;
  */
 @Incubating(since = "8.30.0")
 public interface Trait<T extends Tree> {
-    Cursor getCursor();
+  Cursor getCursor();
 
-    default T getTree() {
-        return getCursor().getValue();
-    }
+  default T getTree() {
+    return getCursor().getValue();
+  }
 }

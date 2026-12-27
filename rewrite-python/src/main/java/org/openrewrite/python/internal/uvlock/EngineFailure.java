@@ -24,14 +24,14 @@ import org.openrewrite.python.internal.LockFileRegeneration.Reason;
  * {@link UvLockEngine} can turn it into a fail-loud {@code Result}.
  */
 final class EngineFailure extends RuntimeException {
-    final Failure failure;
+  final Failure failure;
 
-    EngineFailure(Failure failure) {
-        super(failure.getDetail());
-        this.failure = failure;
-    }
+  EngineFailure(Failure failure) {
+    super(failure.getDetail());
+    this.failure = failure;
+  }
 
-    EngineFailure(Reason reason, @Nullable String packageName, String detail) {
-        this(new Failure(reason, packageName, null, detail));
-    }
+  EngineFailure(Reason reason, @Nullable String packageName, String detail) {
+    this(new Failure(reason, packageName, null, detail));
+  }
 }

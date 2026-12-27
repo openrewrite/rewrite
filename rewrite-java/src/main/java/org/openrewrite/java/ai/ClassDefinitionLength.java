@@ -27,25 +27,25 @@ import org.openrewrite.java.tree.J;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ClassDefinitionLength extends Recipe {
-    transient TokenCount tokens = new TokenCount(this);
+  transient TokenCount tokens = new TokenCount(this);
 
-    String displayName = "Calculate token length of classes";
+  String displayName = "Calculate token length of classes";
 
-    String description = "Locates class definitions and predicts the number of token in each.";
+  String description = "Locates class definitions and predicts the number of token in each.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration clazz, ExecutionContext ctx) {
-                J.ClassDeclaration cd = getCursor().firstEnclosing(J.ClassDeclaration.class);
-                if (cd == null) {
-                    return cd;
-                }
-                int numberOfTokens = (int) (cd.printTrimmed(getCursor().getParentOrThrow()).length() / 3.5);
-                tokens.insertRow(ctx, new TokenCount.Row(cd.getSimpleName(), numberOfTokens));
-                return cd;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration clazz, ExecutionContext ctx) {
+        J.ClassDeclaration cd = getCursor().firstEnclosing(J.ClassDeclaration.class);
+        if (cd == null) {
+          return cd;
+        }
+        int numberOfTokens = (int) (cd.printTrimmed(getCursor().getParentOrThrow()).length() / 3.5);
+        tokens.insertRow(ctx, new TokenCount.Row(cd.getSimpleName(), numberOfTokens));
+        return cd;
+      }
+    };
+  }
 }

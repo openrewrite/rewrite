@@ -30,157 +30,157 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @Issue("https://openjdk.org/jeps/513")
 class JavaTemplateExplicitConstructorInvocationTest implements RewriteTest {
 
-    private static RecipeSpec insertBeforeExplicitConstructorInvocation(RecipeSpec spec, boolean contextSensitive) {
-        JavaTemplate.Builder builder = JavaTemplate.builder("String name1 = #{any(java.lang.String)};");
-        if (contextSensitive) {
-            builder.contextSensitive();
+  private static RecipeSpec insertBeforeExplicitConstructorInvocation(RecipeSpec spec, boolean contextSensitive) {
+    JavaTemplate.Builder builder = JavaTemplate.builder("String name1 = #{any(java.lang.String)};");
+    if (contextSensitive) {
+      builder.contextSensitive();
+    }
+    JavaTemplate template = builder.build();
+    return spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+      @Override
+      public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
+        J.Block b = super.visitBlock(block, ctx);
+        for (Statement statement : b.getStatements()) {
+          if (statement instanceof J.VariableDeclarations vd &&
+            "name1".equals(vd.getVariables().getFirst().getSimpleName())) {
+            return b;
+          }
+          if (statement instanceof J.MethodInvocation invocation && invocation.getSelect() == null &&
+            ("super".equals(invocation.getSimpleName()) || "this".equals(invocation.getSimpleName()))) {
+            return template.apply(getCursor(), invocation.getCoordinates().before(),
+              invocation.getArguments().getFirst());
+          }
         }
-        JavaTemplate template = builder.build();
-        return spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-            @Override
-            public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
-                J.Block b = super.visitBlock(block, ctx);
-                for (Statement statement : b.getStatements()) {
-                    if (statement instanceof J.VariableDeclarations vd &&
-                        "name1".equals(vd.getVariables().getFirst().getSimpleName())) {
-                        return b;
-                    }
-                    if (statement instanceof J.MethodInvocation invocation && invocation.getSelect() == null &&
-                        ("super".equals(invocation.getSimpleName()) || "this".equals(invocation.getSimpleName()))) {
-                        return template.apply(getCursor(), invocation.getCoordinates().before(),
-                          invocation.getArguments().getFirst());
-                    }
-                }
-                return b;
-            }
-        }));
-    }
+        return b;
+      }
+    }));
+  }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void beforeSuperAsFirstStatement(boolean contextSensitive) {
-        rewriteRun(
-          spec -> insertBeforeExplicitConstructorInvocation(spec, contextSensitive),
-          java(
-            """
-              class Parent {
-                  Parent(String s) {
-                  }
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void beforeSuperAsFirstStatement(boolean contextSensitive) {
+    rewriteRun(
+      spec -> insertBeforeExplicitConstructorInvocation(spec, contextSensitive),
+      java(
+        """
+          class Parent {
+              Parent(String s) {
               }
-              class Child extends Parent {
-                  Child(String s) {
-                      super(s.trim());
-                  }
+          }
+          class Child extends Parent {
+              Child(String s) {
+                  super(s.trim());
               }
-              """,
-            """
-              class Parent {
-                  Parent(String s) {
-                  }
+          }
+          """,
+        """
+          class Parent {
+              Parent(String s) {
               }
-              class Child extends Parent {
-                  Child(String s) {
-                      String name1 = s.trim();
-                      super(s.trim());
-                  }
+          }
+          class Child extends Parent {
+              Child(String s) {
+                  String name1 = s.trim();
+                  super(s.trim());
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void beforeSuperAfterOtherStatements(boolean contextSensitive) {
-        rewriteRun(
-          spec -> insertBeforeExplicitConstructorInvocation(spec, contextSensitive),
-          java(
-            """
-              class Parent {
-                  Parent(String s) {
-                  }
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void beforeSuperAfterOtherStatements(boolean contextSensitive) {
+    rewriteRun(
+      spec -> insertBeforeExplicitConstructorInvocation(spec, contextSensitive),
+      java(
+        """
+          class Parent {
+              Parent(String s) {
               }
-              class Child extends Parent {
-                  Child(String s) {
-                      String validated = s.trim();
-                      super(validated);
-                  }
+          }
+          class Child extends Parent {
+              Child(String s) {
+                  String validated = s.trim();
+                  super(validated);
               }
-              """,
-            """
-              class Parent {
-                  Parent(String s) {
-                  }
+          }
+          """,
+        """
+          class Parent {
+              Parent(String s) {
               }
-              class Child extends Parent {
-                  Child(String s) {
-                      String validated = s.trim();
-                      String name1 = validated;
-                      super(validated);
-                  }
+          }
+          class Child extends Parent {
+              Child(String s) {
+                  String validated = s.trim();
+                  String name1 = validated;
+                  super(validated);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void beforeThisAsFirstStatement(boolean contextSensitive) {
-        rewriteRun(
-          spec -> insertBeforeExplicitConstructorInvocation(spec, contextSensitive),
-          java(
-            """
-              class A {
-                  A(String s, int i) {
-                  }
-                  A(String s) {
-                      this(s.trim(), 0);
-                  }
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void beforeThisAsFirstStatement(boolean contextSensitive) {
+    rewriteRun(
+      spec -> insertBeforeExplicitConstructorInvocation(spec, contextSensitive),
+      java(
+        """
+          class A {
+              A(String s, int i) {
               }
-              """,
-            """
-              class A {
-                  A(String s, int i) {
-                  }
-                  A(String s) {
-                      String name1 = s.trim();
-                      this(s.trim(), 0);
-                  }
+              A(String s) {
+                  this(s.trim(), 0);
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A {
+              A(String s, int i) {
+              }
+              A(String s) {
+                  String name1 = s.trim();
+                  this(s.trim(), 0);
+              }
+          }
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void beforeThisAfterOtherStatements(boolean contextSensitive) {
-        rewriteRun(
-          spec -> insertBeforeExplicitConstructorInvocation(spec, contextSensitive),
-          java(
-            """
-              class A {
-                  A(String s, int i) {
-                  }
-                  A(String s) {
-                      String validated = s.trim();
-                      this(validated, 0);
-                  }
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void beforeThisAfterOtherStatements(boolean contextSensitive) {
+    rewriteRun(
+      spec -> insertBeforeExplicitConstructorInvocation(spec, contextSensitive),
+      java(
+        """
+          class A {
+              A(String s, int i) {
               }
-              """,
-            """
-              class A {
-                  A(String s, int i) {
-                  }
-                  A(String s) {
-                      String validated = s.trim();
-                      String name1 = validated;
-                      this(validated, 0);
-                  }
+              A(String s) {
+                  String validated = s.trim();
+                  this(validated, 0);
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A {
+              A(String s, int i) {
+              }
+              A(String s) {
+                  String validated = s.trim();
+                  String name1 = validated;
+                  this(validated, 0);
+              }
+          }
+          """
+      )
+    );
+  }
 }

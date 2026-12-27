@@ -41,33 +41,33 @@ import java.util.UUID;
 @Value
 @With
 public class PrintSyntax implements Marker, RpcCodec<PrintSyntax> {
-    UUID id;
+  UUID id;
 
-    /**
-     * True if the print statement uses the {@code >>} syntax to redirect output
-     * to a file-like object. When true, the first argument of the MethodInvocation
-     * is the destination, followed by the values to print.
-     */
-    boolean hasDestination;
+  /**
+   * True if the print statement uses the {@code >>} syntax to redirect output
+   * to a file-like object. When true, the first argument of the MethodInvocation
+   * is the destination, followed by the values to print.
+   */
+  boolean hasDestination;
 
-    /**
-     * True if the print statement has a trailing comma, which suppresses the
-     * automatic newline at the end of the output in Python 2.
-     */
-    boolean trailingComma;
+  /**
+   * True if the print statement has a trailing comma, which suppresses the
+   * automatic newline at the end of the output in Python 2.
+   */
+  boolean trailingComma;
 
-    @Override
-    public void rpcSend(PrintSyntax after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, PrintSyntax::isHasDestination);
-        q.getAndSend(after, PrintSyntax::isTrailingComma);
-    }
+  @Override
+  public void rpcSend(PrintSyntax after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, PrintSyntax::isHasDestination);
+    q.getAndSend(after, PrintSyntax::isTrailingComma);
+  }
 
-    @Override
-    public PrintSyntax rpcReceive(PrintSyntax before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withHasDestination(q.receive(before.isHasDestination()))
-                .withTrailingComma(q.receive(before.isTrailingComma()));
-    }
+  @Override
+  public PrintSyntax rpcReceive(PrintSyntax before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withHasDestination(q.receive(before.isHasDestination()))
+      .withTrailingComma(q.receive(before.isTrailingComma()));
+  }
 }

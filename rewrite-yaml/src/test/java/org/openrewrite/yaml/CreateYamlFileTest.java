@@ -40,234 +40,234 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 class CreateYamlFileTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void hasCreatedFile() {
-        String fileContents = """
-          # This is a comment
-          x:
-            y: z
-          """;
-        rewriteRun(
-          spec -> spec.recipe(new CreateYamlFile(
-            "test/test.yaml",
-            fileContents,
-            null,
-            null
-          )),
-          yaml(
-            doesNotExist(),
-            fileContents,
-            spec -> spec.path("test/test.yaml")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void hasCreatedFile() {
+    String fileContents = """
+      # This is a comment
+      x:
+        y: z
+      """;
+    rewriteRun(
+      spec -> spec.recipe(new CreateYamlFile(
+        "test/test.yaml",
+        fileContents,
+        null,
+        null
+      )),
+      yaml(
+        doesNotExist(),
+        fileContents,
+        spec -> spec.path("test/test.yaml")
+      )
+    );
+  }
 
-    @Test
-    void hasOverwrittenFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateYamlFile(
-            "test/test.yaml",
-            "after: true",
-            null,
-            true
-          )),
-          yaml(
-            "before: true",
-            "after: true",
-            spec -> spec.path("test/test.yaml")
-          )
-        );
-    }
+  @Test
+  void hasOverwrittenFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateYamlFile(
+        "test/test.yaml",
+        "after: true",
+        null,
+        true
+      )),
+      yaml(
+        "before: true",
+        "after: true",
+        spec -> spec.path("test/test.yaml")
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExistingFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateYamlFile(
-            "test/test.yaml",
-            null,
-            null,
-            false
-          )),
-          yaml(
-            """
-              foo: bar
-              """,
-            spec -> spec.path("test/test.yaml")
-          )
-        );
-    }
+  @Test
+  void shouldNotChangeExistingFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateYamlFile(
+        "test/test.yaml",
+        null,
+        null,
+        false
+      )),
+      yaml(
+        """
+          foo: bar
+          """,
+        spec -> spec.path("test/test.yaml")
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExistingFileWhenOverwriteNull() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateYamlFile(
-            "test/test.yaml",
-            null,
-            null,
-            null
-          )),
-          yaml(
-            "",
-            spec -> spec.path("test/test.yaml")
-          )
-        );
-    }
+  @Test
+  void shouldNotChangeExistingFileWhenOverwriteNull() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateYamlFile(
+        "test/test.yaml",
+        null,
+        null,
+        null
+      )),
+      yaml(
+        "",
+        spec -> spec.path("test/test.yaml")
+      )
+    );
+  }
 
-    @Test
-    void shouldAddAnotherFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateYamlFile(
-            "test/test-file-2.yaml",
-            "",
-            null,
-            true
-          )),
-          yaml(
-            "",
-            spec -> spec.path("test/test-file-1.yaml")
-          ),
-          yaml(
-            doesNotExist(),
-            "",
-            spec -> spec.path("test/test-file-2.yaml")
-          )
-        );
-    }
+  @Test
+  void shouldAddAnotherFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateYamlFile(
+        "test/test-file-2.yaml",
+        "",
+        null,
+        true
+      )),
+      yaml(
+        "",
+        spec -> spec.path("test/test-file-1.yaml")
+      ),
+      yaml(
+        doesNotExist(),
+        "",
+        spec -> spec.path("test/test-file-2.yaml")
+      )
+    );
+  }
 
-    @Test
-    void shouldDownloadFileContents() {
-        @Language("yml")
-        String yamlContent = """
-          # This is a comment
-          foo: x
-          bar:
-            z: y
-          """;
-        var ctx = new InMemoryExecutionContext(e -> e.printStackTrace());
-        var httpSender = new MockHttpSender(() ->
-          new ByteArrayInputStream(yamlContent.getBytes()));
-        HttpSenderExecutionContextView.view(ctx)
-          .setHttpSender(httpSender)
-          .setLargeFileHttpSender(httpSender);
-        RemoteExecutionContextView.view(ctx).setArtifactCache(new RemoteArtifactCache() {
-            @Override
-            public @Nullable Path get(URI uri) {
-                return null;
-            }
+  @Test
+  void shouldDownloadFileContents() {
+    @Language("yml")
+    String yamlContent = """
+      # This is a comment
+      foo: x
+      bar:
+        z: y
+      """;
+    var ctx = new InMemoryExecutionContext(e -> e.printStackTrace());
+    var httpSender = new MockHttpSender(() ->
+      new ByteArrayInputStream(yamlContent.getBytes()));
+    HttpSenderExecutionContextView.view(ctx)
+      .setHttpSender(httpSender)
+      .setLargeFileHttpSender(httpSender);
+    RemoteExecutionContextView.view(ctx).setArtifactCache(new RemoteArtifactCache() {
+      @Override
+      public @Nullable Path get(URI uri) {
+        return null;
+      }
 
-            @Override
-            public @Nullable Path put(URI uri, InputStream is, Consumer<Throwable> onError) {
-                try {
-                    var file = File.createTempFile("rewrite", "yaml");
-                    Files.copy(is, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    return file.toPath();
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                }
-            }
-        });
-        rewriteRun(
-          spec -> spec
-            .executionContext(ctx)
-            .recipeExecutionContext(ctx)
-            .recipe(new CreateYamlFile(
-              "test/test.yaml",
-              null,
-              "http://fake.url/test.yaml",
-              true)
-            ),
-          yaml(
-            doesNotExist(),
-            yamlContent,
-            spec -> spec.path("test/test.yaml")
-          )
-        );
-    }
+      @Override
+      public @Nullable Path put(URI uri, InputStream is, Consumer<Throwable> onError) {
+        try {
+          var file = File.createTempFile("rewrite", "yaml");
+          Files.copy(is, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+          return file.toPath();
+        } catch (IOException e) {
+          throw new RuntimeException(e);
+        }
+      }
+    });
+    rewriteRun(
+      spec -> spec
+        .executionContext(ctx)
+        .recipeExecutionContext(ctx)
+        .recipe(new CreateYamlFile(
+          "test/test.yaml",
+          null,
+          "http://fake.url/test.yaml",
+          true)
+        ),
+      yaml(
+        doesNotExist(),
+        yamlContent,
+        spec -> spec.path("test/test.yaml")
+      )
+    );
+  }
 
-    @Test
-    void shouldUseFileContentsWhenContentsAndContentsUrlNotNull() {
-        @Language("yml")
-        String fileContents = """
-          # This is a comment
-          x:
-            y: z
-          """;
-        rewriteRun(
-          spec -> spec.recipe(new CreateYamlFile(
-            "test/test.yaml",
-            fileContents,
-            "http://foo.bar/baz.yaml",
-            true)
-          ),
-          yaml(
-            doesNotExist(),
-            fileContents,
-            spec -> spec.path("test/test.yaml")
-          )
-        );
-    }
+  @Test
+  void shouldUseFileContentsWhenContentsAndContentsUrlNotNull() {
+    @Language("yml")
+    String fileContents = """
+      # This is a comment
+      x:
+        y: z
+      """;
+    rewriteRun(
+      spec -> spec.recipe(new CreateYamlFile(
+        "test/test.yaml",
+        fileContents,
+        "http://foo.bar/baz.yaml",
+        true)
+      ),
+      yaml(
+        doesNotExist(),
+        fileContents,
+        spec -> spec.path("test/test.yaml")
+      )
+    );
+  }
 
-    @Test
-    void shouldCreateYamlFromYamlRecipe() {
-        rewriteRun(spec -> spec.recipeFromYaml("""
-            ---
-            type: specs.openrewrite.org/v1beta/recipe
-            name: org.openrewrite.CreateYamlPrecondition
-            displayName: Create yaml file with precondition
-            description: Create a yaml file with a precondition.
-            recipeList:
-              - org.openrewrite.yaml.CreateYamlFile:
-                  relativeFileName: created.yml
-                  overwriteExisting: false
-                  fileContents: |
-                    content: yes
-            """, "org.openrewrite.CreateYamlPrecondition"),
-          yaml(
-                """
-            foo: bar
-            """,
-                spec -> spec.path("precondition.yml")),
-          yaml(
-            doesNotExist(),
-            """
-                    content: yes
-                    """,
-            spec -> spec.path("created.yml")
-          )
-        );
-    }
+  @Test
+  void shouldCreateYamlFromYamlRecipe() {
+    rewriteRun(spec -> spec.recipeFromYaml("""
+        ---
+        type: specs.openrewrite.org/v1beta/recipe
+        name: org.openrewrite.CreateYamlPrecondition
+        displayName: Create yaml file with precondition
+        description: Create a yaml file with a precondition.
+        recipeList:
+          - org.openrewrite.yaml.CreateYamlFile:
+              relativeFileName: created.yml
+              overwriteExisting: false
+              fileContents: |
+                content: yes
+        """, "org.openrewrite.CreateYamlPrecondition"),
+      yaml(
+        """
+          foo: bar
+          """,
+        spec -> spec.path("precondition.yml")),
+      yaml(
+        doesNotExist(),
+        """
+          content: yes
+          """,
+        spec -> spec.path("created.yml")
+      )
+    );
+  }
 
-    @Test
-    void shouldCreateYamlFromYamlRecipeWithPrecondition() {
-        rewriteRun(spec -> spec.recipeFromYaml("""
-            ---
-            type: specs.openrewrite.org/v1beta/recipe
-            name: org.openrewrite.CreateYamlPrecondition
-            displayName: Create yaml file with precondition
-            description: Create a yaml file with a precondition.
-            preconditions:
-              - org.openrewrite.FindSourceFiles:
-                  filePattern: "**/precondition.yml"
-            recipeList:
-              - org.openrewrite.yaml.CreateYamlFile:
-                  relativeFileName: created.yml
-                  overwriteExisting: false
-                  fileContents: |
-                    content: yes
-            """, "org.openrewrite.CreateYamlPrecondition"),
-          yaml(
-                """
-            foo: bar
-            """,
-                spec -> spec.path("precondition.yml")),
-          yaml(
-            doesNotExist(),
-            """
-                    content: yes
-                    """,
-            spec -> spec.path("created.yml")
-          )
-        );
-    }
+  @Test
+  void shouldCreateYamlFromYamlRecipeWithPrecondition() {
+    rewriteRun(spec -> spec.recipeFromYaml("""
+        ---
+        type: specs.openrewrite.org/v1beta/recipe
+        name: org.openrewrite.CreateYamlPrecondition
+        displayName: Create yaml file with precondition
+        description: Create a yaml file with a precondition.
+        preconditions:
+          - org.openrewrite.FindSourceFiles:
+              filePattern: "**/precondition.yml"
+        recipeList:
+          - org.openrewrite.yaml.CreateYamlFile:
+              relativeFileName: created.yml
+              overwriteExisting: false
+              fileContents: |
+                content: yes
+        """, "org.openrewrite.CreateYamlPrecondition"),
+      yaml(
+        """
+          foo: bar
+          """,
+        spec -> spec.path("precondition.yml")),
+      yaml(
+        doesNotExist(),
+        """
+          content: yes
+          """,
+        spec -> spec.path("created.yml")
+      )
+    );
+  }
 }

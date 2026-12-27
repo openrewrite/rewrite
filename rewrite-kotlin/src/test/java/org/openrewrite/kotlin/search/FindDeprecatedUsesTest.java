@@ -26,129 +26,129 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class FindDeprecatedUsesTest implements RewriteTest {
 
+  @Test
+  void deprecatedJavaClass() {
+    rewriteRun(
+      spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
+      kotlin(
+        """
+          import java.util.Observable
+
+          class A {
+              val o: Observable = Observable()
+          }
+          """,
+        """
+          import java.util.Observable
+
+          class A {
+              val o: /*~~>*/Observable = /*~~>*/Observable()
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void deprecatedKotlinClass() {
+    rewriteRun(
+      spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
+      kotlin(
+        """
+          @Deprecated("use New")
+          class Old
+
+          class A {
+              val o: Old? = null
+          }
+          """,
+        """
+          @Deprecated("use New")
+          class Old
+
+          class A {
+              val o: /*~~>*/Old? = null
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void deprecatedKotlinFunction() {
+    rewriteRun(
+      spec -> spec.recipe(new FindDeprecatedMethods(null, null)),
+      kotlin(
+        """
+          class A {
+              @Deprecated("use bar")
+              fun foo() {}
+
+              fun bar() {
+                  foo()
+              }
+          }
+          """,
+        """
+          class A {
+              @Deprecated("use bar")
+              fun foo() {}
+
+              fun bar() {
+                  /*~~>*/foo()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void deprecatedKotlinProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new FindDeprecatedFields(null, null, null)),
+      kotlin(
+        """
+          class A {
+              @Deprecated("use b")
+              val a = 1
+
+              fun b() = a
+          }
+          """,
+        """
+          class A {
+              @Deprecated("use b")
+              val a = 1
+
+              fun b() = /*~~>*/a
+          }
+          """
+      )
+    );
+  }
+
+  @Nested
+  class NoChange {
+
     @Test
-    void deprecatedJavaClass() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
-          kotlin(
-            """
-              import java.util.Observable
+    void ignoreDeprecatedKotlinScopes() {
+      rewriteRun(
+        spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
+        kotlin(
+          """
+            class A {
+                @Deprecated("use bar")
+                fun foo() {}
 
-              class A {
-                  val o: Observable = Observable()
-              }
-              """,
+                @Deprecated("use baz")
+                fun bar() {
+                    foo()
+                }
+            }
             """
-              import java.util.Observable
-
-              class A {
-                  val o: /*~~>*/Observable = /*~~>*/Observable()
-              }
-              """
-          )
-        );
+        )
+      );
     }
-
-    @Test
-    void deprecatedKotlinClass() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
-          kotlin(
-            """
-              @Deprecated("use New")
-              class Old
-
-              class A {
-                  val o: Old? = null
-              }
-              """,
-            """
-              @Deprecated("use New")
-              class Old
-
-              class A {
-                  val o: /*~~>*/Old? = null
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void deprecatedKotlinFunction() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedMethods(null, null)),
-          kotlin(
-            """
-              class A {
-                  @Deprecated("use bar")
-                  fun foo() {}
-
-                  fun bar() {
-                      foo()
-                  }
-              }
-              """,
-            """
-              class A {
-                  @Deprecated("use bar")
-                  fun foo() {}
-
-                  fun bar() {
-                      /*~~>*/foo()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void deprecatedKotlinProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedFields(null, null, null)),
-          kotlin(
-            """
-              class A {
-                  @Deprecated("use b")
-                  val a = 1
-
-                  fun b() = a
-              }
-              """,
-            """
-              class A {
-                  @Deprecated("use b")
-                  val a = 1
-
-                  fun b() = /*~~>*/a
-              }
-              """
-          )
-        );
-    }
-
-    @Nested
-    class NoChange {
-
-        @Test
-        void ignoreDeprecatedKotlinScopes() {
-            rewriteRun(
-              spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
-              kotlin(
-                """
-                  class A {
-                      @Deprecated("use bar")
-                      fun foo() {}
-
-                      @Deprecated("use baz")
-                      fun bar() {
-                          foo()
-                      }
-                  }
-                  """
-              )
-            );
-        }
-    }
+  }
 }

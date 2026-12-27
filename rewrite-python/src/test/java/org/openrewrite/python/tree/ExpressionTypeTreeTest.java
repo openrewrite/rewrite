@@ -28,58 +28,58 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ExpressionTypeTreeTest {
 
-    @Test
-    void withTypeOnWrappedMethodInvocation() {
-        J.MethodInvocation mi = new J.MethodInvocation(
-                Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                null, null,
-                new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "foo", null, null),
-                JContainer.empty(),
-                null
-        );
-        Py.ExpressionTypeTree ett = new Py.ExpressionTypeTree(
-                Tree.randomId(), Space.EMPTY, Markers.EMPTY, mi
-        );
+  @Test
+  void withTypeOnWrappedMethodInvocation() {
+    J.MethodInvocation mi = new J.MethodInvocation(
+      Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+      null, null,
+      new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "foo", null, null),
+      JContainer.empty(),
+      null
+    );
+    Py.ExpressionTypeTree ett = new Py.ExpressionTypeTree(
+      Tree.randomId(), Space.EMPTY, Markers.EMPTY, mi
+    );
 
-        // Should not throw UnsupportedOperationException
-        Py.ExpressionTypeTree result = ett.withType(JavaType.Primitive.Int);
-        assertThat(result).isSameAs(ett);
-    }
+    // Should not throw UnsupportedOperationException
+    Py.ExpressionTypeTree result = ett.withType(JavaType.Primitive.Int);
+    assertThat(result).isSameAs(ett);
+  }
 
-    @Test
-    void withTypeOnWrappedMethodDeclaration() {
-        J.MethodDeclaration md = new J.MethodDeclaration(
-                Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                emptyList(), emptyList(), null,
-                null,
-                new J.MethodDeclaration.IdentifierWithAnnotations(
-                        new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "bar", null, null),
-                        emptyList()
-                ),
-                JContainer.empty(), emptyList(), null, null, null, null
-        );
-        Py.ExpressionTypeTree ett = new Py.ExpressionTypeTree(
-                Tree.randomId(), Space.EMPTY, Markers.EMPTY, md
-        );
+  @Test
+  void withTypeOnWrappedMethodDeclaration() {
+    J.MethodDeclaration md = new J.MethodDeclaration(
+      Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+      emptyList(), emptyList(), null,
+      null,
+      new J.MethodDeclaration.IdentifierWithAnnotations(
+        new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "bar", null, null),
+        emptyList()
+      ),
+      JContainer.empty(), emptyList(), null, null, null, null
+    );
+    Py.ExpressionTypeTree ett = new Py.ExpressionTypeTree(
+      Tree.randomId(), Space.EMPTY, Markers.EMPTY, md
+    );
 
-        // Should not throw UnsupportedOperationException
-        Py.ExpressionTypeTree result = ett.withType(JavaType.Primitive.Int);
-        assertThat(result).isSameAs(ett);
-    }
+    // Should not throw UnsupportedOperationException
+    Py.ExpressionTypeTree result = ett.withType(JavaType.Primitive.Int);
+    assertThat(result).isSameAs(ett);
+  }
 
-    @Test
-    void withTypeOnWrappedIdentifier() {
-        J.Identifier ident = new J.Identifier(
-                Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                emptyList(), "x", JavaType.Primitive.String, null
-        );
-        Py.ExpressionTypeTree ett = new Py.ExpressionTypeTree(
-                Tree.randomId(), Space.EMPTY, Markers.EMPTY, ident
-        );
+  @Test
+  void withTypeOnWrappedIdentifier() {
+    J.Identifier ident = new J.Identifier(
+      Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+      emptyList(), "x", JavaType.Primitive.String, null
+    );
+    Py.ExpressionTypeTree ett = new Py.ExpressionTypeTree(
+      Tree.randomId(), Space.EMPTY, Markers.EMPTY, ident
+    );
 
-        // Should update the type normally
-        Py.ExpressionTypeTree result = ett.withType(JavaType.Primitive.Int);
-        assertThat(result).isNotSameAs(ett);
-        assertThat(result.getType()).isEqualTo(JavaType.Primitive.Int);
-    }
+    // Should update the type normally
+    Py.ExpressionTypeTree result = ett.withType(JavaType.Primitive.Int);
+    assertThat(result).isNotSameAs(ett);
+    assertThat(result.getType()).isEqualTo(JavaType.Primitive.Int);
+  }
 }

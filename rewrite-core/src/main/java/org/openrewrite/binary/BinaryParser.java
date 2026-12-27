@@ -34,32 +34,32 @@ import static org.openrewrite.internal.StreamUtils.readAllBytes;
  */
 public class BinaryParser implements Parser {
 
-    @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
-        return StreamSupport.stream(sources.spliterator(), false)
-                .map(source -> {
-                    Path path = source.getRelativePath(relativeTo);
-                    try {
-                        return new Binary(randomId(),
-                                path,
-                                Markers.EMPTY,
-                                source.getFileAttributes(),
-                                null,
-                                readAllBytes(source.getSource(ctx)));
-                    } catch (Throwable t) {
-                        ctx.getOnError().accept(t);
-                        return ParseError.build(this, source, relativeTo, ctx, t);
-                    }
-                });
-    }
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
+    return StreamSupport.stream(sources.spliterator(), false)
+      .map(source -> {
+        Path path = source.getRelativePath(relativeTo);
+        try {
+          return new Binary(randomId(),
+            path,
+            Markers.EMPTY,
+            source.getFileAttributes(),
+            null,
+            readAllBytes(source.getSource(ctx)));
+        } catch (Throwable t) {
+          ctx.getOnError().accept(t);
+          return ParseError.build(this, source, relativeTo, ctx, t);
+        }
+      });
+  }
 
-    @Override
-    public boolean accept(Path path) {
-        return true;
-    }
+  @Override
+  public boolean accept(Path path) {
+    return true;
+  }
 
-    @Override
-    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-        return prefix.resolve("file");
-    }
+  @Override
+  public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+    return prefix.resolve("file");
+  }
 }

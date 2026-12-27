@@ -30,41 +30,41 @@ import java.nio.file.Paths;
 
 @RequiredArgsConstructor
 public class GolangRecipeBundleResolver implements RecipeBundleResolver {
-    private final GoRewriteRpc rpc;
+  private final GoRewriteRpc rpc;
 
-    /**
-     * The {@link InstallRecipesResponse} returned by the most recent
-     * {@link #resolve(RecipeBundle)} call, or {@code null} if {@code resolve}
-     * has not been called yet. Callers (e.g. Moderne CLI) read
-     * {@link InstallRecipesResponse#getActivatePkg()} from here after each
-     * resolve to learn the just-installed module's activate package.
-     */
-    @Getter
-    private @Nullable InstallRecipesResponse lastResponse;
+  /**
+   * The {@link InstallRecipesResponse} returned by the most recent
+   * {@link #resolve(RecipeBundle)} call, or {@code null} if {@code resolve}
+   * has not been called yet. Callers (e.g. Moderne CLI) read
+   * {@link InstallRecipesResponse#getActivatePkg()} from here after each
+   * resolve to learn the just-installed module's activate package.
+   */
+  @Getter
+  private @Nullable InstallRecipesResponse lastResponse;
 
-    @Override
-    public String getEcosystem() {
-        return "go";
+  @Override
+  public String getEcosystem() {
+    return "go";
+  }
+
+  @Override
+  public RecipeBundleReader resolve(RecipeBundle bundle) {
+    Path pkgPath = Paths.get(bundle.getPackageName());
+    InstallRecipesResponse response;
+    RecipeBundle resolved = bundle;
+    if (Files.exists(pkgPath)) {
+      Path absolute = pkgPath.toAbsolutePath().normalize();
+      // Key the bundle on the absolute, normalized path so it matches the origin the server records for it.
+      resolved = new RecipeBundle(bundle.getPackageEcosystem(), absolute.toString(),
+        bundle.getRequestedVersion(), bundle.getVersion(), bundle.getTeam());
+      response = rpc.installRecipes(absolute.toFile());
+    } else {
+      response = rpc.installRecipes(bundle.getPackageName(), bundle.getEffectiveVersion());
     }
-
-    @Override
-    public RecipeBundleReader resolve(RecipeBundle bundle) {
-        Path pkgPath = Paths.get(bundle.getPackageName());
-        InstallRecipesResponse response;
-        RecipeBundle resolved = bundle;
-        if (Files.exists(pkgPath)) {
-            Path absolute = pkgPath.toAbsolutePath().normalize();
-            // Key the bundle on the absolute, normalized path so it matches the origin the server records for it.
-            resolved = new RecipeBundle(bundle.getPackageEcosystem(), absolute.toString(),
-                    bundle.getRequestedVersion(), bundle.getVersion(), bundle.getTeam());
-            response = rpc.installRecipes(absolute.toFile());
-        } else {
-            response = rpc.installRecipes(bundle.getPackageName(), bundle.getEffectiveVersion());
-        }
-        this.lastResponse = response;
-        if (response.getVersion() != null) {
-            resolved = resolved.withVersion(response.getVersion());
-        }
-        return new GolangRecipeBundleReader(resolved, rpc);
+    this.lastResponse = response;
+    if (response.getVersion() != null) {
+      resolved = resolved.withVersion(response.getVersion());
     }
+    return new GolangRecipeBundleReader(resolved, rpc);
+  }
 }

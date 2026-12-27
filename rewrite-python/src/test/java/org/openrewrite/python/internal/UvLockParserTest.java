@@ -27,206 +27,206 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class UvLockParserTest {
 
-    @Test
-    void parseBasicUvLock() {
-        String uvLock = """
-          version = 1
-          requires-python = ">=3.10"
+  @Test
+  void parseBasicUvLock() {
+    String uvLock = """
+      version = 1
+      requires-python = ">=3.10"
 
-          [[package]]
-          name = "requests"
-          version = "2.31.0"
-          source = { registry = "https://pypi.org/simple" }
-          dependencies = [
-              { name = "certifi", specifier = ">=2017.4.17" },
-              { name = "charset-normalizer", specifier = ">=2,<4" },
-          ]
+      [[package]]
+      name = "requests"
+      version = "2.31.0"
+      source = { registry = "https://pypi.org/simple" }
+      dependencies = [
+          { name = "certifi", specifier = ">=2017.4.17" },
+          { name = "charset-normalizer", specifier = ">=2,<4" },
+      ]
 
-          [[package]]
-          name = "certifi"
-          version = "2024.2.2"
-          source = { registry = "https://pypi.org/simple" }
+      [[package]]
+      name = "certifi"
+      version = "2024.2.2"
+      source = { registry = "https://pypi.org/simple" }
 
-          [[package]]
-          name = "charset-normalizer"
-          version = "3.3.2"
-          source = { registry = "https://pypi.org/simple" }
-          """;
+      [[package]]
+      name = "charset-normalizer"
+      version = "3.3.2"
+      source = { registry = "https://pypi.org/simple" }
+      """;
 
-        List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
+    List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
 
-        assertThat(resolved).hasSize(3);
+    assertThat(resolved).hasSize(3);
 
-        ResolvedDependency requests = resolved.get(0);
-        assertThat(requests.getName()).isEqualTo("requests");
-        assertThat(requests.getVersion()).isEqualTo("2.31.0");
-        assertThat(requests.getSource()).isEqualTo("https://pypi.org/simple");
-        assertThat(requests.getDependencies()).hasSize(2);
-        // Transitive deps are now ResolvedDependency references (linked by name)
-        assertThat(requests.getDependencies().get(0).getName()).isEqualTo("certifi");
-        assertThat(requests.getDependencies().get(0).getVersion()).isEqualTo("2024.2.2");
-        assertThat(requests.getDependencies().get(1).getName()).isEqualTo("charset-normalizer");
-        assertThat(requests.getDependencies().get(1).getVersion()).isEqualTo("3.3.2");
+    ResolvedDependency requests = resolved.get(0);
+    assertThat(requests.getName()).isEqualTo("requests");
+    assertThat(requests.getVersion()).isEqualTo("2.31.0");
+    assertThat(requests.getSource()).isEqualTo("https://pypi.org/simple");
+    assertThat(requests.getDependencies()).hasSize(2);
+    // Transitive deps are now ResolvedDependency references (linked by name)
+    assertThat(requests.getDependencies().get(0).getName()).isEqualTo("certifi");
+    assertThat(requests.getDependencies().get(0).getVersion()).isEqualTo("2024.2.2");
+    assertThat(requests.getDependencies().get(1).getName()).isEqualTo("charset-normalizer");
+    assertThat(requests.getDependencies().get(1).getVersion()).isEqualTo("3.3.2");
 
-        ResolvedDependency certifi = resolved.get(1);
-        assertThat(certifi.getName()).isEqualTo("certifi");
-        assertThat(certifi.getVersion()).isEqualTo("2024.2.2");
-        assertThat(certifi.getDependencies()).isNull();
+    ResolvedDependency certifi = resolved.get(1);
+    assertThat(certifi.getName()).isEqualTo("certifi");
+    assertThat(certifi.getVersion()).isEqualTo("2024.2.2");
+    assertThat(certifi.getDependencies()).isNull();
 
-        // Verify identity: requests' transitive dep IS the same certifi object
-        assertThat(requests.getDependencies().get(0)).isSameAs(resolved.get(1));
-    }
+    // Verify identity: requests' transitive dep IS the same certifi object
+    assertThat(requests.getDependencies().get(0)).isSameAs(resolved.get(1));
+  }
 
-    @Test
-    void linksTransitiveDependenciesDeeply() {
-        String uvLock = """
-          version = 1
-          requires-python = ">=3.10"
+  @Test
+  void linksTransitiveDependenciesDeeply() {
+    String uvLock = """
+      version = 1
+      requires-python = ">=3.10"
 
-          [[package]]
-          name = "a"
-          version = "1.0.0"
-          source = { registry = "https://pypi.org/simple" }
-          dependencies = [
-              { name = "b", specifier = ">=1.0" },
-          ]
+      [[package]]
+      name = "a"
+      version = "1.0.0"
+      source = { registry = "https://pypi.org/simple" }
+      dependencies = [
+          { name = "b", specifier = ">=1.0" },
+      ]
 
-          [[package]]
-          name = "b"
-          version = "1.0.0"
-          source = { registry = "https://pypi.org/simple" }
-          dependencies = [
-              { name = "c", specifier = ">=1.0" },
-          ]
+      [[package]]
+      name = "b"
+      version = "1.0.0"
+      source = { registry = "https://pypi.org/simple" }
+      dependencies = [
+          { name = "c", specifier = ">=1.0" },
+      ]
 
-          [[package]]
-          name = "c"
-          version = "1.0.0"
-          source = { registry = "https://pypi.org/simple" }
-          """;
+      [[package]]
+      name = "c"
+      version = "1.0.0"
+      source = { registry = "https://pypi.org/simple" }
+      """;
 
-        List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
+    List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
 
-        assertThat(resolved).hasSize(3);
-        ResolvedDependency a = resolved.get(0);
-        ResolvedDependency b = resolved.get(1);
-        ResolvedDependency c = resolved.get(2);
-        assertThat(a.getDependencies().get(0)).isSameAs(b);
-        assertThat(b.getDependencies().get(0)).isSameAs(c);
-        assertThat(a.getDependencies().get(0).getDependencies().get(0)).isSameAs(c);
-    }
+    assertThat(resolved).hasSize(3);
+    ResolvedDependency a = resolved.get(0);
+    ResolvedDependency b = resolved.get(1);
+    ResolvedDependency c = resolved.get(2);
+    assertThat(a.getDependencies().get(0)).isSameAs(b);
+    assertThat(b.getDependencies().get(0)).isSameAs(c);
+    assertThat(a.getDependencies().get(0).getDependencies().get(0)).isSameAs(c);
+  }
 
-    @Test
-    void linksCyclicDependencies() {
-        String uvLock = """
-          version = 1
+  @Test
+  void linksCyclicDependencies() {
+    String uvLock = """
+      version = 1
 
-          [[package]]
-          name = "a"
-          version = "1.0.0"
-          source = { registry = "https://pypi.org/simple" }
-          dependencies = [
-              { name = "b", specifier = ">=1.0" },
-          ]
+      [[package]]
+      name = "a"
+      version = "1.0.0"
+      source = { registry = "https://pypi.org/simple" }
+      dependencies = [
+          { name = "b", specifier = ">=1.0" },
+      ]
 
-          [[package]]
-          name = "b"
-          version = "1.0.0"
-          source = { registry = "https://pypi.org/simple" }
-          dependencies = [
-              { name = "a", specifier = ">=1.0" },
-          ]
-          """;
+      [[package]]
+      name = "b"
+      version = "1.0.0"
+      source = { registry = "https://pypi.org/simple" }
+      dependencies = [
+          { name = "a", specifier = ">=1.0" },
+      ]
+      """;
 
-        List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
+    List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
 
-        assertThat(resolved).hasSize(2);
-        ResolvedDependency a = resolved.get(0);
-        ResolvedDependency b = resolved.get(1);
-        assertThat(a.getDependencies().get(0)).isSameAs(b);
-        assertThat(b.getDependencies().get(0)).isSameAs(a);
-    }
+    assertThat(resolved).hasSize(2);
+    ResolvedDependency a = resolved.get(0);
+    ResolvedDependency b = resolved.get(1);
+    assertThat(a.getDependencies().get(0)).isSameAs(b);
+    assertThat(b.getDependencies().get(0)).isSameAs(a);
+  }
 
-    @Test
-    void parseEditableSource() {
-        String uvLock = """
-          version = 1
+  @Test
+  void parseEditableSource() {
+    String uvLock = """
+      version = 1
 
-          [[package]]
-          name = "my-project"
-          version = "0.1.0"
-          source = { editable = "." }
-          """;
+      [[package]]
+      name = "my-project"
+      version = "0.1.0"
+      source = { editable = "." }
+      """;
 
-        List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
+    List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
 
-        assertThat(resolved).hasSize(1);
-        assertThat(resolved.get(0).getName()).isEqualTo("my-project");
-        assertThat(resolved.get(0).getSource()).isEqualTo(".");
-    }
+    assertThat(resolved).hasSize(1);
+    assertThat(resolved.get(0).getName()).isEqualTo("my-project");
+    assertThat(resolved.get(0).getSource()).isEqualTo(".");
+  }
 
-    @Test
-    void parseVirtualSource() {
-        String uvLock = """
-          version = 1
+  @Test
+  void parseVirtualSource() {
+    String uvLock = """
+      version = 1
 
-          [[package]]
-          name = "workspace-root"
-          version = "0.1.0"
-          source = { virtual = "." }
-          """;
+      [[package]]
+      name = "workspace-root"
+      version = "0.1.0"
+      source = { virtual = "." }
+      """;
 
-        List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
+    List<ResolvedDependency> resolved = UvLockParser.parse(uvLock);
 
-        assertThat(resolved).hasSize(1);
-        assertThat(resolved.get(0).getSource()).isEqualTo(".");
-    }
+    assertThat(resolved).hasSize(1);
+    assertThat(resolved.get(0).getSource()).isEqualTo(".");
+  }
 
-    @Test
-    void parseEmptyLock() {
-        List<ResolvedDependency> resolved = UvLockParser.parse("version = 1\n");
-        assertThat(resolved).isEmpty();
-    }
+  @Test
+  void parseEmptyLock() {
+    List<ResolvedDependency> resolved = UvLockParser.parse("version = 1\n");
+    assertThat(resolved).isEmpty();
+  }
 
-    @Test
-    void findLockFileInSameDirectory(@TempDir Path tempDir) throws Exception {
-        Path lockFile = tempDir.resolve("uv.lock");
-        Files.write(lockFile, "version = 1\n".getBytes());
+  @Test
+  void findLockFileInSameDirectory(@TempDir Path tempDir) throws Exception {
+    Path lockFile = tempDir.resolve("uv.lock");
+    Files.write(lockFile, "version = 1\n".getBytes());
 
-        Path found = UvLockParser.findLockFile(tempDir, null);
-        assertThat(found).isEqualTo(lockFile);
-    }
+    Path found = UvLockParser.findLockFile(tempDir, null);
+    assertThat(found).isEqualTo(lockFile);
+  }
 
-    @Test
-    void findLockFileInParentDirectory(@TempDir Path tempDir) throws Exception {
-        Path lockFile = tempDir.resolve("uv.lock");
-        Files.write(lockFile, "version = 1\n".getBytes());
+  @Test
+  void findLockFileInParentDirectory(@TempDir Path tempDir) throws Exception {
+    Path lockFile = tempDir.resolve("uv.lock");
+    Files.write(lockFile, "version = 1\n".getBytes());
 
-        Path subDir = tempDir.resolve("subproject");
-        Files.createDirectories(subDir);
+    Path subDir = tempDir.resolve("subproject");
+    Files.createDirectories(subDir);
 
-        Path found = UvLockParser.findLockFile(subDir, null);
-        assertThat(found).isEqualTo(lockFile);
-    }
+    Path found = UvLockParser.findLockFile(subDir, null);
+    assertThat(found).isEqualTo(lockFile);
+  }
 
-    @Test
-    void findLockFileRespectsResourceBoundary(@TempDir Path tempDir) throws Exception {
-        // Lock file above boundary should not be found
-        Path lockFile = tempDir.resolve("uv.lock");
-        Files.write(lockFile, "version = 1\n".getBytes());
+  @Test
+  void findLockFileRespectsResourceBoundary(@TempDir Path tempDir) throws Exception {
+    // Lock file above boundary should not be found
+    Path lockFile = tempDir.resolve("uv.lock");
+    Files.write(lockFile, "version = 1\n".getBytes());
 
-        Path boundary = tempDir.resolve("boundary");
-        Files.createDirectories(boundary);
-        Path subDir = boundary.resolve("subproject");
-        Files.createDirectories(subDir);
+    Path boundary = tempDir.resolve("boundary");
+    Files.createDirectories(boundary);
+    Path subDir = boundary.resolve("subproject");
+    Files.createDirectories(subDir);
 
-        Path found = UvLockParser.findLockFile(subDir, boundary);
-        assertThat(found).isNull();
-    }
+    Path found = UvLockParser.findLockFile(subDir, boundary);
+    assertThat(found).isNull();
+  }
 
-    @Test
-    void findLockFileReturnsNullWhenNotFound(@TempDir Path tempDir) {
-        Path found = UvLockParser.findLockFile(tempDir, tempDir);
-        assertThat(found).isNull();
-    }
+  @Test
+  void findLockFileReturnsNullWhenNotFound(@TempDir Path tempDir) {
+    Path found = UvLockParser.findLockFile(tempDir, tempDir);
+    assertThat(found).isNull();
+  }
 }

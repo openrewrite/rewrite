@@ -25,18 +25,18 @@ import lombok.javac.handlers.HandleSetter;
 import lombok.javac.handlers.JavacHandlerUtil;
 
 public class SetterHandler extends JavacAnnotationHandler<Setter> {
-    @Override
-    public void handle(AnnotationValues<Setter> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-        // "lazy" or "onMethod" can significantly complicate the resulting AST
-        // Simplify the AST -> LST translation omitting these arguments from consideration
-        if (jcAnnotation.getArguments().isEmpty()) {
-            new HandleSetter().handle(annotationValues, jcAnnotation, javacNode);
-        } else {
-            List<JCTree.JCExpression> originalArgs = jcAnnotation.args;
-            jcAnnotation.args = List.nil();
-            AnnotationValues<Setter> annotation = JavacHandlerUtil.createAnnotation(Setter.class, jcAnnotation, javacNode);
-            new HandleSetter().handle(annotation, jcAnnotation, javacNode);
-            jcAnnotation.args = originalArgs;
-        }
+  @Override
+  public void handle(AnnotationValues<Setter> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+    // "lazy" or "onMethod" can significantly complicate the resulting AST
+    // Simplify the AST -> LST translation omitting these arguments from consideration
+    if (jcAnnotation.getArguments().isEmpty()) {
+      new HandleSetter().handle(annotationValues, jcAnnotation, javacNode);
+    } else {
+      List<JCTree.JCExpression> originalArgs = jcAnnotation.args;
+      jcAnnotation.args = List.nil();
+      AnnotationValues<Setter> annotation = JavacHandlerUtil.createAnnotation(Setter.class, jcAnnotation, javacNode);
+      new HandleSetter().handle(annotation, jcAnnotation, javacNode);
+      jcAnnotation.args = originalArgs;
     }
+  }
 }

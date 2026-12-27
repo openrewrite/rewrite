@@ -30,9 +30,9 @@ import java.util.UUID;
 @Value
 @With
 public class ImplicitImport implements Marker {
-    UUID id;
+  UUID id;
 
-    public ImplicitImport(UUID id) {
-        this.id = id;
-    }
+  public ImplicitImport(UUID id) {
+    this.id = id;
+  }
 }

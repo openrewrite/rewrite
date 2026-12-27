@@ -26,60 +26,60 @@ import static org.openrewrite.Tree.randomId;
 
 class JContainerTest {
 
-    @Test
-    void withBeforeThatDoesntChangeReference() {
-        var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
-        assertThat(trees.withBefore(Space.EMPTY)).isSameAs(trees);
-    }
+  @Test
+  void withBeforeThatDoesntChangeReference() {
+    var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
+    assertThat(trees.withBefore(Space.EMPTY)).isSameAs(trees);
+  }
 
-    @Test
-    void withMarkerThatDoesntChangeReference() {
-        var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
-        assertThat(trees.withMarkers(Markers.EMPTY)).isSameAs(trees);
-    }
+  @Test
+  void withMarkerThatDoesntChangeReference() {
+    var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
+    assertThat(trees.withMarkers(Markers.EMPTY)).isSameAs(trees);
+  }
 
-    @Test
-    void withElementsThatDoesntChangeReference() {
-        var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
-        assertThat(JContainer.withElements(trees, List.of(t))).isSameAs(trees);
-    }
+  @Test
+  void withElementsThatDoesntChangeReference() {
+    var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
+    assertThat(JContainer.withElements(trees, List.of(t))).isSameAs(trees);
+  }
 
-    @Test
-    void withElementsThatAddsNewElement() {
-        var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var t2 = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
-        assertThat(JContainer.withElements(trees, List.of(t, t2))).isNotSameAs(trees);
-    }
+  @Test
+  void withElementsThatAddsNewElement() {
+    var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var t2 = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
+    assertThat(JContainer.withElements(trees, List.of(t, t2))).isNotSameAs(trees);
+  }
 
-    @Test
-    void withElementsThatReordersElements() {
-        var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var t2 = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var trees = JContainer.build(
-            List.of(
-                new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY),
-                new JRightPadded<>(t2, Space.EMPTY, Markers.EMPTY)
-            )
-        );
-        assertThat(JContainer.withElements(trees, List.of(t2, t))).isNotSameAs(trees);
-    }
+  @Test
+  void withElementsThatReordersElements() {
+    var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var t2 = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var trees = JContainer.build(
+      List.of(
+        new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY),
+        new JRightPadded<>(t2, Space.EMPTY, Markers.EMPTY)
+      )
+    );
+    assertThat(JContainer.withElements(trees, List.of(t2, t))).isNotSameAs(trees);
+  }
 
-    @Test
-    void withElementsThatDeletesElement() {
-        var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
-        assertThat(JContainer.withElements(trees, emptyList())).isNotSameAs(trees);
-    }
+  @Test
+  void withElementsThatDeletesElement() {
+    var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
+    assertThat(JContainer.withElements(trees, emptyList())).isNotSameAs(trees);
+  }
 
-    @Test
-    void withElementsThatChangesElement() {
-        var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
-        var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
-        assertThat(JContainer.withElements(trees, List.of(t.withPrefix(Space.format(" ")))))
-            .isNotSameAs(trees);
-    }
+  @Test
+  void withElementsThatChangesElement() {
+    var t = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+    var trees = JContainer.build(List.of(new JRightPadded<>(t, Space.EMPTY, Markers.EMPTY)));
+    assertThat(JContainer.withElements(trees, List.of(t.withPrefix(Space.format(" ")))))
+      .isNotSameAs(trees);
+  }
 }

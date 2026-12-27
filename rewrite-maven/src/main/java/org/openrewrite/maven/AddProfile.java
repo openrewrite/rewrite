@@ -33,84 +33,84 @@ import java.util.Optional;
 @EqualsAndHashCode(callSuper = false)
 public class AddProfile extends Recipe {
 
-    @Option(displayName = "id",
-            description = "The profile id.",
-            example = "default")
-    String id;
+  @Option(displayName = "id",
+    description = "The profile id.",
+    example = "default")
+  String id;
 
-    @Option(displayName = "Activation",
-            description = "activation details of a maven profile, provided as raw XML.",
-            example = "<activation><foo>foo</foo></activation>",
-            required = false)
-    @Nullable
-    String activation;
+  @Option(displayName = "Activation",
+    description = "activation details of a maven profile, provided as raw XML.",
+    example = "<activation><foo>foo</foo></activation>",
+    required = false)
+  @Nullable
+  String activation;
 
-    @Option(displayName = "Properties",
-            description = "properties of a maven profile, provided as raw XML.",
-            example = "<properties><foo>foo</foo><bar>bar</bar></properties>",
-            required = false)
-    @Nullable
-    String properties;
+  @Option(displayName = "Properties",
+    description = "properties of a maven profile, provided as raw XML.",
+    example = "<properties><foo>foo</foo><bar>bar</bar></properties>",
+    required = false)
+  @Nullable
+  String properties;
 
-    @Option(displayName = "build",
-            description = "build details of a maven profile, provided as raw XML.",
-            example = "<build><foo>foo</foo></build>",
-            required = false)
-    @Nullable
-    String build;
+  @Option(displayName = "build",
+    description = "build details of a maven profile, provided as raw XML.",
+    example = "<build><foo>foo</foo></build>",
+    required = false)
+  @Nullable
+  String build;
 
-    String displayName = "Add Maven profile";
+  String displayName = "Add Maven profile";
 
-    String description = "Add a maven profile to a `pom.xml` file.";
+  String description = "Add a maven profile to a `pom.xml` file.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new AddProfile.AddProfileVisitor();
+  }
+
+  private class AddProfileVisitor extends MavenIsoVisitor<ExecutionContext> {
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new AddProfile.AddProfileVisitor();
-    }
+    public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+      Xml.Tag t = super.visitTag(tag, ctx);
 
-    private class AddProfileVisitor extends MavenIsoVisitor<ExecutionContext> {
-
-        @Override
-        public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-            Xml.Tag t = super.visitTag(tag, ctx);
-
-            if (isProjectTag()) {
-                Optional<Xml.Tag> maybeProfiles = t.getChild("profiles");
-                Xml.Tag profiles;
-                if (maybeProfiles.isPresent()) {
-                    profiles = maybeProfiles.get();
-                } else {
-                    t = (Xml.Tag) new AddToTagVisitor<>(t, Xml.Tag.build("<profiles/>")).visitNonNull(t, ctx, getCursor().getParentOrThrow());
-                    //noinspection OptionalGetWithoutIsPresent
-                    profiles = t.getChild("profiles").get();
-                }
-
-                Xml.Tag profileTag = Xml.Tag.build("<profile>\n" +
-                                                   "<id>" + id + "</id>\n" +
-                                                   (activation != null ? activation.trim() + "\n" : "") +
-                                                   (properties != null ? properties.trim() + "\n" : "") +
-                                                   (build != null ? build.trim() + "\n" : "") +
-                                                   "</profile>");
-
-                Optional<Xml.Tag> maybeProfile = profiles.getChildren().stream()
-                        .filter(profile ->
-                                profile.getChildValue("id").get().equals(id)
-                        )
-                        .findAny();
-
-                if (maybeProfile.isPresent()) {
-                    Xml.Tag existing = maybeProfile.get();
-                    if (SemanticallyEqual.areEqual(existing, profileTag)) {
-                        return t;
-                    }
-                    t = (Xml.Tag) new RemoveContentVisitor(existing, false, false).visitNonNull(t, ctx, getCursor().getParentOrThrow());
-                }
-                t = (Xml.Tag) new AddToTagVisitor<>(profiles, profileTag).visitNonNull(t, ctx, getCursor().getParentOrThrow());
-
-            }
-
-            return t;
+      if (isProjectTag()) {
+        Optional<Xml.Tag> maybeProfiles = t.getChild("profiles");
+        Xml.Tag profiles;
+        if (maybeProfiles.isPresent()) {
+          profiles = maybeProfiles.get();
+        } else {
+          t = (Xml.Tag) new AddToTagVisitor<>(t, Xml.Tag.build("<profiles/>")).visitNonNull(t, ctx, getCursor().getParentOrThrow());
+          //noinspection OptionalGetWithoutIsPresent
+          profiles = t.getChild("profiles").get();
         }
 
+        Xml.Tag profileTag = Xml.Tag.build("<profile>\n" +
+          "<id>" + id + "</id>\n" +
+          (activation != null ? activation.trim() + "\n" : "") +
+          (properties != null ? properties.trim() + "\n" : "") +
+          (build != null ? build.trim() + "\n" : "") +
+          "</profile>");
+
+        Optional<Xml.Tag> maybeProfile = profiles.getChildren().stream()
+          .filter(profile ->
+            profile.getChildValue("id").get().equals(id)
+          )
+          .findAny();
+
+        if (maybeProfile.isPresent()) {
+          Xml.Tag existing = maybeProfile.get();
+          if (SemanticallyEqual.areEqual(existing, profileTag)) {
+            return t;
+          }
+          t = (Xml.Tag) new RemoveContentVisitor(existing, false, false).visitNonNull(t, ctx, getCursor().getParentOrThrow());
+        }
+        t = (Xml.Tag) new AddToTagVisitor<>(profiles, profileTag).visitNonNull(t, ctx, getCursor().getParentOrThrow());
+
+      }
+
+      return t;
     }
+
+  }
 }

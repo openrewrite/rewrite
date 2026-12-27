@@ -42,229 +42,229 @@ import java.util.UUID;
 
 public class UpdateMavenModel<P> extends MavenVisitor<P> {
 
-    @Override
-    public Xml visitDocument(Xml.Document document, P p) {
-        if (!(p instanceof ExecutionContext)) {
-            throw new IllegalArgumentException("UpdateMavenModel must be provided an ExecutionContext");
-        }
-        ExecutionContext ctx = (ExecutionContext) p;
+  @Override
+  public Xml visitDocument(Xml.Document document, P p) {
+    if (!(p instanceof ExecutionContext)) {
+      throw new IllegalArgumentException("UpdateMavenModel must be provided an ExecutionContext");
+    }
+    ExecutionContext ctx = (ExecutionContext) p;
 
-        MavenResolutionResult originalResolutionResult = getResolutionResult();
-        MavenResolutionResult resolutionResult = refreshParentChain(ctx, originalResolutionResult, new HashSet<>());
-        Pom beforeEdit = resolutionResult.getPom().getRequested();
-        Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
-        byte[] xmlBytes;
+    MavenResolutionResult originalResolutionResult = getResolutionResult();
+    MavenResolutionResult resolutionResult = refreshParentChain(ctx, originalResolutionResult, new HashSet<>());
+    Pom beforeEdit = resolutionResult.getPom().getRequested();
+    Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
+    byte[] xmlBytes;
 
-        // Re-parse the edited document so every Pom field (dependencies, dependencyManagement, profiles,
-        // GAV, packaging, modules, properties, etc.) stays in lockstep with the XML that Maven's model builder reads.
-        Pom requested;
-        try {
-            if (beforeEdit.getSourcePath() != null && ParentInference.isNeeded(document)) {
-                xmlBytes = ParentInference.writeOut(document, beforeEdit.getSourcePath(), projectPoms)
-                        .printAll().getBytes(StandardCharsets.UTF_8);
-                requested = ParentInference.toPom(xmlBytes, beforeEdit.getSourcePath(), beforeEdit.getRepository());
-            } else {
-                xmlBytes = document.printAll().getBytes(StandardCharsets.UTF_8);
-                requested = RawPom.parse(new ByteArrayInputStream(xmlBytes), null)
-                        .toPom(beforeEdit.getSourcePath(), beforeEdit.getRepository());
+    // Re-parse the edited document so every Pom field (dependencies, dependencyManagement, profiles,
+    // GAV, packaging, modules, properties, etc.) stays in lockstep with the XML that Maven's model builder reads.
+    Pom requested;
+    try {
+      if (beforeEdit.getSourcePath() != null && ParentInference.isNeeded(document)) {
+        xmlBytes = ParentInference.writeOut(document, beforeEdit.getSourcePath(), projectPoms)
+          .printAll().getBytes(StandardCharsets.UTF_8);
+        requested = ParentInference.toPom(xmlBytes, beforeEdit.getSourcePath(), beforeEdit.getRepository());
+      } else {
+        xmlBytes = document.printAll().getBytes(StandardCharsets.UTF_8);
+        requested = RawPom.parse(new ByteArrayInputStream(xmlBytes), null)
+          .toPom(beforeEdit.getSourcePath(), beforeEdit.getRepository());
+      }
+    } catch (MavenParsingException | UncheckedIOException e) {
+      // A recipe can leave the pom invalid between two edits. Keep the old model until valid again.
+      return document;
+    }
+    // for backwards compatibility with ASTs that were serialized before userProperties was added
+    //noinspection ConstantValue
+    if (resolutionResult.getUserProperties() != null && !resolutionResult.getUserProperties().isEmpty()) {
+      Map<String, String> mergedProperties = new LinkedHashMap<>(requested.getProperties());
+      mergedProperties.putAll(resolutionResult.getUserProperties());
+      requested = requested.withProperties(mergedProperties);
+    }
+    if (requested.equals(beforeEdit)) {
+      requested = beforeEdit;
+    }
+
+    Path sourcePath = requested.getSourcePath();
+    if (sourcePath != null) {
+      projectPoms.put(sourcePath, requested);
+    }
+    // Resolution reads the edited document's bytes. Bumping the epoch clears the cached models, so they are
+    // built again from the new bytes.
+    Runnable rollbackEdit = PomXmlRegistry.replace(ctx, beforeEdit, requested, xmlBytes);
+    Runnable rollbackResolved = null;
+    PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
+    PomXmlRegistry.bumpEpoch(ctx);
+    MavenPomDownloader downloader = downloader(ctx, projectPoms);
+    Set<MavenResolutionResult> fresh = Collections.newSetFromMap(new IdentityHashMap<>());
+    MavenResolutionResult withPom;
+    try {
+      ResolvedPom pom = withMavenVersion(resolutionResult.getPom().withRequested(requested), document);
+      withPom = resolvePom(ctx, resolutionResult.withPom(pom), projectPoms, downloader, fresh);
+      Pom resolvedRequested = withPom.getPom().getRequested();
+      if (!resolvedRequested.equals(requested)) {
+        rollbackResolved = PomXmlRegistry.replace(ctx, requested, resolvedRequested, xmlBytes);
+      }
+    } catch (MavenDownloadingExceptions e) {
+      rollbackEdit.run();
+      PomXmlRegistry.bumpEpoch(ctx);
+      return e.warn(document);
+    } catch (MavenParsingException e) {
+      // A recipe can leave the pom invalid between two edits, such as renaming a managed version before its
+      // dependency. Keep the old model until a later edit makes the pom valid again.
+      rollbackEdit.run();
+      PomXmlRegistry.bumpEpoch(ctx);
+      return document;
+    }
+    MavenResolutionResult updated;
+    try {
+      updated = withPom.resolveDependencies(downloader, ctx);
+    } catch (MavenDownloadingExceptions e) {
+      // The pom itself resolved, so the recipes that run next see its new properties and managed versions,
+      // with the dependencies as they were last resolved, rather than a model of the pom before this change.
+      // A direct dependency without a version is often a step between edits, such as before a later edit adds
+      // the managed version to a parent. It gets no warning.
+      relinkModules(withPom, fresh);
+      MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, withPom);
+      Xml.Document warned = onlyMissingVersions(e) ? document : e.warn(document);
+      return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
+        (original, ignored) -> withPom));
+    } catch (MavenParsingException e) {
+      if (rollbackResolved != null) {
+        rollbackResolved.run();
+      }
+      rollbackEdit.run();
+      PomXmlRegistry.bumpEpoch(ctx);
+      return document;
+    }
+    relinkModules(updated, fresh);
+    MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, updated);
+    markDirtyForAmbiguityRecipes(ctx, document, updated);
+    Xml.Document warned = MissingDependencyPoms.warn(ctx, document);
+    return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
+      (original, ignored) -> updated));
+  }
+
+  private static MavenResolutionResult refreshParentChain(ExecutionContext ctx, MavenResolutionResult current, Set<UUID> visited) {
+    if (!visited.add(current.getId())) {
+      return current;
+    }
+    MavenResolutionResult parent = current.getParent();
+    if (parent == null) {
+      return current;
+    }
+    MavenResolutionResult latestParent = MavenExecutionContextView.view(ctx).getResolutionResult(parent);
+    MavenResolutionResult refreshedParent = refreshParentChain(ctx, latestParent, visited);
+    return refreshedParent == parent ? current : current.withParent(refreshedParent);
+  }
+
+  private static void relinkModules(MavenResolutionResult parent, Set<MavenResolutionResult> fresh) {
+    for (MavenResolutionResult module : parent.getModules()) {
+      if (fresh.contains(module)) {
+        module.unsafeSetParent(parent);
+        relinkModules(module, fresh);
+      }
+    }
+  }
+
+  /**
+   * Record that this pom's project — and every aggregated child module's project — has had its
+   * resolved dependency set rewritten. Ambiguity-sensitive consumer recipes
+   * ({@code OrderImports}, {@code ChangePackage}, {@code ChangeType}) read this registry and fall
+   * back to the safe path when their {@code JavaSourceSet} classpath snapshot may be stale.
+   */
+  private void markDirtyForAmbiguityRecipes(ExecutionContext ctx, Xml.Document document, MavenResolutionResult updated) {
+    JavaSourceSet.markDirty(ctx, document);
+    markModulesRecursive(ctx, updated);
+  }
+
+  private static void markModulesRecursive(ExecutionContext ctx, MavenResolutionResult result) {
+    for (MavenResolutionResult module : result.getModules()) {
+      String moduleName = module.getPom().getRequested().getName();
+      if (moduleName == null || moduleName.isEmpty()) {
+        moduleName = module.getPom().getArtifactId();
+      }
+      if (moduleName != null && !moduleName.isEmpty()) {
+        JavaSourceSet.markDirty(ctx, moduleName);
+      }
+      markModulesRecursive(ctx, module);
+    }
+  }
+
+  // True when every failure is for a direct dependency that has no version
+  private static boolean onlyMissingVersions(MavenDownloadingExceptions e) {
+    for (MavenDownloadingException exception : e.getExceptions()) {
+      if (exception.getFailedOn().getVersion() != null) {
+        return false;
+      }
+    }
+    return !e.getExceptions().isEmpty();
+  }
+
+  // A Maven BuildTool marker names the Maven version that builds the project. UpdateMavenWrapper keeps it current.
+  private static ResolvedPom withMavenVersion(ResolvedPom pom, Xml.Document document) {
+    return document.getMarkers().findFirst(BuildTool.class)
+      .filter(buildTool -> buildTool.getType() == BuildTool.Type.Maven)
+      .map(buildTool -> pom.withMavenVersion(buildTool.getVersion()))
+      .orElse(pom);
+  }
+
+  private MavenPomDownloader downloader(ExecutionContext ctx, Map<Path, Pom> projectPoms) {
+    return new MavenPomDownloader(projectPoms, ctx,
+      MavenExecutionContextView.view(ctx).effectiveSettings(getResolutionResult()),
+      getResolutionResult().getActiveProfiles());
+  }
+
+  private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult,
+    Map<Path, Pom> projectPoms, Set<MavenResolutionResult> fresh) throws MavenDownloadingExceptions {
+    MavenPomDownloader downloader = downloader(ctx, projectPoms);
+    MavenResolutionResult resolved = resolvePom(ctx, resolutionResult, projectPoms, downloader, fresh);
+    try {
+      resolved = resolved.resolveDependencies(downloader, ctx);
+    } catch (MavenDownloadingExceptions ignored) {
+      // The module still inherits its parent's new properties and managed versions. Its dependencies stay as
+      // they were last resolved, such as when the parent stopped managing the version of one.
+    }
+    fresh.add(resolved);
+    return resolved;
+  }
+
+  /**
+   * Resolves the pom and re-resolves its modules, but not its own dependencies.
+   */
+  private MavenResolutionResult resolvePom(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms,
+    MavenPomDownloader downloader, Set<MavenResolutionResult> fresh) throws MavenDownloadingExceptions {
+    try {
+      ResolvedPom resolved = resolutionResult.getPom().resolve(ctx, downloader);
+      return resolutionResult
+        .withPom(resolved)
+        // Re-resolve modules best-effort: a module that is transiently unresolvable mid-recipe keeps
+        // its previous resolution rather than discarding this pom's own valid update.
+        .withModules(ListUtils.map(resolutionResult.getModules(), module -> {
+          MavenResolutionResult currentModule = MavenExecutionContextView.view(ctx).getResolutionResult(module);
+          Pom before = currentModule.getPom().getRequested();
+          Pom requested = ParentInference.follow(before, resolved.getRequested());
+          Runnable rollback = requested == before ? null :
+            replaceModule(ctx, before, requested, resolved.getRequested(), projectPoms);
+          try {
+            return updateResult(ctx, currentModule.withPom(currentModule.getPom()
+              .withRequested(requested)
+              .withMavenVersion(resolved.getMavenVersion())), projectPoms, fresh);
+          } catch (MavenDownloadingExceptions | MavenParsingException e) {
+            if (rollback != null) {
+              rollback.run();
             }
-        } catch (MavenParsingException | UncheckedIOException e) {
-            // A recipe can leave the pom invalid between two edits. Keep the old model until valid again.
-            return document;
-        }
-        // for backwards compatibility with ASTs that were serialized before userProperties was added
-        //noinspection ConstantValue
-        if (resolutionResult.getUserProperties() != null && !resolutionResult.getUserProperties().isEmpty()) {
-            Map<String, String> mergedProperties = new LinkedHashMap<>(requested.getProperties());
-            mergedProperties.putAll(resolutionResult.getUserProperties());
-            requested = requested.withProperties(mergedProperties);
-        }
-        if (requested.equals(beforeEdit)) {
-            requested = beforeEdit;
-        }
-
-        Path sourcePath = requested.getSourcePath();
-        if (sourcePath != null) {
-            projectPoms.put(sourcePath, requested);
-        }
-        // Resolution reads the edited document's bytes. Bumping the epoch clears the cached models, so they are
-        // built again from the new bytes.
-        Runnable rollbackEdit = PomXmlRegistry.replace(ctx, beforeEdit, requested, xmlBytes);
-        Runnable rollbackResolved = null;
-        PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
-        PomXmlRegistry.bumpEpoch(ctx);
-        MavenPomDownloader downloader = downloader(ctx, projectPoms);
-        Set<MavenResolutionResult> fresh = Collections.newSetFromMap(new IdentityHashMap<>());
-        MavenResolutionResult withPom;
-        try {
-            ResolvedPom pom = withMavenVersion(resolutionResult.getPom().withRequested(requested), document);
-            withPom = resolvePom(ctx, resolutionResult.withPom(pom), projectPoms, downloader, fresh);
-            Pom resolvedRequested = withPom.getPom().getRequested();
-            if (!resolvedRequested.equals(requested)) {
-                rollbackResolved = PomXmlRegistry.replace(ctx, requested, resolvedRequested, xmlBytes);
-            }
-        } catch (MavenDownloadingExceptions e) {
-            rollbackEdit.run();
-            PomXmlRegistry.bumpEpoch(ctx);
-            return e.warn(document);
-        } catch (MavenParsingException e) {
-            // A recipe can leave the pom invalid between two edits, such as renaming a managed version before its
-            // dependency. Keep the old model until a later edit makes the pom valid again.
-            rollbackEdit.run();
-            PomXmlRegistry.bumpEpoch(ctx);
-            return document;
-        }
-        MavenResolutionResult updated;
-        try {
-            updated = withPom.resolveDependencies(downloader, ctx);
-        } catch (MavenDownloadingExceptions e) {
-            // The pom itself resolved, so the recipes that run next see its new properties and managed versions,
-            // with the dependencies as they were last resolved, rather than a model of the pom before this change.
-            // A direct dependency without a version is often a step between edits, such as before a later edit adds
-            // the managed version to a parent. It gets no warning.
-            relinkModules(withPom, fresh);
-            MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, withPom);
-            Xml.Document warned = onlyMissingVersions(e) ? document : e.warn(document);
-            return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
-                    (original, ignored) -> withPom));
-        } catch (MavenParsingException e) {
-            if (rollbackResolved != null) {
-                rollbackResolved.run();
-            }
-            rollbackEdit.run();
-            PomXmlRegistry.bumpEpoch(ctx);
-            return document;
-        }
-        relinkModules(updated, fresh);
-        MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, updated);
-        markDirtyForAmbiguityRecipes(ctx, document, updated);
-        Xml.Document warned = MissingDependencyPoms.warn(ctx, document);
-        return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
-                (original, ignored) -> updated));
+            return currentModule;
+          }
+        }));
+    } catch (MavenDownloadingException e) {
+      throw MavenDownloadingExceptions.append(null, e);
     }
+  }
 
-    private static MavenResolutionResult refreshParentChain(ExecutionContext ctx, MavenResolutionResult current, Set<UUID> visited) {
-        if (!visited.add(current.getId())) {
-            return current;
-        }
-        MavenResolutionResult parent = current.getParent();
-        if (parent == null) {
-            return current;
-        }
-        MavenResolutionResult latestParent = MavenExecutionContextView.view(ctx).getResolutionResult(parent);
-        MavenResolutionResult refreshedParent = refreshParentChain(ctx, latestParent, visited);
-        return refreshedParent == parent ? current : current.withParent(refreshedParent);
+  private static Runnable replaceModule(ExecutionContext ctx, Pom before, Pom requested, Pom parent, Map<Path, Pom> projectPoms) {
+    byte[] xml = PomXmlRegistry.get(ctx, before);
+    if (requested.getSourcePath() != null) {
+      projectPoms.put(requested.getSourcePath(), requested);
     }
-
-    private static void relinkModules(MavenResolutionResult parent, Set<MavenResolutionResult> fresh) {
-        for (MavenResolutionResult module : parent.getModules()) {
-            if (fresh.contains(module)) {
-                module.unsafeSetParent(parent);
-                relinkModules(module, fresh);
-            }
-        }
-    }
-
-    /**
-     * Record that this pom's project — and every aggregated child module's project — has had its
-     * resolved dependency set rewritten. Ambiguity-sensitive consumer recipes
-     * ({@code OrderImports}, {@code ChangePackage}, {@code ChangeType}) read this registry and fall
-     * back to the safe path when their {@code JavaSourceSet} classpath snapshot may be stale.
-     */
-    private void markDirtyForAmbiguityRecipes(ExecutionContext ctx, Xml.Document document, MavenResolutionResult updated) {
-        JavaSourceSet.markDirty(ctx, document);
-        markModulesRecursive(ctx, updated);
-    }
-
-    private static void markModulesRecursive(ExecutionContext ctx, MavenResolutionResult result) {
-        for (MavenResolutionResult module : result.getModules()) {
-            String moduleName = module.getPom().getRequested().getName();
-            if (moduleName == null || moduleName.isEmpty()) {
-                moduleName = module.getPom().getArtifactId();
-            }
-            if (moduleName != null && !moduleName.isEmpty()) {
-                JavaSourceSet.markDirty(ctx, moduleName);
-            }
-            markModulesRecursive(ctx, module);
-        }
-    }
-
-    // True when every failure is for a direct dependency that has no version
-    private static boolean onlyMissingVersions(MavenDownloadingExceptions e) {
-        for (MavenDownloadingException exception : e.getExceptions()) {
-            if (exception.getFailedOn().getVersion() != null) {
-                return false;
-            }
-        }
-        return !e.getExceptions().isEmpty();
-    }
-
-    // A Maven BuildTool marker names the Maven version that builds the project. UpdateMavenWrapper keeps it current.
-    private static ResolvedPom withMavenVersion(ResolvedPom pom, Xml.Document document) {
-        return document.getMarkers().findFirst(BuildTool.class)
-                .filter(buildTool -> buildTool.getType() == BuildTool.Type.Maven)
-                .map(buildTool -> pom.withMavenVersion(buildTool.getVersion()))
-                .orElse(pom);
-    }
-
-    private MavenPomDownloader downloader(ExecutionContext ctx, Map<Path, Pom> projectPoms) {
-        return new MavenPomDownloader(projectPoms, ctx,
-                MavenExecutionContextView.view(ctx).effectiveSettings(getResolutionResult()),
-                getResolutionResult().getActiveProfiles());
-    }
-
-    private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult,
-                                               Map<Path, Pom> projectPoms, Set<MavenResolutionResult> fresh) throws MavenDownloadingExceptions {
-        MavenPomDownloader downloader = downloader(ctx, projectPoms);
-        MavenResolutionResult resolved = resolvePom(ctx, resolutionResult, projectPoms, downloader, fresh);
-        try {
-            resolved = resolved.resolveDependencies(downloader, ctx);
-        } catch (MavenDownloadingExceptions ignored) {
-            // The module still inherits its parent's new properties and managed versions. Its dependencies stay as
-            // they were last resolved, such as when the parent stopped managing the version of one.
-        }
-        fresh.add(resolved);
-        return resolved;
-    }
-
-    /**
-     * Resolves the pom and re-resolves its modules, but not its own dependencies.
-     */
-    private MavenResolutionResult resolvePom(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms,
-                                             MavenPomDownloader downloader, Set<MavenResolutionResult> fresh) throws MavenDownloadingExceptions {
-        try {
-            ResolvedPom resolved = resolutionResult.getPom().resolve(ctx, downloader);
-            return resolutionResult
-                    .withPom(resolved)
-                    // Re-resolve modules best-effort: a module that is transiently unresolvable mid-recipe keeps
-                    // its previous resolution rather than discarding this pom's own valid update.
-                    .withModules(ListUtils.map(resolutionResult.getModules(), module -> {
-                        MavenResolutionResult currentModule = MavenExecutionContextView.view(ctx).getResolutionResult(module);
-                        Pom before = currentModule.getPom().getRequested();
-                        Pom requested = ParentInference.follow(before, resolved.getRequested());
-                        Runnable rollback = requested == before ? null :
-                                replaceModule(ctx, before, requested, resolved.getRequested(), projectPoms);
-                        try {
-                            return updateResult(ctx, currentModule.withPom(currentModule.getPom()
-                                    .withRequested(requested)
-                                    .withMavenVersion(resolved.getMavenVersion())), projectPoms, fresh);
-                        } catch (MavenDownloadingExceptions | MavenParsingException e) {
-                            if (rollback != null) {
-                                rollback.run();
-                            }
-                            return currentModule;
-                        }
-                    }));
-        } catch (MavenDownloadingException e) {
-            throw MavenDownloadingExceptions.append(null, e);
-        }
-    }
-
-    private static Runnable replaceModule(ExecutionContext ctx, Pom before, Pom requested, Pom parent, Map<Path, Pom> projectPoms) {
-        byte[] xml = PomXmlRegistry.get(ctx, before);
-        if (requested.getSourcePath() != null) {
-            projectPoms.put(requested.getSourcePath(), requested);
-        }
-        return PomXmlRegistry.replace(ctx, before, requested, xml == null ? null : ParentInference.follow(xml, parent));
-    }
+    return PomXmlRegistry.replace(ctx, before, requested, xml == null ? null : ParentInference.follow(xml, parent));
+  }
 }

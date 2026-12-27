@@ -36,92 +36,92 @@ class ChangeTypeTest implements RewriteTest {
     spec.recipe(new ChangeType("typing.Iterable", "collections.abc.Iterable", true));
   }
 
-    @Test
-    void rewritesFromImport() {
-        rewriteRun(
-          python(
-            """
-              from typing import Iterable
+  @Test
+  void rewritesFromImport() {
+    rewriteRun(
+      python(
+        """
+          from typing import Iterable
 
-              def f(it: Iterable) -> None:
-                  pass
-              """,
-            """
-              from collections.abc import Iterable
+          def f(it: Iterable) -> None:
+              pass
+          """,
+        """
+          from collections.abc import Iterable
 
-              def f(it: Iterable) -> None:
-                  pass
-              """
-          )
-        );
-    }
+          def f(it: Iterable) -> None:
+              pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepsModuleDocstringFirst() {
-        rewriteRun(
-          python(
-            """
-              \"""
-              A module docstring.
-              \"""
-              from typing import Iterable
+  @Test
+  void keepsModuleDocstringFirst() {
+    rewriteRun(
+      python(
+        """
+          \"""
+          A module docstring.
+          \"""
+          from typing import Iterable
 
-              def f(it: Iterable) -> None:
-                  pass
-              """,
-            """
-              \"""
-              A module docstring.
-              \"""
-              from collections.abc import Iterable
+          def f(it: Iterable) -> None:
+              pass
+          """,
+        """
+          \"""
+          A module docstring.
+          \"""
+          from collections.abc import Iterable
 
-              def f(it: Iterable) -> None:
-                  pass
-              """
-          )
-        );
-    }
+          def f(it: Iterable) -> None:
+              pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepsLeadingCommentAttachedToTheFile() {
-        rewriteRun(
-          python(
-            """
-              # Copyright 2016 Someone
-              from typing import Iterable
+  @Test
+  void keepsLeadingCommentAttachedToTheFile() {
+    rewriteRun(
+      python(
+        """
+          # Copyright 2016 Someone
+          from typing import Iterable
 
-              def f(it: Iterable) -> None:
-                  pass
-              """,
-            """
-              # Copyright 2016 Someone
-              from collections.abc import Iterable
+          def f(it: Iterable) -> None:
+              pass
+          """,
+        """
+          # Copyright 2016 Someone
+          from collections.abc import Iterable
 
-              def f(it: Iterable) -> None:
-                  pass
-              """
-          )
-        );
-    }
+          def f(it: Iterable) -> None:
+              pass
+          """
+      )
+    );
+  }
 
-    @Test
-    void mergesIntoAnExistingImportFromTheTargetModule() {
-        rewriteRun(
-          python(
-            """
-              from collections.abc import Mapping
-              from typing import Iterable
+  @Test
+  void mergesIntoAnExistingImportFromTheTargetModule() {
+    rewriteRun(
+      python(
+        """
+          from collections.abc import Mapping
+          from typing import Iterable
 
-              def f(it: Iterable, m: Mapping) -> None:
-                  pass
-              """,
-            """
-              from collections.abc import Iterable, Mapping
+          def f(it: Iterable, m: Mapping) -> None:
+              pass
+          """,
+        """
+          from collections.abc import Iterable, Mapping
 
-              def f(it: Iterable, m: Mapping) -> None:
-                  pass
-              """
-          )
-        );
-    }
+          def f(it: Iterable, m: Mapping) -> None:
+              pass
+          """
+      )
+    );
+  }
 }

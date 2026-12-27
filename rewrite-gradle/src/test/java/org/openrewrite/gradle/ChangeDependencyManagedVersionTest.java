@@ -39,159 +39,159 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 @Issue("https://github.com/openrewrite/rewrite/issues/8465")
 class ChangeDependencyManagedVersionTest implements RewriteTest {
 
-    private static final String BUILD = """
-      plugins {
-          id 'java-library'
-          id 'io.spring.dependency-management' version '1.1.7'
-      }
+  private static final String BUILD = """
+    plugins {
+        id 'java-library'
+        id 'io.spring.dependency-management' version '1.1.7'
+    }
 
-      repositories {
-          mavenCentral()
-      }
+    repositories {
+        mavenCentral()
+    }
 
-      dependencyManagement {
-          imports {
-              mavenBom 'org.springframework.boot:spring-boot-dependencies:2.6.1'
-          }
-      }
+    dependencyManagement {
+        imports {
+            mavenBom 'org.springframework.boot:spring-boot-dependencies:2.6.1'
+        }
+    }
 
+    dependencies {
+        runtimeOnly %s
+    }
+    """;
+
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi());
+  }
+
+  @ParameterizedTest
+  @CsvSource(value = {
+    "'com.github.ben-manes.caffeine:caffeine' | 'io.github.classgraph:classgraph:4.6.32'",
+    "group: 'com.github.ben-manes.caffeine', name: 'caffeine' | group: 'io.github.classgraph', name: 'classgraph', version: '4.6.32'"
+  }, delimiter = '|', quoteCharacter = '"')
+  void pinsVersionWhenNewCoordinatesAreUnmanaged(String before, String after) {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "io.github.classgraph", "classgraph", "4.6.x", null, null)),
+      buildGradle(
+        BUILD.formatted(before),
+        BUILD.formatted(after),
+        spec -> spec.afterRecipe(cu -> {
+          GradleProject gradleProject = cu.getMarkers().findFirst(GradleProject.class).orElseThrow();
+          assertRequestedVersion(gradleProject, "runtimeOnly", "4.6.32");
+          assertRequestedVersion(gradleProject, "runtimeClasspath", "4.6.32");
+          assertThat(requireNonNull(gradleProject.getConfiguration("runtimeClasspath"))
+            .findResolvedDependency("io.github.classgraph", "classgraph"))
+            .extracting(ResolvedDependency::getVersion)
+            .isEqualTo("4.6.32");
+        })
+      )
+    );
+  }
+
+  @Test
+  void keepsVersionlessDeclarationWhenNewCoordinatesAreManaged() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "com.github.ben-manes.caffeine", "jcache", "2.9.x", null, null)),
+      buildGradle(
+        BUILD.formatted("'com.github.ben-manes.caffeine:caffeine'"),
+        BUILD.formatted("'com.github.ben-manes.caffeine:jcache'")
+      )
+    );
+  }
+
+  @Test
+  void keepsOriginalCoordinatesWhenNoVersionCanBeSelected() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "io.github.classgraph", "classgraph", "0.x", null, null)),
+      buildGradle(BUILD.formatted("'com.github.ben-manes.caffeine:caffeine'"))
+    );
+  }
+
+  @Test
+  void honorsOverrideWhenNewCoordinatesAreManaged() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "com.github.ben-manes.caffeine", "jcache", "2.9.x", null, true)),
+      buildGradle(
+        BUILD.formatted("'com.github.ben-manes.caffeine:caffeine'"),
+        BUILD.formatted("'com.github.ben-manes.caffeine:jcache:2.9.3'")
+      )
+    );
+  }
+
+  @Test
+  void keepsTargetVersionlessWhenAConsumingClasspathInheritsAGradleConstraint() {
+    String buildWithConstraint = BUILD.replace("dependencies {", """
       dependencies {
-          runtimeOnly %s
+          constraints {
+              implementation 'io.github.classgraph:classgraph:4.6.30'
+          }""");
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "io.github.classgraph", "classgraph", "4.6.x", null, null)),
+      buildGradle(
+        buildWithConstraint.formatted("'com.github.ben-manes.caffeine:caffeine'"),
+        buildWithConstraint.formatted("'io.github.classgraph:classgraph'")
+      )
+    );
+  }
+
+  @Test
+  void keepsTargetVersionlessWhenItsSpringManagementEntryMovesWithIt() {
+    String buildWithManagement = BUILD.replace("    imports {", """
+      dependencies {
+          dependency '%s'
       }
-      """;
+      imports {""");
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "io.github.classgraph", "classgraph", "4.6.x", null, null)),
+      buildGradle(
+        buildWithManagement.formatted("com.github.ben-manes.caffeine:caffeine:2.9.0", "'com.github.ben-manes.caffeine:caffeine'"),
+        buildWithManagement.formatted("io.github.classgraph:classgraph:4.6.32", "'io.github.classgraph:classgraph'")
+      )
+    );
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi());
-    }
+  @Test
+  void keepsTargetVersionlessWhenAPlatformManagesIt() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "jcache", "com.github.ben-manes.caffeine", "caffeine", "2.9.x", null, null)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
 
-    @ParameterizedTest
-    @CsvSource(value = {
-      "'com.github.ben-manes.caffeine:caffeine' | 'io.github.classgraph:classgraph:4.6.32'",
-      "group: 'com.github.ben-manes.caffeine', name: 'caffeine' | group: 'io.github.classgraph', name: 'classgraph', version: '4.6.32'"
-    }, delimiter = '|', quoteCharacter = '"')
-    void pinsVersionWhenNewCoordinatesAreUnmanaged(String before, String after) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "io.github.classgraph", "classgraph", "4.6.x", null, null)),
-          buildGradle(
-            BUILD.formatted(before),
-            BUILD.formatted(after),
-            spec -> spec.afterRecipe(cu -> {
-                GradleProject gradleProject = cu.getMarkers().findFirst(GradleProject.class).orElseThrow();
-                assertRequestedVersion(gradleProject, "runtimeOnly", "4.6.32");
-                assertRequestedVersion(gradleProject, "runtimeClasspath", "4.6.32");
-                assertThat(requireNonNull(gradleProject.getConfiguration("runtimeClasspath"))
-                  .findResolvedDependency("io.github.classgraph", "classgraph"))
-                  .extracting(ResolvedDependency::getVersion)
-                  .isEqualTo("4.6.32");
-            })
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
 
-    @Test
-    void keepsVersionlessDeclarationWhenNewCoordinatesAreManaged() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "com.github.ben-manes.caffeine", "jcache", "2.9.x", null, null)),
-          buildGradle(
-            BUILD.formatted("'com.github.ben-manes.caffeine:caffeine'"),
-            BUILD.formatted("'com.github.ben-manes.caffeine:jcache'")
-          )
-        );
-    }
-
-    @Test
-    void keepsOriginalCoordinatesWhenNoVersionCanBeSelected() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "io.github.classgraph", "classgraph", "0.x", null, null)),
-          buildGradle(BUILD.formatted("'com.github.ben-manes.caffeine:caffeine'"))
-        );
-    }
-
-    @Test
-    void honorsOverrideWhenNewCoordinatesAreManaged() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "com.github.ben-manes.caffeine", "jcache", "2.9.x", null, true)),
-          buildGradle(
-            BUILD.formatted("'com.github.ben-manes.caffeine:caffeine'"),
-            BUILD.formatted("'com.github.ben-manes.caffeine:jcache:2.9.3'")
-          )
-        );
-    }
-
-    @Test
-    void keepsTargetVersionlessWhenAConsumingClasspathInheritsAGradleConstraint() {
-        String buildWithConstraint = BUILD.replace("dependencies {", """
           dependencies {
-              constraints {
-                  implementation 'io.github.classgraph:classgraph:4.6.30'
-              }""");
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "io.github.classgraph", "classgraph", "4.6.x", null, null)),
-          buildGradle(
-            buildWithConstraint.formatted("'com.github.ben-manes.caffeine:caffeine'"),
-            buildWithConstraint.formatted("'io.github.classgraph:classgraph'")
-          )
-        );
-    }
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.7.18')
+              runtimeOnly 'com.github.ben-manes.caffeine:jcache'
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
 
-    @Test
-    void keepsTargetVersionlessWhenItsSpringManagementEntryMovesWithIt() {
-        String buildWithManagement = BUILD.replace("    imports {", """
-              dependencies {
-                  dependency '%s'
-              }
-              imports {""");
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "caffeine", "io.github.classgraph", "classgraph", "4.6.x", null, null)),
-          buildGradle(
-            buildWithManagement.formatted("com.github.ben-manes.caffeine:caffeine:2.9.0", "'com.github.ben-manes.caffeine:caffeine'"),
-            buildWithManagement.formatted("io.github.classgraph:classgraph:4.6.32", "'io.github.classgraph:classgraph'")
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
 
-    @Test
-    void keepsTargetVersionlessWhenAPlatformManagesIt() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("com.github.ben-manes.caffeine", "jcache", "com.github.ben-manes.caffeine", "caffeine", "2.9.x", null, null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.7.18')
+              runtimeOnly 'com.github.ben-manes.caffeine:caffeine'
+          }
+          """
+      )
+    );
+  }
 
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.7.18')
-                  runtimeOnly 'com.github.ben-manes.caffeine:jcache'
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.7.18')
-                  runtimeOnly 'com.github.ben-manes.caffeine:caffeine'
-              }
-              """
-          )
-        );
-    }
-
-    private static void assertRequestedVersion(GradleProject project, String configurationName, String version) {
-        GradleDependencyConfiguration configuration = requireNonNull(project.getConfiguration(configurationName));
-        assertThat(requireNonNull(configuration.findRequestedDependency("io.github.classgraph", "classgraph")).getVersion())
-          .isEqualTo(version);
-    }
+  private static void assertRequestedVersion(GradleProject project, String configurationName, String version) {
+    GradleDependencyConfiguration configuration = requireNonNull(project.getConfiguration(configurationName));
+    assertThat(requireNonNull(configuration.findRequestedDependency("io.github.classgraph", "classgraph")).getVersion())
+      .isEqualTo(version);
+  }
 }

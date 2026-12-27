@@ -32,24 +32,24 @@ import java.util.List;
 @Builder(toBuilder = true)
 public class UvLockDependency {
 
-    String name;
+  String name;
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 
-    @Nullable
-    UvLockSource source;
+  @Nullable
+  UvLockSource source;
 
-    @Nullable
-    List<String> extra;
+  @Nullable
+  List<String> extra;
 
-    /**
-     * Marker string exactly as uv emitted it (already simplified/normalized by uv).
-     */
-    @Nullable
-    String marker;
+  /**
+   * Marker string exactly as uv emitted it (already simplified/normalized by uv).
+   */
+  @Nullable
+  String marker;
 
-    public static UvLockDependency of(String name) {
-        return new UvLockDependency(name, null, null, null, null);
-    }
+  public static UvLockDependency of(String name) {
+    return new UvLockDependency(name, null, null, null, null);
+  }
 }

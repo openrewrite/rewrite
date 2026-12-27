@@ -22,53 +22,53 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class SplatTest implements RewriteTest {
 
-    @Test
-    void splat() {
-        rewriteRun(
-          ruby(
-            """
-              a = [1, 2, 3]
-              b = *a
-              c = 1, *a
-              d = 1, 2, *a
-              """
-          )
-        );
-    }
+  @Test
+  void splat() {
+    rewriteRun(
+      ruby(
+        """
+          a = [1, 2, 3]
+          b = *a
+          c = 1, *a
+          d = 1, 2, *a
+          """
+      )
+    );
+  }
 
-    @Test
-    void doubleSplatInHashLiteral() {
-        rewriteRun(
-          ruby(
-            """
-              h = {**a, b: 1}
-              """
-          )
-        );
-    }
+  @Test
+  void doubleSplatInHashLiteral() {
+    rewriteRun(
+      ruby(
+        """
+          h = {**a, b: 1}
+          """
+      )
+    );
+  }
 
-    @Test
-    void doubleSplatArgument() {
-        rewriteRun(
-          ruby(
-            """
-              f(**opts)
-              g(a, **SharedHelpers.excon_defaults(headers: headers))
-              """
-          )
-        );
-    }
+  @Test
+  void doubleSplatArgument() {
+    rewriteRun(
+      ruby(
+        """
+          f(**opts)
+          g(a, **SharedHelpers.excon_defaults(headers: headers))
+          """
+      )
+    );
+  }
 
-    @Test
-    void anonymousDoubleSplatForwarding() {
-        rewriteRun(
-          ruby(
-            """
-              def fwd(name, **)
-                g(name, **)
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void anonymousDoubleSplatForwarding() {
+    rewriteRun(
+      ruby(
+        """
+          def fwd(name, **)
+            g(name, **)
+          end
+          """
+      )
+    );
+  }
 }

@@ -30,55 +30,55 @@ import java.util.Set;
  */
 final class DefaultTrustedDependencies {
 
-    static final Set<Integer> HASHES = load();
+  static final Set<Integer> HASHES = load();
 
-    private DefaultTrustedDependencies() {
+  private DefaultTrustedDependencies() {
+  }
+
+  /**
+   * The list as {@code release} has it: 1.3.10's, but {@code opencode-ai} only from 1.2.16
+   * ({@link BunRelease#trustsOpencodeAiByDefault()}), {@code yarn} before 1.2.19
+   * ({@link BunRelease#trustsYarnByDefault()}) and {@code @anthropic-ai/claude-code} from 1.3.12
+   * ({@link BunRelease#trustsClaudeCodeByDefault()}).
+   */
+  static Set<Integer> of(BunRelease release) {
+    Set<Integer> hashes = new LinkedHashSet<>(HASHES);
+    listed(hashes, "opencode-ai", release.trustsOpencodeAiByDefault());
+    listed(hashes, "yarn", release.trustsYarnByDefault());
+    listed(hashes, "@anthropic-ai/claude-code", release.trustsClaudeCodeByDefault());
+    return hashes;
+  }
+
+  private static void listed(Set<Integer> hashes, String name, boolean listed) {
+    int hash = (int) Wyhash11.stringHash(name);
+    if (listed) {
+      hashes.add(hash);
+    } else {
+      hashes.remove(hash);
     }
+  }
 
-    /**
-     * The list as {@code release} has it: 1.3.10's, but {@code opencode-ai} only from 1.2.16
-     * ({@link BunRelease#trustsOpencodeAiByDefault()}), {@code yarn} before 1.2.19
-     * ({@link BunRelease#trustsYarnByDefault()}) and {@code @anthropic-ai/claude-code} from 1.3.12
-     * ({@link BunRelease#trustsClaudeCodeByDefault()}).
-     */
-    static Set<Integer> of(BunRelease release) {
-        Set<Integer> hashes = new LinkedHashSet<>(HASHES);
-        listed(hashes, "opencode-ai", release.trustsOpencodeAiByDefault());
-        listed(hashes, "yarn", release.trustsYarnByDefault());
-        listed(hashes, "@anthropic-ai/claude-code", release.trustsClaudeCodeByDefault());
-        return hashes;
-    }
-
-    private static void listed(Set<Integer> hashes, String name, boolean listed) {
-        int hash = (int) Wyhash11.stringHash(name);
-        if (listed) {
-            hashes.add(hash);
-        } else {
-            hashes.remove(hash);
+  private static Set<Integer> load() {
+    String resource = "default-trusted-dependencies.txt";
+    try (InputStream in = DefaultTrustedDependencies.class.getResourceAsStream(resource)) {
+      if (in == null) {
+        throw new IllegalStateException(resource + " is missing");
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) >= 0) {
+        out.write(buf, 0, n);
+      }
+      Set<Integer> hashes = new LinkedHashSet<>();
+      for (String name : new String(out.toByteArray(), StandardCharsets.UTF_8).split("[ \r\n\t]+")) {
+        if (!name.isEmpty()) {
+          hashes.add((int) Wyhash11.stringHash(name));
         }
+      }
+      return Collections.unmodifiableSet(hashes);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
-
-    private static Set<Integer> load() {
-        String resource = "default-trusted-dependencies.txt";
-        try (InputStream in = DefaultTrustedDependencies.class.getResourceAsStream(resource)) {
-            if (in == null) {
-                throw new IllegalStateException(resource + " is missing");
-            }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                out.write(buf, 0, n);
-            }
-            Set<Integer> hashes = new LinkedHashSet<>();
-            for (String name : new String(out.toByteArray(), StandardCharsets.UTF_8).split("[ \r\n\t]+")) {
-                if (!name.isEmpty()) {
-                    hashes.add((int) Wyhash11.stringHash(name));
-                }
-            }
-            return Collections.unmodifiableSet(hashes);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
+  }
 }

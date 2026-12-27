@@ -30,28 +30,28 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class LegacyUrlTest {
 
-    private static final String[] FIELDS = {"protocol", "slashes", "auth", "host", "port", "hostname", "hash",
-      "search", "query", "pathname", "path"};
+  private static final String[] FIELDS = {"protocol", "slashes", "auth", "host", "port", "hostname", "hash",
+    "search", "query", "pathname", "path"};
 
-    static Stream<UpstreamCalls.Call> calls() {
-        return UpstreamCalls.read("node-24.21.0-url-parse.jsonl.gz").stream();
-    }
+  static Stream<UpstreamCalls.Call> calls() {
+    return UpstreamCalls.read("node-24.21.0-url-parse.jsonl.gz").stream();
+  }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("calls")
-    void parsesAsNodeDoes(UpstreamCalls.Call call) {
-        String input = (String) call.arg(0);
-        if (call.getThrew() != null) {
-            assertThatThrownBy(() -> LegacyUrl.parse(input)).isInstanceOf(JsError.class)
-              .hasMessage((String) call.getThrew().get("message"));
-            return;
-        }
-        LegacyUrl url = LegacyUrl.parse(input);
-        Map<?, ?> out = (Map<?, ?>) call.getOut();
-        Object[] got = {url.getProtocol(), url.getSlashes(), url.getAuth(), url.getHost(), url.getPort(),
-          url.getHostname(), url.getHash(), url.getSearch(), url.getQuery(), url.getPathname(), url.getPath()};
-        for (int i = 0; i < FIELDS.length; i++) {
-            assertThat(got[i]).as(FIELDS[i]).isEqualTo(out.get(FIELDS[i]));
-        }
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("calls")
+  void parsesAsNodeDoes(UpstreamCalls.Call call) {
+    String input = (String) call.arg(0);
+    if (call.getThrew() != null) {
+      assertThatThrownBy(() -> LegacyUrl.parse(input)).isInstanceOf(JsError.class)
+        .hasMessage((String) call.getThrew().get("message"));
+      return;
     }
+    LegacyUrl url = LegacyUrl.parse(input);
+    Map<?, ?> out = (Map<?, ?>) call.getOut();
+    Object[] got = {url.getProtocol(), url.getSlashes(), url.getAuth(), url.getHost(), url.getPort(),
+      url.getHostname(), url.getHash(), url.getSearch(), url.getQuery(), url.getPathname(), url.getPath()};
+    for (int i = 0; i < FIELDS.length; i++) {
+      assertThat(got[i]).as(FIELDS[i]).isEqualTo(out.get(FIELDS[i]));
+    }
+  }
 }

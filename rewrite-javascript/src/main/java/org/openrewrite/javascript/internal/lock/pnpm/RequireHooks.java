@@ -28,60 +28,60 @@ import java.util.List;
  */
 final class RequireHooks {
 
-    private final PnpmLockRegenerator.Inputs inputs;
+  private final PnpmLockRegenerator.Inputs inputs;
 
-    RequireHooks(PnpmLockRegenerator.Inputs inputs) {
-        this.inputs = inputs;
-    }
+  RequireHooks(PnpmLockRegenerator.Inputs inputs) {
+    this.inputs = inputs;
+  }
 
-    /**
-     * {@code requireHooks(prefix, opts)}: the global pnpmfile, the default .pnpmfile.mjs or .pnpmfile.cjs, then each
-     * pnpmfile listed, from {@code prefix}.
-     */
-    void requireHooks(String prefix, @Nullable Object globalPnpmfile, List<?> pnpmfiles,
-                      boolean tryLoadDefaultPnpmfile) {
-        if (Js.truthy(globalPnpmfile)) {
-            throw new CannotKnow("what " + Js.string(globalPnpmfile) + " does (pnpm runs its hooks)");
-        }
-        List<String> loadedFiles = new ArrayList<>();
-        if (tryLoadDefaultPnpmfile) {
-            for (String defaultPnpmfile : new String[]{".pnpmfile.mjs", ".pnpmfile.cjs"}) {
-                String path = RootRelativePath.join(prefix, defaultPnpmfile);
-                if (inputs.holds(path)) {
-                    throw new CannotKnow("what " + path + " does (pnpm runs its hooks)");
-                }
-            }
-            loadedFiles.add(RootRelativePath.join(prefix, ".pnpmfile.cjs"));
-        }
-        String missing = null;
-        for (Object pnpmfile : pnpmfiles) {
-            if (!(pnpmfile instanceof String)) {
-                throw new CannotKnow("what pnpm makes of a pnpmfile that is a " + Js.typeOf(pnpmfile) + " (where " +
-                                     "pnpm reads a path)");
-            }
-            String path = (String) pnpmfile;
-            String file = RootRelativePath.join(prefix, path);
-            if (path.startsWith("/") || path.startsWith("~") || path.matches("^[A-Za-z]:.*") ||
-                RootRelativePath.climbsAboveRoot(file)) {
-                throw new CannotKnow("whether the pnpmfile " + path + " exists (a path outside the project)");
-            }
-            if (loadedFiles.contains(file)) {
-                continue;
-            }
-            loadedFiles.add(file);
-            if (inputs.holds(file)) {
-                throw new CannotKnow("what " + file + " does (pnpm runs its hooks)");
-            }
-            if (inputs.getPaths() == null) {
-                throw new CannotKnow("whether the pnpmfile " + file + " exists (the host does not say which files " +
-                                     "the project holds)");
-            }
-            if (missing == null) {
-                missing = file;
-            }
-        }
-        if (missing != null) {
-            throw new PnpmError("PNPMFILE_NOT_FOUND", "pnpmfile at \"" + missing + "\" is not found");
-        }
+  /**
+   * {@code requireHooks(prefix, opts)}: the global pnpmfile, the default .pnpmfile.mjs or .pnpmfile.cjs, then each
+   * pnpmfile listed, from {@code prefix}.
+   */
+  void requireHooks(String prefix, @Nullable Object globalPnpmfile, List<?> pnpmfiles,
+    boolean tryLoadDefaultPnpmfile) {
+    if (Js.truthy(globalPnpmfile)) {
+      throw new CannotKnow("what " + Js.string(globalPnpmfile) + " does (pnpm runs its hooks)");
     }
+    List<String> loadedFiles = new ArrayList<>();
+    if (tryLoadDefaultPnpmfile) {
+      for (String defaultPnpmfile : new String[]{".pnpmfile.mjs", ".pnpmfile.cjs"}) {
+        String path = RootRelativePath.join(prefix, defaultPnpmfile);
+        if (inputs.holds(path)) {
+          throw new CannotKnow("what " + path + " does (pnpm runs its hooks)");
+        }
+      }
+      loadedFiles.add(RootRelativePath.join(prefix, ".pnpmfile.cjs"));
+    }
+    String missing = null;
+    for (Object pnpmfile : pnpmfiles) {
+      if (!(pnpmfile instanceof String)) {
+        throw new CannotKnow("what pnpm makes of a pnpmfile that is a " + Js.typeOf(pnpmfile) + " (where " +
+          "pnpm reads a path)");
+      }
+      String path = (String) pnpmfile;
+      String file = RootRelativePath.join(prefix, path);
+      if (path.startsWith("/") || path.startsWith("~") || path.matches("^[A-Za-z]:.*") ||
+        RootRelativePath.climbsAboveRoot(file)) {
+        throw new CannotKnow("whether the pnpmfile " + path + " exists (a path outside the project)");
+      }
+      if (loadedFiles.contains(file)) {
+        continue;
+      }
+      loadedFiles.add(file);
+      if (inputs.holds(file)) {
+        throw new CannotKnow("what " + file + " does (pnpm runs its hooks)");
+      }
+      if (inputs.getPaths() == null) {
+        throw new CannotKnow("whether the pnpmfile " + file + " exists (the host does not say which files " +
+          "the project holds)");
+      }
+      if (missing == null) {
+        missing = file;
+      }
+    }
+    if (missing != null) {
+      throw new PnpmError("PNPMFILE_NOT_FOUND", "pnpmfile at \"" + missing + "\" is not found");
+    }
+  }
 }

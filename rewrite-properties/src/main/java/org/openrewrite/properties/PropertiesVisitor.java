@@ -23,38 +23,38 @@ import org.openrewrite.properties.tree.Properties;
 
 public class PropertiesVisitor<P> extends TreeVisitor<Properties, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof Properties.File;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof Properties.File;
+  }
 
-    @Override
-    public String getLanguage() {
-        return "properties";
-    }
+  @Override
+  public String getLanguage() {
+    return "properties";
+  }
 
-    public Properties visitFile(Properties.File file, P p) {
-        Properties.File f = file;
-        f = f.withMarkers(visitMarkers(f.getMarkers(), p));
-        return f.withContent(ListUtils.map(f.getContent(), c -> (Properties.Content) visit(c, p)));
-    }
+  public Properties visitFile(Properties.File file, P p) {
+    Properties.File f = file;
+    f = f.withMarkers(visitMarkers(f.getMarkers(), p));
+    return f.withContent(ListUtils.map(f.getContent(), c -> (Properties.Content) visit(c, p)));
+  }
 
-    public Properties visitEntry(Properties.Entry entry, P p) {
-        Properties.Entry e = entry;
-        e = e.withMarkers(visitMarkers(e.getMarkers(), p));
-        if (e.getValue() != null) {
-            e = e.withValue(visitValue(e.getValue(), p));
-        }
-        return e;
+  public Properties visitEntry(Properties.Entry entry, P p) {
+    Properties.Entry e = entry;
+    e = e.withMarkers(visitMarkers(e.getMarkers(), p));
+    if (e.getValue() != null) {
+      e = e.withValue(visitValue(e.getValue(), p));
     }
+    return e;
+  }
 
-    //Note: Properties.Value does not currently implement Properties, so this is a bit of an outlier.
-    public Properties.@Nullable Value visitValue(Properties.Value value, P p) {
-        return value.withMarkers(visitMarkers(value.getMarkers(), p));
-    }
+  //Note: Properties.Value does not currently implement Properties, so this is a bit of an outlier.
+  public Properties.@Nullable Value visitValue(Properties.Value value, P p) {
+    return value.withMarkers(visitMarkers(value.getMarkers(), p));
+  }
 
-    public Properties visitComment(Properties.Comment comment, P p) {
-        Properties.Comment c = comment;
-        return c.withMarkers(visitMarkers(c.getMarkers(), p));
-    }
+  public Properties visitComment(Properties.Comment comment, P p) {
+    Properties.Comment c = comment;
+    return c.withMarkers(visitMarkers(c.getMarkers(), p));
+  }
 }

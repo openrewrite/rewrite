@@ -27,47 +27,47 @@ import org.jspecify.annotations.Nullable;
  * Variable signatures should be formatted like <code>com.MyThing{name=MY_FIELD}</code>.
  */
 public interface JavaTypeSignatureBuilder {
-    /**
-     * @param type A type object.
-     * @return The type signature. If <code>t</code> is null, the signature is <code>{undefined}</code>.
-     */
-    String signature(@Nullable Object type);
+  /**
+   * @param type A type object.
+   * @return The type signature. If <code>t</code> is null, the signature is <code>{undefined}</code>.
+   */
+  String signature(@Nullable Object type);
 
-    /**
-     * @param type An array type.
-     * @return Formatted like <code>Integer[]</code>.
-     */
-    String arraySignature(Object type);
+  /**
+   * @param type An array type.
+   * @return Formatted like <code>Integer[]</code>.
+   */
+  String arraySignature(Object type);
 
-    /**
-     * @param type A class type.
-     * @return Formatted like <code>java.util.List</code>.
-     */
-    String classSignature(Object type);
+  /**
+   * @param type A class type.
+   * @return Formatted like <code>java.util.List</code>.
+   */
+  String classSignature(Object type);
 
-    /**
-     * When generic type variables are cyclic, like {@code U extends Cyclic<? extends U>}, represent the cycle with the
-     * bound name, like {@code Generic{U extends Cyclic<? extends U>}}.
-     * <p/>
-     * When the bound is {@link Object} (regardless of whether
-     * that bound is implicit or explicit in the source code),the type variable is considered invariant and the
-     * bound is omitted. So {@code Generic{List<?>}} is favored over {@code Generic{List<? extends java.lang.Object>}}.
-     *
-     * @param type A generic type.
-     * @return Formatted like <code>Generic{U extends java.lang.Comparable}</code> (covariant) or
+  /**
+   * When generic type variables are cyclic, like {@code U extends Cyclic<? extends U>}, represent the cycle with the
+   * bound name, like {@code Generic{U extends Cyclic<? extends U>}}.
+   * <p/>
+   * When the bound is {@link Object} (regardless of whether
+   * that bound is implicit or explicit in the source code),the type variable is considered invariant and the
+   * bound is omitted. So {@code Generic{List<?>}} is favored over {@code Generic{List<? extends java.lang.Object>}}.
+   *
+   * @param type A generic type.
+   * @return Formatted like <code>Generic{U extends java.lang.Comparable}</code> (covariant) or
      * <code>Generic{U super java.lang.Comparable}</code> (contravariant).
-     */
-    String genericSignature(Object type);
+   */
+  String genericSignature(Object type);
 
-    /**
-     * @param type A parameterized type.
-     * @return Formatted like {@code java.util.List<java.util.List<Integer>>}.
-     */
-    String parameterizedSignature(Object type);
+  /**
+   * @param type A parameterized type.
+   * @return Formatted like {@code java.util.List<java.util.List<Integer>>}.
+   */
+  String parameterizedSignature(Object type);
 
-    /**
-     * @param type A primitive type.
-     * @return Formatted like <code>Integer</code>.
-     */
-    String primitiveSignature(Object type);
+  /**
+   * @param type A primitive type.
+   * @return Formatted like <code>Integer</code>.
+   */
+  String primitiveSignature(Object type);
 }

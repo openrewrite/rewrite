@@ -23,82 +23,82 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class HasSourceSetTest implements RewriteTest {
 
-    @Test
-    void main() {
-        rewriteRun(
-          spec -> spec.recipe(new HasSourceSet("main")),
-          srcMainJava(
-            java(
-              """
-                class Test {
-                }
-                """,
-              """
-                /*~~>*/class Test {
-                }
-                """
-            )
-          )
-        );
-    }
+  @Test
+  void main() {
+    rewriteRun(
+      spec -> spec.recipe(new HasSourceSet("main")),
+      srcMainJava(
+        java(
+          """
+            class Test {
+            }
+            """,
+          """
+            /*~~>*/class Test {
+            }
+            """
+        )
+      )
+    );
+  }
 
-    @Test
-    void test() {
-        rewriteRun(
-          spec -> spec.recipe(new HasSourceSet("test")),
-          srcTestJava(
-            java(
-              """
-                class Test {
-                }
-                """,
-              """
-                /*~~>*/class Test {
-                }
-                """
-            )
-          )
-        );
-    }
+  @Test
+  void test() {
+    rewriteRun(
+      spec -> spec.recipe(new HasSourceSet("test")),
+      srcTestJava(
+        java(
+          """
+            class Test {
+            }
+            """,
+          """
+            /*~~>*/class Test {
+            }
+            """
+        )
+      )
+    );
+  }
 
-    @Test
-    void mainResources() {
-        rewriteRun(
-          spec -> spec.recipe(new HasSourceSet("main")),
-          srcMainResources(
-            text(
-              "app.name=test",
-              "~~>app.name=test",
-              spec -> spec.path("application.properties")
-            )
-          )
-        );
-    }
+  @Test
+  void mainResources() {
+    rewriteRun(
+      spec -> spec.recipe(new HasSourceSet("main")),
+      srcMainResources(
+        text(
+          "app.name=test",
+          "~~>app.name=test",
+          spec -> spec.path("application.properties")
+        )
+      )
+    );
+  }
 
-    @Test
-    void resourcesNotMatchedByMain() {
-        rewriteRun(
-          spec -> spec.recipe(new HasSourceSet("main")),
-          srcTestResources(
-            text(
-              "app.name=test",
-              spec -> spec.path("application.properties")
-            )
-          )
-        );
-    }
+  @Test
+  void resourcesNotMatchedByMain() {
+    rewriteRun(
+      spec -> spec.recipe(new HasSourceSet("main")),
+      srcTestResources(
+        text(
+          "app.name=test",
+          spec -> spec.path("application.properties")
+        )
+      )
+    );
+  }
 
-    @Test
-    void resources() {
-        rewriteRun(
-          spec -> spec.recipe(new HasSourceSet("test")),
-          srcTestResources(
-            text(
-              "app.name=test",
-              "~~>app.name=test",
-              spec -> spec.path("application.properties")
-            )
-          )
-        );
-    }
+  @Test
+  void resources() {
+    rewriteRun(
+      spec -> spec.recipe(new HasSourceSet("test")),
+      srcTestResources(
+        text(
+          "app.name=test",
+          "~~>app.name=test",
+          spec -> spec.path("application.properties")
+        )
+      )
+    );
+  }
 }

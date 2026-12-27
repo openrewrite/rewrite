@@ -36,31 +36,31 @@ import static org.openrewrite.javascript.Assertions.packageJson;
  */
 class AddDependencyOnlyIfResolvingLockTest implements RewriteTest {
 
-    @ParameterizedTest
-    @EnumSource(value = PackageManager.class, names = {"Npm", "YarnBerry", "Pnpm"})
-    void addsByTheVersionTheLockResolves(PackageManager pm, @TempDir Path tempDir) {
-        PackageManagerExecutor executor = pm == PackageManager.Npm ? PackageManagerExecutor.NPM :
-          pm == PackageManager.Pnpm ? PackageManagerExecutor.PNPM : PackageManagerExecutor.YARN;
-        Assumptions.assumeTrue(executor.find() != null, pm + " not installed");
-        rewriteRun(
-          spec -> spec.recipe(new AddDependency("is-number", "7.0.0", "dependencies", null,
-            List.of("is-odd@^3.0.0"))),
-          nodePackageManager(tempDir, pm,
-            packageJson(
-              """
-                {
-                  "name": "x",%s
-                  "dependencies": {
-                    "is-odd": ">=1.0.0 <4"
-                  }
-                }
-                """.formatted(pm == PackageManager.YarnBerry ? "\n  \"packageManager\": \"yarn@4.0.2\"," : ""),
-              spec -> spec.after(actual -> {
-                  assertThat(actual).contains("\"is-number\": \"7.0.0\"");
-                  return actual;
-              })
-            )
-          )
-        );
-    }
+  @ParameterizedTest
+  @EnumSource(value = PackageManager.class, names = {"Npm", "YarnBerry", "Pnpm"})
+  void addsByTheVersionTheLockResolves(PackageManager pm, @TempDir Path tempDir) {
+    PackageManagerExecutor executor = pm == PackageManager.Npm ? PackageManagerExecutor.NPM :
+      pm == PackageManager.Pnpm ? PackageManagerExecutor.PNPM : PackageManagerExecutor.YARN;
+    Assumptions.assumeTrue(executor.find() != null, pm + " not installed");
+    rewriteRun(
+      spec -> spec.recipe(new AddDependency("is-number", "7.0.0", "dependencies", null,
+        List.of("is-odd@^3.0.0"))),
+      nodePackageManager(tempDir, pm,
+        packageJson(
+          """
+            {
+              "name": "x",%s
+              "dependencies": {
+                "is-odd": ">=1.0.0 <4"
+              }
+            }
+            """.formatted(pm == PackageManager.YarnBerry ? "\n  \"packageManager\": \"yarn@4.0.2\"," : ""),
+          spec -> spec.after(actual -> {
+            assertThat(actual).contains("\"is-number\": \"7.0.0\"");
+            return actual;
+          })
+        )
+      )
+    );
+  }
 }

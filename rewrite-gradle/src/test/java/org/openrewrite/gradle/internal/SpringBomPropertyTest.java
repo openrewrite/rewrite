@@ -32,43 +32,43 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SpringBomPropertyTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"build.gradle", "build.gradle.kts"})
-    void emptyBuildScriptIsLeftUnchanged(String path) {
-        JavaSourceFile empty = parse(path, "");
+  @ParameterizedTest
+  @ValueSource(strings = {"build.gradle", "build.gradle.kts"})
+  void emptyBuildScriptIsLeftUnchanged(String path) {
+    JavaSourceFile empty = parse(path, "");
 
-        assertThat(SpringBomProperty.addDeclaration(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), empty),
-          "log4j2.version", "2.17.1"))
-          .isSameAs(empty);
-    }
+    assertThat(SpringBomProperty.addDeclaration(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), empty),
+      "log4j2.version", "2.17.1"))
+      .isSameAs(empty);
+  }
 
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', textBlock = """
-      ext.springBootVersion = '3.2.0'         | ${springBootVersion}
-      ext.springBootVersion = '3.2.0'         | ${rootProject.ext.springBootVersion}
-      ext.versions = [springBoot: '3.2.0']    | ${versions.springBoot}
-      """)
-    void importedBomVersionIsResolvedFromScriptProperty(String declaration, String versionRef) {
-        JavaSourceFile cu = parse("build.gradle", """
-          %s
-          dependencyManagement {
-              imports {
-                  mavenBom "org.springframework.boot:spring-boot-dependencies:%s"
-              }
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', textBlock = """
+    ext.springBootVersion = '3.2.0'         | ${springBootVersion}
+    ext.springBootVersion = '3.2.0'         | ${rootProject.ext.springBootVersion}
+    ext.versions = [springBoot: '3.2.0']    | ${versions.springBoot}
+    """)
+  void importedBomVersionIsResolvedFromScriptProperty(String declaration, String versionRef) {
+    JavaSourceFile cu = parse("build.gradle", """
+      %s
+      dependencyManagement {
+          imports {
+              mavenBom "org.springframework.boot:spring-boot-dependencies:%s"
           }
-          """.formatted(declaration, versionRef));
+      }
+      """.formatted(declaration, versionRef));
 
-        assertThat(SpringBomProperty.importedBoms(cu))
-          .containsExactly(new GroupArtifactVersion("org.springframework.boot", "spring-boot-dependencies", "3.2.0"));
-    }
+    assertThat(SpringBomProperty.importedBoms(cu))
+      .containsExactly(new GroupArtifactVersion("org.springframework.boot", "spring-boot-dependencies", "3.2.0"));
+  }
 
-    private static JavaSourceFile parse(String path, String source) {
-        return (JavaSourceFile) GradleParser.builder().build()
-          .parseInputs(singletonList(Parser.Input.fromString(Paths.get(path), source)), null,
-            new InMemoryExecutionContext(t -> {
-                throw new AssertionError(t);
-            }))
-          .findFirst()
-          .orElseThrow();
-    }
+  private static JavaSourceFile parse(String path, String source) {
+    return (JavaSourceFile) GradleParser.builder().build()
+      .parseInputs(singletonList(Parser.Input.fromString(Paths.get(path), source)), null,
+        new InMemoryExecutionContext(t -> {
+          throw new AssertionError(t);
+        }))
+      .findFirst()
+      .orElseThrow();
+  }
 }

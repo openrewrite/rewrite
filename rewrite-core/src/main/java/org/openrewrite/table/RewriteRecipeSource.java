@@ -24,36 +24,36 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class RewriteRecipeSource extends DataTable<RewriteRecipeSource.Row> {
 
-    public RewriteRecipeSource(Recipe recipe) {
-        super(recipe,
-                "Rewrite recipe source code",
-                "This table contains the source code of recipes along with their metadata " +
-                "for use in an experiment fine-tuning large language models to produce more recipes."
-        );
-    }
+  public RewriteRecipeSource(Recipe recipe) {
+    super(recipe,
+      "Rewrite recipe source code",
+      "This table contains the source code of recipes along with their metadata " +
+        "for use in an experiment fine-tuning large language models to produce more recipes."
+    );
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Recipe name", description = "The name of the recipe.")
-        String displayName;
+  @Value
+  public static class Row {
+    @Column(displayName = "Recipe name", description = "The name of the recipe.")
+    String displayName;
 
-        @Column(displayName = "Recipe description", description = "The description of the recipe.")
-        String description;
+    @Column(displayName = "Recipe description", description = "The description of the recipe.")
+    String description;
 
-        @Column(displayName = "Recipe type", description = "Differentiate between Java and YAML recipes, as they may be " +
-                                                           "two independent data sets used in LLM fine-tuning.")
-        RecipeType recipeType;
+    @Column(displayName = "Recipe type", description = "Differentiate between Java and YAML recipes, as they may be " +
+      "two independent data sets used in LLM fine-tuning.")
+    RecipeType recipeType;
 
-        @Column(displayName = "Recipe source code", description = "The full source code of the recipe.")
-        String sourceCode;
+    @Column(displayName = "Recipe source code", description = "The full source code of the recipe.")
+    String sourceCode;
 
-        @Column(displayName = "Recipe options", description = "JSON format of recipe options.")
-        String options;
-    }
+    @Column(displayName = "Recipe options", description = "JSON format of recipe options.")
+    String options;
+  }
 
-    public enum RecipeType {
-        Java,
-        Refaster,
-        Yaml
-    }
+  public enum RecipeType {
+    Java,
+    Refaster,
+    Yaml
+  }
 }

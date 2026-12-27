@@ -32,21 +32,21 @@ import java.util.UUID;
 @Value
 @With
 public class AttributeClause implements Marker {
-    UUID id;
+  UUID id;
 
-    /**
-     * The space before the attribute. A component's {@code extends} and {@code implements} keep it in their
-     * padding instead, so it is empty for them.
-     */
-    Space prefix;
+  /**
+   * The space before the attribute. A component's {@code extends} and {@code implements} keep it in their
+   * padding instead, so it is empty for them.
+   */
+  Space prefix;
 
-    String name;
-    int position;
-    Space beforeEquals;
-    Space afterEquals;
-    String quote;
+  String name;
+  int position;
+  Space beforeEquals;
+  Space afterEquals;
+  String quote;
 
-    public boolean isNamed(String name) {
-        return this.name.equalsIgnoreCase(name);
-    }
+  public boolean isNamed(String name) {
+    return this.name.equalsIgnoreCase(name);
+  }
 }

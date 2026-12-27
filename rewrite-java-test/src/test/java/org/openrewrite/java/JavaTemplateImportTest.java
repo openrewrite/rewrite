@@ -30,31 +30,31 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class JavaTemplateImportTest implements RewriteTest {
 
-    @Disabled("JavaTemplate has no support for J.Import replacement — no CoordinateBuilder.Import, no parseImport, and BlockStatementTemplateGenerator explicitly skips imports")
-    @Test
-    void replaceImport() {
-        rewriteRun(
-          spec -> spec
-            .recipe(toRecipe(() -> new JavaVisitor<>() {
-                  @Override
-                  public J visitImport(J.Import import_, ExecutionContext executionContext) {
-                      return JavaTemplate.apply("import #{}", getCursor(),
-                        import_.getCoordinates().replace(), "java.util.Stack");
-                  }
-              }
-            )),
-          java(
-            """
-              import java.util.List;
-              class A {
-              }
-                """,
-            """
-              import java.util.Stack;
-              class A {
-              }
-              """
-          )
-        );
-    }
+  @Disabled("JavaTemplate has no support for J.Import replacement — no CoordinateBuilder.Import, no parseImport, and BlockStatementTemplateGenerator explicitly skips imports")
+  @Test
+  void replaceImport() {
+    rewriteRun(
+      spec -> spec
+        .recipe(toRecipe(() -> new JavaVisitor<>() {
+            @Override
+            public J visitImport(J.Import import_, ExecutionContext executionContext) {
+              return JavaTemplate.apply("import #{}", getCursor(),
+                import_.getCoordinates().replace(), "java.util.Stack");
+            }
+          }
+        )),
+      java(
+        """
+          import java.util.List;
+          class A {
+          }
+            """,
+        """
+          import java.util.Stack;
+          class A {
+          }
+          """
+      )
+    );
+  }
 }

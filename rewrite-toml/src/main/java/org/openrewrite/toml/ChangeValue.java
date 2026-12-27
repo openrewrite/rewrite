@@ -23,42 +23,42 @@ import org.openrewrite.toml.tree.Toml;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeValue extends Recipe {
-    @Option(displayName = "Key path",
-            description = "A TOML path expression to locate a key.",
-            example = "package.version")
-    String keyPath;
+  @Option(displayName = "Key path",
+    description = "A TOML path expression to locate a key.",
+    example = "package.version")
+  String keyPath;
 
-    @Option(displayName = "New value",
-            description = "The new value for the key.",
-            example = "\"2.0.0\"")
-    String newValue;
+  @Option(displayName = "New value",
+    description = "The new value for the key.",
+    example = "\"2.0.0\"")
+  String newValue;
 
-    String displayName = "Change TOML value";
+  String displayName = "Change TOML value";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`", keyPath, newValue);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s` to `%s`", keyPath, newValue);
+  }
 
-    String description = "Change the value of a TOML key.";
+  String description = "Change the value of a TOML key.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TomlPathMatcher matcher = new TomlPathMatcher(keyPath);
-        return new TomlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Toml.KeyValue visitKeyValue(Toml.KeyValue keyValue, ExecutionContext ctx) {
-                Toml.KeyValue kv = super.visitKeyValue(keyValue, ctx);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TomlPathMatcher matcher = new TomlPathMatcher(keyPath);
+    return new TomlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Toml.KeyValue visitKeyValue(Toml.KeyValue keyValue, ExecutionContext ctx) {
+        Toml.KeyValue kv = super.visitKeyValue(keyValue, ctx);
 
-                if (matcher.matches(getCursor())) {
-                    Toml newValueNode = TomlSnippets.valueOrString(newValue).withPrefix(kv.getValue().getPrefix());
-                    if (!newValueNode.print(getCursor()).equals(kv.getValue().print(getCursor()))) {
-                        kv = kv.withValue(newValueNode);
-                    }
-                }
+        if (matcher.matches(getCursor())) {
+          Toml newValueNode = TomlSnippets.valueOrString(newValue).withPrefix(kv.getValue().getPrefix());
+          if (!newValueNode.print(getCursor()).equals(kv.getValue().print(getCursor()))) {
+            kv = kv.withValue(newValueNode);
+          }
+        }
 
-                return kv;
-            }
-        };
-    }
+        return kv;
+      }
+    };
+  }
 }

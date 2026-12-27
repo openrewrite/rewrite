@@ -24,19 +24,19 @@ import static org.openrewrite.java.Assertions.java;
 @MinimumJava17
 class TextBlockTest implements RewriteTest {
 
-    @Test
-    void textBlock() {
-        rewriteRun(
-          java(
-            """
-              public class Test {
-                  String s = \"""
-                      Hello
-                      World
-                      \""";
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void textBlock() {
+    rewriteRun(
+      java(
+        """
+          public class Test {
+              String s = \"""
+                  Hello
+                  World
+                  \""";
+          }
+          """
+      )
+    );
+  }
 }

@@ -22,77 +22,77 @@ import static org.openrewrite.java.Assertions.java;
 
 class JavadocMultilineLinkTest implements RewriteTest {
 
-    @Test
-    void multilineLinkTagIdempotency() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  /**
-                   * This is a test with a multiline link tag
-                   * {@link java.lang.String#
-                   * substring(int, int) substring method}
-                   */
-                  void method() {}
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void multilineLinkTagIdempotency() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              /**
+               * This is a test with a multiline link tag
+               * {@link java.lang.String#
+               * substring(int, int) substring method}
+               */
+              void method() {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multilineLinkplainTagIdempotency() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  /**
-                   * This is a test with a multiline linkplain tag
-                   * {@linkplain java.util.List#
-                   * add(Object) add method}
-                   */
-                  void method() {}
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void multilineLinkplainTagIdempotency() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              /**
+               * This is a test with a multiline linkplain tag
+               * {@linkplain java.util.List#
+               * add(Object) add method}
+               */
+              void method() {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleLinesInLinkTag() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  /**
-                   * This is a test with a multiline link tag
-                   * {@link
-                   * java.lang.String#
-                   * substring(int,
-                   * int) substring
-                   * method}
-                   */
-                  void method() {}
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void multipleLinesInLinkTag() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              /**
+               * This is a test with a multiline link tag
+               * {@link
+               * java.lang.String#
+               * substring(int,
+               * int) substring
+               * method}
+               */
+              void method() {}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void linkTagWithComplexReference() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  /**
-                   * Reference to {@link java.util.Map.Entry#
-                   * getValue() getValue method} in nested class
-                   */
-                  void method() {}
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void linkTagWithComplexReference() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              /**
+               * Reference to {@link java.util.Map.Entry#
+               * getValue() getValue method} in nested class
+               */
+              void method() {}
+          }
+          """
+      )
+    );
+  }
 }

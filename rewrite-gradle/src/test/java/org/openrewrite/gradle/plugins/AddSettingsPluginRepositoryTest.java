@@ -27,685 +27,685 @@ import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradleKts;
 
 class AddSettingsPluginRepositoryTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void emptySettingsFile() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradle(
-            "",
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = "https://repo.example.com/snapshots"
-                      }
+  @DocumentExample
+  @Test
+  void emptySettingsFile() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradle(
+        "",
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = "https://repo.example.com/snapshots"
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noPluginManagementBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradle(
-            """
-              rootProject.name = "demo"
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = "https://repo.example.com/snapshots"
-                      }
+  @Test
+  void noPluginManagementBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradle(
+        """
+          rootProject.name = "demo"
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = "https://repo.example.com/snapshots"
                   }
               }
+          }
 
-              rootProject.name = "demo"
-              """
-          )
-        );
-    }
+          rootProject.name = "demo"
+          """
+      )
+    );
+  }
 
-    @Test
-    void existingPluginManagementBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
+  @Test
+  void existingPluginManagementBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+              }
+          }
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+                  maven {
+                      url = "https://repo.example.com/snapshots"
                   }
               }
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                      maven {
-                          url = "https://repo.example.com/snapshots"
-                      }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipWhenExists() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  maven { url = "https://repo.example.com/snapshots" }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addMavenLocal() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("mavenLocal", null)),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = "https://repo.example.com/snapshots"
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = "https://repo.example.com/snapshots"
+                  }
+                  mavenLocal()
+              }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipWhenExists() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url = "https://repo.example.com/snapshots" }
+  @Test
+  void existingRepositoryUsingMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  maven { url "https://repo.example.com/snapshots" }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void existingRepositoryUsingMethodAndGroovyString() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "${NEXUS_URL}/snapshots")),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  maven { url "${NEXUS_URL}/snapshots" }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void emptySettingsFileKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradleKts(
+        "",
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = uri("https://repo.example.com/snapshots")
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addMavenLocal() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("mavenLocal", null)),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = "https://repo.example.com/snapshots"
-                      }
+  @Test
+  void noPluginManagementBlockKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradleKts(
+        """
+          rootProject.name = "demo"
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = uri("https://repo.example.com/snapshots")
                   }
               }
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = "https://repo.example.com/snapshots"
-                      }
-                      mavenLocal()
+          }
+
+          rootProject.name = "demo"
+          """
+      )
+    );
+  }
+
+  @Test
+  void existingPluginManagementBlockKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+              }
+          }
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+                  maven {
+                      url = uri("https://repo.example.com/snapshots")
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void existingRepositoryUsingMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url "https://repo.example.com/snapshots" }
+  @Test
+  void skipWhenExistsKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  maven { url = uri("https://repo.example.com/snapshots") }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addMavenLocalKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("mavenLocal", null)),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = uri("https://repo.example.com/snapshots")
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = uri("https://repo.example.com/snapshots")
+                  }
+                  mavenLocal()
+              }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void existingRepositoryUsingMethodAndGroovyString() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "${NEXUS_URL}/snapshots")),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url "${NEXUS_URL}/snapshots" }
+  @Test
+  void existingRepositoryUsingMethodKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  maven { url = uri("https://repo.example.com/snapshots") }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void existingRepositoryUsingMethodAndGroovyStringKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "${NEXUS_URL}/snapshots")),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  maven { url = uri("${NEXUS_URL}/snapshots") }
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipWhenExistsGradlePluginPortalWithOtherRepos() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipWhenExistsGradlePluginPortalWithOtherReposKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addGradlePluginPortalToExistingPluginManagement() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+              }
+          }
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addGradlePluginPortalToExistingPluginManagementKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+              }
+          }
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addGradlePluginPortalToEmptyFile() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradle(
+        "",
+        """
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addGradlePluginPortalToEmptyFileKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        "",
+        """
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void idempotentAfterAddingGradlePluginPortalWithExistingContent() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradle(
+        """
+          rootProject.name = "demo"
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+              }
+          }
+
+          rootProject.name = "demo"
+          """
+      )
+    );
+  }
+
+  @Test
+  void idempotentAfterAddingGradlePluginPortalWithExistingContentKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          rootProject.name = "demo"
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+              }
+          }
+
+          rootProject.name = "demo"
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipWhenExistsGradlePluginPortalAlone() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradle(
+        """
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipWhenExistsGradlePluginPortalAloneKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addToExistingPluginManagementNotFirstStatementKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          rootProject.name = "demo"
+
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+              }
+          }
+          """,
+        """
+          rootProject.name = "demo"
+
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipWhenExistsPluginManagementNotFirstStatementKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          rootProject.name = "demo"
+
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void noPluginManagementBlockWithBuildCacheKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("mavenCentral", null)),
+      settingsGradleKts(
+        """
+          buildCache {
+              local {
+                  isEnabled = false
+              }
+          }
+
+          rootProject.name = "demo"
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  mavenCentral()
+              }
+          }
+
+          buildCache {
+              local {
+                  isEnabled = false
+              }
+          }
+
+          rootProject.name = "demo"
+          """
+      )
+    );
+  }
+
+  /**
+   * Simulate platform behavior where KTS-parsed settings.gradle.kts has incomplete type
+   * attribution — method types have a wrong declaring type instead of being null.
+   */
+  @SuppressWarnings("unchecked")
+  private static <T extends SourceFile> T corruptMethodTypes(T sourceFile) {
+    JavaType.FullyQualified wrongType = JavaType.ShallowClass.build("kotlin.Unit");
+    return (T) new JavaIsoVisitor<Integer>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, p);
+        if (m.getMethodType() != null) {
+          return m.withMethodType(m.getMethodType().withDeclaringType(wrongType));
+        }
+        return m;
+      }
+    }.visitNonNull(sourceFile, 0);
+  }
+
+  @Test
+  void skipWhenExistsGradlePluginPortalKtsWithoutTypeAttribution() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+              }
+          }
+          """,
+        spec -> spec.mapBeforeRecipe(AddSettingsPluginRepositoryTest::corruptMethodTypes)
+      )
+    );
+  }
+
+  @Test
+  void skipWhenExistsGradlePluginPortalWithOtherReposKtsWithoutTypeAttribution() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  mavenLocal()
+                  gradlePluginPortal()
+              }
+          }
+          """,
+        spec -> spec.mapBeforeRecipe(AddSettingsPluginRepositoryTest::corruptMethodTypes)
+      )
+    );
+  }
+
+  @Test
+  void addSecondMavenRepoKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.spring.io")),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = uri("https://repo.example.com/releases")
                   }
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void emptySettingsFileKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradleKts(
-            "",
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = uri("https://repo.example.com/snapshots")
-                      }
+          }
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = uri("https://repo.example.com/releases")
+                  }
+                  maven {
+                      url = uri("https://repo.spring.io")
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noPluginManagementBlockKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradleKts(
-            """
-              rootProject.name = "demo"
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = uri("https://repo.example.com/snapshots")
-                      }
+  @Test
+  void addToExistingPluginManagementWithPluginsBlockKts() {
+    rewriteRun(
+      spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
+      settingsGradleKts(
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = uri("https://repo.example.com/releases")
                   }
               }
+          }
 
-              rootProject.name = "demo"
-              """
-          )
-        );
-    }
+          plugins {
+              id("com.gradle.develocity") version "latest.release"
+          }
 
-    @Test
-    void existingPluginManagementBlockKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
+          rootProject.name = "demo"
+          """,
+        """
+          pluginManagement {
+              repositories {
+                  maven {
+                      url = uri("https://repo.example.com/releases")
                   }
+                  gradlePluginPortal()
               }
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                      maven {
-                          url = uri("https://repo.example.com/snapshots")
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
 
-    @Test
-    void skipWhenExistsKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url = uri("https://repo.example.com/snapshots") }
-                  }
-              }
-              """
-          )
-        );
-    }
+          plugins {
+              id("com.gradle.develocity") version "latest.release"
+          }
 
-    @Test
-    void addMavenLocalKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("mavenLocal", null)),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = uri("https://repo.example.com/snapshots")
-                      }
-                  }
-              }
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = uri("https://repo.example.com/snapshots")
-                      }
-                      mavenLocal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void existingRepositoryUsingMethodKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.example.com/snapshots")),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url = uri("https://repo.example.com/snapshots") }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void existingRepositoryUsingMethodAndGroovyStringKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "${NEXUS_URL}/snapshots")),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      maven { url = uri("${NEXUS_URL}/snapshots") }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void skipWhenExistsGradlePluginPortalWithOtherRepos() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void skipWhenExistsGradlePluginPortalWithOtherReposKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addGradlePluginPortalToExistingPluginManagement() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                  }
-              }
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addGradlePluginPortalToExistingPluginManagementKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                  }
-              }
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addGradlePluginPortalToEmptyFile() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradle(
-            "",
-            """
-              pluginManagement {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addGradlePluginPortalToEmptyFileKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            "",
-            """
-              pluginManagement {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void idempotentAfterAddingGradlePluginPortalWithExistingContent() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradle(
-            """
-              rootProject.name = "demo"
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-              }
-
-              rootProject.name = "demo"
-              """
-          )
-        );
-    }
-
-    @Test
-    void idempotentAfterAddingGradlePluginPortalWithExistingContentKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              rootProject.name = "demo"
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-              }
-
-              rootProject.name = "demo"
-              """
-          )
-        );
-    }
-
-    @Test
-    void skipWhenExistsGradlePluginPortalAlone() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradle(
-            """
-              pluginManagement {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void skipWhenExistsGradlePluginPortalAloneKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addToExistingPluginManagementNotFirstStatementKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              rootProject.name = "demo"
-
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                  }
-              }
-              """,
-            """
-              rootProject.name = "demo"
-
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void skipWhenExistsPluginManagementNotFirstStatementKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              rootProject.name = "demo"
-
-              pluginManagement {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void noPluginManagementBlockWithBuildCacheKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("mavenCentral", null)),
-          settingsGradleKts(
-            """
-              buildCache {
-                  local {
-                      isEnabled = false
-                  }
-              }
-
-              rootProject.name = "demo"
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      mavenCentral()
-                  }
-              }
-
-              buildCache {
-                  local {
-                      isEnabled = false
-                  }
-              }
-
-              rootProject.name = "demo"
-              """
-          )
-        );
-    }
-
-    /**
-     * Simulate platform behavior where KTS-parsed settings.gradle.kts has incomplete type
-     * attribution — method types have a wrong declaring type instead of being null.
-     */
-    @SuppressWarnings("unchecked")
-    private static <T extends SourceFile> T corruptMethodTypes(T sourceFile) {
-        JavaType.FullyQualified wrongType = JavaType.ShallowClass.build("kotlin.Unit");
-        return (T) new JavaIsoVisitor<Integer>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, p);
-                if (m.getMethodType() != null) {
-                    return m.withMethodType(m.getMethodType().withDeclaringType(wrongType));
-                }
-                return m;
-            }
-        }.visitNonNull(sourceFile, 0);
-    }
-
-    @Test
-    void skipWhenExistsGradlePluginPortalKtsWithoutTypeAttribution() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      gradlePluginPortal()
-                  }
-              }
-              """,
-            spec -> spec.mapBeforeRecipe(AddSettingsPluginRepositoryTest::corruptMethodTypes)
-          )
-        );
-    }
-
-    @Test
-    void skipWhenExistsGradlePluginPortalWithOtherReposKtsWithoutTypeAttribution() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      mavenLocal()
-                      gradlePluginPortal()
-                  }
-              }
-              """,
-            spec -> spec.mapBeforeRecipe(AddSettingsPluginRepositoryTest::corruptMethodTypes)
-          )
-        );
-    }
-
-    @Test
-    void addSecondMavenRepoKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("maven", "https://repo.spring.io")),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = uri("https://repo.example.com/releases")
-                      }
-                  }
-              }
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = uri("https://repo.example.com/releases")
-                      }
-                      maven {
-                          url = uri("https://repo.spring.io")
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addToExistingPluginManagementWithPluginsBlockKts() {
-        rewriteRun(
-          spec -> spec.recipe(new AddSettingsPluginRepository("gradlePluginPortal", null)),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = uri("https://repo.example.com/releases")
-                      }
-                  }
-              }
-
-              plugins {
-                  id("com.gradle.develocity") version "latest.release"
-              }
-
-              rootProject.name = "demo"
-              """,
-            """
-              pluginManagement {
-                  repositories {
-                      maven {
-                          url = uri("https://repo.example.com/releases")
-                      }
-                      gradlePluginPortal()
-                  }
-              }
-
-              plugins {
-                  id("com.gradle.develocity") version "latest.release"
-              }
-
-              rootProject.name = "demo"
-              """
-          )
-        );
-    }
+          rootProject.name = "demo"
+          """
+      )
+    );
+  }
 }

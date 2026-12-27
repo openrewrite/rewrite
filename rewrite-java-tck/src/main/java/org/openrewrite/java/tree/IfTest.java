@@ -23,79 +23,79 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"StatementWithEmptyBody", "ConstantConditions", "ReassignedVariable", "UnusedAssignment"})
 class IfTest implements RewriteTest {
 
-    @Test
-    void ifElse() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int n = 0;
-                      if(n == 0) {
-                      }
-                      else if(n == 1) {
-                      }
-                      else {
-                      }
+  @Test
+  void ifElse() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int n = 0;
+                  if(n == 0) {
+                  }
+                  else if(n == 1) {
+                  }
+                  else {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noElse() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int n = 0;
-                      if (n == 0) {
-                      }
+  @Test
+  void noElse() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int n = 0;
+                  if (n == 0) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void singleLineIfElseStatements() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int n = 0;
-                      if (n == 0) n++;
-                      else if (n == 1) n++;
-                      else n++;
-                  }
+  @Test
+  void singleLineIfElseStatements() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int n = 0;
+                  if (n == 0) n++;
+                  else if (n == 1) n++;
+                  else n++;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("TrailingWhitespacesInTextBlock")
-    @Test
-    void elseWithTrailingSpace() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      if (true) {
-                      }
-                      else{
-                          System.out.println("test");
-                      }
+  @SuppressWarnings("TrailingWhitespacesInTextBlock")
+  @Test
+  void elseWithTrailingSpace() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  if (true) {
+                  }
+                  else{
+                      System.out.println("test");
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

@@ -33,52 +33,52 @@ import static java.util.Collections.singleton;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ImplicitParameterInLambda extends Recipe {
-    String displayName = "`it` shouldn't be used as a lambda parameter name";
+  String displayName = "`it` shouldn't be used as a lambda parameter name";
 
-    String description = "`it` is a special identifier that allows you to refer to the current parameter being passed to a " +
-               "lambda expression without explicitly naming the parameter. " +
-               "Lambda expressions are a concise way of writing anonymous functions. Many lambda expressions have " +
-               "only one parameter, when this is true the compiler can determine the parameter type by context. Thus " +
-               "when using it with single parameter lambda expressions, you do not need to declare the type.";
+  String description = "`it` is a special identifier that allows you to refer to the current parameter being passed to a " +
+    "lambda expression without explicitly naming the parameter. " +
+    "Lambda expressions are a concise way of writing anonymous functions. Many lambda expressions have " +
+    "only one parameter, when this is true the compiler can determine the parameter type by context. Thus " +
+    "when using it with single parameter lambda expressions, you do not need to declare the type.";
 
-    Duration estimatedEffortPerOccurrence = Duration.ofMinutes(2);
+  Duration estimatedEffortPerOccurrence = Duration.ofMinutes(2);
 
-    Set<String> tags = singleton("RSPEC-S6558");
+  Set<String> tags = singleton("RSPEC-S6558");
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new KotlinVisitor<ExecutionContext>() {
-            @Override
-            public J visitLambda(J.Lambda lambda, ExecutionContext ctx) {
-                lambda = (J.Lambda) super.visitLambda(lambda, ctx);
-                if (isParameterExplicitIt(lambda)) {
-                    lambda = lambda.withParameters(lambda.getParameters().withParameters(emptyList()));
-                    return autoFormat(lambda, ctx);
-                }
-                return lambda;
-            }
-        };
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new KotlinVisitor<ExecutionContext>() {
+      @Override
+      public J visitLambda(J.Lambda lambda, ExecutionContext ctx) {
+        lambda = (J.Lambda) super.visitLambda(lambda, ctx);
+        if (isParameterExplicitIt(lambda)) {
+          lambda = lambda.withParameters(lambda.getParameters().withParameters(emptyList()));
+          return autoFormat(lambda, ctx);
+        }
+        return lambda;
+      }
+    };
+  }
+
+  /**
+   * Return ture when the lambda has only one parameter `it` and with no type.
+   */
+  private static boolean isParameterExplicitIt(J.Lambda lambda) {
+    J.Lambda.Parameters parameters = lambda.getParameters();
+    if (parameters.getParameters().size() != 1) {
+      return false;
     }
 
-    /**
-     * Return ture when the lambda has only one parameter `it` and with no type.
-     */
-    private static boolean isParameterExplicitIt(J.Lambda lambda) {
-        J.Lambda.Parameters parameters = lambda.getParameters();
-        if (parameters.getParameters().size() != 1) {
-            return false;
-        }
-
-        J parameter = parameters.getParameters().get(0);
-        if (parameter instanceof J.VariableDeclarations) {
-            J.VariableDeclarations vs = (J.VariableDeclarations) parameter;
-            if (vs.getVariables().size() != 1 || vs.getTypeExpression() != null) {
-                return false;
-            }
-
-            J.VariableDeclarations.NamedVariable v = vs.getVariables().get(0);
-            return "it".equals(v.getSimpleName());
-        }
+    J parameter = parameters.getParameters().get(0);
+    if (parameter instanceof J.VariableDeclarations) {
+      J.VariableDeclarations vs = (J.VariableDeclarations) parameter;
+      if (vs.getVariables().size() != 1 || vs.getTypeExpression() != null) {
         return false;
+      }
+
+      J.VariableDeclarations.NamedVariable v = vs.getVariables().get(0);
+      return "it".equals(v.getSimpleName());
     }
+    return false;
+  }
 }

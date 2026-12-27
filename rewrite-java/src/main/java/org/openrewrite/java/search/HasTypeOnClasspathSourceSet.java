@@ -32,24 +32,24 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = true)
 public class HasTypeOnClasspathSourceSet<P> extends JavaIsoVisitor<P> {
-    String fullyQualifiedTypeName;
+  String fullyQualifiedTypeName;
 
-    @Override
-    public J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-            return cu.getMarkers().findFirst(JavaSourceSet.class)
-                    .filter(sourceSet -> {
-                        for (JavaType.FullyQualified classpath : sourceSet.getClasspath()) {
-                            if (TypeUtils.isOfClassType(classpath, fullyQualifiedTypeName)) {
-                                return true;
-                            }
-                        }
-                        return false;
-                    })
-                    .map(sourceSet -> SearchResult.found(cu))
-                    .orElse(cu);
-        }
-        return super.visit(tree, p);
+  @Override
+  public J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+      return cu.getMarkers().findFirst(JavaSourceSet.class)
+        .filter(sourceSet -> {
+          for (JavaType.FullyQualified classpath : sourceSet.getClasspath()) {
+            if (TypeUtils.isOfClassType(classpath, fullyQualifiedTypeName)) {
+              return true;
+            }
+          }
+          return false;
+        })
+        .map(sourceSet -> SearchResult.found(cu))
+        .orElse(cu);
     }
+    return super.visit(tree, p);
+  }
 }

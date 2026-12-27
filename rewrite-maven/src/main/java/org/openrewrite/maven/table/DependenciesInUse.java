@@ -26,44 +26,44 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class DependenciesInUse extends DataTable<DependenciesInUse.@NonNull Row> {
 
-    public DependenciesInUse(Recipe recipe) {
-        super(recipe, "Dependencies in use", "Direct and transitive dependencies in use.");
-    }
+  public DependenciesInUse(Recipe recipe) {
+    super(recipe, "Dependencies in use", "Direct and transitive dependencies in use.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Project name",
-                description = "The name of the project that contains the dependency.")
-        String projectName;
+  @Value
+  public static class Row {
+    @Column(displayName = "Project name",
+      description = "The name of the project that contains the dependency.")
+    String projectName;
 
-        @Column(displayName = "Source set",
-                description = "The source set that contains the dependency.")
-        String sourceSet;
+    @Column(displayName = "Source set",
+      description = "The source set that contains the dependency.")
+    String sourceSet;
 
-        @Column(displayName = "Group",
-                description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.")
-        String groupId;
+    @Column(displayName = "Group",
+      description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.")
+    String groupId;
 
-        @Column(displayName = "Artifact",
-                description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.")
-        String artifactId;
+    @Column(displayName = "Artifact",
+      description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.")
+    String artifactId;
 
-        @Column(displayName = "Version",
-                description = "The resolved version.")
-        String version;
+    @Column(displayName = "Version",
+      description = "The resolved version.")
+    String version;
 
-        @Column(displayName = "Dated snapshot version",
-                description = "The resolved dated snapshot version or `null` if this dependency is not a snapshot.")
-        @Nullable
-        String datedSnapshotVersion;
+    @Column(displayName = "Dated snapshot version",
+      description = "The resolved dated snapshot version or `null` if this dependency is not a snapshot.")
+    @Nullable
+    String datedSnapshotVersion;
 
-        @Column(displayName = "Scope",
-                description = "Dependency scope. This will be `compile` if the dependency is direct and a scope is not explicitly " +
-                              "specified in the POM.")
-        String scope;
+    @Column(displayName = "Scope",
+      description = "Dependency scope. This will be `compile` if the dependency is direct and a scope is not explicitly " +
+        "specified in the POM.")
+    String scope;
 
-        @Column(displayName = "Count",
-                description = "How many times does this dependency appear.")
-        Integer count;
-    }
+    @Column(displayName = "Count",
+      description = "How many times does this dependency appear.")
+    Integer count;
+  }
 }

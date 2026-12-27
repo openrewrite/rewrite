@@ -23,37 +23,37 @@ import org.jspecify.annotations.Nullable;
  */
 @Value
 public class PackageFile {
-    String filename;
+  String filename;
 
-    /**
-     * Absolute download URL, resolved against the listing page.
-     */
-    String url;
+  /**
+   * Absolute download URL, resolved against the listing page.
+   */
+  String url;
 
-    @Nullable
-    String sha256;
+  @Nullable
+  String sha256;
 
-    @Nullable
-    String requiresPython;
+  @Nullable
+  String requiresPython;
 
-    /**
-     * Whether a PEP 658/714 metadata sidecar is available; null when the index does not say.
-     */
-    @Nullable
-    Boolean coreMetadataAvailable;
+  /**
+   * Whether a PEP 658/714 metadata sidecar is available; null when the index does not say.
+   */
+  @Nullable
+  Boolean coreMetadataAvailable;
 
-    boolean yanked;
+  boolean yanked;
 
-    /**
-     * File size in bytes, from PEP 700 or an HTML listing's {@code data-size}.
-     */
-    @Nullable
-    Long size;
+  /**
+   * File size in bytes, from PEP 700 or an HTML listing's {@code data-size}.
+   */
+  @Nullable
+  Long size;
 
-    /**
-     * An ISO 8601 timestamp, from PEP 700 or an HTML listing's {@code data-upload-time}, which no PEP covers
-     * and uv reads anyway.
-     */
-    @Nullable
-    String uploadTime;
+  /**
+   * An ISO 8601 timestamp, from PEP 700 or an HTML listing's {@code data-upload-time}, which no PEP covers
+   * and uv reads anyway.
+   */
+  @Nullable
+  String uploadTime;
 }

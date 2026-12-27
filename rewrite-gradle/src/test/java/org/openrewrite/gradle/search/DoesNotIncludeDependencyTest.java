@@ -31,179 +31,179 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.java.Assertions.java;
 
 class DoesNotIncludeDependencyTest implements RewriteTest {
-    private static final String marker = "/*~~>*/";
+  private static final String marker = "/*~~>*/";
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi());
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi());
+  }
+
+  private Recipe defaultRecipeWithConfiguration(@Nullable String configuration) {
+    return new DoesNotIncludeDependency("org.springframework", "spring-beans", null, configuration);
+  }
+
+  private Recipe defaultRecipeWithVersion(@Nullable String version) {
+    return new DoesNotIncludeDependency("org.springframework", "spring-beans", version, null);
+  }
+
+  @Test
+  void nonGradleFilesNotMarked() {
+    rewriteRun(
+      spec -> spec.recipe(defaultRecipeWithConfiguration(null)),
+      java(
+        """
+          class SomeClass {}
+          """
+      )
+    );
+  }
+
+  @Nested
+  class DirectDependencyPresent {
+    //language=groovy
+    private static final String directDependencyTemplate = """
+      plugins {
+          id 'java-library'
+      }
+      repositories {
+          mavenCentral()
+      }
+      dependencies {
+          %s 'org.springframework:spring-beans:6.0.0'
+      }
+      """;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"api", "implementation", "compileOnly", "runtimeOnly", "testImplementation", "testCompileOnly", "testRuntimeOnly"})
+    void withoutDesiredConfigurationSpecifiedNotMarked(String configuration) {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithConfiguration(null)),
+        buildGradle(directDependencyTemplate.formatted(configuration))
+      );
     }
 
-    private Recipe defaultRecipeWithConfiguration(@Nullable String configuration) {
-        return new DoesNotIncludeDependency("org.springframework", "spring-beans", null, configuration);
+    @CsvSource({"compileOnly,runtimeClasspath", "compileOnly,testCompileClasspath", "compileOnly,testRuntimeClasspath"})
+    @CsvSource({"runtimeOnly,compileClasspath", "runtimeOnly,testCompileClasspath"})
+    @CsvSource({"testImplementation,compileClasspath", "testImplementation,runtimeClasspath"})
+    @CsvSource({"testCompileOnly,compileClasspath", "testCompileOnly,runtimeClasspath", "testCompileOnly,testRuntimeClasspath"})
+    @CsvSource({"testRuntimeOnly,compileClasspath", "testRuntimeOnly,runtimeClasspath", "testRuntimeOnly,testCompileClasspath"})
+    @ParameterizedTest
+    void notInDesiredConfigurationMarked(String existingConfiguration, String searchingConfiguration) {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithConfiguration(searchingConfiguration)),
+        buildGradle(
+          directDependencyTemplate.formatted(existingConfiguration),
+          String.format(marker + directDependencyTemplate, existingConfiguration)
+        )
+      );
     }
 
-    private Recipe defaultRecipeWithVersion(@Nullable String version) {
-        return new DoesNotIncludeDependency("org.springframework", "spring-beans", version, null);
+    @CsvSource({"api,compileClasspath", "api,runtimeClasspath", "api,testCompileClasspath", "api,testRuntimeClasspath"})
+    @CsvSource({"implementation,compileClasspath", "implementation,runtimeClasspath", "implementation,testCompileClasspath", "implementation,testRuntimeClasspath"})
+    @CsvSource({"compileOnly,compileClasspath"})
+    @CsvSource({"runtimeOnly,runtimeClasspath", "runtimeOnly,testRuntimeClasspath"})
+    @CsvSource({"testImplementation,testCompileClasspath", "testImplementation,testRuntimeClasspath"})
+    @CsvSource({"testCompileOnly,testCompileClasspath"})
+    @CsvSource({"testRuntimeOnly,testRuntimeClasspath"})
+    @ParameterizedTest
+    void inDesiredConfigurationNotMarked(String existingConfiguration, String searchingConfiguration) {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithConfiguration(searchingConfiguration)),
+        buildGradle(directDependencyTemplate.formatted(existingConfiguration))
+      );
     }
 
     @Test
-    void nonGradleFilesNotMarked() {
-        rewriteRun(
-          spec -> spec.recipe(defaultRecipeWithConfiguration(null)),
-          java(
-            """
-              class SomeClass {}
-              """
-          )
-        );
+    void withMatchingVersionNotMarked() {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithVersion("6.0.0")),
+        buildGradle(directDependencyTemplate.formatted("api"))
+      );
     }
 
-    @Nested
-    class DirectDependencyPresent {
-        //language=groovy
-        private static final String directDependencyTemplate = """
-          plugins {
-              id 'java-library'
-          }
-          repositories {
-              mavenCentral()
-          }
-          dependencies {
-              %s 'org.springframework:spring-beans:6.0.0'
-          }
-          """;
+    @Test
+    void withNonMatchingVersionMarked() {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithVersion("5.x")),
+        buildGradle(
+          directDependencyTemplate.formatted("api"),
+          String.format(marker + directDependencyTemplate, "api"))
+      );
+    }
+  }
 
-        @ParameterizedTest
-        @ValueSource(strings = {"api", "implementation", "compileOnly", "runtimeOnly", "testImplementation", "testCompileOnly", "testRuntimeOnly"})
-        void withoutDesiredConfigurationSpecifiedNotMarked(String configuration) {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithConfiguration(null)),
-              buildGradle(directDependencyTemplate.formatted(configuration))
-            );
-        }
+  @Nested
+  class TransitiveDependencyPresent {
+    //language=groovy
+    private static final String transitiveDependencyTemplate = """
+      plugins {
+          id 'java-library'
+      }
+      repositories {
+          mavenCentral()
+      }
+      dependencies {
+          %s 'org.springframework.boot:spring-boot-starter-actuator:3.0.0'
+      }
+      """;
 
-        @CsvSource({"compileOnly,runtimeClasspath", "compileOnly,testCompileClasspath", "compileOnly,testRuntimeClasspath"})
-        @CsvSource({"runtimeOnly,compileClasspath", "runtimeOnly,testCompileClasspath"})
-        @CsvSource({"testImplementation,compileClasspath", "testImplementation,runtimeClasspath"})
-        @CsvSource({"testCompileOnly,compileClasspath", "testCompileOnly,runtimeClasspath", "testCompileOnly,testRuntimeClasspath"})
-        @CsvSource({"testRuntimeOnly,compileClasspath", "testRuntimeOnly,runtimeClasspath", "testRuntimeOnly,testCompileClasspath"})
-        @ParameterizedTest
-        void notInDesiredConfigurationMarked(String existingConfiguration, String searchingConfiguration) {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithConfiguration(searchingConfiguration)),
-              buildGradle(
-                directDependencyTemplate.formatted(existingConfiguration),
-                String.format(marker + directDependencyTemplate, existingConfiguration)
-              )
-            );
-        }
-
-        @CsvSource({"api,compileClasspath", "api,runtimeClasspath", "api,testCompileClasspath", "api,testRuntimeClasspath"})
-        @CsvSource({"implementation,compileClasspath", "implementation,runtimeClasspath", "implementation,testCompileClasspath", "implementation,testRuntimeClasspath"})
-        @CsvSource({"compileOnly,compileClasspath"})
-        @CsvSource({"runtimeOnly,runtimeClasspath", "runtimeOnly,testRuntimeClasspath"})
-        @CsvSource({"testImplementation,testCompileClasspath", "testImplementation,testRuntimeClasspath"})
-        @CsvSource({"testCompileOnly,testCompileClasspath"})
-        @CsvSource({"testRuntimeOnly,testRuntimeClasspath"})
-        @ParameterizedTest
-        void inDesiredConfigurationNotMarked(String existingConfiguration, String searchingConfiguration) {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithConfiguration(searchingConfiguration)),
-              buildGradle(directDependencyTemplate.formatted(existingConfiguration))
-            );
-        }
-
-        @Test
-        void withMatchingVersionNotMarked() {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithVersion("6.0.0")),
-              buildGradle(directDependencyTemplate.formatted("api"))
-            );
-        }
-
-        @Test
-        void withNonMatchingVersionMarked() {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithVersion("5.x")),
-              buildGradle(
-                directDependencyTemplate.formatted("api"),
-                String.format(marker + directDependencyTemplate, "api"))
-            );
-        }
+    @ParameterizedTest
+    @ValueSource(strings = {"api", "implementation", "compileOnly", "runtimeOnly", "testImplementation", "testCompileOnly", "testRuntimeOnly"})
+    void withoutDesiredConfigurationSpecifiedNotMarked(String configuration) {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithConfiguration(null)),
+        buildGradle(transitiveDependencyTemplate.formatted(configuration))
+      );
     }
 
-    @Nested
-    class TransitiveDependencyPresent {
-        //language=groovy
-        private static final String transitiveDependencyTemplate = """
-          plugins {
-              id 'java-library'
-          }
-          repositories {
-              mavenCentral()
-          }
-          dependencies {
-              %s 'org.springframework.boot:spring-boot-starter-actuator:3.0.0'
-          }
-          """;
-
-        @ParameterizedTest
-        @ValueSource(strings = {"api", "implementation", "compileOnly", "runtimeOnly", "testImplementation", "testCompileOnly", "testRuntimeOnly"})
-        void withoutDesiredConfigurationSpecifiedNotMarked(String configuration) {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithConfiguration(null)),
-              buildGradle(transitiveDependencyTemplate.formatted(configuration))
-            );
-        }
-
-        @CsvSource({"compileOnly,runtimeClasspath", "compileOnly,testCompileClasspath", "compileOnly,testRuntimeClasspath"})
-        @CsvSource({"runtimeOnly,compileClasspath", "runtimeOnly,testCompileClasspath"})
-        @CsvSource({"testImplementation,compileClasspath", "testImplementation,runtimeClasspath"})
-        @CsvSource({"testCompileOnly,compileClasspath", "testCompileOnly,runtimeClasspath", "testCompileOnly,testRuntimeClasspath"})
-        @CsvSource({"testRuntimeOnly,compileClasspath", "testRuntimeOnly,runtimeClasspath", "testRuntimeOnly,testCompileClasspath"})
-        @ParameterizedTest
-        void notInDesiredConfigurationMarked(String existingConfiguration, String searchingConfiguration) {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithConfiguration(searchingConfiguration)),
-              buildGradle(
-                transitiveDependencyTemplate.formatted(existingConfiguration),
-                String.format(marker + transitiveDependencyTemplate, existingConfiguration)
-              )
-            );
-        }
-
-        @CsvSource({"api,compileClasspath", "api,runtimeClasspath", "api,testCompileClasspath", "api,testRuntimeClasspath"})
-        @CsvSource({"implementation,compileClasspath", "implementation,runtimeClasspath", "implementation,testCompileClasspath", "implementation,testRuntimeClasspath"})
-        @CsvSource({"compileOnly,compileClasspath"})
-        @CsvSource({"runtimeOnly,runtimeClasspath", "runtimeOnly,testRuntimeClasspath"})
-        @CsvSource({"testImplementation,testCompileClasspath", "testImplementation,testRuntimeClasspath"})
-        @CsvSource({"testCompileOnly,testCompileClasspath"})
-        @CsvSource({"testRuntimeOnly,testRuntimeClasspath"})
-        @ParameterizedTest
-        void inDesiredConfigurationNotMarked(String existingConfiguration, String searchingConfiguration) {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithConfiguration(searchingConfiguration)),
-              buildGradle(transitiveDependencyTemplate.formatted(existingConfiguration))
-            );
-        }
-
-        @Test
-        void withMatchingVersionNotMarked() {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithVersion("6.0.2")),
-              buildGradle(transitiveDependencyTemplate.formatted("api"))
-            );
-        }
-
-        @Test
-        void withNonMatchingVersionMarked() {
-            rewriteRun(
-              spec -> spec.recipe(defaultRecipeWithVersion("5.x")),
-              buildGradle(
-                transitiveDependencyTemplate.formatted("api"),
-                String.format(marker + transitiveDependencyTemplate, "api"))
-            );
-        }
+    @CsvSource({"compileOnly,runtimeClasspath", "compileOnly,testCompileClasspath", "compileOnly,testRuntimeClasspath"})
+    @CsvSource({"runtimeOnly,compileClasspath", "runtimeOnly,testCompileClasspath"})
+    @CsvSource({"testImplementation,compileClasspath", "testImplementation,runtimeClasspath"})
+    @CsvSource({"testCompileOnly,compileClasspath", "testCompileOnly,runtimeClasspath", "testCompileOnly,testRuntimeClasspath"})
+    @CsvSource({"testRuntimeOnly,compileClasspath", "testRuntimeOnly,runtimeClasspath", "testRuntimeOnly,testCompileClasspath"})
+    @ParameterizedTest
+    void notInDesiredConfigurationMarked(String existingConfiguration, String searchingConfiguration) {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithConfiguration(searchingConfiguration)),
+        buildGradle(
+          transitiveDependencyTemplate.formatted(existingConfiguration),
+          String.format(marker + transitiveDependencyTemplate, existingConfiguration)
+        )
+      );
     }
+
+    @CsvSource({"api,compileClasspath", "api,runtimeClasspath", "api,testCompileClasspath", "api,testRuntimeClasspath"})
+    @CsvSource({"implementation,compileClasspath", "implementation,runtimeClasspath", "implementation,testCompileClasspath", "implementation,testRuntimeClasspath"})
+    @CsvSource({"compileOnly,compileClasspath"})
+    @CsvSource({"runtimeOnly,runtimeClasspath", "runtimeOnly,testRuntimeClasspath"})
+    @CsvSource({"testImplementation,testCompileClasspath", "testImplementation,testRuntimeClasspath"})
+    @CsvSource({"testCompileOnly,testCompileClasspath"})
+    @CsvSource({"testRuntimeOnly,testRuntimeClasspath"})
+    @ParameterizedTest
+    void inDesiredConfigurationNotMarked(String existingConfiguration, String searchingConfiguration) {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithConfiguration(searchingConfiguration)),
+        buildGradle(transitiveDependencyTemplate.formatted(existingConfiguration))
+      );
+    }
+
+    @Test
+    void withMatchingVersionNotMarked() {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithVersion("6.0.2")),
+        buildGradle(transitiveDependencyTemplate.formatted("api"))
+      );
+    }
+
+    @Test
+    void withNonMatchingVersionMarked() {
+      rewriteRun(
+        spec -> spec.recipe(defaultRecipeWithVersion("5.x")),
+        buildGradle(
+          transitiveDependencyTemplate.formatted("api"),
+          String.format(marker + transitiveDependencyTemplate, "api"))
+      );
+    }
+  }
 }

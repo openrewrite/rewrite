@@ -28,61 +28,61 @@ import java.util.UUID;
 @Value
 @With
 public class Binary implements SourceFile, Tree {
-    UUID id;
-    Path sourcePath;
-    Markers markers;
+  UUID id;
+  Path sourcePath;
+  Markers markers;
 
-    @Nullable
-    FileAttributes fileAttributes;
+  @Nullable
+  FileAttributes fileAttributes;
 
-    @Nullable
-    Checksum checksum;
+  @Nullable
+  Checksum checksum;
 
-    byte[] bytes;
+  byte[] bytes;
 
-    @Override
-    public <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
-        return v.isAdaptableTo(BinaryVisitor.class);
-    }
+  @Override
+  public <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
+    return v.isAdaptableTo(BinaryVisitor.class);
+  }
 
-    @Override
-    public Charset getCharset() {
-        throw new UnsupportedOperationException("Binary files do not have a character encoding.");
-    }
+  @Override
+  public Charset getCharset() {
+    throw new UnsupportedOperationException("Binary files do not have a character encoding.");
+  }
 
-    @Override
-    public SourceFile withCharset(Charset charset) {
-        throw new UnsupportedOperationException("Binary files do not have a character encoding.");
-    }
+  @Override
+  public SourceFile withCharset(Charset charset) {
+    throw new UnsupportedOperationException("Binary files do not have a character encoding.");
+  }
 
-    @Override
-    public boolean isCharsetBomMarked() {
-        throw new UnsupportedOperationException("Binary files do not have a character encoding.");
-    }
+  @Override
+  public boolean isCharsetBomMarked() {
+    throw new UnsupportedOperationException("Binary files do not have a character encoding.");
+  }
 
-    @Override
-    public SourceFile withCharsetBomMarked(boolean marked) {
-        throw new UnsupportedOperationException("Binary files do not have a character encoding.");
-    }
+  @Override
+  public SourceFile withCharsetBomMarked(boolean marked) {
+    throw new UnsupportedOperationException("Binary files do not have a character encoding.");
+  }
 
-    @Override
-    public <P> byte[] printAllAsBytes(P p) {
-        return bytes;
-    }
+  @Override
+  public <P> byte[] printAllAsBytes(P p) {
+    return bytes;
+  }
 
-    @Override
-    public <P> String printAll(P p) {
-        throw new UnsupportedOperationException("Cannot print a binary as a string.");
-    }
+  @Override
+  public <P> String printAll(P p) {
+    throw new UnsupportedOperationException("Cannot print a binary as a string.");
+  }
 
-    @Override
-    public <P> String printAllTrimmed(P p) {
-        throw new UnsupportedOperationException("Cannot print a binary as a string.");
-    }
+  @Override
+  public <P> String printAllTrimmed(P p) {
+    throw new UnsupportedOperationException("Cannot print a binary as a string.");
+  }
 
-    @SuppressWarnings("unchecked")
-    @Override
-    public <R extends Tree, P> R accept(TreeVisitor<R, P> v, P p) {
-        return (R) v.adapt(BinaryVisitor.class).visitBinary(this, p);
-    }
+  @SuppressWarnings("unchecked")
+  @Override
+  public <R extends Tree, P> R accept(TreeVisitor<R, P> v, P p) {
+    return (R) v.adapt(BinaryVisitor.class).visitBinary(this, p);
+  }
 }

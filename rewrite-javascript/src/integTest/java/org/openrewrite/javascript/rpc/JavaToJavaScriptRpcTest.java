@@ -41,35 +41,35 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 })
 public class JavaToJavaScriptRpcTest {
 
-    @BeforeSuite
-    static void beforeSuite() {
-        RecipeSpec.DEFAULTS = () -> new RecipeSpec()
-          .recipe(toRecipe(() -> {
-              JavaScriptRewriteRpc client = JavaScriptRewriteRpc.getOrStart();
+  @BeforeSuite
+  static void beforeSuite() {
+    RecipeSpec.DEFAULTS = () -> new RecipeSpec()
+      .recipe(toRecipe(() -> {
+        JavaScriptRewriteRpc client = JavaScriptRewriteRpc.getOrStart();
 
-              assertThat(client.installRecipes(new File("rewrite/dist-fixtures/modify-all-trees.js")).getRecipesInstalled())
-                .isEqualTo(1);
-              Recipe modifyAll = client.prepareRecipe("org.openrewrite.java.test.modify-all-trees");
+        assertThat(client.installRecipes(new File("rewrite/dist-fixtures/modify-all-trees.js")).getRecipesInstalled())
+          .isEqualTo(1);
+        Recipe modifyAll = client.prepareRecipe("org.openrewrite.java.test.modify-all-trees");
 
-              return new JavaVisitor<>() {
-                  @Override
-                  public J preVisit(J tree, ExecutionContext ctx) {
-                      SourceFile t = (SourceFile) modifyAll.getVisitor().visitNonNull(tree, ctx);
-                      try {
-                          assertThat(t.printAll()).isEqualTo(((SourceFile) tree).printAll());
-                          stopAfterPreVisit();
-                          return tree;
-                      } finally {
-                          JavaScriptRewriteRpc.shutdownCurrent();
-                      }
-                  }
-              };
-          }));
-    }
+        return new JavaVisitor<>() {
+          @Override
+          public J preVisit(J tree, ExecutionContext ctx) {
+            SourceFile t = (SourceFile) modifyAll.getVisitor().visitNonNull(tree, ctx);
+            try {
+              assertThat(t.printAll()).isEqualTo(((SourceFile) tree).printAll());
+              stopAfterPreVisit();
+              return tree;
+            } finally {
+              JavaScriptRewriteRpc.shutdownCurrent();
+            }
+          }
+        };
+      }));
+  }
 
-    @AfterSuite
-    static void afterSuite() {
-        RecipeSpec.DEFAULTS = RecipeSpec::new;
-        JavaScriptRewriteRpc.shutdownCurrent();
-    }
+  @AfterSuite
+  static void afterSuite() {
+    RecipeSpec.DEFAULTS = RecipeSpec::new;
+    JavaScriptRewriteRpc.shutdownCurrent();
+  }
 }

@@ -24,22 +24,22 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class ClasspathReport extends DataTable<ClasspathReport.Row> {
 
-    public ClasspathReport(Recipe recipe) {
-        super(recipe,
-                "Classpath report",
-                "Contains a report of the runtime classpath and any other jars found inside each classpath entry.");
-    }
+  public ClasspathReport(Recipe recipe) {
+    super(recipe,
+      "Classpath report",
+      "Contains a report of the runtime classpath and any other jars found inside each classpath entry.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Classpath entry URI",
-                description = "The URI where a particular classpath entry can be found. " +
-                        "May point to a jar or a directory containing class files. " +
-                        "Local to the system running the recipe.")
-        String uri;
+  @Value
+  public static class Row {
+    @Column(displayName = "Classpath entry URI",
+      description = "The URI where a particular classpath entry can be found. " +
+        "May point to a jar or a directory containing class files. " +
+        "Local to the system running the recipe.")
+    String uri;
 
-        @Column(displayName = "Classpath entry resource",
-                description = "Path within a classpath entry to a jar file it contains. Resources not ending in \"jar\" are ignored.")
-        String resource;
-    }
+    @Column(displayName = "Classpath entry resource",
+      description = "Path within a classpath entry to a jar file it contains. Resources not ending in \"jar\" are ignored.")
+    String resource;
+  }
 }

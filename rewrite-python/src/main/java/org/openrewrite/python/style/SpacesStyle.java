@@ -24,60 +24,60 @@ import org.openrewrite.style.StyleHelper;
 @With
 public class SpacesStyle implements PythonStyle {
 
-    BeforeParentheses beforeParentheses;
-    AroundOperators aroundOperators;
-    Within within;
-    Other other;
+  BeforeParentheses beforeParentheses;
+  AroundOperators aroundOperators;
+  Within within;
+  Other other;
 
-    @Value
-    @With
-    public static class BeforeParentheses {
-        Boolean methodDeclaration;
-        Boolean methodCall;
-        Boolean leftBracket;
-    }
+  @Value
+  @With
+  public static class BeforeParentheses {
+    Boolean methodDeclaration;
+    Boolean methodCall;
+    Boolean leftBracket;
+  }
 
-    @Value
-    @With
-    public static class AroundOperators {
-        Boolean assignment;
-        Boolean equality;
-        Boolean relational;
-        Boolean bitwise;
-        Boolean additive;
-        Boolean multiplicative;
-        Boolean shift;
-        Boolean power;
-        Boolean eqInNamedParameter;
-        Boolean eqInKeywordArgument;
-    }
+  @Value
+  @With
+  public static class AroundOperators {
+    Boolean assignment;
+    Boolean equality;
+    Boolean relational;
+    Boolean bitwise;
+    Boolean additive;
+    Boolean multiplicative;
+    Boolean shift;
+    Boolean power;
+    Boolean eqInNamedParameter;
+    Boolean eqInKeywordArgument;
+  }
 
-    @Value
-    @With
-    public static class Within {
-        Boolean brackets;
-        Boolean methodDeclarationParentheses;
-        Boolean emptyMethodDeclarationParentheses;
-        Boolean methodCallParentheses;
-        Boolean emptyMethodCallParentheses;
-        Boolean braces;
-    }
+  @Value
+  @With
+  public static class Within {
+    Boolean brackets;
+    Boolean methodDeclarationParentheses;
+    Boolean emptyMethodDeclarationParentheses;
+    Boolean methodCallParentheses;
+    Boolean emptyMethodCallParentheses;
+    Boolean braces;
+  }
 
-    @Value
-    @With
-    public static class Other {
-        Boolean beforeComma;
-        Boolean afterComma;
-        Boolean beforeForSemicolon;
-        Boolean beforeColon;
-        Boolean afterColon;
-        Boolean beforeBackslash;
-        Boolean beforeHash;
-        Boolean afterHash;
-    }
+  @Value
+  @With
+  public static class Other {
+    Boolean beforeComma;
+    Boolean afterComma;
+    Boolean beforeForSemicolon;
+    Boolean beforeColon;
+    Boolean afterColon;
+    Boolean beforeBackslash;
+    Boolean beforeHash;
+    Boolean afterHash;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.spaces(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.spaces(), this);
+  }
 }

@@ -23,112 +23,112 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class AddCommentToMavenDependencyTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void addCommentToMavenDependency() {
-        rewriteRun(
-          spec -> spec.recipe(new AddCommentToMavenDependency(
-            "/project/dependencies/dependency",
-            "com.google.guava",
-            "guava",
-            " Comment text "
-          )),
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+  @DocumentExample
+  @Test
+  void addCommentToMavenDependency() {
+    rewriteRun(
+      spec -> spec.recipe(new AddCommentToMavenDependency(
+        "/project/dependencies/dependency",
+        "com.google.guava",
+        "guava",
+        " Comment text "
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <dependencies>
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>29.0-jre</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>junit</groupId>
-                    <artifactId>junit</artifactId>
-                    <version>4.13.1</version>
-                    <scope>test</scope>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>29.0-jre</version>
+              </dependency>
+              <dependency>
+                <groupId>junit</groupId>
+                <artifactId>junit</artifactId>
+                <version>4.13.1</version>
+                <scope>test</scope>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
 
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
 
-                <dependencies>
-                  <dependency>
-                    <!-- Comment text -->
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>29.0-jre</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>junit</groupId>
-                    <artifactId>junit</artifactId>
-                    <version>4.13.1</version>
-                    <scope>test</scope>
-                  </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+            <dependencies>
+              <dependency>
+                <!-- Comment text -->
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>29.0-jre</version>
+              </dependency>
+              <dependency>
+                <groupId>junit</groupId>
+                <artifactId>junit</artifactId>
+                <version>4.13.1</version>
+                <scope>test</scope>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addCommentToMavenPlugin() {
-        rewriteRun(
-          spec -> spec.recipe(new AddCommentToMavenDependency(
-            "/project/build/plugins/plugin",
-            "org.apache.maven.plugins",
-            "maven-resources-plugin",
-            " Comment text "
-          )),
-          pomXml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <build>
-                  <plugins>
-                    <plugin>
-                      <groupId>org.apache.maven.plugins</groupId>
-                      <artifactId>maven-resources-plugin</artifactId>
-                    </plugin>
-                  </plugins>
-                </build>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <build>
-                  <plugins>
-                    <plugin>
-                      <!-- Comment text -->
-                      <groupId>org.apache.maven.plugins</groupId>
-                      <artifactId>maven-resources-plugin</artifactId>
-                    </plugin>
-                  </plugins>
-                </build>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void addCommentToMavenPlugin() {
+    rewriteRun(
+      spec -> spec.recipe(new AddCommentToMavenDependency(
+        "/project/build/plugins/plugin",
+        "org.apache.maven.plugins",
+        "maven-resources-plugin",
+        " Comment text "
+      )),
+      pomXml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <build>
+              <plugins>
+                <plugin>
+                  <groupId>org.apache.maven.plugins</groupId>
+                  <artifactId>maven-resources-plugin</artifactId>
+                </plugin>
+              </plugins>
+            </build>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <build>
+              <plugins>
+                <plugin>
+                  <!-- Comment text -->
+                  <groupId>org.apache.maven.plugins</groupId>
+                  <artifactId>maven-resources-plugin</artifactId>
+                </plugin>
+              </plugins>
+            </build>
+          </project>
+          """
+      )
+    );
+  }
 }

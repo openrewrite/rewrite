@@ -27,9 +27,9 @@ import java.util.UUID;
 @Value
 @With
 public class By implements Marker {
-    UUID id;
+  UUID id;
 
-    public By(UUID id) {
-        this.id = id;
-    }
+  public By(UUID id) {
+    this.id = id;
+  }
 }

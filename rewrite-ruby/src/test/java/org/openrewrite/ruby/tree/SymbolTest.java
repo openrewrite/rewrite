@@ -33,131 +33,131 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class SymbolTest implements RewriteTest {
 
-    @Test
-    void literal() {
-        rewriteRun(
-          ruby(
-            """
-              :sym
-              """,
-            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
-          )
-        );
-    }
+  @Test
+  void literal() {
+    rewriteRun(
+      ruby(
+        """
+          :sym
+          """,
+        spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
+      )
+    );
+  }
 
-    @Test
-    void interpolated() {
-        rewriteRun(
-          ruby(
-            """
-              :"#{next}"
-              """,
-            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
-          )
-        );
-    }
+  @Test
+  void interpolated() {
+    rewriteRun(
+      ruby(
+        """
+          :"#{next}"
+          """,
+        spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
+      )
+    );
+  }
 
-    @Test
-    void delimited() {
-        rewriteRun(
-          ruby(
-            """
-              :"sym"
-              """
-          )
-        );
-    }
+  @Test
+  void delimited() {
+    rewriteRun(
+      ruby(
+        """
+          :"sym"
+          """
+      )
+    );
+  }
 
-    @Test
-    void delimitedHashKeyWhichIsImplicitlyASymbol() {
-        rewriteRun(
-          ruby(
-            """
-              { "modules.v1": "/v1/modules/" }
-              """
-          )
-        );
-    }
+  @Test
+  void delimitedHashKeyWhichIsImplicitlyASymbol() {
+    rewriteRun(
+      ruby(
+        """
+          { "modules.v1": "/v1/modules/" }
+          """
+      )
+    );
+  }
 
-    @Test
-    void arbitraryDelimiter() {
-        rewriteRun(
-          ruby(
-            """
-              %s[sym ]
-              """,
-            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
-          )
-        );
-    }
+  @Test
+  void arbitraryDelimiter() {
+    rewriteRun(
+      ruby(
+        """
+          %s[sym ]
+          """,
+        spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
+      )
+    );
+  }
 
-    /**
-     * See the meaning of <a href="https://docs.ruby-lang.org/en/3.2/syntax/literals_rdoc.html#label-25i+and+-25I-3A+Symbol-Array+Literals">
-     * non-interpolable symbol arrays</a>
-     */
-    @Test
-    void nonInterpolableSymbolArrays() {
-        rewriteRun(
-          ruby(
-            // equivalent to [:foo, :bar, :baz]
-            """
-              %i[ foo bar baz ]
-              prints "hi"
-              """,
-            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 3))
-          )
-        );
-    }
+  /**
+   * See the meaning of <a href="https://docs.ruby-lang.org/en/3.2/syntax/literals_rdoc.html#label-25i+and+-25I-3A+Symbol-Array+Literals">
+   * non-interpolable symbol arrays</a>
+   */
+  @Test
+  void nonInterpolableSymbolArrays() {
+    rewriteRun(
+      ruby(
+        // equivalent to [:foo, :bar, :baz]
+        """
+          %i[ foo bar baz ]
+          prints "hi"
+          """,
+        spec -> spec.afterRecipe(cu -> assertSymbols(cu, 3))
+      )
+    );
+  }
 
-    /**
-     * See the meaning of <a href="https://docs.ruby-lang.org/en/3.2/syntax/literals_rdoc.html#label-25i+and+-25I-3A+Symbol-Array+Literals">
-     * interpolable symbol arrays</a>
-     */
-    @Test
-    void interpolableSymbolArrays() {
-        rewriteRun(
-          ruby(
-            // equivalent to [:"2"]
-            """
-              %I(#{1 + 1})
-              """,
-            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
-          )
-        );
-    }
+  /**
+   * See the meaning of <a href="https://docs.ruby-lang.org/en/3.2/syntax/literals_rdoc.html#label-25i+and+-25I-3A+Symbol-Array+Literals">
+   * interpolable symbol arrays</a>
+   */
+  @Test
+  void interpolableSymbolArrays() {
+    rewriteRun(
+      ruby(
+        // equivalent to [:"2"]
+        """
+          %I(#{1 + 1})
+          """,
+        spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
+      )
+    );
+  }
 
-    @Test
-    void renameSymbolArrayElement() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<>() {
-              @Override
-              public Rb.Symbol visitSymbol(Rb.Symbol symbol, ExecutionContext ctx) {
-                  Rb.Symbol s = super.visitSymbol(symbol, ctx);
-                  return s.getName() instanceof J.Identifier name && "old".equals(name.getSimpleName()) ?
-                    s.withName(name.withSimpleName("updated")) : s;
-              }
-          })),
-          ruby(
-            """
-              values(:old, %i[ old other ], %I[old #{1}])
-              """,
-            """
-              values(:updated, %i[ updated other ], %I[updated #{1}])
-              """
-          )
-        );
-    }
+  @Test
+  void renameSymbolArrayElement() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<>() {
+        @Override
+        public Rb.Symbol visitSymbol(Rb.Symbol symbol, ExecutionContext ctx) {
+          Rb.Symbol s = super.visitSymbol(symbol, ctx);
+          return s.getName() instanceof J.Identifier name && "old".equals(name.getSimpleName()) ?
+            s.withName(name.withSimpleName("updated")) : s;
+        }
+      })),
+      ruby(
+        """
+          values(:old, %i[ old other ], %I[old #{1}])
+          """,
+        """
+          values(:updated, %i[ updated other ], %I[updated #{1}])
+          """
+      )
+    );
+  }
 
-    private static void assertSymbols(Rb.CompilationUnit cu, int expected) {
-        List<@Nullable JavaType> types = new ArrayList<>();
-        new RubyIsoVisitor<Integer>() {
-            @Override
-            public Rb.Symbol visitSymbol(Rb.Symbol symbol, Integer p) {
-                types.add(symbol.getType());
-                return super.visitSymbol(symbol, p);
-            }
-        }.visit(cu, 0);
-        assertThat(types).hasSize(expected)
-          .allSatisfy(type -> assertThat(TypeUtils.isOfClassType(type, "Symbol")).isTrue());
-    }
+  private static void assertSymbols(Rb.CompilationUnit cu, int expected) {
+    List<@Nullable JavaType> types = new ArrayList<>();
+    new RubyIsoVisitor<Integer>() {
+      @Override
+      public Rb.Symbol visitSymbol(Rb.Symbol symbol, Integer p) {
+        types.add(symbol.getType());
+        return super.visitSymbol(symbol, p);
+      }
+    }.visit(cu, 0);
+    assertThat(types).hasSize(expected)
+      .allSatisfy(type -> assertThat(TypeUtils.isOfClassType(type, "Symbol")).isTrue());
+  }
 }

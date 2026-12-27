@@ -22,71 +22,71 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class AlternativePatternTest implements RewriteTest {
 
-    @Test
-    void literalAlternatives() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                def describe(x: Int): String = x match {
-                  case 1 | 2 | 3 => "small"
-                  case 4 | 5 | 6 => "medium"
-                  case _ => "other"
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void literalAlternatives() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def describe(x: Int): String = x match {
+              case 1 | 2 | 3 => "small"
+              case 4 | 5 | 6 => "medium"
+              case _ => "other"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void stringAlternatives() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                def color(s: String): Int = s match {
-                  case "red" | "blue" => 1
-                  case _ => 0
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void stringAlternatives() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def color(s: String): Int = s match {
+              case "red" | "blue" => 1
+              case _ => 0
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void boundTypedAlternatives() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                def run(): Unit = {
-                  try {
-                    ()
-                  } catch {
-                    case e @ (_: ClassNotFoundException | _: NoSuchMethodException) =>
-                  }
-                }
+  @Test
+  void boundTypedAlternatives() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def run(): Unit = {
+              try {
+                ()
+              } catch {
+                case e @ (_: ClassNotFoundException | _: NoSuchMethodException) =>
               }
-              """
-          )
-        );
-    }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void typedAlternatives() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                def size(x: Any): Int = x match {
-                  case _: Int | _: Long => 4
-                  case _ => 0
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void typedAlternatives() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def size(x: Any): Int = x match {
+              case _: Int | _: Long => 4
+              case _ => 0
+            }
+          }
+          """
+      )
+    );
+  }
 }

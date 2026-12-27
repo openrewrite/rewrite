@@ -42,99 +42,99 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MavenRepositoryRequestsTest {
 
-    private static final String REPOSITORY_URL = "https://repo.example.com/maven2/";
+  private static final String REPOSITORY_URL = "https://repo.example.com/maven2/";
 
-    private final List<String> requests = new CopyOnWriteArrayList<>();
+  private final List<String> requests = new CopyOnWriteArrayList<>();
 
-    @Test
-    void credentialsComeFirstOnceAHostDropsAnAnonymousRequest() throws Exception {
-        MavenRepositoryRequests repositoryRequests = repositoryRequests(authenticated -> {
-            if (!authenticated) {
-                throw new UncheckedIOException(new ConnectException("Connection reset"));
-            }
-            return 200;
-        });
+  @Test
+  void credentialsComeFirstOnceAHostDropsAnAnonymousRequest() throws Exception {
+    MavenRepositoryRequests repositoryRequests = repositoryRequests(authenticated -> {
+      if (!authenticated) {
+        throw new UncheckedIOException(new ConnectException("Connection reset"));
+      }
+      return 200;
+    });
 
-        repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + "a.pom");
-        repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + "b.pom");
+    repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + "a.pom");
+    repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + "b.pom");
 
-        assertThat(requests).containsExactly("anonymous a.pom", "credentials a.pom", "credentials b.pom");
+    assertThat(requests).containsExactly("anonymous a.pom", "credentials a.pom", "credentials b.pom");
+  }
+
+  @Test
+  void credentialsComeFirstOnceAHostServesWithThemWhatItRefusedAnonymously() throws Exception {
+    MavenRepositoryRequests repositoryRequests = repositoryRequests(authenticated -> authenticated ? 200 : 404);
+
+    repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + "a.pom");
+    repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + "b.pom");
+
+    assertThat(requests).containsExactly("anonymous a.pom", "credentials a.pom", "credentials b.pom");
+  }
+
+  @Test
+  void aResourceMissingEitherWayLeavesTheHostAnonymous() {
+    MavenRepositoryRequests repositoryRequests = repositoryRequests(authenticated -> 404);
+
+    for (String file : new String[]{"a.pom", "b.pom"}) {
+      assertThatThrownBy(() ->
+        repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + file))
+        .isInstanceOf(HttpSenderResponseException.class);
     }
 
-    @Test
-    void credentialsComeFirstOnceAHostServesWithThemWhatItRefusedAnonymously() throws Exception {
-        MavenRepositoryRequests repositoryRequests = repositoryRequests(authenticated -> authenticated ? 200 : 404);
+    assertThat(requests)
+      .containsExactly("anonymous a.pom", "credentials a.pom", "anonymous b.pom", "credentials b.pom");
+  }
 
-        repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + "a.pom");
-        repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + "b.pom");
+  @Test
+  void aHostThatDropsAnonymousRequestsWithoutCredentialsToTryIsNotRetried() {
+    MavenRepositoryRequests repositoryRequests = repositoryRequests(authenticated -> {
+      throw new UncheckedIOException(new ConnectException("Connection reset"));
+    });
 
-        assertThat(requests).containsExactly("anonymous a.pom", "credentials a.pom", "credentials b.pom");
-    }
+    assertThatThrownBy(() ->
+      repositoryRequests.send(repository(null), HttpSender.Method.GET, REPOSITORY_URL + "a.pom"))
+      .isInstanceOf(IOException.class);
 
-    @Test
-    void aResourceMissingEitherWayLeavesTheHostAnonymous() {
-        MavenRepositoryRequests repositoryRequests = repositoryRequests(authenticated -> 404);
+    assertThat(requests).containsExactly("anonymous a.pom");
+  }
 
-        for (String file : new String[]{"a.pom", "b.pom"}) {
-            assertThatThrownBy(() ->
-              repositoryRequests.send(repository("user"), HttpSender.Method.GET, REPOSITORY_URL + file))
-              .isInstanceOf(HttpSenderResponseException.class);
+  @Test
+  void aDownloadThatTimesOutPartWayStartsOver(@TempDir Path dir) throws Exception {
+    HttpSender sender = request -> {
+      requests.add(request.getUrl().getPath());
+      InputStream whole = new ByteArrayInputStream("the whole jar".getBytes(StandardCharsets.UTF_8));
+      InputStream body = requests.size() > 1 ? whole : new SequenceInputStream(new ByteArrayInputStream(new byte[100]), new InputStream() {
+        @Override
+        public int read() throws IOException {
+          throw new SocketTimeoutException("Read timed out");
         }
+      });
+      return new HttpSender.Response(200, body, () -> {
+      });
+    };
+    Path jar = dir.resolve("a.jar");
 
-        assertThat(requests)
-          .containsExactly("anonymous a.pom", "credentials a.pom", "anonymous b.pom", "credentials b.pom");
-    }
+    new MavenRepositoryRequests(sender, MavenExecutionContextView.view(new InMemoryExecutionContext()), null)
+      .download(repository(null), REPOSITORY_URL + "a.jar", jar);
 
-    @Test
-    void aHostThatDropsAnonymousRequestsWithoutCredentialsToTryIsNotRetried() {
-        MavenRepositoryRequests repositoryRequests = repositoryRequests(authenticated -> {
-            throw new UncheckedIOException(new ConnectException("Connection reset"));
+    assertThat(jar).hasContent("the whole jar");
+    assertThat(requests).hasSize(2);
+  }
+
+  private MavenRepositoryRequests repositoryRequests(Function<Boolean, Integer> status) {
+    HttpSender sender = request -> {
+      boolean authenticated = request.getRequestHeaders().containsKey("Authorization");
+      String path = request.getUrl().getPath();
+      requests.add((authenticated ? "credentials " : "anonymous ") + path.substring(path.lastIndexOf('/') + 1));
+      return new HttpSender.Response(status.apply(authenticated),
+        new ByteArrayInputStream("body".getBytes(StandardCharsets.UTF_8)), () -> {
         });
+    };
+    return new MavenRepositoryRequests(sender, MavenExecutionContextView.view(new InMemoryExecutionContext()), null);
+  }
 
-        assertThatThrownBy(() ->
-          repositoryRequests.send(repository(null), HttpSender.Method.GET, REPOSITORY_URL + "a.pom"))
-          .isInstanceOf(IOException.class);
-
-        assertThat(requests).containsExactly("anonymous a.pom");
-    }
-
-    @Test
-    void aDownloadThatTimesOutPartWayStartsOver(@TempDir Path dir) throws Exception {
-        HttpSender sender = request -> {
-            requests.add(request.getUrl().getPath());
-            InputStream whole = new ByteArrayInputStream("the whole jar".getBytes(StandardCharsets.UTF_8));
-            InputStream body = requests.size() > 1 ? whole : new SequenceInputStream(new ByteArrayInputStream(new byte[100]), new InputStream() {
-                @Override
-                public int read() throws IOException {
-                    throw new SocketTimeoutException("Read timed out");
-                }
-            });
-            return new HttpSender.Response(200, body, () -> {
-            });
-        };
-        Path jar = dir.resolve("a.jar");
-
-        new MavenRepositoryRequests(sender, MavenExecutionContextView.view(new InMemoryExecutionContext()), null)
-          .download(repository(null), REPOSITORY_URL + "a.jar", jar);
-
-        assertThat(jar).hasContent("the whole jar");
-        assertThat(requests).hasSize(2);
-    }
-
-    private MavenRepositoryRequests repositoryRequests(Function<Boolean, Integer> status) {
-        HttpSender sender = request -> {
-            boolean authenticated = request.getRequestHeaders().containsKey("Authorization");
-            String path = request.getUrl().getPath();
-            requests.add((authenticated ? "credentials " : "anonymous ") + path.substring(path.lastIndexOf('/') + 1));
-            return new HttpSender.Response(status.apply(authenticated),
-              new ByteArrayInputStream("body".getBytes(StandardCharsets.UTF_8)), () -> {
-            });
-        };
-        return new MavenRepositoryRequests(sender, MavenExecutionContextView.view(new InMemoryExecutionContext()), null);
-    }
-
-    private static MavenRepository repository(@Nullable String username) {
-        MavenRepository.Builder repository = MavenRepository.builder().id("private").uri(REPOSITORY_URL);
-        return username == null ? repository.build() : repository.username(username).password("secret").build();
-    }
+  private static MavenRepository repository(@Nullable String username) {
+    MavenRepository.Builder repository = MavenRepository.builder().id("private").uri(REPOSITORY_URL);
+    return username == null ? repository.build() : repository.username(username).password("secret").build();
+  }
 }

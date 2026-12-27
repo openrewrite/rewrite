@@ -17,15 +17,15 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class JavaSourceSetBenchmark {
 
-    List<Path> classpath;
+  List<Path> classpath;
 
-    @Setup
-    public void setup() {
-        classpath = JavaParser.runtimeClasspath();
-    }
+  @Setup
+  public void setup() {
+    classpath = JavaParser.runtimeClasspath();
+  }
 
-    @Benchmark
-    public void jarIOBenchmark() {
-        JavaSourceSet.build("main", classpath);
-    }
+  @Benchmark
+  public void jarIOBenchmark() {
+    JavaSourceSet.build("main", classpath);
+  }
 }

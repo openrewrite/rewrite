@@ -36,42 +36,42 @@ import static org.openrewrite.javascript.internal.lock.npm.PlacementCases.plain;
  */
 class CanPlaceDepTest {
 
-    private static final PlacementCases CASES = new PlacementCases("can-place-dep-cases.gz");
+  private static final PlacementCases CASES = new PlacementCases("can-place-dep-cases.gz");
 
-    @Test
-    void everyUpstreamCase() {
-        assertThat(CASES.caseCount()).isEqualTo(46);
-    }
+  @Test
+  void everyUpstreamCase() {
+    assertThat(CASES.caseCount()).isEqualTo(46);
+  }
 
-    @TestFactory
-    List<DynamicTest> basicPlacementCheckTests() {
-        return CASES.tests(p -> {
-            CanPlaceDep cpd = new CanPlaceDep(p.dep, p.target, p.edge, p.flag("preferDedupe"),
-              p.flag("explicitRequest"));
+  @TestFactory
+  List<DynamicTest> basicPlacementCheckTests() {
+    return CASES.tests(p -> {
+      CanPlaceDep cpd = new CanPlaceDep(p.dep, p.target, p.edge, p.flag("preferDedupe"),
+        p.flag("explicitRequest"));
 
-            assertThat(cpd.getCanPlace().name()).isEqualTo(p.declared.get("expect").asText())
-              .isEqualTo(p.answer.get("canPlace").asText());
-            if (p.declared.has("expectSelf")) {
-                assertThat(cpd.getCanPlaceSelf().name()).isEqualTo(p.declared.get("expectSelf").asText());
-            }
-            assertThat(cpd.getCanPlaceSelf().name()).isEqualTo(p.answer.get("canPlaceSelf").asText());
-            assertThat(cpd.getDescription()).isEqualTo(cpd.getCanPlace().name())
-              .isEqualTo(p.answer.get("description").asText());
+      assertThat(cpd.getCanPlace().name()).isEqualTo(p.declared.get("expect").asText())
+        .isEqualTo(p.answer.get("canPlace").asText());
+      if (p.declared.has("expectSelf")) {
+        assertThat(cpd.getCanPlaceSelf().name()).isEqualTo(p.declared.get("expectSelf").asText());
+      }
+      assertThat(cpd.getCanPlaceSelf().name()).isEqualTo(p.answer.get("canPlaceSelf").asText());
+      assertThat(cpd.getDescription()).isEqualTo(cpd.getCanPlace().name())
+        .isEqualTo(p.answer.get("description").asText());
 
-            List<Object> conflictChildren = new ArrayList<>();
-            for (CanPlaceDep c : cpd.getConflictChildren()) {
-                Map<String, Object> child = obj(
-                  "dep", asList(c.getDep().getName(), Js.string(c.getDep().getVersion())),
-                  "edge", asList(c.getEdge().getFrom().getLocation(), c.getEdge().getType().toString(),
-                    c.getEdge().getName(), c.getEdge().getSpec()),
-                  "canPlace", c.getCanPlace(),
-                  "canPlaceSelf", c.getCanPlaceSelf());
-                conflictChildren.add(child);
-            }
-            assertThat(plain(conflictChildren)).as("conflict children")
-              .isEqualTo(json(p.answer.get("conflictChildren")));
+      List<Object> conflictChildren = new ArrayList<>();
+      for (CanPlaceDep c : cpd.getConflictChildren()) {
+        Map<String, Object> child = obj(
+          "dep", asList(c.getDep().getName(), Js.string(c.getDep().getVersion())),
+          "edge", asList(c.getEdge().getFrom().getLocation(), c.getEdge().getType().toString(),
+          c.getEdge().getName(), c.getEdge().getSpec()),
+          "canPlace", c.getCanPlace(),
+          "canPlaceSelf", c.getCanPlaceSelf());
+        conflictChildren.add(child);
+      }
+      assertThat(plain(conflictChildren)).as("conflict children")
+        .isEqualTo(json(p.answer.get("conflictChildren")));
 
-            assertThat(describe(p.tree)).isEqualTo(p.answer.get("tree").asText());
-        });
-    }
+      assertThat(describe(p.tree)).isEqualTo(p.answer.get("tree").asText());
+    });
+  }
 }

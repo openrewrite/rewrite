@@ -22,25 +22,25 @@ import org.openrewrite.Recipe;
 
 public class ClasspathTypeCount extends DataTable<ClasspathTypeCount.Row> {
 
-    public ClasspathTypeCount(Recipe recipe) {
-        super(recipe,
-                "Classpath type count",
-                "The number of types in each source set in a project's classpath.");
-    }
+  public ClasspathTypeCount(Recipe recipe) {
+    super(recipe,
+      "Classpath type count",
+      "The number of types in each source set in a project's classpath.");
+  }
 
-    @Value
-    public static class Row {
+  @Value
+  public static class Row {
 
-        @Column(displayName = "Project name",
-                description = "The name of the (sub)project.")
-        String project;
+    @Column(displayName = "Project name",
+      description = "The name of the (sub)project.")
+    String project;
 
-        @Column(displayName = "Source set",
-                description = "The source set name.")
-        String sourceSet;
+    @Column(displayName = "Source set",
+      description = "The source set name.")
+    String sourceSet;
 
-        @Column(displayName = "Types",
-                description = "The number of types in the source set.")
-        int types;
-    }
+    @Column(displayName = "Types",
+      description = "The number of types in the source set.")
+    int types;
+  }
 }

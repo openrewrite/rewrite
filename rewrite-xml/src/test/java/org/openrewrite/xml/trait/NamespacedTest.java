@@ -26,129 +26,129 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class NamespacedTest {
 
-    @Test
-    void defaultNamespaceAppliesToUnprefixedElementsOnly() {
-        String xml = """
-          <root xmlns="urn:default" id="1"/>
-          """;
-        assertThat(namespaced(xml, "root").getNamespaceUri()).hasValue("urn:default");
+  @Test
+  void defaultNamespaceAppliesToUnprefixedElementsOnly() {
+    String xml = """
+      <root xmlns="urn:default" id="1"/>
+      """;
+    assertThat(namespaced(xml, "root").getNamespaceUri()).hasValue("urn:default");
 
-        assertThat(namespaced(xml, "id").getNamespaceUri()).isEmpty();
-    }
+    assertThat(namespaced(xml, "id").getNamespaceUri()).isEmpty();
+  }
 
-    @Test
-    void emptyDefaultNamespaceUndeclaresIt() {
-        Namespaced child = namespaced(
-          """
-            <root xmlns="urn:default">
-                <child xmlns=""/>
-            </root>
-            """,
-          "child"
-        );
-        assertThat(child.getNamespaceUri()).isEmpty();
-    }
+  @Test
+  void emptyDefaultNamespaceUndeclaresIt() {
+    Namespaced child = namespaced(
+      """
+        <root xmlns="urn:default">
+            <child xmlns=""/>
+        </root>
+        """,
+      "child"
+    );
+    assertThat(child.getNamespaceUri()).isEmpty();
+  }
 
-    @Test
-    void innerDeclarationShadowsOuter() {
-        Namespaced inner = namespaced(
-          """
-            <p:root xmlns:p="urn:outer">
-                <p:inner xmlns:p="urn:inner"/>
-            </p:root>
-            """,
-          "p:inner"
-        );
-        assertThat(inner.getAllNamespaces()).containsEntry("p", "urn:inner");
-    }
+  @Test
+  void innerDeclarationShadowsOuter() {
+    Namespaced inner = namespaced(
+      """
+        <p:root xmlns:p="urn:outer">
+            <p:inner xmlns:p="urn:inner"/>
+        </p:root>
+        """,
+      "p:inner"
+    );
+    assertThat(inner.getAllNamespaces()).containsEntry("p", "urn:inner");
+  }
 
-    @Test
-    void plainAttributeDeclaresNoNamespace() {
-        assertThat(namespaced("<root id=\"1\"/>", "id").getNamespaces()).isEmpty();
-    }
+  @Test
+  void plainAttributeDeclaresNoNamespace() {
+    assertThat(namespaced("<root id=\"1\"/>", "id").getNamespaces()).isEmpty();
+  }
 
-    @Test
-    void reservedNamespacesNeedNoDeclaration() {
-        String xml = """
-          <root xml:lang="en" xmlns="urn:default" xmlns:p="urn:p"/>
-          """;
-        assertThat(namespaced(xml, "xml:lang").getNamespaceUri()).hasValue("http://www.w3.org/XML/1998/namespace");
+  @Test
+  void reservedNamespacesNeedNoDeclaration() {
+    String xml = """
+      <root xml:lang="en" xmlns="urn:default" xmlns:p="urn:p"/>
+      """;
+    assertThat(namespaced(xml, "xml:lang").getNamespaceUri()).hasValue("http://www.w3.org/XML/1998/namespace");
 
-        assertThat(namespaced(xml, "xmlns").getNamespaceUri()).hasValue("http://www.w3.org/2000/xmlns/");
+    assertThat(namespaced(xml, "xmlns").getNamespaceUri()).hasValue("http://www.w3.org/2000/xmlns/");
 
-        assertThat(namespaced(xml, "xmlns:p").getNamespaceUri()).hasValue("http://www.w3.org/2000/xmlns/");
-    }
+    assertThat(namespaced(xml, "xmlns:p").getNamespaceUri()).hasValue("http://www.w3.org/2000/xmlns/");
+  }
 
-    @Test
-    void schemaLocationsResolveEachAttributesOwnNamespace() {
-        Namespaced root = namespaced(
-          """
-            <root xmlns="http://www.w3.org/2001/XMLSchema-instance"
-                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  schemaLocation="urn:a a.xsd"
-                  xsi:schemaLocation="urn:b b.xsd"/>
-            """,
-          "root"
-        );
-        assertThat(root.getSchemaLocations())
-          .extracting(Xml.Attribute::getKeyAsString)
-          .containsExactly("xsi:schemaLocation");
-    }
+  @Test
+  void schemaLocationsResolveEachAttributesOwnNamespace() {
+    Namespaced root = namespaced(
+      """
+        <root xmlns="http://www.w3.org/2001/XMLSchema-instance"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              schemaLocation="urn:a a.xsd"
+              xsi:schemaLocation="urn:b b.xsd"/>
+        """,
+      "root"
+    );
+    assertThat(root.getSchemaLocations())
+      .extracting(Xml.Attribute::getKeyAsString)
+      .containsExactly("xsi:schemaLocation");
+  }
 
-    @Test
-    void schemaLocationsAreTheLocationHintsOnly() {
-        Namespaced root = namespaced(
-          """
-            <root xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  xsi:schemaLocation="urn:a a.xsd"
-                  xsi:noNamespaceSchemaLocation="b.xsd"
-                  xsi:nil="true"/>
-            """,
-          "root"
-        );
-        assertThat(root.getSchemaLocations())
-          .extracting(Xml.Attribute::getKeyAsString)
-          .containsExactly("xsi:schemaLocation", "xsi:noNamespaceSchemaLocation");
-    }
+  @Test
+  void schemaLocationsAreTheLocationHintsOnly() {
+    Namespaced root = namespaced(
+      """
+        <root xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="urn:a a.xsd"
+              xsi:noNamespaceSchemaLocation="b.xsd"
+              xsi:nil="true"/>
+        """,
+      "root"
+    );
+    assertThat(root.getSchemaLocations())
+      .extracting(Xml.Attribute::getKeyAsString)
+      .containsExactly("xsi:schemaLocation", "xsi:noNamespaceSchemaLocation");
+  }
 
-    private static Namespaced namespaced(@Language("xml") String xml, String name) {
-        return Namespaced.matcher()
-          .lower(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), new XmlParser().parse(xml).findFirst().orElseThrow()))
-          .filter(n -> n.getName().filter(name::equals).isPresent())
-          .findFirst()
-          .orElseThrow();
-    }
+  private static Namespaced namespaced(@Language("xml") String xml, String name) {
+    return Namespaced.matcher()
+      .lower(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), new XmlParser().parse(xml).findFirst().orElseThrow()))
+      .filter(n -> n.getName().filter(name::equals).isPresent())
+      .findFirst()
+      .orElseThrow();
+  }
 
-    @Test
-    void isNamespaceDefinitionAttributeTests() {
-        assertThat(Namespaced.isNamespaceDefinitionAttribute("xmlns:test")).isTrue();
-        assertThat(Namespaced.isNamespaceDefinitionAttribute("test")).isFalse();
-        assertThat(Namespaced.isNamespaceDefinitionAttribute("xmlnsVersion")).isFalse();
-    }
+  @Test
+  void isNamespaceDefinitionAttributeTests() {
+    assertThat(Namespaced.isNamespaceDefinitionAttribute("xmlns:test")).isTrue();
+    assertThat(Namespaced.isNamespaceDefinitionAttribute("test")).isFalse();
+    assertThat(Namespaced.isNamespaceDefinitionAttribute("xmlnsVersion")).isFalse();
+  }
 
-    @Test
-    void getAttributeNameForPrefix() {
-        assertThat(Namespaced.getAttributeNameForPrefix("test")).isEqualTo("xmlns:test");
-        assertThat(Namespaced.getAttributeNameForPrefix("")).isEqualTo("xmlns");
-    }
+  @Test
+  void getAttributeNameForPrefix() {
+    assertThat(Namespaced.getAttributeNameForPrefix("test")).isEqualTo("xmlns:test");
+    assertThat(Namespaced.getAttributeNameForPrefix("")).isEqualTo("xmlns");
+  }
 
-    @Test
-    void extractNamespacePrefix() {
-        assertEquals("test", Namespaced.extractNamespacePrefix("test:tag"));
-        assertEquals("", Namespaced.extractNamespacePrefix("tag"));
-    }
+  @Test
+  void extractNamespacePrefix() {
+    assertEquals("test", Namespaced.extractNamespacePrefix("test:tag"));
+    assertEquals("", Namespaced.extractNamespacePrefix("tag"));
+  }
 
-    @Test
-    void extractLocalName() {
-        assertEquals("tag", Namespaced.extractLocalName("test:tag"));
-        assertEquals("tag", Namespaced.extractLocalName("tag"));
-    }
+  @Test
+  void extractLocalName() {
+    assertEquals("tag", Namespaced.extractLocalName("test:tag"));
+    assertEquals("tag", Namespaced.extractLocalName("tag"));
+  }
 
-    @Test
-    void extractPrefixFromNamespaceDefinition() {
-        assertEquals("test", Namespaced.extractPrefixFromNamespaceDefinition("xmlns:test"));
-        assertEquals("", Namespaced.extractPrefixFromNamespaceDefinition("xmlns"));
-        assertThat(Namespaced.extractPrefixFromNamespaceDefinition("test")).isEqualTo(null);
-        assertThat(Namespaced.extractPrefixFromNamespaceDefinition("a:test")).isEqualTo(null);
-    }
+  @Test
+  void extractPrefixFromNamespaceDefinition() {
+    assertEquals("test", Namespaced.extractPrefixFromNamespaceDefinition("xmlns:test"));
+    assertEquals("", Namespaced.extractPrefixFromNamespaceDefinition("xmlns"));
+    assertThat(Namespaced.extractPrefixFromNamespaceDefinition("test")).isEqualTo(null);
+    assertThat(Namespaced.extractPrefixFromNamespaceDefinition("a:test")).isEqualTo(null);
+  }
 }

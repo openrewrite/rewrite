@@ -50,126 +50,126 @@ import java.util.List;
  */
 final class HelmTemplateScanner {
 
-    /**
-     * An action, from the start of its "{{" to the end of its "}}".
-     */
-    @Value
-    static class Span {
-        int start;
-        int end;
+  /**
+   * An action, from the start of its "{{" to the end of its "}}".
+   */
+  @Value
+  static class Span {
+    int start;
+    int end;
+  }
+
+  private final String source;
+
+  private HelmTemplateScanner(String source) {
+    this.source = source;
+  }
+
+  static List<Span> scan(String source) {
+    return new HelmTemplateScanner(source).scanAll();
+  }
+
+  private List<Span> scanAll() {
+    List<Span> spans = new ArrayList<>();
+    int open = source.indexOf("{{");
+    while (open >= 0) {
+      int end = actionEnd(open);
+      if (end >= 0) {
+        spans.add(new Span(open, end));
+        open = source.indexOf("{{", end);
+      } else {
+        open = source.indexOf("{{", open + 2);
+      }
+    }
+    return spans;
+  }
+
+  /**
+   * @param open the index of the action's "{{"
+   * @return the index just past the action's closing "}}", or -1 if the action is rejected
+   */
+  private int actionEnd(int open) {
+    int i = open + 2;
+    if (charAt(i) == '-' && isWhitespace(charAt(i + 1))) {
+      i += 2;
+    }
+    if (source.startsWith("/*", i)) {
+      return commentEnd(i + 2);
     }
 
-    private final String source;
-
-    private HelmTemplateScanner(String source) {
-        this.source = source;
+    boolean spansLines = false;
+    boolean holdsMappingKey = false;
+    while (i < source.length()) {
+      if (source.startsWith("}}", i)) {
+        return spansLines && holdsMappingKey ? -1 : i + 2;
+      }
+      char c = source.charAt(i);
+      if (c == '"' || c == '\'') {
+        i = quotedEnd(i);
+      } else if (c == '`') {
+        int closing = source.indexOf('`', i + 1);
+        i = closing < 0 ? i + 1 : closing + 1;
+      } else {
+        if (c == '\n' || c == '\r') {
+          spansLines = true;
+        } else if (c == ':' && (i + 1 == source.length() || isWhitespace(source.charAt(i + 1)))) {
+          holdsMappingKey = true;
+        }
+        i++;
+      }
     }
+    return -1;
+  }
 
-    static List<Span> scan(String source) {
-        return new HelmTemplateScanner(source).scanAll();
+  /**
+   * @param body the index just past the slash and asterisk opening the comment
+   * @return the index just past the comment's closing "}}", or -1 if the comment is rejected
+   */
+  private int commentEnd(int body) {
+    int commentClose = source.indexOf("*/", body);
+    if (commentClose < 0) {
+      return -1;
     }
-
-    private List<Span> scanAll() {
-        List<Span> spans = new ArrayList<>();
-        int open = source.indexOf("{{");
-        while (open >= 0) {
-            int end = actionEnd(open);
-            if (end >= 0) {
-                spans.add(new Span(open, end));
-                open = source.indexOf("{{", end);
-            } else {
-                open = source.indexOf("{{", open + 2);
-            }
-        }
-        return spans;
+    int i = commentClose + 2;
+    if (source.startsWith("}}", i)) {
+      return i + 2;
     }
-
-    /**
-     * @param open the index of the action's "{{"
-     * @return the index just past the action's closing "}}", or -1 if the action is rejected
-     */
-    private int actionEnd(int open) {
-        int i = open + 2;
-        if (charAt(i) == '-' && isWhitespace(charAt(i + 1))) {
-            i += 2;
-        }
-        if (source.startsWith("/*", i)) {
-            return commentEnd(i + 2);
-        }
-
-        boolean spansLines = false;
-        boolean holdsMappingKey = false;
-        while (i < source.length()) {
-            if (source.startsWith("}}", i)) {
-                return spansLines && holdsMappingKey ? -1 : i + 2;
-            }
-            char c = source.charAt(i);
-            if (c == '"' || c == '\'') {
-                i = quotedEnd(i);
-            } else if (c == '`') {
-                int closing = source.indexOf('`', i + 1);
-                i = closing < 0 ? i + 1 : closing + 1;
-            } else {
-                if (c == '\n' || c == '\r') {
-                    spansLines = true;
-                } else if (c == ':' && (i + 1 == source.length() || isWhitespace(source.charAt(i + 1)))) {
-                    holdsMappingKey = true;
-                }
-                i++;
-            }
-        }
-        return -1;
+    if (isWhitespace(charAt(i)) && charAt(i + 1) == '-' && source.startsWith("}}", i + 2)) {
+      return i + 4;
     }
+    return -1;
+  }
 
-    /**
-     * @param body the index just past the slash and asterisk opening the comment
-     * @return the index just past the comment's closing "}}", or -1 if the comment is rejected
-     */
-    private int commentEnd(int body) {
-        int commentClose = source.indexOf("*/", body);
-        if (commentClose < 0) {
-            return -1;
-        }
-        int i = commentClose + 2;
-        if (source.startsWith("}}", i)) {
-            return i + 2;
-        }
-        if (isWhitespace(charAt(i)) && charAt(i + 1) == '-' && source.startsWith("}}", i + 2)) {
-            return i + 4;
-        }
-        return -1;
-    }
-
-    /**
-     * @param openingQuote the index of a double or single quote
-     * @return the index just past the closing quote if it is on the same line, otherwise just past the opening
+  /**
+   * @param openingQuote the index of a double or single quote
+   * @return the index just past the closing quote if it is on the same line, otherwise just past the opening
      * quote, which is then an ordinary character
-     */
-    private int quotedEnd(int openingQuote) {
-        char quote = source.charAt(openingQuote);
-        int i = openingQuote + 1;
-        while (i < source.length()) {
-            char c = source.charAt(i);
-            if (c == '\n' || c == '\r') {
-                break;
-            } else if (c == quote) {
-                return i + 1;
-            } else if (c == '\\') {
-                i++;
-                if (i < source.length() && (source.charAt(i) == '\n' || source.charAt(i) == '\r')) {
-                    break;
-                }
-            }
-            i++;
+   */
+  private int quotedEnd(int openingQuote) {
+    char quote = source.charAt(openingQuote);
+    int i = openingQuote + 1;
+    while (i < source.length()) {
+      char c = source.charAt(i);
+      if (c == '\n' || c == '\r') {
+        break;
+      } else if (c == quote) {
+        return i + 1;
+      } else if (c == '\\') {
+        i++;
+        if (i < source.length() && (source.charAt(i) == '\n' || source.charAt(i) == '\r')) {
+          break;
         }
-        return openingQuote + 1;
+      }
+      i++;
     }
+    return openingQuote + 1;
+  }
 
-    private int charAt(int i) {
-        return i < source.length() ? source.charAt(i) : -1;
-    }
+  private int charAt(int i) {
+    return i < source.length() ? source.charAt(i) : -1;
+  }
 
-    private static boolean isWhitespace(int c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-    }
+  private static boolean isWhitespace(int c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+  }
 }

@@ -27,89 +27,89 @@ import org.openrewrite.toml.tree.TomlValue;
 
 public class TomlVisitor<P> extends TreeVisitor<Toml, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof Toml.Document;
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof Toml.Document;
+  }
+
+  @Override
+  public String getLanguage() {
+    return "toml";
+  }
+
+  public Toml visitArray(Toml.Array array, P p) {
+    Toml.Array a = array;
+    a = a.withPrefix(visitSpace(a.getPrefix(), p));
+    a = a.withMarkers(visitMarkers(a.getMarkers(), p));
+    return a.withValues(ListUtils.map(a.getValues(), v -> visit(v, p)));
+  }
+
+  public Toml visitDocument(Toml.Document document, P p) {
+    Toml.Document d = document;
+    d = d.withPrefix(visitSpace(d.getPrefix(), p));
+    d = d.withMarkers(visitMarkers(d.getMarkers(), p));
+    d = d.withValues(ListUtils.map(d.getValues(), v -> (TomlValue) visit(v, p)));
+    return d.withEof(visitSpace(d.getEof(), p));
+  }
+
+  public Toml visitEmpty(Toml.Empty empty, P p) {
+    Toml.Empty e = empty;
+    e = e.withPrefix(visitSpace(e.getPrefix(), p));
+    return e.withMarkers(visitMarkers(e.getMarkers(), p));
+  }
+
+  public Toml visitIdentifier(Toml.Identifier identifier, P p) {
+    Toml.Identifier i = identifier;
+    i = i.withPrefix(visitSpace(i.getPrefix(), p));
+    return i.withMarkers(visitMarkers(i.getMarkers(), p));
+  }
+
+  public Toml visitKeyValue(Toml.KeyValue keyValue, P p) {
+    Toml.KeyValue kv = keyValue;
+    kv = kv.withPrefix(visitSpace(kv.getPrefix(), p));
+    kv = kv.withMarkers(visitMarkers(kv.getMarkers(), p));
+    kv = kv.getPadding().withKey(visitRightPadded(kv.getPadding().getKey(), p));
+    return kv.withValue(visit(kv.getValue(), p));
+  }
+
+  public Toml visitLiteral(Toml.Literal literal, P p) {
+    Toml.Literal l = literal;
+    l = l.withPrefix(visitSpace(l.getPrefix(), p));
+    return l.withMarkers(visitMarkers(l.getMarkers(), p));
+  }
+
+  public Space visitSpace(Space space, P p) {
+    return space;
+  }
+
+  public Toml visitTable(Toml.Table table, P p) {
+    Toml.Table t = table;
+    t = t.withPrefix(visitSpace(t.getPrefix(), p));
+    t = t.withMarkers(visitMarkers(t.getMarkers(), p));
+    return t.withValues(ListUtils.map(t.getValues(), v -> visit(v, p)));
+  }
+
+  public <T> @Nullable TomlRightPadded<T> visitRightPadded(@Nullable TomlRightPadded<T> right, P p) {
+    if (right == null) {
+      //noinspection ConstantConditions
+      return null;
     }
 
-    @Override
-    public String getLanguage() {
-        return "toml";
+    setCursor(new Cursor(getCursor(), right));
+
+    T t = right.getElement();
+    if (t instanceof Toml) {
+      //noinspection unchecked
+      t = visitAndCast((Toml) right.getElement(), p);
     }
 
-    public Toml visitArray(Toml.Array array, P p) {
-        Toml.Array a = array;
-        a = a.withPrefix(visitSpace(a.getPrefix(), p));
-        a = a.withMarkers(visitMarkers(a.getMarkers(), p));
-        return a.withValues(ListUtils.map(a.getValues(), v -> visit(v, p)));
+    setCursor(getCursor().getParent());
+    if (t == null) {
+      //noinspection ConstantConditions
+      return null;
     }
 
-    public Toml visitDocument(Toml.Document document, P p) {
-        Toml.Document d = document;
-        d = d.withPrefix(visitSpace(d.getPrefix(), p));
-        d = d.withMarkers(visitMarkers(d.getMarkers(), p));
-        d = d.withValues(ListUtils.map(d.getValues(), v -> (TomlValue) visit(v, p)));
-        return d.withEof(visitSpace(d.getEof(), p));
-    }
-
-    public Toml visitEmpty(Toml.Empty empty, P p) {
-        Toml.Empty e = empty;
-        e = e.withPrefix(visitSpace(e.getPrefix(), p));
-        return e.withMarkers(visitMarkers(e.getMarkers(), p));
-    }
-
-    public Toml visitIdentifier(Toml.Identifier identifier, P p) {
-        Toml.Identifier i = identifier;
-        i = i.withPrefix(visitSpace(i.getPrefix(), p));
-        return i.withMarkers(visitMarkers(i.getMarkers(), p));
-    }
-
-    public Toml visitKeyValue(Toml.KeyValue keyValue, P p) {
-        Toml.KeyValue kv = keyValue;
-        kv = kv.withPrefix(visitSpace(kv.getPrefix(), p));
-        kv = kv.withMarkers(visitMarkers(kv.getMarkers(), p));
-        kv = kv.getPadding().withKey(visitRightPadded(kv.getPadding().getKey(), p));
-        return kv.withValue(visit(kv.getValue(), p));
-    }
-
-    public Toml visitLiteral(Toml.Literal literal, P p) {
-        Toml.Literal l = literal;
-        l = l.withPrefix(visitSpace(l.getPrefix(), p));
-        return l.withMarkers(visitMarkers(l.getMarkers(), p));
-    }
-
-    public Space visitSpace(Space space, P p) {
-        return space;
-    }
-
-    public Toml visitTable(Toml.Table table, P p) {
-        Toml.Table t = table;
-        t = t.withPrefix(visitSpace(t.getPrefix(), p));
-        t = t.withMarkers(visitMarkers(t.getMarkers(), p));
-        return t.withValues(ListUtils.map(t.getValues(), v -> visit(v, p)));
-    }
-
-    public <T> @Nullable TomlRightPadded<T> visitRightPadded(@Nullable TomlRightPadded<T> right, P p) {
-        if (right == null) {
-            //noinspection ConstantConditions
-            return null;
-        }
-
-        setCursor(new Cursor(getCursor(), right));
-
-        T t = right.getElement();
-        if (t instanceof Toml) {
-            //noinspection unchecked
-            t = visitAndCast((Toml) right.getElement(), p);
-        }
-
-        setCursor(getCursor().getParent());
-        if (t == null) {
-            //noinspection ConstantConditions
-            return null;
-        }
-
-        Space after = visitSpace(right.getAfter(), p);
-        return (after == right.getAfter() && t == right.getElement()) ? right : new TomlRightPadded<>(t, after, right.getMarkers());
-    }
+    Space after = visitSpace(right.getAfter(), p);
+    return (after == right.getAfter() && t == right.getElement()) ? right : new TomlRightPadded<>(t, after, right.getMarkers());
+  }
 }

@@ -27,27 +27,27 @@ import org.openrewrite.java.tree.J;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class MethodDefinitionLength extends Recipe {
-    transient TokenCount tokens = new TokenCount(this);
+  transient TokenCount tokens = new TokenCount(this);
 
-    String displayName = "Calculate token length of method definitions";
+  String displayName = "Calculate token length of method definitions";
 
-    String description = "Locates method definitions and predicts the number of token in each.";
+  String description = "Locates method definitions and predicts the number of token in each.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
 
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                J.MethodDeclaration md = super.visitMethodDeclaration(method, ctx);
-                J.ClassDeclaration cd = getCursor().firstEnclosing(J.ClassDeclaration.class);
-                if (cd == null) {
-                    return md;
-                }
-                int numberOfTokens = (int) (md.printTrimmed(getCursor().getParentOrThrow()).length() / 3.5);
-                tokens.insertRow(ctx, new TokenCount.Row(md.getSimpleName(), numberOfTokens));
-                return md;
-            }
-        };
-    }
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+        J.MethodDeclaration md = super.visitMethodDeclaration(method, ctx);
+        J.ClassDeclaration cd = getCursor().firstEnclosing(J.ClassDeclaration.class);
+        if (cd == null) {
+          return md;
+        }
+        int numberOfTokens = (int) (md.printTrimmed(getCursor().getParentOrThrow()).length() / 3.5);
+        tokens.insertRow(ctx, new TokenCount.Row(md.getSimpleName(), numberOfTokens));
+        return md;
+      }
+    };
+  }
 }

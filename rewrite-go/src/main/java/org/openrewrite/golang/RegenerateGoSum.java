@@ -48,130 +48,130 @@ import java.util.concurrent.ConcurrentHashMap;
 @EqualsAndHashCode(callSuper = false)
 public class RegenerateGoSum extends ScanningRecipe<RegenerateGoSum.Accumulator> {
 
-    @Override
-    public String getDisplayName() {
-        return "Regenerate `go.sum`";
+  @Override
+  public String getDisplayName() {
+    return "Regenerate `go.sum`";
+  }
+
+  @Override
+  public String getDescription() {
+    return "Regenerate a Go module's `go.sum` from its `go.mod` by running `go mod download`, " +
+      "recomputing checksums for the whole module graph, including creating it when absent. " +
+      "Useful after a dependency version change to bring `go.sum` back in sync. Requires the " +
+      "`go` toolchain to be installed; otherwise `go.sum` is left unchanged.";
+  }
+
+  public static class Accumulator {
+    final Map<Path, String> goModByDir = new ConcurrentHashMap<>();
+    final Set<Path> goSumDirs = ConcurrentHashMap.newKeySet();
+    final Map<Path, LockFileRegeneration.Result> regenByDir = new ConcurrentHashMap<>();
+
+    LockFileRegeneration.@Nullable Result regenerate(Path dir) {
+      String goMod = goModByDir.get(dir);
+      if (goMod == null) {
+        return null;
+      }
+      return regenByDir.computeIfAbsent(dir, k -> LockFileRegeneration.GO_SUM.regenerate(goMod));
     }
+  }
 
-    @Override
-    public String getDescription() {
-        return "Regenerate a Go module's `go.sum` from its `go.mod` by running `go mod download`, " +
-               "recomputing checksums for the whole module graph, including creating it when absent. " +
-               "Useful after a dependency version change to bring `go.sum` back in sync. Requires the " +
-               "`go` toolchain to be installed; otherwise `go.sum` is left unchanged.";
-    }
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    return new Accumulator();
+  }
 
-    public static class Accumulator {
-        final Map<Path, String> goModByDir = new ConcurrentHashMap<>();
-        final Set<Path> goSumDirs = ConcurrentHashMap.newKeySet();
-        final Map<Path, LockFileRegeneration.Result> regenByDir = new ConcurrentHashMap<>();
-
-        LockFileRegeneration.@Nullable Result regenerate(Path dir) {
-            String goMod = goModByDir.get(dir);
-            if (goMod == null) {
-                return null;
-            }
-            return regenByDir.computeIfAbsent(dir, k -> LockFileRegeneration.GO_SUM.regenerate(goMod));
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree preVisit(Tree tree, ExecutionContext ctx) {
+        stopAfterPreVisit();
+        if (tree instanceof SourceFile) {
+          SourceFile sourceFile = (SourceFile) tree;
+          String fileName = fileName(sourceFile.getSourcePath());
+          if ("go.mod".equals(fileName)) {
+            acc.goModByDir.put(dirOf(sourceFile.getSourcePath()), sourceFile.printAll());
+          } else if ("go.sum".equals(fileName)) {
+            acc.goSumDirs.add(dirOf(sourceFile.getSourcePath()));
+          }
         }
-    }
+        return tree;
+      }
+    };
+  }
 
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator();
+  @Override
+  public Collection<SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
+    List<SourceFile> created = new ArrayList<>();
+    for (Path dir : acc.goModByDir.keySet()) {
+      if (acc.goSumDirs.contains(dir)) {
+        continue;
+      }
+      LockFileRegeneration.Result result = acc.regenerate(dir);
+      if (result == null || !result.isSuccess()) {
+        continue;
+      }
+      String content = result.getLockFileContent();
+      if (content == null || content.isEmpty()) {
+        continue;
+      }
+      Path goSumPath = dir.resolve("go.sum");
+      PlainTextParser.builder().build().parse(content)
+        .map(pt -> (SourceFile) pt.withSourcePath(goSumPath))
+        .forEach(created::add);
     }
+    return created;
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                if (tree instanceof SourceFile) {
-                    SourceFile sourceFile = (SourceFile) tree;
-                    String fileName = fileName(sourceFile.getSourcePath());
-                    if ("go.mod".equals(fileName)) {
-                        acc.goModByDir.put(dirOf(sourceFile.getSourcePath()), sourceFile.printAll());
-                    } else if ("go.sum".equals(fileName)) {
-                        acc.goSumDirs.add(dirOf(sourceFile.getSourcePath()));
-                    }
-                }
-                return tree;
-            }
-        };
-    }
-
-    @Override
-    public Collection<SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
-        List<SourceFile> created = new ArrayList<>();
-        for (Path dir : acc.goModByDir.keySet()) {
-            if (acc.goSumDirs.contains(dir)) {
-                continue;
-            }
-            LockFileRegeneration.Result result = acc.regenerate(dir);
-            if (result == null || !result.isSuccess()) {
-                continue;
-            }
-            String content = result.getLockFileContent();
-            if (content == null || content.isEmpty()) {
-                continue;
-            }
-            Path goSumPath = dir.resolve("go.sum");
-            PlainTextParser.builder().build().parse(content)
-                    .map(pt -> (SourceFile) pt.withSourcePath(goSumPath))
-                    .forEach(created::add);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree preVisit(Tree tree, ExecutionContext ctx) {
+        stopAfterPreVisit();
+        // go.sum may arrive as a GoSum LST or as PlainText.
+        if (!(tree instanceof SourceFile)) {
+          return tree;
         }
-        return created;
-    }
+        SourceFile goSum = (SourceFile) tree;
+        if (!"go.sum".equals(fileName(goSum.getSourcePath()))) {
+          return tree;
+        }
+        LockFileRegeneration.Result result = acc.regenerate(dirOf(goSum.getSourcePath()));
+        if (result == null) {
+          return tree;
+        }
+        if (!result.isSuccess()) {
+          return Markup.warn(goSum, new IllegalStateException(result.getErrorMessage()));
+        }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                // go.sum may arrive as a GoSum LST or as PlainText.
-                if (!(tree instanceof SourceFile)) {
-                    return tree;
-                }
-                SourceFile goSum = (SourceFile) tree;
-                if (!"go.sum".equals(fileName(goSum.getSourcePath()))) {
-                    return tree;
-                }
-                LockFileRegeneration.Result result = acc.regenerate(dirOf(goSum.getSourcePath()));
-                if (result == null) {
-                    return tree;
-                }
-                if (!result.isSuccess()) {
-                    return Markup.warn(goSum, new IllegalStateException(result.getErrorMessage()));
-                }
+        String regenerated = result.getLockFileContent();
+        if (regenerated == null || regenerated.equals(goSum.printAll())) {
+          return tree;
+        }
+        if (goSum instanceof PlainText) {
+          return ((PlainText) goSum).withText(regenerated);
+        }
+        if (goSum instanceof GoSum) {
+          return GoSumParser.builder().build().parse(regenerated)
+            .findFirst()
+            .map(reparsed -> (Tree) reparsed
+              .withSourcePath(goSum.getSourcePath())
+              .withMarkers(goSum.getMarkers()))
+            .orElse(tree);
+        }
+        return tree;
+      }
+    };
+  }
 
-                String regenerated = result.getLockFileContent();
-                if (regenerated == null || regenerated.equals(goSum.printAll())) {
-                    return tree;
-                }
-                if (goSum instanceof PlainText) {
-                    return ((PlainText) goSum).withText(regenerated);
-                }
-                if (goSum instanceof GoSum) {
-                    return GoSumParser.builder().build().parse(regenerated)
-                            .findFirst()
-                            .map(reparsed -> (Tree) reparsed
-                                    .withSourcePath(goSum.getSourcePath())
-                                    .withMarkers(goSum.getMarkers()))
-                            .orElse(tree);
-                }
-                return tree;
-            }
-        };
-    }
+  private static @Nullable String fileName(Path path) {
+    Path name = path.getFileName();
+    return name == null ? null : name.toString();
+  }
 
-    private static @Nullable String fileName(Path path) {
-        Path name = path.getFileName();
-        return name == null ? null : name.toString();
-    }
-
-    private static Path dirOf(Path path) {
-        Path parent = path.getParent();
-        return parent == null ? Paths.get("") : parent;
-    }
+  private static Path dirOf(Path path) {
+    Path parent = path.getParent();
+    return parent == null ? Paths.get("") : parent;
+  }
 }

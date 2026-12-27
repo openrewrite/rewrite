@@ -41,55 +41,55 @@ import java.util.concurrent.TimeUnit;
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
 @State(Scope.Benchmark)
 public class TreeVisitorBenchmark {
-    J.CompilationUnit cu;
-    List<J.Identifier> identifiers;
-    ExecutionContext ctx = new InMemoryExecutionContext();
+  J.CompilationUnit cu;
+  List<J.Identifier> identifiers;
+  ExecutionContext ctx = new InMemoryExecutionContext();
 
-    @Setup(Level.Trial)
-    public void setup() {
-        StringBuilder source = new StringBuilder("import java.util.*;\nclass Large {\n");
-        for (int i = 0; i < 500; i++) {
-            source.append("    int m").append(i).append("(List<String> in, int x) {\n")
-                    .append("        int sum = x;\n")
-                    .append("        for (String s : in) {\n")
-                    .append("            if (s.length() > ").append(i).append(") {\n")
-                    .append("                sum += s.hashCode() * ").append(i).append(";\n")
-                    .append("            }\n")
-                    .append("        }\n")
-                    .append("        return sum;\n")
-                    .append("    }\n");
-        }
-        source.append("}\n");
-        cu = (J.CompilationUnit) JavaParser.fromJavaVersion().build()
-                .parse(ctx, source.toString())
-                .findFirst()
-                .orElseThrow(IllegalStateException::new);
-        identifiers = new JavaIsoVisitor<List<J.Identifier>>() {
-            @Override
-            public J.Identifier visitIdentifier(J.Identifier identifier, List<J.Identifier> ids) {
-                ids.add(identifier);
-                return identifier;
-            }
-        }.reduce(cu, new ArrayList<>());
+  @Setup(Level.Trial)
+  public void setup() {
+    StringBuilder source = new StringBuilder("import java.util.*;\nclass Large {\n");
+    for (int i = 0; i < 500; i++) {
+      source.append("    int m").append(i).append("(List<String> in, int x) {\n")
+        .append("        int sum = x;\n")
+        .append("        for (String s : in) {\n")
+        .append("            if (s.length() > ").append(i).append(") {\n")
+        .append("                sum += s.hashCode() * ").append(i).append(";\n")
+        .append("            }\n")
+        .append("        }\n")
+        .append("        return sum;\n")
+        .append("    }\n");
     }
+    source.append("}\n");
+    cu = (J.CompilationUnit) JavaParser.fromJavaVersion().build()
+      .parse(ctx, source.toString())
+      .findFirst()
+      .orElseThrow(IllegalStateException::new);
+    identifiers = new JavaIsoVisitor<List<J.Identifier>>() {
+      @Override
+      public J.Identifier visitIdentifier(J.Identifier identifier, List<J.Identifier> ids) {
+        ids.add(identifier);
+        return identifier;
+      }
+    }.reduce(cu, new ArrayList<>());
+  }
 
-    @Benchmark
-    public J visit() {
-        return new JavaIsoVisitor<ExecutionContext>().visitNonNull(cu, ctx);
-    }
+  @Benchmark
+  public J visit() {
+    return new JavaIsoVisitor<ExecutionContext>().visitNonNull(cu, ctx);
+  }
 
-    // Helper visitors created per node pay any per-visitor setup cost many times over
-    @Benchmark
-    public void visitorPerNode(Blackhole bh) {
-        for (J.Identifier identifier : identifiers) {
-            bh.consume(new JavaIsoVisitor<ExecutionContext>().visit(identifier, ctx));
-        }
+  // Helper visitors created per node pay any per-visitor setup cost many times over
+  @Benchmark
+  public void visitorPerNode(Blackhole bh) {
+    for (J.Identifier identifier : identifiers) {
+      bh.consume(new JavaIsoVisitor<ExecutionContext>().visit(identifier, ctx));
     }
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(TreeVisitorBenchmark.class.getSimpleName())
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(TreeVisitorBenchmark.class.getSimpleName())
+      .build();
+    new Runner(opt).run();
+  }
 }

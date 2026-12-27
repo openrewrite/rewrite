@@ -24,9 +24,9 @@ import org.jspecify.annotations.Nullable;
  */
 @Value
 public class PythonIndexCredentials {
-    String host;
-    String username;
+  String host;
+  String username;
 
-    @Nullable
-    String password;
+  @Nullable
+  String password;
 }

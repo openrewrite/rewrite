@@ -49,99 +49,99 @@ import static org.openrewrite.Tree.randomId;
 @EqualsAndHashCode(callSuper = false)
 public class ReplaceAddWithCopy extends Recipe {
 
-    private static final Set<String> TAR_EXTENSIONS = new HashSet<>(Arrays.asList(
-            ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz", ".tbz2",
-            ".tar.xz", ".txz", ".tar.lz", ".tlz", ".tar.lzma", ".tar.zst"
-    ));
+  private static final Set<String> TAR_EXTENSIONS = new HashSet<>(Arrays.asList(
+    ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz", ".tbz2",
+    ".tar.xz", ".txz", ".tar.lz", ".tlz", ".tar.lzma", ".tar.zst"
+  ));
 
-    @Override
-    public String getDisplayName() {
-        return "Replace `ADD` with `COPY`";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Replace `ADD` with `COPY`";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Replaces `ADD` instructions with `COPY` where appropriate. " +
-                "`ADD` is only kept when the source is a URL or a tar archive that should be auto-extracted. " +
-                "Using `COPY` is preferred for transparency (CIS Docker Benchmark 4.9).";
-    }
+  @Override
+  public String getDescription() {
+    return "Replaces `ADD` instructions with `COPY` where appropriate. " +
+      "`ADD` is only kept when the source is a URL or a tar archive that should be auto-extracted. " +
+      "Using `COPY` is preferred for transparency (CIS Docker Benchmark 4.9).";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new DockerVisitor<ExecutionContext>() {
-            @Override
-            public Docker visitAdd(Docker.Add originalAdd, ExecutionContext ctx) {
-                Docker.Add add = (Docker.Add) super.visitAdd(originalAdd, ctx);
-                if (shouldKeepAsAdd(add)) {
-                    return add;
-                }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new DockerVisitor<ExecutionContext>() {
+      @Override
+      public Docker visitAdd(Docker.Add originalAdd, ExecutionContext ctx) {
+        Docker.Add add = (Docker.Add) super.visitAdd(originalAdd, ctx);
+        if (shouldKeepAsAdd(add)) {
+          return add;
+        }
 
-                // Convert ADD to COPY
-                return new Docker.Copy(
-                        randomId(),
-                        add.getPrefix(),
-                        add.getMarkers(),
-                        "COPY",
-                        add.getFlags(),
-                        add.getForm()
-                );
+        // Convert ADD to COPY
+        return new Docker.Copy(
+          randomId(),
+          add.getPrefix(),
+          add.getMarkers(),
+          "COPY",
+          add.getFlags(),
+          add.getForm()
+        );
+      }
+
+      private boolean shouldKeepAsAdd(Docker.Add add) {
+        // Check source arguments
+        Docker.CopyShellForm shellForm = add.getShellForm();
+        if (shellForm != null) {
+          for (Docker.Argument source : shellForm.getSources()) {
+            String text = extractText(source);
+            if (text == null) {
+              // Contains environment variable - can't determine statically, be conservative
+              return true;
             }
-
-            private boolean shouldKeepAsAdd(Docker.Add add) {
-                // Check source arguments
-                Docker.CopyShellForm shellForm = add.getShellForm();
-                if (shellForm != null) {
-                    for (Docker.Argument source : shellForm.getSources()) {
-                        String text = extractText(source);
-                        if (text == null) {
-                            // Contains environment variable - can't determine statically, be conservative
-                            return true;
-                        }
-                        // Keep ADD for URLs
-                        if (isUrl(text)) {
-                            return true;
-                        }
-                        // Keep ADD for tar archives (auto-extraction is desired)
-                        if (isTarArchive(text)) {
-                            return true;
-                        }
-                    }
-                    return false;
-                }
-
-                // For exec form and heredoc form, we can't easily detect URL/tar, be conservative
-                return true;
+            // Keep ADD for URLs
+            if (isUrl(text)) {
+              return true;
             }
-
-            private @Nullable String extractText(Docker.Argument arg) {
-                StringBuilder builder = new StringBuilder();
-                for (Docker.ArgumentContent content : arg.getContents()) {
-                    if (content instanceof Docker.Literal) {
-                        builder.append(((Docker.Literal) content).getText());
-                    } else if (content instanceof Docker.EnvironmentVariable) {
-                        // If there's an env var, we can't determine statically
-                        return null;
-                    }
-                }
-                return builder.toString();
+            // Keep ADD for tar archives (auto-extraction is desired)
+            if (isTarArchive(text)) {
+              return true;
             }
+          }
+          return false;
+        }
 
-            private boolean isUrl(String source) {
-                String lower = source.toLowerCase();
-                return lower.startsWith("http://") ||
-                        lower.startsWith("https://") ||
-                        lower.startsWith("ftp://");
-            }
+        // For exec form and heredoc form, we can't easily detect URL/tar, be conservative
+        return true;
+      }
 
-            private boolean isTarArchive(String source) {
-                String lower = source.toLowerCase();
-                for (String ext : TAR_EXTENSIONS) {
-                    if (lower.endsWith(ext)) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-        };
-    }
+      private @Nullable String extractText(Docker.Argument arg) {
+        StringBuilder builder = new StringBuilder();
+        for (Docker.ArgumentContent content : arg.getContents()) {
+          if (content instanceof Docker.Literal) {
+            builder.append(((Docker.Literal) content).getText());
+          } else if (content instanceof Docker.EnvironmentVariable) {
+            // If there's an env var, we can't determine statically
+            return null;
+          }
+        }
+        return builder.toString();
+      }
+
+      private boolean isUrl(String source) {
+        String lower = source.toLowerCase();
+        return lower.startsWith("http://") ||
+          lower.startsWith("https://") ||
+          lower.startsWith("ftp://");
+      }
+
+      private boolean isTarArchive(String source) {
+        String lower = source.toLowerCase();
+        for (String ext : TAR_EXTENSIONS) {
+          if (lower.endsWith(ext)) {
+            return true;
+          }
+        }
+        return false;
+      }
+    };
+  }
 }

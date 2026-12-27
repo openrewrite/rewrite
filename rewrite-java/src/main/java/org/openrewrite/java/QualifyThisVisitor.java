@@ -27,39 +27,39 @@ import org.openrewrite.marker.Markers;
 import static java.util.Collections.emptyList;
 
 public class QualifyThisVisitor extends JavaVisitor<ExecutionContext> {
-    @Override
-    public J visitIdentifier(J.Identifier ident, ExecutionContext executionContext) {
-        if ("this".equals(ident.getSimpleName()) &&
-                !isAlreadyQualified(ident) &&
-                ident.getType() instanceof JavaType.Class) {
-            JavaType.Class type = (JavaType.Class) ident.getType();
-            return new J.FieldAccess(
-                    Tree.randomId(),
-                    Space.EMPTY,
-                    Markers.EMPTY,
-                    new J.Identifier(
-                            Tree.randomId(),
-                            Space.EMPTY,
-                            Markers.EMPTY,
-                            emptyList(),
-                            type.getClassName(),
-                            type,
-                            null
-                    ),
-                    JLeftPadded.build(ident),
-                    type
-            );
-        } else {
-            return ident;
-        }
+  @Override
+  public J visitIdentifier(J.Identifier ident, ExecutionContext executionContext) {
+    if ("this".equals(ident.getSimpleName()) &&
+      !isAlreadyQualified(ident) &&
+      ident.getType() instanceof JavaType.Class) {
+      JavaType.Class type = (JavaType.Class) ident.getType();
+      return new J.FieldAccess(
+        Tree.randomId(),
+        Space.EMPTY,
+        Markers.EMPTY,
+        new J.Identifier(
+          Tree.randomId(),
+          Space.EMPTY,
+          Markers.EMPTY,
+          emptyList(),
+          type.getClassName(),
+          type,
+          null
+        ),
+        JLeftPadded.build(ident),
+        type
+      );
+    } else {
+      return ident;
     }
+  }
 
-    private boolean isAlreadyQualified(J.Identifier ident) {
-        Cursor parentCursor = getCursor().getParentTreeCursor();
-        if (!(parentCursor.getValue() instanceof J.FieldAccess)) {
-            return false;
-        }
-        J.FieldAccess parent = parentCursor.getValue();
-        return parent.getName() == ident;
+  private boolean isAlreadyQualified(J.Identifier ident) {
+    Cursor parentCursor = getCursor().getParentTreeCursor();
+    if (!(parentCursor.getValue() instanceof J.FieldAccess)) {
+      return false;
     }
+    J.FieldAccess parent = parentCursor.getValue();
+    return parent.getName() == ident;
+  }
 }

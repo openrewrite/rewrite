@@ -31,421 +31,421 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 @SuppressWarnings({"UnusedReceiverParameter", "RedundantSuspendModifier"})
 class MethodDeclarationTest implements RewriteTest {
 
-    @Test
-    void methodDeclaration() {
-        rewriteRun(
-          kotlin("fun method ( ) { }")
-        );
-    }
+  @Test
+  void methodDeclaration() {
+    rewriteRun(
+      kotlin("fun method ( ) { }")
+    );
+  }
 
-    @Test
-    void parameters() {
-        rewriteRun(
-          kotlin("fun method ( i : Int, x : Int ) { }")
-        );
-    }
+  @Test
+  void parameters() {
+    rewriteRun(
+      kotlin("fun method ( i : Int, x : Int ) { }")
+    );
+  }
 
-    @Test
-    void annotatedNullableType() {
-        rewriteRun(
-          kotlin("fun method(i : @Suppress(\"b\") Int?) { }")
-        );
-    }
+  @Test
+  void annotatedNullableType() {
+    rewriteRun(
+      kotlin("fun method(i : @Suppress(\"b\") Int?) { }")
+    );
+  }
 
-    @Test
-    void functionTypeReference() {
-        rewriteRun(
-          kotlin("fun method( input : (  ) -> String ) { }")
-        );
-    }
+  @Test
+  void functionTypeReference() {
+    rewriteRun(
+      kotlin("fun method( input : (  ) -> String ) { }")
+    );
+  }
 
-    @Test
-    void typedFunctionTypeReference() {
-        rewriteRun(
-          kotlin("fun method( input : ( Int , Int ) -> Boolean ) { }")
-        );
-    }
+  @Test
+  void typedFunctionTypeReference() {
+    rewriteRun(
+      kotlin("fun method( input : ( Int , Int ) -> Boolean ) { }")
+    );
+  }
 
-    @Test
-    void functionTypeWithReceiver() {
-        rewriteRun(
-          kotlin("fun method (  arg   :    String .  (   )    -> String /*c*/) { }")
-        );
-    }
+  @Test
+  void functionTypeWithReceiver() {
+    rewriteRun(
+      kotlin("fun method (  arg   :    String .  (   )    -> String /*c*/) { }")
+    );
+  }
 
-    @Test
-    void assignment() {
-        rewriteRun(
-          kotlin("fun method ( ) : Boolean = true")
-        );
-    }
+  @Test
+  void assignment() {
+    rewriteRun(
+      kotlin("fun method ( ) : Boolean = true")
+    );
+  }
 
-    @Test
-    void returnType() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) : Boolean {
-                  return true
+  @Test
+  void returnType() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) : Boolean {
+              return true
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void methodDeclarationDeclaringType() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
+              fun method ( ) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void methodDeclarationDeclaringType() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  fun method ( ) {
-                  }
+  @Test
+  void constructor() {
+    rewriteRun(
+      kotlin(
+        """
+          class A(i : Int) {
+              constructor() : this  (1)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void infix() {
+    rewriteRun(
+      kotlin(
+        """
+          class Spec {
+              fun version ( version : String) : Spec {
+                  return this
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      ),
+      kotlin(
+        """
+          class A {
+            fun method ( ) {
+            }
+          }
+          """
+      ),
+      kotlin("infix fun Spec . version ( version : String ) : Spec = version ( version )")
+    );
+  }
 
-    @Test
-    void constructor() {
-        rewriteRun(
-          kotlin(
-            """
-              class A(i : Int) {
-                  constructor() : this  (1)
+  @Test
+  void quotedIdentifier() {
+    rewriteRun(
+      kotlin("fun `some quoted id` ( ) { }")
+    );
+  }
+
+  @Test
+  void defaults() {
+    rewriteRun(
+      kotlin("fun apply ( plugin : String ? = null ) { }")
+    );
+  }
+
+  @Test
+  void reifiedGeneric() {
+    rewriteRun(
+      kotlin("inline fun < reified T > method ( value : T ) { }")
+    );
+  }
+
+  @Test
+  void genericTypeParameters() {
+    rewriteRun(
+      kotlin("fun < T : Number > method ( type : T ) { }")
+    );
+  }
+
+  @Test
+  void receiverType() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test
+          fun Test . method ( ) { }
+          """
+      )
+    );
+  }
+
+  @Test
+  void methodInvocationOnReceiverType() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun build ( s : ( ) -> String ) {
               }
-              """
-          )
-        );
-    }
+          }
 
-    @Test
-    void infix() {
-        rewriteRun(
-          kotlin(
-            """
-              class Spec {
-                  fun version ( version : String) : Spec {
-                      return this
-                  }
-              }
-              """
-          ),
-          kotlin(
-            """
-              class A {
-                fun method ( ) {
-                }
-              }
-              """
-          ),
-          kotlin("infix fun Spec . version ( version : String ) : Spec = version ( version )")
-        );
-    }
+          fun Test . method ( ) = build {
+              "42"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void quotedIdentifier() {
-        rewriteRun(
-          kotlin("fun `some quoted id` ( ) { }")
-        );
-    }
+  @Test
+  void nullableReturnType() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) : Array < Int > ? {
+              return null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void defaults() {
-        rewriteRun(
-          kotlin("fun apply ( plugin : String ? = null ) { }")
-        );
-    }
+  @Test
+  void typeParameterAndTypeReceiver() {
+    rewriteRun(
+      kotlin(
+        """
+          fun < T : Any > Array < Int > . method ( t : T ) = Unit
+          """
+      )
+    );
+  }
 
-    @Test
-    void reifiedGeneric() {
-        rewriteRun(
-          kotlin("inline fun < reified T > method ( value : T ) { }")
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/56")
+  @Test
+  void lambdaMethodParameterWithModifier() {
+    rewriteRun(
+      kotlin(
+        """
+          suspend fun example (
+            title : String ,
+            verifyUnique : suspend ( String ) -> Boolean
+          ) : String = TODO ( )
+          """
+      )
+    );
+  }
 
-    @Test
-    void genericTypeParameters() {
-        rewriteRun(
-          kotlin("fun < T : Number > method ( type : T ) { }")
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/70")
+  @Test
+  void crossinline() {
+    rewriteRun(
+      kotlin(
+        """
+          inline fun example (
+            crossinline block : ( ) -> Unit
+          ) : Unit = Unit
+          """
+      )
+    );
+  }
 
-    @Test
-    void receiverType() {
-        rewriteRun(
-          kotlin(
-            """
-            class Test
-            fun Test . method ( ) { }
-            """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/70")
+  @Test
+  void noinline() {
+    rewriteRun(
+      kotlin(
+        """
+          inline fun example (
+            noinline block : ( ) -> Unit
+          ) : Unit = Unit
+          """
+      )
+    );
+  }
 
-    @Test
-    void methodInvocationOnReceiverType() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun build ( s : ( ) -> String ) {
-                  }
-              }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "out Number",
+    "in String"
+  })
+  void variance(String param) {
+    rewriteRun(
+      kotlin(
+        """
+          interface PT < T >
+          fun generic ( n : PT < %s > ) { }
+          """.formatted(param)
+      )
+    );
+  }
 
-              fun Test . method ( ) = build {
-                  "42"
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/160")
+  @Test
+  void genericTypeConstraint() {
+    rewriteRun(
+      kotlin(
+        """
+          fun <T> foo() :  Int   where    T     : List <  T   > {
+              return 0
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nullableReturnType() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) : Array < Int > ? {
-                  return null
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void hasFinalModifier() {
+    rewriteRun(
+      kotlin(
+        "fun method() {}",
+        spec -> spec.afterRecipe(cu -> {
+          for (Statement statement : cu.getStatements()) {
+            if (statement instanceof J.MethodDeclaration declaration) {
+              assertThat(J.Modifier.hasModifier(declaration.getModifiers(), J.Modifier.Type.Final)).isTrue();
+            }
+          }
+        }))
+    );
+  }
 
-    @Test
-    void typeParameterAndTypeReceiver() {
-        rewriteRun(
-          kotlin(
-            """
-              fun < T : Any > Array < Int > . method ( t : T ) = Unit
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/271")
+  @Test
+  void negativeSingleExpression() {
+    rewriteRun(
+      kotlin(
+        """
+          fun size(): Int = -1
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/56")
-    @Test
-    void lambdaMethodParameterWithModifier() {
-        rewriteRun(
-          kotlin(
-            """
-              suspend fun example (
-                title : String ,
-                verifyUnique : suspend ( String ) -> Boolean
-              ) : String = TODO ( )
-              """
-          )
-        );
-    }
+  @Test
+  void parenthesizedSingleExpression() {
+    rewriteRun(
+      kotlin(
+        """
+          fun size(): Int = (-1)
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/70")
-    @Test
-    void crossinline() {
-        rewriteRun(
-          kotlin(
-            """
-              inline fun example (
-                crossinline block : ( ) -> Unit
-              ) : Unit = Unit
-              """
-          )
-        );
-    }
+  @Test
+  void multiplatformExpectDeclaration() {
+    rewriteRun(
+      kotlin(
+        """
+          expect suspend fun Any.executeAsync(): Any
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/70")
-    @Test
-    void noinline() {
-        rewriteRun(
-          kotlin(
-            """
-              inline fun example (
-                noinline block : ( ) -> Unit
-              ) : Unit = Unit
-              """
-          )
-        );
-    }
+  @Test
+  void multipleTypeConstraints() {
+    rewriteRun(
+      kotlin(
+        """
+          fun <T> foo(t: T): T where T: CharSequence, T: Comparable<T> = t
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "out Number",
-      "in String"
-    })
-    void variance(String param) {
-        rewriteRun(
-          kotlin(
-            """
-              interface PT < T >
-              fun generic ( n : PT < %s > ) { }
-              """.formatted(param)
-          )
-        );
-    }
+  @Test
+  void trailingSemiColon() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun m0() {
+              } /*c1*/  ;  /*c2*/
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/160")
-    @Test
-    void genericTypeConstraint() {
-        rewriteRun(
-          kotlin(
-            """
-              fun <T> foo() :  Int   where    T     : List <  T   > {
-                  return 0
-              }
-              """
-          )
-        );
-    }
+              fun m1() {};
 
-    @Test
-    void hasFinalModifier() {
-        rewriteRun(
-          kotlin(
-            "fun method() {}",
-            spec -> spec.afterRecipe(cu -> {
-                for (Statement statement : cu.getStatements()) {
-                    if (statement instanceof J.MethodDeclaration declaration) {
-                        assertThat(J.Modifier.hasModifier(declaration.getModifiers(), J.Modifier.Type.Final)).isTrue();
-                    }
-                }
-            }))
-        );
-    }
+              fun m2() {
+              }  /*c3*/   ; /*c4*/
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/271")
-    @Test
-    void negativeSingleExpression() {
-        rewriteRun(
-          kotlin(
-            """
-              fun size(): Int = -1
-              """
-          )
-        );
-    }
+  @Test
+  void argumentTrailingComma() {
+    rewriteRun(
+      kotlin(
+        """
+          inline fun <reified T, R> default(paramName: String): R? {
+              return null
+          }
 
-    @Test
-    void parenthesizedSingleExpression() {
-        rewriteRun(
-          kotlin(
-            """
-              fun size(): Int = (-1)
-              """
-          )
-        );
-    }
+          class PersonProjection {
+              operator fun invoke() = this
+          }
 
-    @Test
-    void multiplatformExpectDeclaration() {
-        rewriteRun(
-          kotlin(
-            """
-              expect suspend fun Any.executeAsync(): Any
-              """
-          )
-        );
-    }
+          public fun person(
+              a1: String? = default<PersonProjection, String?>("a1"),
+              a2: String,
+              _projection: PersonProjection.() -> PersonProjection, // Trailing Comma here
+          ) {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleTypeConstraints() {
-        rewriteRun(
-          kotlin(
-            """
-              fun <T> foo(t: T): T where T: CharSequence, T: Comparable<T> = t
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/439")
+  @Test
+  void trailingSemiColonOnAssignment() {
+    rewriteRun(
+      kotlin(
+        """
+          fun size(): Int = 42;
+          fun m2() = 1 /*C1*/  ;
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingSemiColon() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun m0() {
-                  } /*c1*/  ;  /*c2*/
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/442")
+  @Test
+  void intersectionType() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.*
+          @Suppress("UNUSED_PARAMETER")
+          fun < T : Any ? > test( n : Optional <  T   &    Any > = Optional.empty < T > ( ) ) { }
+          """
+      )
+    );
+  }
 
-                  fun m1() {};
-
-                  fun m2() {
-                  }  /*c3*/   ; /*c4*/
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void argumentTrailingComma() {
-        rewriteRun(
-          kotlin(
-            """
-              inline fun <reified T, R> default(paramName: String): R? {
-                  return null
-              }
-
-              class PersonProjection {
-                  operator fun invoke() = this
-              }
-
-              public fun person(
-                  a1: String? = default<PersonProjection, String?>("a1"),
-                  a2: String,
-                  _projection: PersonProjection.() -> PersonProjection, // Trailing Comma here
-              ) {
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/439")
-    @Test
-    void trailingSemiColonOnAssignment() {
-        rewriteRun(
-          kotlin(
-            """
-              fun size(): Int = 42;
-              fun m2() = 1 /*C1*/  ;
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/442")
-    @Test
-    void intersectionType() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.*
-              @Suppress("UNUSED_PARAMETER")
-              fun < T : Any ? > test( n : Optional <  T   &    Any > = Optional.empty < T > ( ) ) { }
-              """
-          )
-        );
-    }
-
-    @Test
-    void commentBeforeExpressionBodyBelongsToTheExpression() {
-        rewriteRun(
-          kotlin(
-            """
-              fun test() = /* keep */ check(true)
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                J.MethodDeclaration test = (J.MethodDeclaration) cu.getStatements().getFirst();
-                K.Return return_ = (K.Return) test.getBody().getStatements().getFirst();
-                assertThat(return_.getPrefix().getComments()).isEmpty();
-                assertThat(return_.getExpression().getExpression().getPrefix().getComments())
-                  .singleElement()
-                  .extracting(c -> ((TextComment) c).getText())
-                  .isEqualTo(" keep ");
-            })
-          )
-        );
-    }
+  @Test
+  void commentBeforeExpressionBodyBelongsToTheExpression() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test() = /* keep */ check(true)
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          J.MethodDeclaration test = (J.MethodDeclaration) cu.getStatements().getFirst();
+          K.Return return_ = (K.Return) test.getBody().getStatements().getFirst();
+          assertThat(return_.getPrefix().getComments()).isEmpty();
+          assertThat(return_.getExpression().getExpression().getPrefix().getComments())
+            .singleElement()
+            .extracting(c -> ((TextComment) c).getText())
+            .isEqualTo(" keep ");
+        })
+      )
+    );
+  }
 }

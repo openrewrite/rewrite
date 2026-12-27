@@ -30,54 +30,54 @@ import java.util.function.UnaryOperator;
 @Value
 @EqualsAndHashCode(callSuper = true)
 public class MapTagChildrenVisitor<T> extends XmlVisitor<T> {
-    public Xml.Tag scope;
-    public UnaryOperator<Content> map;
+  public Xml.Tag scope;
+  public UnaryOperator<Content> map;
 
-    @Override
-    public Xml visitTag(Xml.Tag tag, T ctx) {
-        Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-        if (scope.isScope(t)) {
-            //noinspection unchecked
-            t = t.withContent(ListUtils.map((List<Content>)t.getContent(), map));
-        }
-        return t;
+  @Override
+  public Xml visitTag(Xml.Tag tag, T ctx) {
+    Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+    if (scope.isScope(t)) {
+      //noinspection unchecked
+      t = t.withContent(ListUtils.map((List<Content>) t.getContent(), map));
     }
+    return t;
+  }
 
 
-    /**
-     * Transform the children of a tag with the supplied mapping function.
-     *
-     * @param parent the tag whose direct child elements are to be transformed by 'map'.
-     * @param map the function used to transform the direct child elements of 'parent'.
-     * @return 'parent' with its children transformed by 'map'
-     */
-    public static Xml.Tag mapChildren(Xml.Tag parent, UnaryOperator<Content> map) {
-        return mapChildren(parent, parent, map);
-    }
+  /**
+   * Transform the children of a tag with the supplied mapping function.
+   *
+   * @param parent the tag whose direct child elements are to be transformed by 'map'.
+   * @param map the function used to transform the direct child elements of 'parent'.
+   * @return 'parent' with its children transformed by 'map'
+   */
+  public static Xml.Tag mapChildren(Xml.Tag parent, UnaryOperator<Content> map) {
+    return mapChildren(parent, parent, map);
+  }
 
-    /**
-     * Transform the children of a tag with the supplied mapping function.
-     *
-     * @param parentScope a tag which contains 'parent' as a direct or transitive child element.
-     * @param parent the tag whose direct child elements are to be transformed by 'map'.
-     * @param map the function used to transform the direct child elements of 'parent'.
-     * @return 'parentScope' which somewhere contains 'parent' with its children transformed by 'map'
-     */
-    public static Xml.Tag mapChildren(Xml.Tag parentScope, Xml.Tag parent, UnaryOperator<Content> map) {
-        //noinspection ConstantConditions
-        return (Xml.Tag) new MapTagChildrenVisitor<Integer>(parent, map).visitNonNull(parentScope, 0);
-    }
+  /**
+   * Transform the children of a tag with the supplied mapping function.
+   *
+   * @param parentScope a tag which contains 'parent' as a direct or transitive child element.
+   * @param parent the tag whose direct child elements are to be transformed by 'map'.
+   * @param map the function used to transform the direct child elements of 'parent'.
+   * @return 'parentScope' which somewhere contains 'parent' with its children transformed by 'map'
+   */
+  public static Xml.Tag mapChildren(Xml.Tag parentScope, Xml.Tag parent, UnaryOperator<Content> map) {
+    //noinspection ConstantConditions
+    return (Xml.Tag) new MapTagChildrenVisitor<Integer>(parent, map).visitNonNull(parentScope, 0);
+  }
 
-    public static Xml.Tag mapTagChildren(Xml.Tag parent, UnaryOperator<Xml.Tag> map) {
-        return mapTagChildren(parent, parent, map);
-    }
+  public static Xml.Tag mapTagChildren(Xml.Tag parent, UnaryOperator<Xml.Tag> map) {
+    return mapTagChildren(parent, parent, map);
+  }
 
-    public static Xml.Tag mapTagChildren(Xml.Tag parentScope, Xml.Tag parent, UnaryOperator<Xml.Tag> map) {
-        return mapChildren(parentScope, parent, content -> {
-            if(content instanceof Xml.Tag) {
-                return map.apply((Xml.Tag) content);
-            }
-            return content;
-        });
-    }
+  public static Xml.Tag mapTagChildren(Xml.Tag parentScope, Xml.Tag parent, UnaryOperator<Xml.Tag> map) {
+    return mapChildren(parentScope, parent, content -> {
+      if (content instanceof Xml.Tag) {
+        return map.apply((Xml.Tag) content);
+      }
+      return content;
+    });
+  }
 }

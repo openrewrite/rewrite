@@ -23,40 +23,40 @@ import static org.openrewrite.java.Assertions.java;
 
 class ResultOfMethodCallIgnoredTest implements RewriteTest {
 
-    @DocumentExample
-    @SuppressWarnings("ResultOfMethodCallIgnored")
-    @Test
-    void resultOfMethodCallIgnored() {
-        rewriteRun(
-          spec -> spec.recipe(new ResultOfMethodCallIgnored("java.io.File mkdir*()", false)),
-          java(
-            """
-              import java.io.File;
-              class Test {
-                  void test() {
-                      new File("dir").mkdirs();
-                      new File("dir").mkdir();
-                      boolean b1 = new File("dir").mkdirs();
-                      if(!new File("dir").mkdirs()) {
-                          throw new IllegalStateException("oops");
-                      }
+  @DocumentExample
+  @SuppressWarnings("ResultOfMethodCallIgnored")
+  @Test
+  void resultOfMethodCallIgnored() {
+    rewriteRun(
+      spec -> spec.recipe(new ResultOfMethodCallIgnored("java.io.File mkdir*()", false)),
+      java(
+        """
+          import java.io.File;
+          class Test {
+              void test() {
+                  new File("dir").mkdirs();
+                  new File("dir").mkdir();
+                  boolean b1 = new File("dir").mkdirs();
+                  if(!new File("dir").mkdirs()) {
+                      throw new IllegalStateException("oops");
                   }
               }
-              """,
-            """
-              import java.io.File;
-              class Test {
-                  void test() {
-                      /*~~>*/new File("dir").mkdirs();
-                      /*~~>*/new File("dir").mkdir();
-                      boolean b1 = new File("dir").mkdirs();
-                      if(!new File("dir").mkdirs()) {
-                          throw new IllegalStateException("oops");
-                      }
+          }
+          """,
+        """
+          import java.io.File;
+          class Test {
+              void test() {
+                  /*~~>*/new File("dir").mkdirs();
+                  /*~~>*/new File("dir").mkdir();
+                  boolean b1 = new File("dir").mkdirs();
+                  if(!new File("dir").mkdirs()) {
+                      throw new IllegalStateException("oops");
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

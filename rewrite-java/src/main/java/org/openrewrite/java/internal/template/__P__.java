@@ -16,23 +16,23 @@
 package org.openrewrite.java.internal.template;
 
 public class __P__ {
-    public static native <T> T p();
+  public static native <T> T p();
 
-    public static native <T> T[] arrp();
+  public static native <T> T[] arrp();
 
-    public static native boolean booleanp();
+  public static native boolean booleanp();
 
-    public static native byte bytep();
+  public static native byte bytep();
 
-    public static native char charp();
+  public static native char charp();
 
-    public static native double doublep();
+  public static native double doublep();
 
-    public static native int intp();
+  public static native int intp();
 
-    public static native long longp();
+  public static native long longp();
 
-    public static native short shortp();
+  public static native short shortp();
 
-    public static native float floatp();
+  public static native float floatp();
 }

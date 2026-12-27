@@ -26,43 +26,43 @@ import static java.util.Objects.requireNonNull;
  */
 @Getter
 public class Reference {
-    @Nullable
-    private final Object value;
+  @Nullable
+  private final Object value;
 
-    protected Reference() {
-        this.value = null;
-    }
+  protected Reference() {
+    this.value = null;
+  }
 
-    private Reference(@Nullable Object value) {
-        this.value = value;
-    }
+  private Reference(@Nullable Object value) {
+    this.value = value;
+  }
 
-    /**
-     * @param t Any instance.
-     * @return A reference wrapper, which assists the sender to know when to pass by reference
+  /**
+   * @param t Any instance.
+   * @return A reference wrapper, which assists the sender to know when to pass by reference
      * rather than by value. Each call returns a distinct instance: a diffing sender holds the
      * before and after references at the same time, so they must not share state.
-     */
-    public static Reference asRef(@Nullable Object t) {
-        return new Reference(t);
-    }
+   */
+  public static Reference asRef(@Nullable Object t) {
+    return new Reference(t);
+  }
 
-    /**
-     * @param maybeRef A reference (or not).
-     * @param <T>      The type of the value.
-     * @return The value of the reference, or the value itself if it is not a reference.
-     */
-    public static <T> @Nullable T getValue(@Nullable Object maybeRef) {
-        // noinspection unchecked
-        return (T) (maybeRef instanceof Reference ? ((Reference) maybeRef).getValue() : maybeRef);
-    }
+  /**
+   * @param maybeRef A reference (or not).
+   * @param <T>      The type of the value.
+   * @return The value of the reference, or the value itself if it is not a reference.
+   */
+  public static <T> @Nullable T getValue(@Nullable Object maybeRef) {
+    // noinspection unchecked
+    return (T) (maybeRef instanceof Reference ? ((Reference) maybeRef).getValue() : maybeRef);
+  }
 
-    /**
-     * @param maybeRef A reference (or not).
-     * @param <T>      The type of the value.
-     * @return The value of the reference, or the value itself if it is not a reference.
-     */
-    public static <T> T getValueNonNull(@Nullable Object maybeRef) {
-        return requireNonNull(getValue(maybeRef));
-    }
+  /**
+   * @param maybeRef A reference (or not).
+   * @param <T>      The type of the value.
+   * @return The value of the reference, or the value itself if it is not a reference.
+   */
+  public static <T> T getValueNonNull(@Nullable Object maybeRef) {
+    return requireNonNull(getValue(maybeRef));
+  }
 }

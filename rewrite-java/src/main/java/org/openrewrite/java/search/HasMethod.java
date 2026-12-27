@@ -27,27 +27,27 @@ import org.openrewrite.java.MethodMatcher;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class HasMethod extends Recipe {
-    /**
-     * A method pattern that is used to find matching method invocations.
-     * See {@link MethodMatcher} for details on the expression's syntax.
-     */
-    @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.util.List add(..)")
-    String methodPattern;
+  /**
+   * A method pattern that is used to find matching method invocations.
+   * See {@link MethodMatcher} for details on the expression's syntax.
+   */
+  @Option(displayName = "Method pattern",
+    description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.util.List add(..)")
+  String methodPattern;
 
-    @Option(displayName = "Match on overrides",
-            description = "When enabled, find methods that are overrides of the method pattern.",
-            required = false)
-    @Nullable
-    Boolean matchOverrides;
+  @Option(displayName = "Match on overrides",
+    description = "When enabled, find methods that are overrides of the method pattern.",
+    required = false)
+  @Nullable
+  Boolean matchOverrides;
 
-    String displayName = "Find files that have at least one use of a method";
+  String displayName = "Find files that have at least one use of a method";
 
-    String description = "Marks files that have at least one occurrence of a method matching a pattern.";
+  String description = "Marks files that have at least one occurrence of a method matching a pattern.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new UsesMethod<>(methodPattern, matchOverrides);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new UsesMethod<>(methodPattern, matchOverrides);
+  }
 }

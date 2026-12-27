@@ -16,30 +16,30 @@
 package org.openrewrite;
 
 public class DataTableExecutionContextView extends DelegatingExecutionContext {
-    public static final String DATA_TABLE_STORE = "org.openrewrite.dataTables.store";
+  public static final String DATA_TABLE_STORE = "org.openrewrite.dataTables.store";
 
-    private DataTableExecutionContextView(ExecutionContext delegate) {
-        super(delegate);
-    }
+  private DataTableExecutionContextView(ExecutionContext delegate) {
+    super(delegate);
+  }
 
-    public static DataTableExecutionContextView view(ExecutionContext ctx) {
-        if (ctx instanceof DataTableExecutionContextView) {
-            return (DataTableExecutionContextView) ctx;
-        }
-        return new DataTableExecutionContextView(ctx);
+  public static DataTableExecutionContextView view(ExecutionContext ctx) {
+    if (ctx instanceof DataTableExecutionContextView) {
+      return (DataTableExecutionContextView) ctx;
     }
+    return new DataTableExecutionContextView(ctx);
+  }
 
-    public DataTableExecutionContextView setDataTableStore(DataTableStore store) {
-        putMessage(DATA_TABLE_STORE, store);
-        return this;
-    }
+  public DataTableExecutionContextView setDataTableStore(DataTableStore store) {
+    putMessage(DATA_TABLE_STORE, store);
+    return this;
+  }
 
-    public DataTableStore getDataTableStore() {
-        DataTableStore store = getMessage(DATA_TABLE_STORE);
-        if (store == null) {
-            store = new InMemoryDataTableStore();
-            putMessage(DATA_TABLE_STORE, store);
-        }
-        return store;
+  public DataTableStore getDataTableStore() {
+    DataTableStore store = getMessage(DATA_TABLE_STORE);
+    if (store == null) {
+      store = new InMemoryDataTableStore();
+      putMessage(DATA_TABLE_STORE, store);
     }
+    return store;
+  }
 }

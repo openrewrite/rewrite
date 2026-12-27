@@ -22,32 +22,32 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclParserTest implements RewriteTest {
 
-    @Test
-    void unicode() {
-        rewriteRun(
-          hcl(
-            """
-              tags = /*👇*/{
-                git_file =/*👇*/ "terraform/aws/👇.tf"
-                git_repo /*👇*/= "terragoat"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void unicode() {
+    rewriteRun(
+      hcl(
+        """
+          tags = /*👇*/{
+            git_file =/*👇*/ "terraform/aws/👇.tf"
+            git_repo /*👇*/= "terragoat"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void escapes() {
-        rewriteRun(
-          hcl(
-            """
-              variable "password_mask" {
-                description = "Characters not allowed in generated passwords."
-                type        = string
-                default     = "'()*+,./:;=?[]`{|}~\\"\\\\"  # fails only because escaped backslash is last character
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void escapes() {
+    rewriteRun(
+      hcl(
+        """
+          variable "password_mask" {
+            description = "Characters not allowed in generated passwords."
+            type        = string
+            default     = "'()*+,./:;=?[]`{|}~\\"\\\\"  # fails only because escaped backslash is last character
+          }
+          """
+      )
+    );
+  }
 }

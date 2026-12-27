@@ -24,218 +24,218 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class ClassDeclarationTest implements RewriteTest {
 
-    @Test
-    void classDeclaration() {
-        rewriteRun(
-          ruby(
-            """
-              class Customer
+  @Test
+  void classDeclaration() {
+    rewriteRun(
+      ruby(
+        """
+          class Customer
+          end
+          """
+      )
+    );
+  }
+
+  @Test
+  void initializeAndInstanceMethod() {
+    rewriteRun(
+      ruby(
+        """
+          class Box
+             def initialize(w,h)
+                @width, @height = w, h
+             end
+
+             def getArea
+                @width * @height
+             end
+          end
+          """
+      )
+    );
+  }
+
+  @Test
+  void newInstanceAndCall() {
+    rewriteRun(
+      ruby(
+        """
+          class Box
+             def initialize(w,h)
+                @width, @height = w, h
+             end
+
+             def printArea
+                @area = @width * @height
+                puts "Big box area is : #{@area}"
+             end
+          end
+
+          box = BigBox.new(10, 20)
+          box.printArea()
+          """
+      )
+    );
+  }
+
+  @Test
+  void classMethods() {
+    rewriteRun(
+      ruby(
+        """
+          class Point
+              def Point.sum(*points)
               end
-              """
-          )
-        );
-    }
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void initializeAndInstanceMethod() {
-        rewriteRun(
-          ruby(
-            """
-              class Box
-                 def initialize(w,h)
-                    @width, @height = w, h
-                 end
+  @Test
+  void extendClass() {
+    rewriteRun(
+      ruby(
+        """
+          class Point2D < Point
+          end
+          """
+      )
+    );
+  }
 
-                 def getArea
-                    @width * @height
-                 end
+  @Test
+  void extendStruct() {
+    rewriteRun(
+      ruby(
+        """
+          class Point2D < Struct.new("Point2D", :x, :y)
+          end
+          """
+      )
+    );
+  }
+
+  @Test
+  void superCall() {
+    rewriteRun(
+      ruby(
+        """
+          class Point3D < Point2D
+              def initialize(x,y,z)
+                  super(x,y)
+                  @z = z
               end
-              """
-          )
-        );
-    }
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void newInstanceAndCall() {
-        rewriteRun(
-          ruby(
-            """
-              class Box
-                 def initialize(w,h)
-                    @width, @height = w, h
-                 end
+  @Test
+  void zeroLengthSuperCall() {
+    rewriteRun(
+      ruby(
+        """
+          class Point3D < Point2D
+              def initialize(x,y,z)
+                  super
+                  @z = z
+              end
+          end
+          """
+      )
+    );
+  }
 
-                 def printArea
-                    @area = @width * @height
-                    puts "Big box area is : #{@area}"
-                 end
+  @Test
+  void classVariableAssignment() {
+    rewriteRun(
+      ruby(
+        """
+          class Point
+              @@n = 0
+
+              def initialize(x,y)
+                  @x, @y = x, y
+                  @@n += 1
               end
 
-              box = BigBox.new(10, 20)
-              box.printArea()
-              """
-          )
-        );
-    }
-
-    @Test
-    void classMethods() {
-        rewriteRun(
-          ruby(
-            """
-              class Point
-                  def Point.sum(*points)
-                  end
+              def count
+                  @@n
               end
-              """
-          )
-        );
-    }
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void extendClass() {
-        rewriteRun(
-          ruby(
-            """
-              class Point2D < Point
+  @Test
+  void constants() {
+    rewriteRun(
+      ruby(
+        """
+          class Point
+              def initialize(x,y)
+                  @x, @y = x, y
+                  @@n += 1
               end
-              """
-          )
-        );
-    }
 
-    @Test
-    void extendStruct() {
-        rewriteRun(
-          ruby(
-            """
-              class Point2D < Struct.new("Point2D", :x, :y)
-              end
-              """
-          )
-        );
-    }
+              ORIGIN = Point.new(0,0)
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void superCall() {
-        rewriteRun(
-          ruby(
-            """
-              class Point3D < Point2D
-                  def initialize(x,y,z)
-                      super(x,y)
-                      @z = z
-                  end
-              end
-              """
-          )
-        );
-    }
+  /**
+   * `J.ClassDeclaration.name` is a single identifier, so a compact name is held whole rather than
+   * split the way {@link Rb.Module} splits it. What matters either way is that no segment is lost:
+   * dropping the namespace is what breaks reconstructing a Rails route from a controller.
+   */
+  @Test
+  void compactName() {
+    rewriteRun(
+      ruby(
+        """
+          class Api::V1::PhotosController < ApplicationController
+            def index
+            end
+          end
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          J.ClassDeclaration clazz = (J.ClassDeclaration) cu.getStatements().get(0);
+          assertThat(clazz.getName().getSimpleName()).isEqualTo("Api::V1::PhotosController");
+          assertThat(clazz.getExtends()).isNotNull();
+        })
+      )
+    );
+  }
 
-    @Test
-    void zeroLengthSuperCall() {
-        rewriteRun(
-          ruby(
-            """
-              class Point3D < Point2D
-                  def initialize(x,y,z)
-                      super
-                      @z = z
-                  end
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void topLevelName() {
+    rewriteRun(
+      ruby(
+        """
+          class ::TopLevel
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void classVariableAssignment() {
-        rewriteRun(
-          ruby(
-            """
-              class Point
-                  @@n = 0
-
-                  def initialize(x,y)
-                      @x, @y = x, y
-                      @@n += 1
-                  end
-
-                  def count
-                      @@n
-                  end
-              end
-              """
-          )
-        );
-    }
-
-    @Test
-    void constants() {
-        rewriteRun(
-          ruby(
-            """
-              class Point
-                  def initialize(x,y)
-                      @x, @y = x, y
-                      @@n += 1
-                  end
-
-                  ORIGIN = Point.new(0,0)
-              end
-              """
-          )
-        );
-    }
-
-    /**
-     * `J.ClassDeclaration.name` is a single identifier, so a compact name is held whole rather than
-     * split the way {@link Rb.Module} splits it. What matters either way is that no segment is lost:
-     * dropping the namespace is what breaks reconstructing a Rails route from a controller.
-     */
-    @Test
-    void compactName() {
-        rewriteRun(
-          ruby(
-            """
-              class Api::V1::PhotosController < ApplicationController
-                def index
-                end
-              end
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                J.ClassDeclaration clazz = (J.ClassDeclaration) cu.getStatements().get(0);
-                assertThat(clazz.getName().getSimpleName()).isEqualTo("Api::V1::PhotosController");
-                assertThat(clazz.getExtends()).isNotNull();
-            })
-          )
-        );
-    }
-
-    @Test
-    void topLevelName() {
-        rewriteRun(
-          ruby(
-            """
-              class ::TopLevel
-              end
-              """
-          )
-        );
-    }
-
-    /**
-     * Also called "opening the eigenclass".
-     */
-    @Test
-    void singletonClass() {
-        rewriteRun(
-          ruby(
-            """
-              class << recv
-              end
-              """
-          )
-        );
-    }
+  /**
+   * Also called "opening the eigenclass".
+   */
+  @Test
+  void singletonClass() {
+    rewriteRun(
+      ruby(
+        """
+          class << recv
+          end
+          """
+      )
+    );
+  }
 }

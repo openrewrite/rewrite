@@ -31,40 +31,40 @@ import static org.openrewrite.Tree.randomId;
  * {@link Autodetect} also produces for Scala sources.
  */
 public class IntelliJ extends NamedStyles {
-    private static final IntelliJ INSTANCE = new IntelliJ();
+  private static final IntelliJ INSTANCE = new IntelliJ();
 
-    public IntelliJ() {
-        super(randomId(),
-                "org.openrewrite.scala.IntelliJ",
-                "IntelliJ IDEA",
-                "IntelliJ IDEA defaults for Scala styles.",
-                emptySet(),
-                Arrays.asList(
-                        tabsAndIndents(),
-                        blankLines(),
-                        spaces()
-                )
-        );
-    }
+  public IntelliJ() {
+    super(randomId(),
+      "org.openrewrite.scala.IntelliJ",
+      "IntelliJ IDEA",
+      "IntelliJ IDEA defaults for Scala styles.",
+      emptySet(),
+      Arrays.asList(
+        tabsAndIndents(),
+        blankLines(),
+        spaces()
+      )
+    );
+  }
 
-    @JsonCreator
-    public static IntelliJ defaults() {
-        return INSTANCE;
-    }
+  @JsonCreator
+  public static IntelliJ defaults() {
+    return INSTANCE;
+  }
 
-    public static TabsAndIndentsStyle tabsAndIndents() {
-        return new TabsAndIndentsStyle(false, 2, 2, 2, false);
-    }
+  public static TabsAndIndentsStyle tabsAndIndents() {
+    return new TabsAndIndentsStyle(false, 2, 2, 2, false);
+  }
 
-    public static BlankLinesStyle blankLines() {
-        return new BlankLinesStyle(
-                new BlankLinesStyle.KeepMaximum(2, 2, 2, 2),
-                new BlankLinesStyle.Minimum(0, 1, 1, 1, 1, 0, 0,
-                        0, 0, 0, 1, 1, 0, 1)
-        );
-    }
+  public static BlankLinesStyle blankLines() {
+    return new BlankLinesStyle(
+      new BlankLinesStyle.KeepMaximum(2, 2, 2, 2),
+      new BlankLinesStyle.Minimum(0, 1, 1, 1, 1, 0, 0,
+        0, 0, 0, 1, 1, 0, 1)
+    );
+  }
 
-    public static SpacesStyle spaces() {
-        return org.openrewrite.java.style.IntelliJ.spaces();
-    }
+  public static SpacesStyle spaces() {
+    return org.openrewrite.java.style.IntelliJ.spaces();
+  }
 }

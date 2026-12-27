@@ -26,19 +26,19 @@ import java.util.UUID;
  * {@link org.openrewrite.java.tree.J.Package} for an indented package region.
  */
 public class IndentedSyntax implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public IndentedSyntax(UUID id) {
-        this.id = id;
-    }
+  public IndentedSyntax(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public IndentedSyntax withId(UUID id) {
-        return new IndentedSyntax(id);
-    }
+  @Override
+  public IndentedSyntax withId(UUID id) {
+    return new IndentedSyntax(id);
+  }
 }

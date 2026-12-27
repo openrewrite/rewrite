@@ -34,17 +34,17 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class ChangeMethodTargetToStaticBenchmark {
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(ChangeMethodTargetToStaticBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(ChangeMethodTargetToStaticBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .build();
+    new Runner(opt).run();
+  }
 
-    @Benchmark
-    public void changeMethodTargetToStatic(JavaCompilationUnitState state) {
-        new ChangeMethodTargetToStatic("org.junit.Assert assertThat(..)", "org.hamcrest.MatcherAssert", null, null, false)
-                .run(state.getSourceSet(), new InMemoryExecutionContext());
-    }
+  @Benchmark
+  public void changeMethodTargetToStatic(JavaCompilationUnitState state) {
+    new ChangeMethodTargetToStatic("org.junit.Assert assertThat(..)", "org.hamcrest.MatcherAssert", null, null, false)
+      .run(state.getSourceSet(), new InMemoryExecutionContext());
+  }
 }

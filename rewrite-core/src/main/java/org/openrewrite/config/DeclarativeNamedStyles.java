@@ -25,19 +25,19 @@ import java.util.Set;
 import java.util.UUID;
 
 public class DeclarativeNamedStyles extends NamedStyles {
-    @JsonIgnore
-    private Validated<Object> validation = Validated.none();
+  @JsonIgnore
+  private Validated<Object> validation = Validated.none();
 
-    public DeclarativeNamedStyles(UUID id, String name, String displayName, String description, Set<String> tags, Collection<Style> styles) {
-        super(id, name, displayName, description, tags, styles);
-    }
+  public DeclarativeNamedStyles(UUID id, String name, String displayName, String description, Set<String> tags, Collection<Style> styles) {
+    super(id, name, displayName, description, tags, styles);
+  }
 
-    void addValidation(Validated<Object> validated) {
-        validation = validation.and(validated);
-    }
+  void addValidation(Validated<Object> validated) {
+    validation = validation.and(validated);
+  }
 
-    @Override
-    public Validated<Object> validate() {
-        return validation;
-    }
+  @Override
+  public Validated<Object> validate() {
+    return validation;
+  }
 }

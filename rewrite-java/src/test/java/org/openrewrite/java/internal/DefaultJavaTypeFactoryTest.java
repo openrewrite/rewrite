@@ -24,51 +24,51 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class DefaultJavaTypeFactoryTest {
 
-    /**
-     * A method's attribution can recurse back to its own signature: an
-     * annotation-element method whose own annotations reference an annotation
-     * whose element is that same method — the Spring {@code @AliasFor} shape,
-     * where {@code value()} is annotated {@code @AliasFor} and {@code @AliasFor}'s
-     * element is {@code value()}.
-     * <p>
-     * {@link DefaultJavaTypeFactory#methodFor} must cache the in-progress stub
-     * before running the initializer so the re-entrant lookup on the same
-     * signature resolves to that stub instead of recursing until the stack
-     * overflows — the same signature+cache cycle-breaking {@code computeClass}
-     * relies on.
-     */
-    @Test
-    void selfReferentialMethodResolvesToInProgressStub() {
-        DefaultJavaTypeFactory factory = new DefaultJavaTypeFactory(new JavaTypeCache());
-        String signature = "com.Example{name=value,return=int,parameters=[]}";
+  /**
+   * A method's attribution can recurse back to its own signature: an
+   * annotation-element method whose own annotations reference an annotation
+   * whose element is that same method — the Spring {@code @AliasFor} shape,
+   * where {@code value()} is annotated {@code @AliasFor} and {@code @AliasFor}'s
+   * element is {@code value()}.
+   * <p>
+   * {@link DefaultJavaTypeFactory#methodFor} must cache the in-progress stub
+   * before running the initializer so the re-entrant lookup on the same
+   * signature resolves to that stub instead of recursing until the stack
+   * overflows — the same signature+cache cycle-breaking {@code computeClass}
+   * relies on.
+   */
+  @Test
+  void selfReferentialMethodResolvesToInProgressStub() {
+    DefaultJavaTypeFactory factory = new DefaultJavaTypeFactory(new JavaTypeCache());
+    String signature = "com.Example{name=value,return=int,parameters=[]}";
 
-        JavaType.Method method = factory.methodFor(signature,
-                () -> new JavaType.Method(null, 0, null, "value", null,
-                        (List<String>) null, null, null, null, null, null),
-                m -> {
-                    // Re-enter for the same signature mid-attribution. The cache must
-                    // hand back the in-progress stub; neither the stub supplier nor the
-                    // initializer may run again (that re-entry is the stack overflow).
-                    JavaType.Method reentrant = factory.methodFor(signature,
-                            () -> {
-                                throw new AssertionError("stub supplier must not run on re-entry");
-                            },
-                            again -> {
-                                throw new AssertionError("initializer must not run on re-entry");
-                            });
-                    assertThat(reentrant).isSameAs(m);
-                    m.unsafeSet(null, JavaType.Primitive.Int, (List<JavaType>) null, null, null);
-                });
+    JavaType.Method method = factory.methodFor(signature,
+      () -> new JavaType.Method(null, 0, null, "value", null,
+        (List<String>) null, null, null, null, null, null),
+      m -> {
+        // Re-enter for the same signature mid-attribution. The cache must
+        // hand back the in-progress stub; neither the stub supplier nor the
+        // initializer may run again (that re-entry is the stack overflow).
+        JavaType.Method reentrant = factory.methodFor(signature,
+          () -> {
+            throw new AssertionError("stub supplier must not run on re-entry");
+          },
+          again -> {
+            throw new AssertionError("initializer must not run on re-entry");
+          });
+        assertThat(reentrant).isSameAs(m);
+        m.unsafeSet(null, JavaType.Primitive.Int, (List<JavaType>) null, null, null);
+      });
 
-        // The same canonical, fully-attributed instance is served from cache afterward.
-        JavaType.Method cached = factory.methodFor(signature,
-                () -> {
-                    throw new AssertionError("should be served from cache");
-                },
-                m -> {
-                    throw new AssertionError("should be served from cache");
-                });
-        assertThat(cached).isSameAs(method);
-        assertThat(method.getReturnType()).isEqualTo(JavaType.Primitive.Int);
-    }
+    // The same canonical, fully-attributed instance is served from cache afterward.
+    JavaType.Method cached = factory.methodFor(signature,
+      () -> {
+        throw new AssertionError("should be served from cache");
+      },
+      m -> {
+        throw new AssertionError("should be served from cache");
+      });
+    assertThat(cached).isSameAs(method);
+    assertThat(method.getReturnType()).isEqualTo(JavaType.Primitive.Int);
+  }
 }

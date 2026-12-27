@@ -32,98 +32,98 @@ import java.util.function.Predicate;
  */
 final class TryFastUpdateIgnoredOptionalDependencies {
 
-    private TryFastUpdateIgnoredOptionalDependencies() {
-    }
+  private TryFastUpdateIgnoredOptionalDependencies() {
+  }
 
-    static boolean tryFastUpdateIgnoredOptionalDependencies(
-            LockfileObject lockfile, @Nullable List<@Nullable Object> ignoredOptionalDependencies,
-            TryComposeFastUpdates.GraphEdits edits, PnpmRelease release) {
-        Set<String> previous = strings(lockfile.getIgnoredOptionalDependencies());
-        Set<String> current = strings(ignoredOptionalDependencies);
-        List<String> addedPatterns = new ArrayList<>();
-        for (String pattern : current) {
-            if (!previous.contains(pattern)) {
-                addedPatterns.add(pattern);
-            }
-        }
-        boolean previousIgnoresByDefault = !previous.isEmpty();
-        for (String pattern : previous) {
-            previousIgnoresByDefault &= pattern.startsWith("!");
-        }
-        if (previous.size() == current.size() || !current.containsAll(previous) || previousIgnoresByDefault) {
-            return false;
-        }
-        for (String pattern : addedPatterns) {
-            if (pattern.startsWith("!")) {
-                return false;
-            }
-        }
-        Predicate<String> isIgnored = Matcher.createMatcher(new ArrayList<>(strings(ignoredOptionalDependencies)),
-                release);
-        for (ProjectSnapshot importer : lockfile.getImporters().values()) {
-            removeIgnoredOptionalDependencies(importer.getOptionalDependencies(), importer.getDependencies(),
-                    importer.getSpecifiers(), isIgnored, edits, release);
-            if (importer.getOptionalDependencies() != null && importer.getOptionalDependencies().isEmpty()) {
-                importer.setOptionalDependencies(null);
-            }
-            if (importer.getDependencies() != null && importer.getDependencies().isEmpty()) {
-                importer.setDependencies(null);
-            }
-        }
-        if (lockfile.getPackages() != null) {
-            for (PackageSnapshot snapshot : lockfile.getPackages().values()) {
-                removeIgnoredOptionalDependencies(snapshot.getOptionalDependencies(), snapshot.getDependencies(), null,
-                        isIgnored, edits, release);
-                if (snapshot.getOptionalDependencies() != null && snapshot.getOptionalDependencies().isEmpty()) {
-                    snapshot.setOptionalDependencies(null);
-                }
-                if (snapshot.getDependencies() != null && snapshot.getDependencies().isEmpty()) {
-                    snapshot.setDependencies(null);
-                }
-            }
-        }
-        List<String> sorted = new ArrayList<>(current);
-        sorted.sort(String::compareTo);
-        lockfile.set("ignoredOptionalDependencies", new ArrayList<@Nullable Object>(sorted));
-        return true;
+  static boolean tryFastUpdateIgnoredOptionalDependencies(
+    LockfileObject lockfile, @Nullable List<@Nullable Object> ignoredOptionalDependencies,
+    TryComposeFastUpdates.GraphEdits edits, PnpmRelease release) {
+    Set<String> previous = strings(lockfile.getIgnoredOptionalDependencies());
+    Set<String> current = strings(ignoredOptionalDependencies);
+    List<String> addedPatterns = new ArrayList<>();
+    for (String pattern : current) {
+      if (!previous.contains(pattern)) {
+        addedPatterns.add(pattern);
+      }
     }
+    boolean previousIgnoresByDefault = !previous.isEmpty();
+    for (String pattern : previous) {
+      previousIgnoresByDefault &= pattern.startsWith("!");
+    }
+    if (previous.size() == current.size() || !current.containsAll(previous) || previousIgnoresByDefault) {
+      return false;
+    }
+    for (String pattern : addedPatterns) {
+      if (pattern.startsWith("!")) {
+        return false;
+      }
+    }
+    Predicate<String> isIgnored = Matcher.createMatcher(new ArrayList<>(strings(ignoredOptionalDependencies)),
+      release);
+    for (ProjectSnapshot importer : lockfile.getImporters().values()) {
+      removeIgnoredOptionalDependencies(importer.getOptionalDependencies(), importer.getDependencies(),
+        importer.getSpecifiers(), isIgnored, edits, release);
+      if (importer.getOptionalDependencies() != null && importer.getOptionalDependencies().isEmpty()) {
+        importer.setOptionalDependencies(null);
+      }
+      if (importer.getDependencies() != null && importer.getDependencies().isEmpty()) {
+        importer.setDependencies(null);
+      }
+    }
+    if (lockfile.getPackages() != null) {
+      for (PackageSnapshot snapshot : lockfile.getPackages().values()) {
+        removeIgnoredOptionalDependencies(snapshot.getOptionalDependencies(), snapshot.getDependencies(), null,
+          isIgnored, edits, release);
+        if (snapshot.getOptionalDependencies() != null && snapshot.getOptionalDependencies().isEmpty()) {
+          snapshot.setOptionalDependencies(null);
+        }
+        if (snapshot.getDependencies() != null && snapshot.getDependencies().isEmpty()) {
+          snapshot.setDependencies(null);
+        }
+      }
+    }
+    List<String> sorted = new ArrayList<>(current);
+    sorted.sort(String::compareTo);
+    lockfile.set("ignoredOptionalDependencies", new ArrayList<@Nullable Object>(sorted));
+    return true;
+  }
 
-    private static void removeIgnoredOptionalDependencies(@Nullable Map<String, @Nullable String> optionalDependencies,
-                                                          @Nullable Map<String, @Nullable String> dependencies,
-                                                          @Nullable Map<String, @Nullable String> specifiers,
-                                                          Predicate<String> isIgnored,
-                                                          TryComposeFastUpdates.GraphEdits edits,
-                                                          PnpmRelease release) {
-        if (optionalDependencies == null) {
-            return;
-        }
-        List<String> removed = new ArrayList<>();
-        for (String dependency : optionalDependencies.keySet()) {
-            if (isIgnored.test(dependency)) {
-                removed.add(dependency);
-            }
-        }
-        for (String dependency : removed) {
-            for (Map<String, @Nullable String> references : Arrays.asList(optionalDependencies, dependencies)) {
-                if (references == null || references.get(dependency) == null) {
-                    continue;
-                }
-                DroppedEdges.recordDroppedEdge(edits.getDropped(), dependency, references.get(dependency), release);
-                references.remove(dependency);
-            }
-            if (specifiers != null) {
-                specifiers.remove(dependency);
-            }
-        }
+  private static void removeIgnoredOptionalDependencies(@Nullable Map<String, @Nullable String> optionalDependencies,
+    @Nullable Map<String, @Nullable String> dependencies,
+    @Nullable Map<String, @Nullable String> specifiers,
+    Predicate<String> isIgnored,
+    TryComposeFastUpdates.GraphEdits edits,
+    PnpmRelease release) {
+    if (optionalDependencies == null) {
+      return;
     }
+    List<String> removed = new ArrayList<>();
+    for (String dependency : optionalDependencies.keySet()) {
+      if (isIgnored.test(dependency)) {
+        removed.add(dependency);
+      }
+    }
+    for (String dependency : removed) {
+      for (Map<String, @Nullable String> references : Arrays.asList(optionalDependencies, dependencies)) {
+        if (references == null || references.get(dependency) == null) {
+          continue;
+        }
+        DroppedEdges.recordDroppedEdge(edits.getDropped(), dependency, references.get(dependency), release);
+        references.remove(dependency);
+      }
+      if (specifiers != null) {
+        specifiers.remove(dependency);
+      }
+    }
+  }
 
-    private static Set<String> strings(@Nullable Object list) {
-        Set<String> out = new LinkedHashSet<>();
-        if (list instanceof List) {
-            for (Object item : (List<?>) list) {
-                out.add(Js.string(item));
-            }
-        }
-        return out;
+  private static Set<String> strings(@Nullable Object list) {
+    Set<String> out = new LinkedHashSet<>();
+    if (list instanceof List) {
+      for (Object item : (List<?>) list) {
+        out.add(Js.string(item));
+      }
     }
+    return out;
+  }
 }

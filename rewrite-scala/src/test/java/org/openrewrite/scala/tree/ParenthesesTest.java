@@ -22,73 +22,73 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class ParenthesesTest implements RewriteTest {
 
-    @Test
-    void simpleParentheses() {
-        rewriteRun(
-          scala("(x)")
-        );
-    }
+  @Test
+  void simpleParentheses() {
+    rewriteRun(
+      scala("(x)")
+    );
+  }
 
-    @Test
-    void parenthesesAroundLiteral() {
-        rewriteRun(
-          scala("(42)")
-        );
-    }
+  @Test
+  void parenthesesAroundLiteral() {
+    rewriteRun(
+      scala("(42)")
+    );
+  }
 
-    @Test
-    void parenthesesAroundBinary() {
-        rewriteRun(
-          scala("(a + b)")
-        );
-    }
+  @Test
+  void parenthesesAroundBinary() {
+    rewriteRun(
+      scala("(a + b)")
+    );
+  }
 
-    @Test
-    void parenthesesForPrecedence() {
-        rewriteRun(
-          scala("(a + b) * c")
-        );
-    }
+  @Test
+  void parenthesesForPrecedence() {
+    rewriteRun(
+      scala("(a + b) * c")
+    );
+  }
 
-    @Test
-    void nestedParentheses() {
-        rewriteRun(
-          scala("((a + b))")
-        );
-    }
+  @Test
+  void nestedParentheses() {
+    rewriteRun(
+      scala("((a + b))")
+    );
+  }
 
-    @Test
-    void multipleParenthesesGroups() {
-        rewriteRun(
-          scala("(a + b) * (c - d)")
-        );
-    }
+  @Test
+  void multipleParenthesesGroups() {
+    rewriteRun(
+      scala("(a + b) * (c - d)")
+    );
+  }
 
-    @Test
-    void parenthesesWithUnary() {
-        rewriteRun(
-          scala("-(a + b)")
-        );
-    }
+  @Test
+  void parenthesesWithUnary() {
+    rewriteRun(
+      scala("-(a + b)")
+    );
+  }
 
-    @Test
-    void complexExpression() {
-        rewriteRun(
-          scala("((a + b) * c) / (d - e)")
-        );
-    }
+  @Test
+  void complexExpression() {
+    rewriteRun(
+      scala("((a + b) * c) / (d - e)")
+    );
+  }
 
-    @Test
-    void parenthesesWithMethodCall() {
-        rewriteRun(
-          scala("(x.foo())")
-        );
-    }
+  @Test
+  void parenthesesWithMethodCall() {
+    rewriteRun(
+      scala("(x.foo())")
+    );
+  }
 
-    @Test
-    void parenthesesWithSpaces() {
-        rewriteRun(
-          scala("( x + y )")
-        );
-    }
+  @Test
+  void parenthesesWithSpaces() {
+    rewriteRun(
+      scala("( x + y )")
+    );
+  }
 }

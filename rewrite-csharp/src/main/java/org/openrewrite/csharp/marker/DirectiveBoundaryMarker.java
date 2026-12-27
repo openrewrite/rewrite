@@ -32,21 +32,21 @@ import java.util.UUID;
 @Value
 @With
 public class DirectiveBoundaryMarker implements Marker, RpcCodec<DirectiveBoundaryMarker> {
-    UUID id;
-    List<Integer> directiveIndices;
+  UUID id;
+  List<Integer> directiveIndices;
 
-    @Override
-    public void rpcSend(DirectiveBoundaryMarker after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSendList(after, m -> m.directiveIndices, Object::toString, idx ->
-                q.getAndSend(idx, Object::toString));
-    }
+  @Override
+  public void rpcSend(DirectiveBoundaryMarker after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSendList(after, m -> m.directiveIndices, Object::toString, idx ->
+      q.getAndSend(idx, Object::toString));
+  }
 
-    @Override
-    public DirectiveBoundaryMarker rpcReceive(DirectiveBoundaryMarker before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withDirectiveIndices(q.receiveList(before.directiveIndices, idx ->
-                        q.<Integer, String>receiveAndGet(idx, Integer::parseInt)));
-    }
+  @Override
+  public DirectiveBoundaryMarker rpcReceive(DirectiveBoundaryMarker before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withDirectiveIndices(q.receiveList(before.directiveIndices, idx ->
+        q.<Integer, String>receiveAndGet(idx, Integer::parseInt)));
+  }
 }

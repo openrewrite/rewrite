@@ -35,60 +35,60 @@ import java.util.function.Function;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class ExclusionAttributor {
 
-    private final Function<GroupArtifactVersion, List<GroupArtifact>> declaredDepsForGav;
+  private final Function<GroupArtifactVersion, List<GroupArtifact>> declaredDepsForGav;
 
-    void attribute(List<Node> roots) {
-        for (Node root : roots) {
-            visit(root, Collections.emptyList());
-        }
+  void attribute(List<Node> roots) {
+    for (Node root : roots) {
+      visit(root, Collections.emptyList());
+    }
+  }
+
+  // ancestors runs from the root down to the node's parent.
+  private void visit(Node node, List<Node> ancestors) {
+    // This node's exclusions plus every ancestor's, nearest first. They decide which of its dependencies were
+    // removed.
+    List<GroupArtifact> accumulated = new ArrayList<>(node.ownExclusions);
+    for (int i = ancestors.size() - 1; i >= 0; i--) {
+      accumulated.addAll(ancestors.get(i).ownExclusions);
     }
 
-    // ancestors runs from the root down to the node's parent.
-    private void visit(Node node, List<Node> ancestors) {
-        // This node's exclusions plus every ancestor's, nearest first. They decide which of its dependencies were
-        // removed.
-        List<GroupArtifact> accumulated = new ArrayList<>(node.ownExclusions);
-        for (int i = ancestors.size() - 1; i >= 0; i--) {
-            accumulated.addAll(ancestors.get(i).ownExclusions);
+    if (!accumulated.isEmpty()) {
+      for (GroupArtifact declared : declaredDepsForGav.apply(node.gav)) {
+        GroupArtifact matched = firstMatch(accumulated, declared.getGroupId(), declared.getArtifactId());
+        if (matched != null) {
+          attributionTarget(node, ancestors, matched).effectiveExclusions.add(declared);
         }
-
-        if (!accumulated.isEmpty()) {
-            for (GroupArtifact declared : declaredDepsForGav.apply(node.gav)) {
-                GroupArtifact matched = firstMatch(accumulated, declared.getGroupId(), declared.getArtifactId());
-                if (matched != null) {
-                    attributionTarget(node, ancestors, matched).effectiveExclusions.add(declared);
-                }
-            }
-        }
-
-        List<Node> childAncestors = new ArrayList<>(ancestors);
-        childAncestors.add(node);
-        for (Node child : node.children) {
-            visit(child, childAncestors);
-        }
+      }
     }
 
-    // Walks up from the node while each ancestor declares the exclusion itself. Returns the highest one reached, or the
-    // node.
-    private static Node attributionTarget(Node node, List<Node> ancestors, GroupArtifact exclusion) {
-        Node declaredOn = node;
-        for (int i = ancestors.size() - 1; i >= 0; i--) {
-            Node ancestor = ancestors.get(i);
-            if (ancestor.requestedExclusions.contains(exclusion)) {
-                declaredOn = ancestor;
-            } else {
-                break;
-            }
-        }
-        return declaredOn;
+    List<Node> childAncestors = new ArrayList<>(ancestors);
+    childAncestors.add(node);
+    for (Node child : node.children) {
+      visit(child, childAncestors);
     }
+  }
 
-    private static @Nullable GroupArtifact firstMatch(List<GroupArtifact> exclusions, String groupId, String artifactId) {
-        for (GroupArtifact exclusion : exclusions) {
-            if (exclusion.excludes(groupId, artifactId)) {
-                return exclusion;
-            }
-        }
-        return null;
+  // Walks up from the node while each ancestor declares the exclusion itself. Returns the highest one reached, or the
+  // node.
+  private static Node attributionTarget(Node node, List<Node> ancestors, GroupArtifact exclusion) {
+    Node declaredOn = node;
+    for (int i = ancestors.size() - 1; i >= 0; i--) {
+      Node ancestor = ancestors.get(i);
+      if (ancestor.requestedExclusions.contains(exclusion)) {
+        declaredOn = ancestor;
+      } else {
+        break;
+      }
     }
+    return declaredOn;
+  }
+
+  private static @Nullable GroupArtifact firstMatch(List<GroupArtifact> exclusions, String groupId, String artifactId) {
+    for (GroupArtifact exclusion : exclusions) {
+      if (exclusion.excludes(groupId, artifactId)) {
+        return exclusion;
+      }
+    }
+    return null;
+  }
 }

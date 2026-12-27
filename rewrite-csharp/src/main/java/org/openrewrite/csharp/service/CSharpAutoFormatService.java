@@ -32,13 +32,13 @@ import org.openrewrite.java.tree.J;
  */
 public class CSharpAutoFormatService extends AutoFormatService {
 
-    @Override
-    public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
-        return new JavaIsoVisitor<P>() {
-            @Override
-            public @Nullable J visit(@Nullable Tree tree, P ctx) {
-                return (J) tree;
-            }
-        };
-    }
+  @Override
+  public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
+    return new JavaIsoVisitor<P>() {
+      @Override
+      public @Nullable J visit(@Nullable Tree tree, P ctx) {
+        return (J) tree;
+      }
+    };
+  }
 }

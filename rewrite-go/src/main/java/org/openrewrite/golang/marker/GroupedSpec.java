@@ -27,15 +27,15 @@ import java.util.UUID;
 @Value
 @With
 public class GroupedSpec implements Marker, RpcCodec<GroupedSpec> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(GroupedSpec after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(GroupedSpec after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public GroupedSpec rpcReceive(GroupedSpec before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public GroupedSpec rpcReceive(GroupedSpec before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

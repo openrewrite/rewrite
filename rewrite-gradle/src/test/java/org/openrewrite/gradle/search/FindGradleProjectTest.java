@@ -30,65 +30,65 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class FindGradleProjectTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.recipe(new FindGradleProject(null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.recipe(new FindGradleProject(null));
+  }
 
-    @DocumentExample
-    @Test
-    void isGradleKotlinProject() {
-        rewriteRun(
-          text(
-            """
-              plugins {
-                  id("java")
-              }
-              """,
-            """
-              ~~>plugins {
-                  id("java")
-              }
-              """,
-            spec -> spec.path("build.gradle.kts")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void isGradleKotlinProject() {
+    rewriteRun(
+      text(
+        """
+          plugins {
+              id("java")
+          }
+          """,
+        """
+          ~~>plugins {
+              id("java")
+          }
+          """,
+        spec -> spec.path("build.gradle.kts")
+      )
+    );
+  }
 
-    @EnumSource(FindGradleProject.SearchCriteria.class)
-    @ParameterizedTest
-    void isGradleGroovyProject(FindGradleProject.SearchCriteria criteria) {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new FindGradleProject(criteria)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-              """,
-            """
-              /*~~>*/plugins {
-                  id 'java'
-              }
-              """
-          )
-        );
-    }
+  @EnumSource(FindGradleProject.SearchCriteria.class)
+  @ParameterizedTest
+  void isGradleGroovyProject(FindGradleProject.SearchCriteria criteria) {
+    rewriteRun(
+      spec -> spec.beforeRecipe(withToolingApi())
+        .recipe(new FindGradleProject(criteria)),
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
+          """,
+        """
+          /*~~>*/plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void mavenProject() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>maven-project</artifactId>
-                  <version>1</version>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void mavenProject() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>maven-project</artifactId>
+              <version>1</version>
+          </project>
+          """
+      )
+    );
+  }
 }

@@ -16,12 +16,12 @@
 package org.openrewrite.marketplace;
 
 public interface RecipeBundleResolver extends AutoCloseable {
-    String getEcosystem();
+  String getEcosystem();
 
-    RecipeBundleReader resolve(RecipeBundle bundle);
+  RecipeBundleReader resolve(RecipeBundle bundle);
 
-    @Override
-    default void close() throws Exception {
-        // no-op
-    }
+  @Override
+  default void close() throws Exception {
+    // no-op
+  }
 }

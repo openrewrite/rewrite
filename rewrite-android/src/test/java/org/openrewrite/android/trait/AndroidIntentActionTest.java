@@ -28,144 +28,144 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class AndroidIntentActionTest implements RewriteTest {
 
-    private static final String INTENT_STUB = """
-            package android.content;
-            public class Intent {
-                public Intent() {}
-                public Intent(String action) {}
-                public Intent setAction(String action) { return this; }
-            }
-            """;
-
-    private static final String INTENT_STUB_KOTLIN = """
-            package android.content
-
-            class Intent {
-                constructor()
-                constructor(action: String)
-                fun setAction(action: String): Intent = this
-            }
-            """;
-
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new AndroidIntentAction.Matcher().asVisitor(
-                (trait, ctx) -> SearchResult.found(trait.getTree(), trait.getAction())
-        )));
+  private static final String INTENT_STUB = """
+    package android.content;
+    public class Intent {
+        public Intent() {}
+        public Intent(String action) {}
+        public Intent setAction(String action) { return this; }
     }
+    """;
 
-    @Test
-    void javaIntentConstructor() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(INTENT_STUB)),
-          java(
-            """
-              import android.content.Intent;
-              class Test {
-                  void make() {
-                      Intent i = new Intent("android.intent.action.VIEW");
-                  }
-              }
-              """,
-            """
-              import android.content.Intent;
-              class Test {
-                  void make() {
-                      Intent i = new Intent(/*~~(android.intent.action.VIEW)~~>*/"android.intent.action.VIEW");
-                  }
-              }
-              """
-          )
-        );
+  private static final String INTENT_STUB_KOTLIN = """
+    package android.content
+
+    class Intent {
+        constructor()
+        constructor(action: String)
+        fun setAction(action: String): Intent = this
     }
+    """;
 
-    @Test
-    void javaSetAction() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(INTENT_STUB)),
-          java(
-            """
-              import android.content.Intent;
-              class Test {
-                  void make() {
-                      Intent i = new Intent();
-                      i.setAction("android.intent.action.SEND");
-                  }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new AndroidIntentAction.Matcher().asVisitor(
+      (trait, ctx) -> SearchResult.found(trait.getTree(), trait.getAction())
+    )));
+  }
+
+  @Test
+  void javaIntentConstructor() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(INTENT_STUB)),
+      java(
+        """
+          import android.content.Intent;
+          class Test {
+              void make() {
+                  Intent i = new Intent("android.intent.action.VIEW");
               }
-              """,
-            """
-              import android.content.Intent;
-              class Test {
-                  void make() {
-                      Intent i = new Intent();
-                      i.setAction(/*~~(android.intent.action.SEND)~~>*/"android.intent.action.SEND");
-                  }
+          }
+          """,
+        """
+          import android.content.Intent;
+          class Test {
+              void make() {
+                  Intent i = new Intent(/*~~(android.intent.action.VIEW)~~>*/"android.intent.action.VIEW");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinIntentConstructor() {
-        rewriteRun(
-          spec -> spec.parser(KotlinParser.builder().dependsOn(INTENT_STUB_KOTLIN)),
-          kotlin(
-            """
-              import android.content.Intent
-
-              fun make() {
-                  val i = Intent("android.intent.action.VIEW")
+  @Test
+  void javaSetAction() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(INTENT_STUB)),
+      java(
+        """
+          import android.content.Intent;
+          class Test {
+              void make() {
+                  Intent i = new Intent();
+                  i.setAction("android.intent.action.SEND");
               }
-              """,
-            """
-              import android.content.Intent
-
-              fun make() {
-                  val i = Intent(/*~~(android.intent.action.VIEW)~~>*/"android.intent.action.VIEW")
+          }
+          """,
+        """
+          import android.content.Intent;
+          class Test {
+              void make() {
+                  Intent i = new Intent();
+                  i.setAction(/*~~(android.intent.action.SEND)~~>*/"android.intent.action.SEND");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinSetAction() {
-        rewriteRun(
-          spec -> spec.parser(KotlinParser.builder().dependsOn(INTENT_STUB_KOTLIN)),
-          kotlin(
-            """
-              import android.content.Intent
+  @Test
+  void kotlinIntentConstructor() {
+    rewriteRun(
+      spec -> spec.parser(KotlinParser.builder().dependsOn(INTENT_STUB_KOTLIN)),
+      kotlin(
+        """
+          import android.content.Intent
 
-              fun make() {
-                  val i = Intent()
-                  i.setAction("android.intent.action.SEND")
-              }
-              """,
-            """
-              import android.content.Intent
+          fun make() {
+              val i = Intent("android.intent.action.VIEW")
+          }
+          """,
+        """
+          import android.content.Intent
 
-              fun make() {
-                  val i = Intent()
-                  i.setAction(/*~~(android.intent.action.SEND)~~>*/"android.intent.action.SEND")
-              }
-              """
-          )
-        );
-    }
+          fun make() {
+              val i = Intent(/*~~(android.intent.action.VIEW)~~>*/"android.intent.action.VIEW")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotMatchUnrelatedStringLiterals() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(INTENT_STUB)),
-          java(
-            """
-              class Test {
-                  String s = "android.intent.action.VIEW";
-                  String t() { return "android.intent.action.SEND"; }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void kotlinSetAction() {
+    rewriteRun(
+      spec -> spec.parser(KotlinParser.builder().dependsOn(INTENT_STUB_KOTLIN)),
+      kotlin(
+        """
+          import android.content.Intent
+
+          fun make() {
+              val i = Intent()
+              i.setAction("android.intent.action.SEND")
+          }
+          """,
+        """
+          import android.content.Intent
+
+          fun make() {
+              val i = Intent()
+              i.setAction(/*~~(android.intent.action.SEND)~~>*/"android.intent.action.SEND")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doesNotMatchUnrelatedStringLiterals() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(INTENT_STUB)),
+      java(
+        """
+          class Test {
+              String s = "android.intent.action.VIEW";
+              String t() { return "android.intent.action.SEND"; }
+          }
+          """
+      )
+    );
+  }
 }

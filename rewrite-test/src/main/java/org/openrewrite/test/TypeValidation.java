@@ -38,179 +38,179 @@ import java.util.function.Function;
 @Builder
 public class TypeValidation {
 
-    /**
-     * Controls whether class declarations are validated to have valid type metadata.
-     */
-    @Builder.Default
-    private boolean classDeclarations = true;
+  /**
+   * Controls whether class declarations are validated to have valid type metadata.
+   */
+  @Builder.Default
+  private boolean classDeclarations = true;
 
-    /**
-     * Controls whether identifiers and field accesses, such as {@code x} and {@code this.x}, are validated to have
-     * valid type metadata.
-     * Within even a well-formed Java LST not all identifiers typically have type metadata, so even when enabled some
-     * identifiers are allowed to have null type.
-     * To allow only untyped field accesses, use
-     * {@code allowMissingType(r -> ((FindMissingTypes.MissingTypeResult) r).getJ() instanceof J.FieldAccess)}.
-     */
-    @Builder.Default
-    private boolean identifiers = true;
+  /**
+   * Controls whether identifiers and field accesses, such as {@code x} and {@code this.x}, are validated to have
+   * valid type metadata.
+   * Within even a well-formed Java LST not all identifiers typically have type metadata, so even when enabled some
+   * identifiers are allowed to have null type.
+   * To allow only untyped field accesses, use
+   * {@code allowMissingType(r -> ((FindMissingTypes.MissingTypeResult) r).getJ() instanceof J.FieldAccess)}.
+   */
+  @Builder.Default
+  private boolean identifiers = true;
 
-    /**
-     * Controls whether method declarations are validated to have valid type metadata.
-     */
-    @Builder.Default
-    private boolean methodDeclarations = true;
+  /**
+   * Controls whether method declarations are validated to have valid type metadata.
+   */
+  @Builder.Default
+  private boolean methodDeclarations = true;
 
-    /**
-     * Controls whether field declarations are validated to have valid type metadata.
-     */
-    @Builder.Default
-    private boolean variableDeclarations = true;
+  /**
+   * Controls whether field declarations are validated to have valid type metadata.
+   */
+  @Builder.Default
+  private boolean variableDeclarations = true;
 
-    /**
-     * Controls whether method invocations are validated to have valid type metadata.
-     */
-    @Builder.Default
-    private boolean methodInvocations = true;
+  /**
+   * Controls whether method invocations are validated to have valid type metadata.
+   */
+  @Builder.Default
+  private boolean methodInvocations = true;
 
-    /**
-     * Controls whether constructor invocations are validated to have valid type metadata.
-     */
-    @Builder.Default
-    private boolean constructorInvocations = true;
+  /**
+   * Controls whether constructor invocations are validated to have valid type metadata.
+   */
+  @Builder.Default
+  private boolean constructorInvocations = true;
 
-    /**
-     * Controls whether sources expected to have dependency resolution metadata in a model marker are validated to have
-     * that model attached. For example, a Maven pom is expected to have a MavenResolutionResult model attached.
-     */
-    @Builder.Default
-    private boolean dependencyModel = true;
+  /**
+   * Controls whether sources expected to have dependency resolution metadata in a model marker are validated to have
+   * that model attached. For example, a Maven pom is expected to have a MavenResolutionResult model attached.
+   */
+  @Builder.Default
+  private boolean dependencyModel = true;
 
-    /**
-     * @deprecated A cursor whose parent points to the same element fails an assertion in tests, so this has no effect.
-     */
-    @Deprecated
-    @Builder.Default
-    private boolean cursorAcyclic = true;
+  /**
+   * @deprecated A cursor whose parent points to the same element fails an assertion in tests, so this has no effect.
+   */
+  @Deprecated
+  @Builder.Default
+  private boolean cursorAcyclic = true;
 
-    /**
-     * Given finer control to client when they need to allow missing type metadata for a specific node.
-     */
-    @Builder.Default
-    private Function<Object, Boolean> allowMissingType = o -> false;
+  /**
+   * Given finer control to client when they need to allow missing type metadata for a specific node.
+   */
+  @Builder.Default
+  private Function<Object, Boolean> allowMissingType = o -> false;
 
 
-    /**
-     * Controls whether the LST is validated not to contain any `J.Erroneous` elements.
-     */
-    @Builder.Default
-    private boolean erroneous = true;
+  /**
+   * Controls whether the LST is validated not to contain any `J.Erroneous` elements.
+   */
+  @Builder.Default
+  private boolean erroneous = true;
 
-    /**
-     * Controls whether the LST is validated not to contain any `J.Unknown` elements.
-     */
-    @Builder.Default
-    private boolean unknown = true;
+  /**
+   * Controls whether the LST is validated not to contain any `J.Unknown` elements.
+   */
+  @Builder.Default
+  private boolean unknown = true;
 
-    /**
-     * Adding messages to execution context is a side effect which makes the recipe run itself stateful.
-     * Potentially allows recipes to interfere with each other in surprising and hard to debug ways.
-     * Problematic for all the same reasons mutable global variables or singletons are.
-     *
-     * @deprecated Use {@link RecipeQualityValidation#executionContextUnchanged}.
-     */
-    @Deprecated
-    @Builder.Default
-    private boolean immutableExecutionContext = true;
+  /**
+   * Adding messages to execution context is a side effect which makes the recipe run itself stateful.
+   * Potentially allows recipes to interfere with each other in surprising and hard to debug ways.
+   * Problematic for all the same reasons mutable global variables or singletons are.
+   *
+   * @deprecated Use {@link RecipeQualityValidation#executionContextUnchanged}.
+   */
+  @Deprecated
+  @Builder.Default
+  private boolean immutableExecutionContext = true;
 
-    /**
-     * If ScanningRecipe.getScanner() attempts an edit during normal recipe execution it will be silently ignored.
-     * This can be a source of confusion for new recipe authors that don't understand the difference between the
-     * scanning and editing phases of the recipe lifecycle.
-     * This validation raises an error if a scanner attempts an edit. You can disable this validation if your recipe
-     * deliberately attempts an edit during scanning, and you don't care that this edit is ultimately ignored.
-     *
-     * @deprecated Use {@link RecipeQualityValidation#noEditsInScanningPhase}.
-     */
-    @Deprecated
-    @Builder.Default
-    private boolean immutableScanning = true;
+  /**
+   * If ScanningRecipe.getScanner() attempts an edit during normal recipe execution it will be silently ignored.
+   * This can be a source of confusion for new recipe authors that don't understand the difference between the
+   * scanning and editing phases of the recipe lifecycle.
+   * This validation raises an error if a scanner attempts an edit. You can disable this validation if your recipe
+   * deliberately attempts an edit during scanning, and you don't care that this edit is ultimately ignored.
+   *
+   * @deprecated Use {@link RecipeQualityValidation#noEditsInScanningPhase}.
+   */
+  @Deprecated
+  @Builder.Default
+  private boolean immutableScanning = true;
 
-    /**
-     * It is almost always a parser bug if a non-whitespace, non-comment, characters shows up in the whitespace of an LST element.
-     * In some edge cases with parsers this may be allowed.
-     * If you find yourself using this setting in a normal recipe test consider reporting a bug on the parser instead.
-     * If that parser bug were to be fixed it would change the behavior of recipes that expected non-whitespace in whitespace.
-     */
-    @Builder.Default
-    private boolean allowNonWhitespaceInWhitespace = false;
+  /**
+   * It is almost always a parser bug if a non-whitespace, non-comment, characters shows up in the whitespace of an LST element.
+   * In some edge cases with parsers this may be allowed.
+   * If you find yourself using this setting in a normal recipe test consider reporting a bug on the parser instead.
+   * If that parser bug were to be fixed it would change the behavior of recipes that expected non-whitespace in whitespace.
+   */
+  @Builder.Default
+  private boolean allowNonWhitespaceInWhitespace = false;
 
-    @Builder.Default
-    private boolean parseAndPrintEquality = true;
+  @Builder.Default
+  private boolean parseAndPrintEquality = true;
 
-    /**
-     * Enable all invariant validation checks.
-     */
-    public static TypeValidation all() {
-        return new TypeValidation();
+  /**
+   * Enable all invariant validation checks.
+   */
+  public static TypeValidation all() {
+    return new TypeValidation();
+  }
+
+  /**
+   * Skip all invariant validation checks.
+   */
+  @SuppressWarnings("deprecation")
+  public static TypeValidation none() {
+    return builder()
+      .classDeclarations(false)
+      .identifiers(false)
+      .methodDeclarations(false)
+      .variableDeclarations(false)
+      .methodInvocations(false)
+      .constructorInvocations(false)
+      .dependencyModel(false)
+      .cursorAcyclic(false)
+      .erroneous(false)
+      .unknown(false)
+      .immutableExecutionContext(false)
+      .immutableScanning(false)
+      .allowNonWhitespaceInWhitespace(true)
+      .parseAndPrintEquality(false)
+      .build();
+  }
+
+  static TypeValidation before(RecipeSpec testMethodSpec, RecipeSpec testClassSpec) {
+    TypeValidation typeValidation = testMethodSpec.getTypeValidation() != null ?
+      testMethodSpec.getTypeValidation() : testClassSpec.getTypeValidation();
+    return typeValidation != null ? typeValidation : new TypeValidation();
+  }
+
+  static TypeValidation after(RecipeSpec testMethodSpec, RecipeSpec testClassSpec) {
+    TypeValidation typeValidation = afterOf(testMethodSpec);
+    if (typeValidation == null) {
+      typeValidation = afterOf(testClassSpec);
     }
+    // after type validation defaults to before type validation; possibly this will become stricter in the future
+    return typeValidation != null ? typeValidation : before(testMethodSpec, testClassSpec);
+  }
 
-    /**
-     * Skip all invariant validation checks.
-     */
-    @SuppressWarnings("deprecation")
-    public static TypeValidation none() {
-        return builder()
-                .classDeclarations(false)
-                .identifiers(false)
-                .methodDeclarations(false)
-                .variableDeclarations(false)
-                .methodInvocations(false)
-                .constructorInvocations(false)
-                .dependencyModel(false)
-                .cursorAcyclic(false)
-                .erroneous(false)
-                .unknown(false)
-                .immutableExecutionContext(false)
-                .immutableScanning(false)
-                .allowNonWhitespaceInWhitespace(true)
-                .parseAndPrintEquality(false)
-                .build();
-    }
+  /**
+   * Whether the test validates the type attribution of the recipe's input and output, which checks that compare
+   * the types of code need.
+   */
+  static boolean validatesTypes(RecipeSpec testMethodSpec, RecipeSpec testClassSpec) {
+    return validatesTypes(before(testMethodSpec, testClassSpec)) &&
+      validatesTypes(after(testMethodSpec, testClassSpec));
+  }
 
-    static TypeValidation before(RecipeSpec testMethodSpec, RecipeSpec testClassSpec) {
-        TypeValidation typeValidation = testMethodSpec.getTypeValidation() != null ?
-                testMethodSpec.getTypeValidation() : testClassSpec.getTypeValidation();
-        return typeValidation != null ? typeValidation : new TypeValidation();
-    }
+  private static boolean validatesTypes(TypeValidation validation) {
+    return validation.classDeclarations() && validation.identifiers() && validation.methodDeclarations() &&
+      validation.variableDeclarations() && validation.methodInvocations() &&
+      validation.constructorInvocations();
+  }
 
-    static TypeValidation after(RecipeSpec testMethodSpec, RecipeSpec testClassSpec) {
-        TypeValidation typeValidation = afterOf(testMethodSpec);
-        if (typeValidation == null) {
-            typeValidation = afterOf(testClassSpec);
-        }
-        // after type validation defaults to before type validation; possibly this will become stricter in the future
-        return typeValidation != null ? typeValidation : before(testMethodSpec, testClassSpec);
-    }
-
-    /**
-     * Whether the test validates the type attribution of the recipe's input and output, which checks that compare
-     * the types of code need.
-     */
-    static boolean validatesTypes(RecipeSpec testMethodSpec, RecipeSpec testClassSpec) {
-        return validatesTypes(before(testMethodSpec, testClassSpec)) &&
-               validatesTypes(after(testMethodSpec, testClassSpec));
-    }
-
-    private static boolean validatesTypes(TypeValidation validation) {
-        return validation.classDeclarations() && validation.identifiers() && validation.methodDeclarations() &&
-               validation.variableDeclarations() && validation.methodInvocations() &&
-               validation.constructorInvocations();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static @Nullable TypeValidation afterOf(RecipeSpec spec) {
-        RecipeQualityValidation quality = spec.getRecipeQualityValidation();
-        return quality != null && quality.types() != null ? quality.types() : spec.getAfterTypeValidation();
-    }
+  @SuppressWarnings("deprecation")
+  private static @Nullable TypeValidation afterOf(RecipeSpec spec) {
+    RecipeQualityValidation quality = spec.getRecipeQualityValidation();
+    return quality != null && quality.types() != null ? quality.types() : spec.getAfterTypeValidation();
+  }
 }

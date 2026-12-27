@@ -22,8 +22,8 @@ import org.jspecify.annotations.Nullable;
 @Value
 @With
 public class PackageVersion {
-    String packageName;
+  String packageName;
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 }

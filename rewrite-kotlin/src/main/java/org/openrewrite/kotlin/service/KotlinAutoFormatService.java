@@ -34,23 +34,23 @@ import static org.openrewrite.kotlin.style.IntelliJ.spaces;
 
 public class KotlinAutoFormatService extends AutoFormatService {
 
-    @Override
-    public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
-        return new AutoFormatVisitor<>(stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
+    return new AutoFormatVisitor<>(stopAfter);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> normalizeFormatVisitor(@Nullable Tree stopAfter) {
-        return new NormalizeFormatVisitor<>(stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> normalizeFormatVisitor(@Nullable Tree stopAfter) {
+    return new NormalizeFormatVisitor<>(stopAfter);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> blankLinesVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
-        return new BlankLinesVisitor<>(Style.from(BlankLinesStyle.class, sourceFile, IntelliJ::blankLines), stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> blankLinesVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
+    return new BlankLinesVisitor<>(Style.from(BlankLinesStyle.class, sourceFile, IntelliJ::blankLines), stopAfter);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
-        return new SpacesVisitor<>(Style.from(org.openrewrite.kotlin.style.SpacesStyle.class, sourceFile, () -> spaces()), stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
+    return new SpacesVisitor<>(Style.from(org.openrewrite.kotlin.style.SpacesStyle.class, sourceFile, () -> spaces()), stopAfter);
+  }
 }

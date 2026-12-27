@@ -25,129 +25,129 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class AddCommentToXmlTagTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void addCommentToDependencyBlock() {
-        rewriteRun(
-          spec -> spec.recipe(
-            new AddCommentToXmlTag(
-              "/project/dependencies",
-              " Comment text "
-            )
-          ),
-          xml(
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>29.0-jre</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>junit</groupId>
-                    <artifactId>junit</artifactId>
-                    <version>4.13.1</version>
-                    <scope>test</scope>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <!-- Comment text -->
-                  <dependency>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                    <version>29.0-jre</version>
-                  </dependency>
-                  <dependency>
-                    <groupId>junit</groupId>
-                    <artifactId>junit</artifactId>
-                    <version>4.13.1</version>
-                    <scope>test</scope>
-                  </dependency>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void addCommentToDependencyBlock() {
+    rewriteRun(
+      spec -> spec.recipe(
+        new AddCommentToXmlTag(
+          "/project/dependencies",
+          " Comment text "
+        )
+      ),
+      xml(
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>29.0-jre</version>
+              </dependency>
+              <dependency>
+                <groupId>junit</groupId>
+                <artifactId>junit</artifactId>
+                <version>4.13.1</version>
+                <scope>test</scope>
+              </dependency>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+            <dependencies>
+              <!-- Comment text -->
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>29.0-jre</version>
+              </dependency>
+              <dependency>
+                <groupId>junit</groupId>
+                <artifactId>junit</artifactId>
+                <version>4.13.1</version>
+                <scope>test</scope>
+              </dependency>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addCommentBeforeSelfClosingTag() {
-        rewriteRun(
-          spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
-          xml(
-            "<root><foo bar=\"baz\"/></root>",
-            "<root><!-- hello --><foo bar=\"baz\"/></root>"
-          )
-        );
-    }
+  @Test
+  void addCommentBeforeSelfClosingTag() {
+    rewriteRun(
+      spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
+      xml(
+        "<root><foo bar=\"baz\"/></root>",
+        "<root><!-- hello --><foo bar=\"baz\"/></root>"
+      )
+    );
+  }
 
-    @Test
-    void addCommentBeforeSelfClosingTagPreservesIndentation() {
-        rewriteRun(
-          spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
-          xml(
-            """
-              <root>
-                  <foo bar="baz"/>
-              </root>
-              """,
-            """
-              <root>
-                  <!-- hello -->
-                  <foo bar="baz"/>
-              </root>
-              """
-          )
-        );
-    }
+  @Test
+  void addCommentBeforeSelfClosingTagPreservesIndentation() {
+    rewriteRun(
+      spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
+      xml(
+        """
+          <root>
+              <foo bar="baz"/>
+          </root>
+          """,
+        """
+          <root>
+              <!-- hello -->
+              <foo bar="baz"/>
+          </root>
+          """
+      )
+    );
+  }
 
-    @Test
-    void addCommentToEmptyTag() {
-        rewriteRun(
-          spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
-          xml(
-            "<root><foo></foo></root>",
-            "<root><foo><!-- hello --></foo></root>"
-          )
-        );
-    }
+  @Test
+  void addCommentToEmptyTag() {
+    rewriteRun(
+      spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
+      xml(
+        "<root><foo></foo></root>",
+        "<root><foo><!-- hello --></foo></root>"
+      )
+    );
+  }
 
-    @Test
-    void doesNotDuplicateCommentBeforeSelfClosingTag() {
-        rewriteRun(
-          spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
-          xml(
-            "<root><!-- hello --><foo bar=\"baz\"/></root>"
-          )
-        );
-    }
+  @Test
+  void doesNotDuplicateCommentBeforeSelfClosingTag() {
+    rewriteRun(
+      spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
+      xml(
+        "<root><!-- hello --><foo bar=\"baz\"/></root>"
+      )
+    );
+  }
 
-    @Test
-    void doesNotDuplicateCommentInsideTag() {
-        rewriteRun(
-          spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
-          xml(
-            "<root><foo bar=\"baz\"><!-- hello --></foo></root>"
-          )
-        );
-    }
+  @Test
+  void doesNotDuplicateCommentInsideTag() {
+    rewriteRun(
+      spec -> spec.recipe(new AddCommentToXmlTag("//foo", " hello ")),
+      xml(
+        "<root><foo bar=\"baz\"><!-- hello --></foo></root>"
+      )
+    );
+  }
 
-    @Test
-    void instanceName() {
-        assertThat(new AddCommentToXmlTag("//foo", " hello ").getInstanceName())
-          .isEqualTo("Add a comment to an XML tag matching `//foo`");
-    }
+  @Test
+  void instanceName() {
+    assertThat(new AddCommentToXmlTag("//foo", " hello ").getInstanceName())
+      .isEqualTo("Add a comment to an XML tag matching `//foo`");
+  }
 }

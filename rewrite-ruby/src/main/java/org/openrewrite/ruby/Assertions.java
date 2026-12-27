@@ -27,55 +27,55 @@ import java.util.function.Consumer;
 @CheckReturnValue
 public class Assertions {
 
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    private static final RubyParser.Builder rubyParser = RubyParser.builder();
+  private static final RubyParser.Builder rubyParser = RubyParser.builder();
 
-    public static SourceSpecs ruby(@Language("rb") @Nullable String before) {
-        return ruby(before, s -> {
-        });
-    }
+  public static SourceSpecs ruby(@Language("rb") @Nullable String before) {
+    return ruby(before, s -> {
+    });
+  }
 
-    public static SourceSpecs ruby(@Language("rb") @Nullable String before, Consumer<SourceSpec<Rb.CompilationUnit>> spec) {
-        SourceSpec<Rb.CompilationUnit> ruby = new SourceSpec<>(Rb.CompilationUnit.class, null, rubyParser, before, null);
-        spec.accept(ruby);
-        return ruby;
-    }
+  public static SourceSpecs ruby(@Language("rb") @Nullable String before, Consumer<SourceSpec<Rb.CompilationUnit>> spec) {
+    SourceSpec<Rb.CompilationUnit> ruby = new SourceSpec<>(Rb.CompilationUnit.class, null, rubyParser, before, null);
+    spec.accept(ruby);
+    return ruby;
+  }
 
-    public static SourceSpecs ruby(@Language("rb") @Nullable String before, @Language("rb") @Nullable String after) {
-        return ruby(before, after, s -> {
-        });
-    }
+  public static SourceSpecs ruby(@Language("rb") @Nullable String before, @Language("rb") @Nullable String after) {
+    return ruby(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs ruby(@Language("rb") @Nullable String before, @Language("rb") @Nullable String after,
-                                   Consumer<SourceSpec<Rb.CompilationUnit>> spec) {
-        SourceSpec<Rb.CompilationUnit> ruby = new SourceSpec<>(Rb.CompilationUnit.class, null, rubyParser, before, s -> after);
-        spec.accept(ruby);
-        return ruby;
-    }
+  public static SourceSpecs ruby(@Language("rb") @Nullable String before, @Language("rb") @Nullable String after,
+    Consumer<SourceSpec<Rb.CompilationUnit>> spec) {
+    SourceSpec<Rb.CompilationUnit> ruby = new SourceSpec<>(Rb.CompilationUnit.class, null, rubyParser, before, s -> after);
+    spec.accept(ruby);
+    return ruby;
+  }
 
-    public static SourceSpecs gemfile(@Language("rb") @Nullable String before) {
-        return gemfile(before, s -> {
-        });
-    }
+  public static SourceSpecs gemfile(@Language("rb") @Nullable String before) {
+    return gemfile(before, s -> {
+    });
+  }
 
-    public static SourceSpecs gemfile(@Language("rb") @Nullable String before, Consumer<SourceSpec<Rb.CompilationUnit>> spec) {
-        SourceSpec<Rb.CompilationUnit> gemfile = new SourceSpec<>(Rb.CompilationUnit.class, null, rubyParser, before, null)
-                .path("Gemfile");
-        spec.accept(gemfile);
-        return gemfile;
-    }
+  public static SourceSpecs gemfile(@Language("rb") @Nullable String before, Consumer<SourceSpec<Rb.CompilationUnit>> spec) {
+    SourceSpec<Rb.CompilationUnit> gemfile = new SourceSpec<>(Rb.CompilationUnit.class, null, rubyParser, before, null)
+      .path("Gemfile");
+    spec.accept(gemfile);
+    return gemfile;
+  }
 
-    public static SourceSpecs rakefile(@Language("rb") @Nullable String before) {
-        return rakefile(before, s -> {
-        });
-    }
+  public static SourceSpecs rakefile(@Language("rb") @Nullable String before) {
+    return rakefile(before, s -> {
+    });
+  }
 
-    public static SourceSpecs rakefile(@Language("rb") @Nullable String before, Consumer<SourceSpec<Rb.CompilationUnit>> spec) {
-        SourceSpec<Rb.CompilationUnit> rakefile = new SourceSpec<>(Rb.CompilationUnit.class, null, rubyParser, before, null)
-                .path("Rakefile");
-        spec.accept(rakefile);
-        return rakefile;
-    }
+  public static SourceSpecs rakefile(@Language("rb") @Nullable String before, Consumer<SourceSpec<Rb.CompilationUnit>> spec) {
+    SourceSpec<Rb.CompilationUnit> rakefile = new SourceSpec<>(Rb.CompilationUnit.class, null, rubyParser, before, null)
+      .path("Rakefile");
+    spec.accept(rakefile);
+    return rakefile;
+  }
 }

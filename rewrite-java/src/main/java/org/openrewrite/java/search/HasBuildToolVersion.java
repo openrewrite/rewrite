@@ -30,46 +30,46 @@ import static java.util.Objects.requireNonNull;
 @EqualsAndHashCode(callSuper = false)
 public class HasBuildToolVersion extends Recipe {
 
-    @Option(displayName = "Build tool type",
-            description = "The build tool to search for.",
-            example = "Maven")
-    BuildTool.Type type;
+  @Option(displayName = "Build tool type",
+    description = "The build tool to search for.",
+    example = "Maven")
+  BuildTool.Type type;
 
-    @Option(displayName = "Build tool version",
-            description = "An exact version number or node-style semver selector used to select the version number.",
-            example = "3.6.0-9999")
-    String version;
+  @Option(displayName = "Build tool version",
+    description = "An exact version number or node-style semver selector used to select the version number.",
+    example = "3.6.0-9999")
+  String version;
 
-    String displayName = "Find files with a particular build tool version";
+  String displayName = "Find files with a particular build tool version";
 
-    String description = "Finds Java source files built with a particular build tool. " +
-               "This is useful especially as a precondition for other recipes.";
+  String description = "Finds Java source files built with a particular build tool. " +
+    "This is useful especially as a precondition for other recipes.";
 
-    @SuppressWarnings("ConstantConditions")
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate();
-        if (version != null) {
-            validated = validated.and(Semver.validate(version, null));
+  @SuppressWarnings("ConstantConditions")
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate();
+    if (version != null) {
+      validated = validated.and(Semver.validate(version, null));
+    }
+    return validated;
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    VersionComparator versionComparator = requireNonNull(Semver.validate(version, null).getValue());
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree != null) {
+          return tree.getMarkers().findFirst(BuildTool.class)
+            .filter(buildTool -> buildTool.getType() == type)
+            .filter(buildTool -> versionComparator.isValid(null, buildTool.getVersion()))
+            .map(version -> SearchResult.found(tree))
+            .orElse(tree);
         }
-        return validated;
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        VersionComparator versionComparator = requireNonNull(Semver.validate(version, null).getValue());
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree != null) {
-                    return tree.getMarkers().findFirst(BuildTool.class)
-                            .filter(buildTool -> buildTool.getType() == type)
-                            .filter(buildTool -> versionComparator.isValid(null, buildTool.getVersion()))
-                            .map(version -> SearchResult.found(tree))
-                            .orElse(tree);
-                }
-                return tree;
-            }
-        };
-    }
+        return tree;
+      }
+    };
+  }
 }

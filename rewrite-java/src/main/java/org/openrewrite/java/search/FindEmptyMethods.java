@@ -38,68 +38,68 @@ import static java.util.stream.Collectors.toList;
 @Value
 public class FindEmptyMethods extends Recipe {
 
-    @Option(displayName = "Match on overrides",
-            description = "When enabled, find methods that are overrides of the method pattern.",
-            required = false)
-    @Nullable
-    Boolean matchOverrides;
+  @Option(displayName = "Match on overrides",
+    description = "When enabled, find methods that are overrides of the method pattern.",
+    required = false)
+  @Nullable
+  Boolean matchOverrides;
 
-    String displayName = "Find methods with empty bodies";
+  String displayName = "Find methods with empty bodies";
 
-    String description = "Find methods with empty bodies and single public no arg constructors.";
+  String description = "Find methods with empty bodies and single public no arg constructors.";
 
-    Set<String> tags = singleton("RSPEC-S1186");
+  Set<String> tags = singleton("RSPEC-S1186");
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-                if (classDecl.hasModifier(J.Modifier.Type.Abstract)) {
-                    return classDecl;
-                }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+        if (classDecl.hasModifier(J.Modifier.Type.Abstract)) {
+          return classDecl;
+        }
 
-                if (hasEmptySinglePublicNoArgsConstructor(classDecl.getBody().getStatements())) {
-                    getCursor().putMessage("CHECK_CONSTRUCTOR", true);
-                }
+        if (hasEmptySinglePublicNoArgsConstructor(classDecl.getBody().getStatements())) {
+          getCursor().putMessage("CHECK_CONSTRUCTOR", true);
+        }
 
-                return super.visitClassDeclaration(classDecl, ctx);
-            }
+        return super.visitClassDeclaration(classDecl, ctx);
+      }
 
-            @Override
-            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                Boolean checkConstructor = null;
-                if (method.isConstructor()) {
-                    checkConstructor = getCursor().getNearestMessage("CHECK_CONSTRUCTOR") != null;
-                }
-                if (checkConstructor != null && checkConstructor || isEmptyMethod(method)) {
-                    method = SearchResult.found(method);
-                }
-                return super.visitMethodDeclaration(method, ctx);
-            }
+      @Override
+      public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+        Boolean checkConstructor = null;
+        if (method.isConstructor()) {
+          checkConstructor = getCursor().getNearestMessage("CHECK_CONSTRUCTOR") != null;
+        }
+        if (checkConstructor != null && checkConstructor || isEmptyMethod(method)) {
+          method = SearchResult.found(method);
+        }
+        return super.visitMethodDeclaration(method, ctx);
+      }
 
-            private boolean hasEmptyBody(J.MethodDeclaration method) {
-                return method.getBody() != null && method.getBody().getStatements().isEmpty() && method.getBody().getEnd().getComments().isEmpty();
-            }
+      private boolean hasEmptyBody(J.MethodDeclaration method) {
+        return method.getBody() != null && method.getBody().getStatements().isEmpty() && method.getBody().getEnd().getComments().isEmpty();
+      }
 
-            private boolean isEmptyMethod(J.MethodDeclaration method) {
-                return !method.isConstructor() &&
-                       (matchOverrides == null || !matchOverrides && !TypeUtils.isOverride(method.getMethodType()) || matchOverrides) &&
-                       hasEmptyBody(method);
-            }
+      private boolean isEmptyMethod(J.MethodDeclaration method) {
+        return !method.isConstructor() &&
+          (matchOverrides == null || !matchOverrides && !TypeUtils.isOverride(method.getMethodType()) || matchOverrides) &&
+          hasEmptyBody(method);
+      }
 
-            private boolean hasEmptySinglePublicNoArgsConstructor(List<Statement> classStatements) {
-                List<J.MethodDeclaration> constructors = classStatements.stream()
-                        .filter(o -> o instanceof J.MethodDeclaration)
-                        .map(o -> (J.MethodDeclaration) o)
-                        .filter(J.MethodDeclaration::isConstructor)
-                        .collect(toList());
-                return constructors.size() == 1 &&
-                       constructors.get(0).hasModifier(J.Modifier.Type.Public) &&
-                       constructors.get(0).getParameters().size() == 1 &&
-                       constructors.get(0).getParameters().get(0) instanceof J.Empty &&
-                       hasEmptyBody(constructors.get(0));
-            }
-        };
-    }
+      private boolean hasEmptySinglePublicNoArgsConstructor(List<Statement> classStatements) {
+        List<J.MethodDeclaration> constructors = classStatements.stream()
+          .filter(o -> o instanceof J.MethodDeclaration)
+          .map(o -> (J.MethodDeclaration) o)
+          .filter(J.MethodDeclaration::isConstructor)
+          .collect(toList());
+        return constructors.size() == 1 &&
+          constructors.get(0).hasModifier(J.Modifier.Type.Public) &&
+          constructors.get(0).getParameters().size() == 1 &&
+          constructors.get(0).getParameters().get(0) instanceof J.Empty &&
+          hasEmptyBody(constructors.get(0));
+      }
+    };
+  }
 }

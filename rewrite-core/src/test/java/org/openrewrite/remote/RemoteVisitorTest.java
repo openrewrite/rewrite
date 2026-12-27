@@ -29,31 +29,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RemoteVisitorTest {
 
-    @Test
-    void visitsMarkers() throws Exception {
-        AtomicBoolean markersVisited = new AtomicBoolean();
-        RemoteVisitor<Integer> remoteVisitor = new RemoteVisitor<>() {
-            @Override
-            public Markers visitMarkers(@Nullable Markers markers, Integer integer) {
-                Markers m = super.visitMarkers(markers, integer);
-                markersVisited.set(true);
-                return m;
-            }
-        };
-        remoteVisitor.visitRemote(new RemoteArchive(
-          Tree.randomId(),
-          Path.of("foo/bar/gradle-wrapper.jar"),
-          Markers.EMPTY,
-          new URI("https://gradle.gradle/gradle-wrapper.jar"),
-          null,
-          false,
-          null,
-          "Gradle wrapper jar",
-          emptyList(),
-          null
-        ), 0);
+  @Test
+  void visitsMarkers() throws Exception {
+    AtomicBoolean markersVisited = new AtomicBoolean();
+    RemoteVisitor<Integer> remoteVisitor = new RemoteVisitor<>() {
+      @Override
+      public Markers visitMarkers(@Nullable Markers markers, Integer integer) {
+        Markers m = super.visitMarkers(markers, integer);
+        markersVisited.set(true);
+        return m;
+      }
+    };
+    remoteVisitor.visitRemote(new RemoteArchive(
+      Tree.randomId(),
+      Path.of("foo/bar/gradle-wrapper.jar"),
+      Markers.EMPTY,
+      new URI("https://gradle.gradle/gradle-wrapper.jar"),
+      null,
+      false,
+      null,
+      "Gradle wrapper jar",
+      emptyList(),
+      null
+    ), 0);
 
-        assertThat(markersVisited.get()).isTrue();
-    }
+    assertThat(markersVisited.get()).isTrue();
+  }
 
 }

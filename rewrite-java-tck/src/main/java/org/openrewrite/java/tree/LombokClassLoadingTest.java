@@ -32,29 +32,29 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class LombokClassLoadingTest {
 
-    @MinimumJava11
-    @Test
-    void lombokHandlersSeeTheParsersCompilerClasses() {
-        // A Lombok parse without comments, then one with comments, loads javac's comment classes
-        // in an order where Lombok's own handlers used to get the JDK's copies of them
-        parse("import lombok.Getter; class A { @Getter int a; }");
-        parse("import lombok.Getter; /** A doc comment. */ class B { /* a comment */ @Getter int b; }");
+  @MinimumJava11
+  @Test
+  void lombokHandlersSeeTheParsersCompilerClasses() {
+    // A Lombok parse without comments, then one with comments, loads javac's comment classes
+    // in an order where Lombok's own handlers used to get the JDK's copies of them
+    parse("import lombok.Getter; class A { @Getter int a; }");
+    parse("import lombok.Getter; /** A doc comment. */ class B { /* a comment */ @Getter int b; }");
 
-        J.CompilationUnit cu = parse("import lombok.Value; import lombok.With; @Value @With class C { int c; }");
-        assertThat(cu.getClasses().get(0).getType().getMethods())
-          .extracting(JavaType.Method::getName)
-          .contains("withC");
-    }
+    J.CompilationUnit cu = parse("import lombok.Value; import lombok.With; @Value @With class C { int c; }");
+    assertThat(cu.getClasses().get(0).getType().getMethods())
+      .extracting(JavaType.Method::getName)
+      .contains("withC");
+  }
 
-    private static J.CompilationUnit parse(String source) {
-        List<SourceFile> parsed = JavaParser.fromJavaVersion()
-          .classpath("lombok")
-          .build()
-          .parse(new InMemoryExecutionContext(t -> {
-              throw new AssertionError(t);
-          }), source)
-          .collect(Collectors.toList());
-        assertThat(parsed).singleElement().isInstanceOf(J.CompilationUnit.class);
-        return (J.CompilationUnit) parsed.get(0);
-    }
+  private static J.CompilationUnit parse(String source) {
+    List<SourceFile> parsed = JavaParser.fromJavaVersion()
+      .classpath("lombok")
+      .build()
+      .parse(new InMemoryExecutionContext(t -> {
+        throw new AssertionError(t);
+      }), source)
+      .collect(Collectors.toList());
+    assertThat(parsed).singleElement().isInstanceOf(J.CompilationUnit.class);
+    return (J.CompilationUnit) parsed.get(0);
+  }
 }

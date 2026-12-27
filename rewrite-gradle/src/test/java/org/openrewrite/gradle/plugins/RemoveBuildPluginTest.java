@@ -27,487 +27,487 @@ import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class RemoveBuildPluginTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void removePlugin() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradle(
-            """
+  @DocumentExample
+  @Test
+  void removePlugin() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradle(
+        """
+          plugins {
+              id "com.jfrog.bintray" version "1.0"
+          }
+          """,
+        ""
+      )
+    );
+  }
+
+  @Test
+  void buildscriptClasspathNoLongerRequestsRemovedPlugin() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("org.gradle.test-retry"))
+        .beforeRecipe(withToolingApi())
+        .afterRecipe(matchesRealGradle()),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+              id "org.gradle.test-retry" version "1.6.2"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removePluginWithoutVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("java")),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+          """,
+        ""
+      )
+    );
+  }
+
+  @Test
+  void removeUnappliedPlugin() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradle(
+        """
+          plugins {
+              id "com.jfrog.bintray" version "1.0" apply false
+          }
+          """,
+        ""
+      )
+    );
+  }
+
+  @Test
+  void removeUnappliedPluginWithoutVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradle(
+        """
+          plugins {
+              id "com.jfrog.bintray" apply false
+          }
+          """,
+        ""
+      ),
+      settingsGradle(
+        """
+          pluginManagement {
               plugins {
                   id "com.jfrog.bintray" version "1.0"
               }
-              """,
-            ""
-          )
-        );
-    }
+          }
 
-    @Test
-    void buildscriptClasspathNoLongerRequestsRemovedPlugin() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("org.gradle.test-retry"))
-            .beforeRecipe(withToolingApi())
-            .afterRecipe(matchesRealGradle()),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-                  id "org.gradle.test-retry" version "1.6.2"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-              """
-          )
-        );
-    }
+          rootProject.name = "example"
+          """
+      )
+    );
+  }
 
-    @Test
-    void removePluginWithoutVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("java")),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
+  @Test
+  void applySyntax() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("org.openrewrite.rewrite")),
+      buildGradle(
+        """
+          buildscript {
+            repositories {
+              maven {
+                url "https://plugins.gradle.org/m2/"
               }
-              """,
-            ""
-          )
-        );
-    }
+            }
+            dependencies {
+              classpath "org.openrewrite:plugin:6.1.6"
+            }
+          }
 
-    @Test
-    void removeUnappliedPlugin() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradle(
-            """
-              plugins {
-                  id "com.jfrog.bintray" version "1.0" apply false
+          apply plugin: "org.openrewrite.rewrite"
+          """,
+        """
+          buildscript {
+            repositories {
+              maven {
+                url "https://plugins.gradle.org/m2/"
               }
-              """,
-            ""
-          )
-        );
-    }
+            }
+            dependencies {
+              classpath "org.openrewrite:plugin:6.1.6"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeUnappliedPluginWithoutVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradle(
-            """
-              plugins {
-                  id "com.jfrog.bintray" apply false
-              }
-              """,
-            ""
-          ),
-          settingsGradle(
-            """
-              pluginManagement {
-                  plugins {
-                      id "com.jfrog.bintray" version "1.0"
-                  }
-              }
+  @Test
+  void removePluginWithVersionKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradleKts(
+        """
+          plugins {
+              id("com.jfrog.bintray") version "1.0"
+          }
+          """,
+        ""
+      )
+    );
+  }
 
-              rootProject.name = "example"
-              """
-          )
-        );
-    }
+  @Test
+  void removePluginWithoutVersionKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("java")),
+      buildGradleKts(
+        """
+          plugins {
+              id("java")
+          }
+          """,
+        ""
+      )
+    );
+  }
 
-    @Test
-    void applySyntax() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("org.openrewrite.rewrite")),
-          buildGradle(
-                """
-              buildscript {
-                repositories {
-                  maven {
-                    url "https://plugins.gradle.org/m2/"
-                  }
-                }
-                dependencies {
-                  classpath "org.openrewrite:plugin:6.1.6"
-                }
-              }
+  @Test
+  void removeUnappliedPluginKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradleKts(
+        """
+          plugins {
+              id("com.jfrog.bintray") version "1.0" apply false
+          }
+          """,
+        ""
+      )
+    );
+  }
 
-              apply plugin: "org.openrewrite.rewrite"
-              """,
-            """
-              buildscript {
-                repositories {
-                  maven {
-                    url "https://plugins.gradle.org/m2/"
-                  }
-                }
-                dependencies {
-                  classpath "org.openrewrite:plugin:6.1.6"
-                }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removePluginWithVersionKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradleKts(
-            """
+  @Test
+  void removeUnappliedPluginWithoutVersionKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradleKts(
+        """
+          plugins {
+              id("com.jfrog.bintray") apply false
+          }
+          """,
+        ""
+      ),
+      settingsGradleKts(
+        """
+          pluginManagement {
               plugins {
                   id("com.jfrog.bintray") version "1.0"
               }
-              """,
-            ""
-          )
-        );
-    }
+          }
 
-    @Test
-    void removePluginWithoutVersionKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("java")),
-          buildGradleKts(
-            """
-              plugins {
-                  id("java")
-              }
-              """,
-            ""
-          )
-        );
-    }
+          rootProject.name = "example"
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeUnappliedPluginKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradleKts(
-            """
-              plugins {
-                  id("com.jfrog.bintray") version "1.0" apply false
-              }
-              """,
-            ""
-          )
-        );
-    }
-
-    @Test
-    void removeUnappliedPluginWithoutVersionKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradleKts(
-            """
-              plugins {
-                  id("com.jfrog.bintray") apply false
-              }
-              """,
-            ""
-          ),
-          settingsGradleKts(
-            """
-              pluginManagement {
-                  plugins {
-                      id("com.jfrog.bintray") version "1.0"
+  @Test
+  void applySyntaxKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("org.openrewrite.rewrite")),
+      buildGradleKts(
+        """
+          buildscript {
+              repositories {
+                  maven {
+                      url = uri("https://plugins.gradle.org/m2/")
                   }
               }
+              dependencies {
+                  classpath("org.openrewrite:plugin:6.1.6")
+              }
+          }
 
-              rootProject.name = "example"
-              """
-          )
-        );
-    }
-
-    @Test
-    void applySyntaxKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("org.openrewrite.rewrite")),
-          buildGradleKts(
-            """
-              buildscript {
-                  repositories {
-                      maven {
-                          url = uri("https://plugins.gradle.org/m2/")
-                      }
-                  }
-                  dependencies {
-                      classpath("org.openrewrite:plugin:6.1.6")
+          apply(plugin = "org.openrewrite.rewrite")
+          """,
+        """
+          buildscript {
+              repositories {
+                  maven {
+                      url = uri("https://plugins.gradle.org/m2/")
                   }
               }
-
-              apply(plugin = "org.openrewrite.rewrite")
-              """,
-            """
-              buildscript {
-                  repositories {
-                      maven {
-                          url = uri("https://plugins.gradle.org/m2/")
-                      }
-                  }
-                  dependencies {
-                      classpath("org.openrewrite:plugin:6.1.6")
-                  }
+              dependencies {
+                  classpath("org.openrewrite:plugin:6.1.6")
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeMultipleOccurrencesKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.example.plugin")),
-          buildGradleKts(
-            """
-              plugins {
-                  id("com.example.plugin")
-                  id("com.example.plugin") version "1.0"
-                  id("com.example.plugin") version "1.0" apply false
-                  id("other.plugin") version "2.0"
-              }
-              """,
-            """
-              plugins {
-                  id("other.plugin") version "2.0"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void removeMultipleOccurrencesKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.example.plugin")),
+      buildGradleKts(
+        """
+          plugins {
+              id("com.example.plugin")
+              id("com.example.plugin") version "1.0"
+              id("com.example.plugin") version "1.0" apply false
+              id("other.plugin") version "2.0"
+          }
+          """,
+        """
+          plugins {
+              id("other.plugin") version "2.0"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removePluginLeavesOthersKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.gradle.develocity")),
-          buildGradleKts(
-            """
-              plugins {
-                  id("com.gradle.develocity") version "3.17"
-                  id("org.springframework.boot") version "3.2.0"
-              }
+  @Test
+  void removePluginLeavesOthersKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.gradle.develocity")),
+      buildGradleKts(
+        """
+          plugins {
+              id("com.gradle.develocity") version "3.17"
+              id("org.springframework.boot") version "3.2.0"
+          }
 
-              apply(plugin = "java")
-              """,
-            """
-              plugins {
-                  id("org.springframework.boot") version "3.2.0"
-              }
+          apply(plugin = "java")
+          """,
+        """
+          plugins {
+              id("org.springframework.boot") version "3.2.0"
+          }
 
-              apply(plugin = "java")
-              """
-          )
-        );
-    }
+          apply(plugin = "java")
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepLicenseHeaderOfRemovedApply() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("maven")),
-          buildGradle(
-            """
-              /*
-               * Licensed under the Apache License, Version 2.0 (the "License");
-               */
+  @Test
+  void keepLicenseHeaderOfRemovedApply() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("maven")),
+      buildGradle(
+        """
+          /*
+           * Licensed under the Apache License, Version 2.0 (the "License");
+           */
 
-              apply plugin: 'maven'
-              apply plugin: 'com.android.library'
-              """,
-            """
-              /*
-               * Licensed under the Apache License, Version 2.0 (the "License");
-               */
+          apply plugin: 'maven'
+          apply plugin: 'com.android.library'
+          """,
+        """
+          /*
+           * Licensed under the Apache License, Version 2.0 (the "License");
+           */
 
-              apply plugin: 'com.android.library'
-              """
-          )
-        );
-    }
+          apply plugin: 'com.android.library'
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepLicenseHeaderOfRemovedPluginsBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("java")),
-          buildGradle(
-            """
-              // Copyright example
+  @Test
+  void keepLicenseHeaderOfRemovedPluginsBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("java")),
+      buildGradle(
+        """
+          // Copyright example
 
-              plugins {
-                  id "java"
-              }
+          plugins {
+              id "java"
+          }
 
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            """
-              // Copyright example
+          repositories {
+              mavenCentral()
+          }
+          """,
+        """
+          // Copyright example
 
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepLicenseHeaderOfRemovedPluginsBlockKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("java")),
-          buildGradleKts(
-            """
-              // Copyright example
+  @Test
+  void keepLicenseHeaderOfRemovedPluginsBlockKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("java")),
+      buildGradleKts(
+        """
+          // Copyright example
 
-              plugins {
-                  id("java")
-              }
+          plugins {
+              id("java")
+          }
 
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            """
-              // Copyright example
+          repositories {
+              mavenCentral()
+          }
+          """,
+        """
+          // Copyright example
 
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void commentsAboutRemovedPluginGoWithIt() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradle(
-            """
-              plugins {
-                  // Plugins we publish with
+  @Test
+  void commentsAboutRemovedPluginGoWithIt() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradle(
+        """
+          plugins {
+              // Plugins we publish with
 
-                  // bintray is going away
-                  id "com.jfrog.bintray" version "1.0" // pinned
-                  id "java"
-              }
-              """,
-            """
-              plugins {
-                  // Plugins we publish with
+              // bintray is going away
+              id "com.jfrog.bintray" version "1.0" // pinned
+              id "java"
+          }
+          """,
+        """
+          plugins {
+              // Plugins we publish with
 
-                  id "java"
-              }
-              """
-          )
-        );
-    }
+              id "java"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeEmptiedPluginsBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradle(
-            """
-              plugins {
-                  id "com.jfrog.bintray" version "1.0"
-              }
+  @Test
+  void removeEmptiedPluginsBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradle(
+        """
+          plugins {
+              id "com.jfrog.bintray" version "1.0"
+          }
 
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            """
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
+          """,
+        """
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeEmptiedPluginsBlockKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradleKts(
-            """
-              plugins {
-                  id("com.jfrog.bintray") version "1.0"
-              }
+  @Test
+  void removeEmptiedPluginsBlockKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradleKts(
+        """
+          plugins {
+              id("com.jfrog.bintray") version "1.0"
+          }
 
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            """
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
+          """,
+        """
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepPluginsBlockHoldingOnlyComments() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradle(
-            """
-              plugins {
-                  id "com.jfrog.bintray" version "1.0"
-                  // id "maven-publish"
-              }
-              """,
-            """
-              plugins {
-                  // id "maven-publish"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void keepPluginsBlockHoldingOnlyComments() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradle(
+        """
+          plugins {
+              id "com.jfrog.bintray" version "1.0"
+              // id "maven-publish"
+          }
+          """,
+        """
+          plugins {
+              // id "maven-publish"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepAlreadyEmptyPluginsBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradle(
-            """
-              plugins {
-              }
+  @Test
+  void keepAlreadyEmptyPluginsBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradle(
+        """
+          plugins {
+          }
 
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepAlreadyEmptyPluginsBlockKts() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
-          buildGradleKts(
-            """
-              plugins {
-              }
+  @Test
+  void keepAlreadyEmptyPluginsBlockKts() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+      buildGradleKts(
+        """
+          plugins {
+          }
 
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
 }

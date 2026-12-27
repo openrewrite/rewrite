@@ -24,26 +24,26 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class FindQuarksTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindQuarks());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindQuarks());
+  }
 
-    @DocumentExample
-    @Test
-    void markQuarks() {
-        rewriteRun(
-          other(
-            "binary content",
-            "~~>⚛⚛⚛ The contents of this file are not visible. ⚛⚛⚛"
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void markQuarks() {
+    rewriteRun(
+      other(
+        "binary content",
+        "~~>⚛⚛⚛ The contents of this file are not visible. ⚛⚛⚛"
+      )
+    );
+  }
 
-    @Test
-    void ignorePlainText() {
-        rewriteRun(
-          text("hello")
-        );
-    }
+  @Test
+  void ignorePlainText() {
+    rewriteRun(
+      text("hello")
+    );
+  }
 }

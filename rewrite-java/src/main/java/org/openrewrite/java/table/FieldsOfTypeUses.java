@@ -23,36 +23,36 @@ import org.openrewrite.Recipe;
 
 @JsonIgnoreType
 public class FieldsOfTypeUses extends DataTable<FieldsOfTypeUses.Row> {
-    public FieldsOfTypeUses(Recipe recipe) {
-        super(recipe,
-                "Fields of type uses",
-                "Information about fields that match a specific type.");
-    }
+  public FieldsOfTypeUses(Recipe recipe) {
+    super(recipe,
+      "Fields of type uses",
+      "Information about fields that match a specific type.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source file",
-                description = "The source file that contains the field declaration.")
-        String sourceFile;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source file",
+      description = "The source file that contains the field declaration.")
+    String sourceFile;
 
-        @Column(displayName = "Field name",
-                description = "The name of the field.")
-        String fieldName;
+    @Column(displayName = "Field name",
+      description = "The name of the field.")
+    String fieldName;
 
-        @Column(displayName = "Field type",
-                description = "The declared type of the field.")
-        String fieldType;
+    @Column(displayName = "Field type",
+      description = "The declared type of the field.")
+    String fieldType;
 
-        @Column(displayName = "Concrete field type",
-                description = "The concrete type of the field, which may be a subtype of a searched type.")
-        String concreteFieldType;
+    @Column(displayName = "Concrete field type",
+      description = "The concrete type of the field, which may be a subtype of a searched type.")
+    String concreteFieldType;
 
-        @Column(displayName = "Field modifiers",
-                description = "The modifiers of the field.")
-        String fieldModifiers;
+    @Column(displayName = "Field modifiers",
+      description = "The modifiers of the field.")
+    String fieldModifiers;
 
-        @Column(displayName = "Field declaration",
-                description = "The source code of the field declaration.")
-        String fieldDeclaration;
-    }
+    @Column(displayName = "Field declaration",
+      description = "The source code of the field declaration.")
+    String fieldDeclaration;
+  }
 }

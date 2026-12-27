@@ -28,126 +28,126 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class RecipeRunStats extends DataTable<RecipeRunStats.Row> {
-    private final Map<String, RecipeTimers> recipeTimers = new ConcurrentHashMap<>();
-    private final Set<Path> sourceFileVisited = new HashSet<>();
-    private final Set<Path> sourceFileChanged = new HashSet<>();
+  private final Map<String, RecipeTimers> recipeTimers = new ConcurrentHashMap<>();
+  private final Set<Path> sourceFileVisited = new HashSet<>();
+  private final Set<Path> sourceFileChanged = new HashSet<>();
 
-    public RecipeRunStats(Recipe recipe) {
-        super(recipe,
-                "Recipe performance",
-                "Statistics used in analyzing the performance of recipes.");
+  public RecipeRunStats(Recipe recipe) {
+    super(recipe,
+      "Recipe performance",
+      "Statistics used in analyzing the performance of recipes.");
+  }
+
+  public void recordSourceVisited(@Nullable SourceFile source) {
+    if (source != null) {
+      sourceFileVisited.add(source.getSourcePath());
+    }
+  }
+
+  public void recordSourceFileChanged(@Nullable SourceFile before, @Nullable SourceFile after) {
+    if (after != null) {
+      sourceFileChanged.add(after.getSourcePath());
+    } else if (before != null) {
+      sourceFileChanged.add(before.getSourcePath());
+    }
+  }
+
+  public void recordScan(Recipe recipe, Callable<SourceFile> scan) throws Exception {
+    recipeTimers.computeIfAbsent(recipe.getName(), k -> new RecipeTimers()).recordScan(scan);
+  }
+
+  public @Nullable SourceFile recordEdit(Recipe recipe, Callable<SourceFile> edit) throws Exception {
+    return recipeTimers.computeIfAbsent(recipe.getName(), k -> new RecipeTimers()).recordEdit(edit);
+  }
+
+  public void flush(ExecutionContext ctx) {
+    for (Map.Entry<String, RecipeTimers> entry : recipeTimers.entrySet()) {
+      String recipeName = entry.getKey();
+      RecipeTimers timers = entry.getValue();
+
+      Row row = new Row(
+        recipeName,
+        sourceFileVisited.size(),
+        sourceFileChanged.size(),
+        timers.scan.getTotalNs(),
+        timers.scan.getMaxNs(),
+        timers.edit.getTotalNs(),
+        timers.edit.getMaxNs()
+      );
+      insertRow(ctx, row);
+    }
+  }
+
+  @Override
+  protected boolean allowWritingInThisCycle(ExecutionContext ctx) {
+    // RecipeRunStats.flush() is called once after all cycles complete.
+    // It must always be allowed to write.
+    return true;
+  }
+
+  @Value
+  public static class Row {
+    @Column(displayName = "The recipe",
+      description = "The recipe whose stats are being measured both individually and cumulatively.")
+    String recipe;
+
+    @Column(displayName = "Source file count",
+      description = "The number of source files the recipe ran over.")
+    Integer sourceFiles;
+
+    @Column(displayName = "Source file changed count",
+      description = "The number of source files which were changed in the recipe run. Includes files created, deleted, and edited.")
+    Integer sourceFilesChanged;
+
+    @Column(displayName = "Cumulative scanning time (ns)",
+      description = "The total time spent across the scanning phase of this recipe.")
+    Long scanTotalTimeNs;
+
+    @Column(displayName = "Max scanning time (ns)",
+      description = "The max time scanning any one source file.")
+    Long scanMaxNs;
+
+    @Column(displayName = "Cumulative edit time (ns)",
+      description = "The total time spent across the editing phase of this recipe.")
+    Long editTotalTimeNs;
+
+    @Column(displayName = "Max edit time (ns)",
+      description = "The max time editing any one source file.")
+    Long editMaxNs;
+  }
+
+  private static class RecipeTimers {
+    final PhaseTimer scan = new PhaseTimer();
+    final PhaseTimer edit = new PhaseTimer();
+
+    void recordScan(Callable<SourceFile> scanCallable) throws Exception {
+      scan.recordTimed(scanCallable);
     }
 
-    public void recordSourceVisited(@Nullable SourceFile source) {
-        if (source != null) {
-            sourceFileVisited.add(source.getSourcePath());
-        }
+    @Nullable
+    SourceFile recordEdit(Callable<SourceFile> editCallable) throws Exception {
+      return edit.recordTimed(editCallable);
+    }
+  }
+
+  @Getter
+  private static class PhaseTimer {
+    private long totalNs = 0;
+    private long maxNs = 0;
+
+    <T> T recordTimed(Callable<T> callable) throws Exception {
+      long startNs = System.nanoTime();
+      try {
+        return callable.call();
+      } finally {
+        long elapsedNs = System.nanoTime() - startNs;
+        record(elapsedNs);
+      }
     }
 
-    public void recordSourceFileChanged(@Nullable SourceFile before, @Nullable SourceFile after) {
-        if (after != null) {
-            sourceFileChanged.add(after.getSourcePath());
-        } else if (before != null) {
-            sourceFileChanged.add(before.getSourcePath());
-        }
+    private void record(long elapsedNs) {
+      totalNs += elapsedNs;
+      maxNs = Math.max(maxNs, elapsedNs);
     }
-
-    public void recordScan(Recipe recipe, Callable<SourceFile> scan) throws Exception {
-        recipeTimers.computeIfAbsent(recipe.getName(), k -> new RecipeTimers()).recordScan(scan);
-    }
-
-    public @Nullable SourceFile recordEdit(Recipe recipe, Callable<SourceFile> edit) throws Exception {
-        return recipeTimers.computeIfAbsent(recipe.getName(), k -> new RecipeTimers()).recordEdit(edit);
-    }
-
-    public void flush(ExecutionContext ctx) {
-        for (Map.Entry<String, RecipeTimers> entry : recipeTimers.entrySet()) {
-            String recipeName = entry.getKey();
-            RecipeTimers timers = entry.getValue();
-
-            Row row = new Row(
-                    recipeName,
-                    sourceFileVisited.size(),
-                    sourceFileChanged.size(),
-                    timers.scan.getTotalNs(),
-                    timers.scan.getMaxNs(),
-                    timers.edit.getTotalNs(),
-                    timers.edit.getMaxNs()
-            );
-            insertRow(ctx, row);
-        }
-    }
-
-    @Override
-    protected boolean allowWritingInThisCycle(ExecutionContext ctx) {
-        // RecipeRunStats.flush() is called once after all cycles complete.
-        // It must always be allowed to write.
-        return true;
-    }
-
-    @Value
-    public static class Row {
-        @Column(displayName = "The recipe",
-                description = "The recipe whose stats are being measured both individually and cumulatively.")
-        String recipe;
-
-        @Column(displayName = "Source file count",
-                description = "The number of source files the recipe ran over.")
-        Integer sourceFiles;
-
-        @Column(displayName = "Source file changed count",
-                description = "The number of source files which were changed in the recipe run. Includes files created, deleted, and edited.")
-        Integer sourceFilesChanged;
-
-        @Column(displayName = "Cumulative scanning time (ns)",
-                description = "The total time spent across the scanning phase of this recipe.")
-        Long scanTotalTimeNs;
-
-        @Column(displayName = "Max scanning time (ns)",
-                description = "The max time scanning any one source file.")
-        Long scanMaxNs;
-
-        @Column(displayName = "Cumulative edit time (ns)",
-                description = "The total time spent across the editing phase of this recipe.")
-        Long editTotalTimeNs;
-
-        @Column(displayName = "Max edit time (ns)",
-                description = "The max time editing any one source file.")
-        Long editMaxNs;
-    }
-
-    private static class RecipeTimers {
-        final PhaseTimer scan = new PhaseTimer();
-        final PhaseTimer edit = new PhaseTimer();
-
-        void recordScan(Callable<SourceFile> scanCallable) throws Exception {
-            scan.recordTimed(scanCallable);
-        }
-
-        @Nullable
-        SourceFile recordEdit(Callable<SourceFile> editCallable) throws Exception {
-            return edit.recordTimed(editCallable);
-        }
-    }
-
-    @Getter
-    private static class PhaseTimer {
-        private long totalNs = 0;
-        private long maxNs = 0;
-
-        <T> T recordTimed(Callable<T> callable) throws Exception {
-            long startNs = System.nanoTime();
-            try {
-                return callable.call();
-            } finally {
-                long elapsedNs = System.nanoTime() - startNs;
-                record(elapsedNs);
-            }
-        }
-
-        private void record(long elapsedNs) {
-            totalNs += elapsedNs;
-            maxNs = Math.max(maxNs, elapsedNs);
-        }
-    }
+  }
 }

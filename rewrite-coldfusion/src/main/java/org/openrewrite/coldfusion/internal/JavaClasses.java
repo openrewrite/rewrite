@@ -30,62 +30,62 @@ import java.util.concurrent.ConcurrentHashMap;
  * does not depend on the classpath of the process parsing.
  */
 final class JavaClasses {
-    private static final JavaReflectionTypeMapping MAPPING = new JavaReflectionTypeMapping(new JavaTypeCache());
-    private static final Map<String, Optional<JavaType.FullyQualified>> TYPES = new ConcurrentHashMap<>();
+  private static final JavaReflectionTypeMapping MAPPING = new JavaReflectionTypeMapping(new JavaTypeCache());
+  private static final Map<String, Optional<JavaType.FullyQualified>> TYPES = new ConcurrentHashMap<>();
 
-    private JavaClasses() {
+  private JavaClasses() {
+  }
+
+  static JavaType.@Nullable FullyQualified type(String className) {
+    String name = className.trim();
+    if (!name.startsWith("java.") && !name.startsWith("javax.")) {
+      return null;
     }
-
-    static JavaType.@Nullable FullyQualified type(String className) {
-        String name = className.trim();
-        if (!name.startsWith("java.") && !name.startsWith("javax.")) {
-            return null;
+    return TYPES.computeIfAbsent(name, n -> {
+      try {
+        Class<?> loaded = Class.forName(n, false, ClassLoader.getSystemClassLoader().getParent());
+        synchronized (MAPPING) {
+          return Optional.ofNullable(TypeUtils.asFullyQualified(MAPPING.type(loaded)));
         }
-        return TYPES.computeIfAbsent(name, n -> {
-            try {
-                Class<?> loaded = Class.forName(n, false, ClassLoader.getSystemClassLoader().getParent());
-                synchronized (MAPPING) {
-                    return Optional.ofNullable(TypeUtils.asFullyQualified(MAPPING.type(loaded)));
-                }
-            } catch (ClassNotFoundException | LinkageError e) {
-                return Optional.empty();
-            }
-        }).orElse(null);
-    }
+      } catch (ClassNotFoundException | LinkageError e) {
+        return Optional.empty();
+      }
+    }).orElse(null);
+  }
 
-    static boolean isJava(@Nullable JavaType type) {
-        JavaType.FullyQualified fullyQualified = TypeUtils.asFullyQualified(type);
-        return fullyQualified != null && !(type instanceof JavaType.Unknown) && type(fullyQualified.getFullyQualifiedName()) != null;
-    }
+  static boolean isJava(@Nullable JavaType type) {
+    JavaType.FullyQualified fullyQualified = TypeUtils.asFullyQualified(type);
+    return fullyQualified != null && !(type instanceof JavaType.Unknown) && type(fullyQualified.getFullyQualifiedName()) != null;
+  }
 
-    /**
-     * The method a Java type or one of its supertypes declares by a name, in any case as CFML calls it, that takes as
-     * many arguments as a call passes. CFML's {@code init} on a class is its constructor.
-     */
-    static JavaType.@Nullable Method method(JavaType.FullyQualified type, String name, int arguments) {
-        String wanted = "init".equalsIgnoreCase(name) ? "<constructor>" : name;
-        Set<String> seen = new HashSet<>();
-        Deque<JavaType.FullyQualified> types = new ArrayDeque<>();
-        types.add(type);
-        while (!types.isEmpty()) {
-            JavaType.FullyQualified t = types.removeFirst();
-            if (!seen.add(t.getFullyQualifiedName())) {
-                continue;
-            }
-            for (JavaType.Method method : t.getMethods()) {
-                if (method.getName().equalsIgnoreCase(wanted) && method.getParameterTypes().size() == arguments) {
-                    return method;
-                }
-            }
-            if ("<constructor>".equals(wanted)) {
-                // a constructor is the class's own
-                break;
-            }
-            if (t.getSupertype() != null) {
-                types.add(t.getSupertype());
-            }
-            types.addAll(t.getInterfaces());
+  /**
+   * The method a Java type or one of its supertypes declares by a name, in any case as CFML calls it, that takes as
+   * many arguments as a call passes. CFML's {@code init} on a class is its constructor.
+   */
+  static JavaType.@Nullable Method method(JavaType.FullyQualified type, String name, int arguments) {
+    String wanted = "init".equalsIgnoreCase(name) ? "<constructor>" : name;
+    Set<String> seen = new HashSet<>();
+    Deque<JavaType.FullyQualified> types = new ArrayDeque<>();
+    types.add(type);
+    while (!types.isEmpty()) {
+      JavaType.FullyQualified t = types.removeFirst();
+      if (!seen.add(t.getFullyQualifiedName())) {
+        continue;
+      }
+      for (JavaType.Method method : t.getMethods()) {
+        if (method.getName().equalsIgnoreCase(wanted) && method.getParameterTypes().size() == arguments) {
+          return method;
         }
-        return null;
+      }
+      if ("<constructor>".equals(wanted)) {
+        // a constructor is the class's own
+        break;
+      }
+      if (t.getSupertype() != null) {
+        types.add(t.getSupertype());
+      }
+      types.addAll(t.getInterfaces());
     }
+    return null;
+  }
 }

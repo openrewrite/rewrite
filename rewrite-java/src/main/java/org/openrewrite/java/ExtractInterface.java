@@ -40,134 +40,134 @@ import static org.openrewrite.Tree.randomId;
 
 public class ExtractInterface {
 
-    @Value
-    @EqualsAndHashCode(callSuper = false)
-    public static class CreateInterface extends JavaIsoVisitor<ExecutionContext> {
-        String fullyQualifiedInterfaceName;
+  @Value
+  @EqualsAndHashCode(callSuper = false)
+  public static class CreateInterface extends JavaIsoVisitor<ExecutionContext> {
+    String fullyQualifiedInterfaceName;
 
-        @Override
-        public J postVisit(J tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                JavaSourceFile c = (JavaSourceFile) requireNonNull(tree);
+    @Override
+    public J postVisit(J tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        JavaSourceFile c = (JavaSourceFile) requireNonNull(tree);
 
-                String pkg = c.getPackageDeclaration() == null ? "" :
-                        Arrays.stream(PackageNameUtils.getPackageName(c.getPackageDeclaration()).split("\\."))
-                                .map(subpackage -> "..")
-                                .collect(joining("/", "../", "/"));
+        String pkg = c.getPackageDeclaration() == null ? "" :
+          Arrays.stream(PackageNameUtils.getPackageName(c.getPackageDeclaration()).split("\\."))
+            .map(subpackage -> "..")
+            .collect(joining("/", "../", "/"));
 
-                String interfacePkg = JavaType.ShallowClass.build(fullyQualifiedInterfaceName).getPackageName();
-                if (!interfacePkg.isEmpty()) {
-                    c = c.withPackageDeclaration(new J.Package(randomId(),
-                            c.getPackageDeclaration() == null ? Space.EMPTY : c.getPackageDeclaration().getPrefix(),
-                            Markers.EMPTY,
-                            TypeTree.build(interfacePkg).withPrefix(Space.format(" ")),
-                            c.getPackageDeclaration() == null ? emptyList() : c.getPackageDeclaration().getAnnotations()));
-                }
-
-                return (JavaSourceFile) c.withSourcePath(c.getSourcePath()
-                        .resolve(pkg + fullyQualifiedInterfaceName.replace('.', '/') + ".java")
-                        .normalize());
-            }
-            return super.postVisit(tree, ctx);
+        String interfacePkg = JavaType.ShallowClass.build(fullyQualifiedInterfaceName).getPackageName();
+        if (!interfacePkg.isEmpty()) {
+          c = c.withPackageDeclaration(new J.Package(randomId(),
+            c.getPackageDeclaration() == null ? Space.EMPTY : c.getPackageDeclaration().getPrefix(),
+            Markers.EMPTY,
+            TypeTree.build(interfacePkg).withPrefix(Space.format(" ")),
+            c.getPackageDeclaration() == null ? emptyList() : c.getPackageDeclaration().getAnnotations()));
         }
 
+        return (JavaSourceFile) c.withSourcePath(c.getSourcePath()
+          .resolve(pkg + fullyQualifiedInterfaceName.replace('.', '/') + ".java")
+          .normalize());
+      }
+      return super.postVisit(tree, ctx);
+    }
+
+    @Override
+    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+      J.ClassDeclaration c = classDecl;
+
+      c = c.withKind(J.ClassDeclaration.Kind.Type.Interface);
+      c = c.withBody(c.getBody().withStatements(ListUtils.filter(c.getBody().getStatements(), s ->
+        s instanceof J.MethodDeclaration)));
+      c = c.withName(c.getName().withSimpleName(fullyQualifiedInterfaceName.substring(
+        fullyQualifiedInterfaceName.lastIndexOf('.') + 1
+      )).withType(interfaceType()));
+      c = c.withType(interfaceType());
+
+      return autoFormat(super.visitClassDeclaration(c, ctx), ctx);
+    }
+
+    @Override
+    public J.@Nullable MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+      if (method.hasModifier(J.Modifier.Type.Static) || !method.hasModifier(J.Modifier.Type.Public) ||
+        method.isConstructor()) {
+        //noinspection ConstantConditions
+        return null;
+      }
+
+      J.MethodDeclaration m = method
+        .withModifiers(ListUtils.filter(method.getModifiers(), mod ->
+          !(mod.getType() == J.Modifier.Type.Public ||
+            mod.getType() == J.Modifier.Type.Final ||
+            mod.getType() == J.Modifier.Type.Native)))
+        .withBody(null)
+        .withMethodType(method.getMethodType() == null ? null : interfaceMethodType(method.getMethodType()));
+      return m.getName().getType() == null ? m : m.withName(m.getName().withType(m.getMethodType()));
+    }
+
+    private JavaType.Method interfaceMethodType(JavaType.Method methodType) {
+      // without its body and the modifiers an interface method can't have, it is abstract
+      Set<Flag> flags = EnumSet.noneOf(Flag.class);
+      flags.addAll(methodType.getFlags());
+      flags.removeAll(Arrays.asList(Flag.Final, Flag.Native));
+      flags.add(Flag.Abstract);
+      return methodType.withDeclaringType(interfaceType()).withFlags(flags);
+    }
+
+    private JavaType.FullyQualified interfaceType() {
+      return JavaType.ShallowClass.build(fullyQualifiedInterfaceName)
+        .withKind(JavaType.FullyQualified.Kind.Interface);
+    }
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false)
+  public static class ImplementAndAddOverrideAnnotations extends JavaIsoVisitor<ExecutionContext> {
+    String fullyQualifiedInterfaceName;
+
+    @Override
+    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+      if (classDecl.getType() != null && classDecl.getType().getFullyQualifiedName().equals(fullyQualifiedInterfaceName)) {
+        return classDecl;
+      }
+
+      maybeAddImport(fullyQualifiedInterfaceName);
+      JavaType.ShallowClass type = JavaType.ShallowClass.build(fullyQualifiedInterfaceName);
+
+      J.Block body = classDecl.getBody();
+      Cursor parent = getCursor().getParent();
+      assert parent != null;
+      J.ClassDeclaration implementing = (J.ClassDeclaration) new ImplementInterface<>(classDecl, type).visitNonNull(classDecl, ctx, parent);
+
+      return (J.ClassDeclaration) new JavaIsoVisitor<ExecutionContext>() {
         @Override
-        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-            J.ClassDeclaration c = classDecl;
-
-            c = c.withKind(J.ClassDeclaration.Kind.Type.Interface);
-            c = c.withBody(c.getBody().withStatements(ListUtils.filter(c.getBody().getStatements(), s ->
-                    s instanceof J.MethodDeclaration)));
-            c = c.withName(c.getName().withSimpleName(fullyQualifiedInterfaceName.substring(
-                    fullyQualifiedInterfaceName.lastIndexOf('.') + 1
-            )).withType(interfaceType()));
-            c = c.withType(interfaceType());
-
-            return autoFormat(super.visitClassDeclaration(c, ctx), ctx);
-        }
-
-        @Override
-        public  J.@Nullable MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-            if (method.hasModifier(J.Modifier.Type.Static) || !method.hasModifier(J.Modifier.Type.Public) ||
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          if (getCursor().getParentTreeCursor().getValue() == body) {
+            try {
+              if (!method.hasModifier(J.Modifier.Type.Public) ||
+                method.hasModifier(J.Modifier.Type.Static) ||
                 method.isConstructor()) {
-                //noinspection ConstantConditions
-                return null;
+                return method;
+              }
+
+              if (FindAnnotations.find(method, "@java.lang.Override").isEmpty()) {
+                return JavaTemplate.apply(
+                  "@Override",
+                  getCursor(),
+                  method.getCoordinates().addAnnotation(Comparator.comparing(
+                    J.Annotation::getSimpleName,
+                    new RuleBasedCollator("< Override")
+                  ))
+                );
+              }
+
+              return method;
+            } catch (ParseException e) {
+              throw new RuntimeException(e);
             }
-
-            J.MethodDeclaration m = method
-                    .withModifiers(ListUtils.filter(method.getModifiers(), mod ->
-                            !(mod.getType() == J.Modifier.Type.Public ||
-                            mod.getType() == J.Modifier.Type.Final ||
-                            mod.getType() == J.Modifier.Type.Native)))
-                    .withBody(null)
-                    .withMethodType(method.getMethodType() == null ? null : interfaceMethodType(method.getMethodType()));
-            return m.getName().getType() == null ? m : m.withName(m.getName().withType(m.getMethodType()));
+          }
+          return super.visitMethodDeclaration(method, ctx);
         }
-
-        private JavaType.Method interfaceMethodType(JavaType.Method methodType) {
-            // without its body and the modifiers an interface method can't have, it is abstract
-            Set<Flag> flags = EnumSet.noneOf(Flag.class);
-            flags.addAll(methodType.getFlags());
-            flags.removeAll(Arrays.asList(Flag.Final, Flag.Native));
-            flags.add(Flag.Abstract);
-            return methodType.withDeclaringType(interfaceType()).withFlags(flags);
-        }
-
-        private JavaType.FullyQualified interfaceType() {
-            return JavaType.ShallowClass.build(fullyQualifiedInterfaceName)
-                    .withKind(JavaType.FullyQualified.Kind.Interface);
-        }
+      }.visitNonNull(implementing, ctx, getCursor().getParentOrThrow());
     }
-
-    @Value
-    @EqualsAndHashCode(callSuper = false)
-    public static class ImplementAndAddOverrideAnnotations extends JavaIsoVisitor<ExecutionContext> {
-        String fullyQualifiedInterfaceName;
-
-        @Override
-        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-            if (classDecl.getType() != null && classDecl.getType().getFullyQualifiedName().equals(fullyQualifiedInterfaceName)) {
-                return classDecl;
-            }
-
-            maybeAddImport(fullyQualifiedInterfaceName);
-            JavaType.ShallowClass type = JavaType.ShallowClass.build(fullyQualifiedInterfaceName);
-
-            J.Block body = classDecl.getBody();
-            Cursor parent = getCursor().getParent();
-            assert parent != null;
-            J.ClassDeclaration implementing = (J.ClassDeclaration) new ImplementInterface<>(classDecl, type).visitNonNull(classDecl, ctx, parent);
-
-            return (J.ClassDeclaration) new JavaIsoVisitor<ExecutionContext>() {
-                @Override
-                public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                    if (getCursor().getParentTreeCursor().getValue() == body) {
-                        try {
-                            if (!method.hasModifier(J.Modifier.Type.Public) ||
-                                method.hasModifier(J.Modifier.Type.Static) ||
-                                method.isConstructor()) {
-                                return method;
-                            }
-
-                            if (FindAnnotations.find(method, "@java.lang.Override").isEmpty()) {
-                                return JavaTemplate.apply(
-                                        "@Override",
-                                        getCursor(),
-                                        method.getCoordinates().addAnnotation(Comparator.comparing(
-                                                J.Annotation::getSimpleName,
-                                                new RuleBasedCollator("< Override")
-                                        ))
-                                );
-                            }
-
-                            return method;
-                        } catch (ParseException e) {
-                            throw new RuntimeException(e);
-                        }
-                    }
-                    return super.visitMethodDeclaration(method, ctx);
-                }
-            }.visitNonNull(implementing, ctx, getCursor().getParentOrThrow());
-        }
-    }
+  }
 }

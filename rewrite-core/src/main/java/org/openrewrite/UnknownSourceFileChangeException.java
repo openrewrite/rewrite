@@ -21,12 +21,12 @@ import lombok.Value;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class UnknownSourceFileChangeException extends RecipeException {
-    SourceFile sourceFile;
-    String diff;
+  SourceFile sourceFile;
+  String diff;
 
-    public UnknownSourceFileChangeException(SourceFile sourceFile, String diff) {
-        super("Source file changed but no recipe reported making a change.");
-        this.sourceFile = sourceFile;
-        this.diff = diff;
-    }
+  public UnknownSourceFileChangeException(SourceFile sourceFile, String diff) {
+    super("Source file changed but no recipe reported making a change.");
+    this.sourceFile = sourceFile;
+    this.diff = diff;
+  }
 }

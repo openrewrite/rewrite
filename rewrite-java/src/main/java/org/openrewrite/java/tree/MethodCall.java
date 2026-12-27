@@ -26,18 +26,18 @@ import java.util.List;
  */
 public interface MethodCall extends Expression {
 
-    @Override
-    @Nullable
-    JavaType getType();
+  @Override
+  @Nullable
+  JavaType getType();
 
-    @Override
-    MethodCall withType(@Nullable JavaType type);
+  @Override
+  MethodCall withType(@Nullable JavaType type);
 
-    JavaType.@Nullable Method getMethodType();
+  JavaType.@Nullable Method getMethodType();
 
-    MethodCall withMethodType(JavaType.@Nullable Method methodType);
+  MethodCall withMethodType(JavaType.@Nullable Method methodType);
 
-    List<Expression> getArguments();
+  List<Expression> getArguments();
 
-    MethodCall withArguments(List<Expression> arguments);
+  MethodCall withArguments(List<Expression> arguments);
 }

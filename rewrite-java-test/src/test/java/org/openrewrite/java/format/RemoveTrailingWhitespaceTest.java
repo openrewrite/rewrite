@@ -26,51 +26,51 @@ import static org.openrewrite.java.Assertions.java;
 
 class RemoveTrailingWhitespaceTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveTrailingWhitespace());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveTrailingWhitespace());
+  }
 
-    @DocumentExample
-    @SuppressWarnings("TrailingWhitespacesInTextBlock")
-    @Test
-    void removeTrailing() {
-        rewriteRun(
-          java(
-            """
-              class Test {
+  @DocumentExample
+  @SuppressWarnings("TrailingWhitespacesInTextBlock")
+  @Test
+  void removeTrailing() {
+    rewriteRun(
+      java(
+        """
+          class Test {
 
-                  public void method(Test t) {\s\s
-                  }\s\s
+              public void method(Test t) {\s\s
               }\s\s
-              """,
-            """
-              class Test {
+          }\s\s
+          """,
+        """
+          class Test {
 
-                  public void method(Test t) {
-                  }
+              public void method(Test t) {
               }
-              """,
-            SourceSpec::noTrim
-          )
-        );
-    }
+          }
+          """,
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1053")
-    @Test
-    void doNotRemoveTrailingComma() {
-        rewriteRun(
-          java(
-            """
-              public class Test {
-                  Integer[] integerArray = new Integer[] {
-                      1,
-                      2,
-                      4,
-                  };
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1053")
+  @Test
+  void doNotRemoveTrailingComma() {
+    rewriteRun(
+      java(
+        """
+          public class Test {
+              Integer[] integerArray = new Integer[] {
+                  1,
+                  2,
+                  4,
+              };
+          }
+          """
+      )
+    );
+  }
 }

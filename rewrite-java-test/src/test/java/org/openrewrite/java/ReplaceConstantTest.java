@@ -27,230 +27,230 @@ import static org.openrewrite.java.Assertions.java;
 
 class ReplaceConstantTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ReplaceConstant("com.google.common.base.Charsets", "UTF_8", "\"UTF_8\""));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ReplaceConstant("com.google.common.base.Charsets", "UTF_8", "\"UTF_8\""));
+  }
 
-    @DocumentExample
-    @Test
-    void replaceConstant() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
-          java(
-            """
-              import com.google.common.base.Charsets;
-              class Test {
-                  Object o = Charsets.UTF_8;
-              }
-              """,
-            """
-              class Test {
-                  Object o = "UTF_8";
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void replaceConstant() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+      java(
+        """
+          import com.google.common.base.Charsets;
+          class Test {
+              Object o = Charsets.UTF_8;
+          }
+          """,
+        """
+          class Test {
+              Object o = "UTF_8";
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void replaceStaticallyImportedConstant() {
-        rewriteRun(
-          // the recipe doesn't retype the call whose argument it replaces, which then calls println(String)
-          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
-            .parser(JavaParser.fromJavaVersion().classpath("guava")),
-          java(
+  @Test
+  void replaceStaticallyImportedConstant() {
+    rewriteRun(
+      // the recipe doesn't retype the call whose argument it replaces, which then calls println(String)
+      spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
+        .parser(JavaParser.fromJavaVersion().classpath("guava")),
+      java(
+        """
+          import static com.google.common.base.Charsets.UTF_8;
+          class Test {
+              Object o = UTF_8;
+              void foo() {
+                  System.out.println(UTF_8);
+              }
+          }
+          """,
+        """
+          class Test {
+              Object o = "UTF_8";
+              void foo() {
+                  System.out.println("UTF_8");
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void replaceConstantStaticallyImportedThroughSubtype() {
+    rewriteRun(
+      spec -> spec.recipe(new ReplaceConstant("example.Settings", "KEY", "\"key\""))
+        .parser(JavaParser.fromJavaVersion().dependsOn(
+          """
+            package example;
+            public interface Settings {
+                String KEY = "key";
+            }
+            """,
+          """
+            package example;
+            public class Environment implements Settings {}
             """
-              import static com.google.common.base.Charsets.UTF_8;
-              class Test {
+        )),
+      java(
+        """
+          import static example.Environment.KEY;
+          class Test {
+              Object o = KEY;
+          }
+          """,
+        """
+          class Test {
+              Object o = "key";
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void replaceConstantInLambda() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+      java(
+        """
+          import java.util.function.Supplier;
+          import static com.google.common.base.Charsets.UTF_8;
+
+          class Test {
+              void run(Supplier<Object> supplier) {
+              }
+
+              void method() {
+                  run(() -> UTF_8);
+              }
+          }
+          """,
+        """
+          import java.util.function.Supplier;
+
+          class Test {
+              void run(Supplier<Object> supplier) {
+              }
+
+              void method() {
+                  run(() -> "UTF_8");
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1752")
+  @Test
+  void doesNotChangeOriginalVariableDeclaration() {
+    rewriteRun(
+      spec -> spec.recipe(new ReplaceConstant("com.constant.B", "VAR", "\"newValue\"")),
+      java(
+        """
+          package com.constant;
+          public class B {
+              public static final String VAR = "default";
+              void method() {
+                  String VAR = "";
+              }
+          }
+          """
+      ),
+      java(
+        """
+          package com.abc;
+          import com.constant.B;
+          class A {
+              String v = B.VAR;
+              private String method() {
+                  return B.VAR;
+              }
+          }
+          """,
+        """
+          package com.abc;
+          class A {
+              String v = "newValue";
+              private String method() {
+                  return "newValue";
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void instanceName() {
+    assertThat(new ReplaceConstant(
+      "org.testcontainers.containers.localstack.LocalStackContainer$Service", "EC2", "\"ec2\"").getInstanceName())
+      .isEqualTo("Replace `LocalStackContainer.Service.EC2` with `\"ec2\"`");
+    assertThat(new ReplaceConstant(null, null, null).getInstanceName())
+      .isEqualTo("Replace constant with literal value");
+  }
+
+  @Test
+  void replaceStaticallyImportedConstantInLocalVariable() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+      java(
+        """
+          import static com.google.common.base.Charsets.UTF_8;
+          class Test {
+              void foo() {
                   Object o = UTF_8;
-                  void foo() {
-                      System.out.println(UTF_8);
-                  }
               }
-              """,
-            """
-              class Test {
+          }
+          """,
+        """
+          class Test {
+              void foo() {
                   Object o = "UTF_8";
-                  void foo() {
-                      System.out.println("UTF_8");
-                  }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void replaceConstantStaticallyImportedThroughSubtype() {
-        rewriteRun(
-          spec -> spec.recipe(new ReplaceConstant("example.Settings", "KEY", "\"key\""))
-            .parser(JavaParser.fromJavaVersion().dependsOn(
-              """
-                package example;
-                public interface Settings {
-                    String KEY = "key";
-                }
-                """,
-              """
-                package example;
-                public class Environment implements Settings {}
-                """
-            )),
-          java(
-            """
-              import static example.Environment.KEY;
-              class Test {
-                  Object o = KEY;
+  @Test
+  void keepLocalVariableNamedLikeConstant() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+      java(
+        """
+          import static com.google.common.base.Charsets.UTF_8;
+          class Test {
+              void foo() {
+                  Object UTF_8 = "local";
+                  Object o = UTF_8;
               }
-              """,
-            """
-              class Test {
-                  Object o = "key";
+
+              void bar() {
+                  Object p = UTF_8;
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void replaceConstantInLambda() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
-          java(
-            """
-              import java.util.function.Supplier;
-              import static com.google.common.base.Charsets.UTF_8;
-
-              class Test {
-                  void run(Supplier<Object> supplier) {
-                  }
-
-                  void method() {
-                      run(() -> UTF_8);
-                  }
+          }
+          """,
+        """
+          class Test {
+              void foo() {
+                  Object UTF_8 = "local";
+                  Object o = UTF_8;
               }
-              """,
-            """
-              import java.util.function.Supplier;
 
-              class Test {
-                  void run(Supplier<Object> supplier) {
-                  }
-
-                  void method() {
-                      run(() -> "UTF_8");
-                  }
+              void bar() {
+                  Object p = "UTF_8";
               }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1752")
-    @Test
-    void doesNotChangeOriginalVariableDeclaration() {
-        rewriteRun(
-          spec -> spec.recipe(new ReplaceConstant("com.constant.B", "VAR", "\"newValue\"")),
-          java(
-            """
-              package com.constant;
-              public class B {
-                  public static final String VAR = "default";
-                  void method() {
-                      String VAR = "";
-                  }
-              }
-              """
-          ),
-          java(
-            """
-              package com.abc;
-              import com.constant.B;
-              class A {
-                  String v = B.VAR;
-                  private String method() {
-                      return B.VAR;
-                  }
-              }
-              """,
-            """
-              package com.abc;
-              class A {
-                  String v = "newValue";
-                  private String method() {
-                      return "newValue";
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void instanceName() {
-        assertThat(new ReplaceConstant(
-          "org.testcontainers.containers.localstack.LocalStackContainer$Service", "EC2", "\"ec2\"").getInstanceName())
-          .isEqualTo("Replace `LocalStackContainer.Service.EC2` with `\"ec2\"`");
-        assertThat(new ReplaceConstant(null, null, null).getInstanceName())
-          .isEqualTo("Replace constant with literal value");
-    }
-
-    @Test
-    void replaceStaticallyImportedConstantInLocalVariable() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
-          java(
-            """
-              import static com.google.common.base.Charsets.UTF_8;
-              class Test {
-                  void foo() {
-                      Object o = UTF_8;
-                  }
-              }
-              """,
-            """
-              class Test {
-                  void foo() {
-                      Object o = "UTF_8";
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepLocalVariableNamedLikeConstant() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
-          java(
-            """
-              import static com.google.common.base.Charsets.UTF_8;
-              class Test {
-                  void foo() {
-                      Object UTF_8 = "local";
-                      Object o = UTF_8;
-                  }
-
-                  void bar() {
-                      Object p = UTF_8;
-                  }
-              }
-              """,
-            """
-              class Test {
-                  void foo() {
-                      Object UTF_8 = "local";
-                      Object o = UTF_8;
-                  }
-
-                  void bar() {
-                      Object p = "UTF_8";
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

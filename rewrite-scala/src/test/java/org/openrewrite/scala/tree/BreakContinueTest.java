@@ -22,106 +22,106 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class BreakContinueTest implements RewriteTest {
 
-    @Test
-    void breakInWhileLoop() {
-        rewriteRun(
-            scala(
-                """
-                object BreakTest {
-                  def findFirst(): Unit = {
-                    var i = 0
-                    while (i < 10) {
-                      if (i == 5) return
-                      i += 1
-                    }
+  @Test
+  void breakInWhileLoop() {
+    rewriteRun(
+      scala(
+        """
+          object BreakTest {
+            def findFirst(): Unit = {
+              var i = 0
+              while (i < 10) {
+                if (i == 5) return
+                i += 1
+              }
+            }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void continueInWhileLoop() {
+    rewriteRun(
+      scala(
+        """
+          object SkipTest {
+            def skipEven(): Unit = {
+              var i = 0
+              while (i < 10) {
+                i += 1
+                if (i % 2 == 0) println("skip")
+                else println(i)
+              }
+            }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void breakInForLoop() {
+    rewriteRun(
+      scala(
+        """
+          import scala.util.control.Breaks._
+
+          def findInArray(): Unit = {
+            val arr = Array(1, 2, 3, 4, 5)
+            breakable {
+              for (x <- arr) {
+                if (x == 3) break
+                println(x)
+              }
+            }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void nestedBreakable() {
+    rewriteRun(
+      scala(
+        """
+          import scala.util.control.Breaks._
+
+          def nestedLoops(): Unit = {
+            val outer = new Breaks
+            val inner = new Breaks
+
+            outer.breakable {
+              for (i <- 1 to 5) {
+                inner.breakable {
+                  for (j <- 1 to 5) {
+                    if (j == 3) inner.break
+                    if (i * j > 10) outer.break
                   }
                 }
-                """
-            )
-        );
-    }
+              }
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void continueInWhileLoop() {
-        rewriteRun(
-            scala(
-                """
-                object SkipTest {
-                  def skipEven(): Unit = {
-                    var i = 0
-                    while (i < 10) {
-                      i += 1
-                      if (i % 2 == 0) println("skip")
-                      else println(i)
-                    }
-                  }
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void breakWithoutBreakable() {
+    rewriteRun(
+      scala(
+        """
+          // This is actually just a method call named 'break'
+          def test(): Unit = {
+            break
+          }
 
-    @Test
-    void breakInForLoop() {
-        rewriteRun(
-            scala(
-                """
-                import scala.util.control.Breaks._
-
-                def findInArray(): Unit = {
-                  val arr = Array(1, 2, 3, 4, 5)
-                  breakable {
-                    for (x <- arr) {
-                      if (x == 3) break
-                      println(x)
-                    }
-                  }
-                }
-                """
-            )
-        );
-    }
-
-    @Test
-    void nestedBreakable() {
-        rewriteRun(
-            scala(
-                """
-                import scala.util.control.Breaks._
-
-                def nestedLoops(): Unit = {
-                  val outer = new Breaks
-                  val inner = new Breaks
-
-                  outer.breakable {
-                    for (i <- 1 to 5) {
-                      inner.breakable {
-                        for (j <- 1 to 5) {
-                          if (j == 3) inner.break
-                          if (i * j > 10) outer.break
-                        }
-                      }
-                    }
-                  }
-                }
-                """
-            )
-        );
-    }
-
-    @Test
-    void breakWithoutBreakable() {
-        rewriteRun(
-            scala(
-                """
-                // This is actually just a method call named 'break'
-                def test(): Unit = {
-                  break
-                }
-
-                def break: Unit = println("Not a break statement")
-                """
-            )
-        );
-    }
+          def break: Unit = println("Not a break statement")
+          """
+      )
+    );
+  }
 }

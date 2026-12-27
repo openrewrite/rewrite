@@ -45,67 +45,67 @@ import static org.openrewrite.golang.Assertions.goProject;
 @Timeout(value = 300, unit = TimeUnit.SECONDS)
 class ThirdPartyTypeAttributionTest implements RewriteTest {
 
-    private static final String GIN_VERSION = "v1.10.0";
+  private static final String GIN_VERSION = "v1.10.0";
 
-    private static final String GO_MOD = """
-            module example.com/app
+  private static final String GO_MOD = """
+    module example.com/app
 
-            go 1.21
+    go 1.21
 
-            require github.com/gin-gonic/gin %s
-            """.formatted(GIN_VERSION);
+    require github.com/gin-gonic/gin %s
+    """.formatted(GIN_VERSION);
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-          .goBinaryPath(binaryPath)
-          .log(tempDir.resolve("go-rpc.log"))
-          .traceRpcMessages());
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log"))
+      .traceRpcMessages());
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.typeValidationOptions(TypeValidation.builder()
-          .build());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.typeValidationOptions(TypeValidation.builder()
+      .build());
+  }
 
-    @Test
-    void callsIntoARequiredModuleCarryTheirDeclaringType() {
-        SourceSpecs project = goProject("app",
-          goMod(GO_MOD),
-          go(
-            """
-              package main
+  @Test
+  void callsIntoARequiredModuleCarryTheirDeclaringType() {
+    SourceSpecs project = goProject("app",
+      goMod(GO_MOD),
+      go(
+        """
+          package main
 
-              import "github.com/gin-gonic/gin"
+          import "github.com/gin-gonic/gin"
 
-              func main() {
-              	r := gin.Default()
-              	r.GET("/ping", func(c *gin.Context) {
-              		c.JSON(200, gin.H{"message": "pong"})
-              	})
-              }
-              """,
-            s -> s.afterRecipe(cu -> {
-                expectMethodType(cu, "Default", "github.com/gin-gonic/gin");
-                expectMethodType(cu, "GET", "github.com/gin-gonic/gin.RouterGroup");
-                expectMethodType(cu, "JSON", "github.com/gin-gonic/gin.Context");
-                expectType(cu, "r", "github.com/gin-gonic/gin.Engine");
-            })));
+          func main() {
+          	r := gin.Default()
+          	r.GET("/ping", func(c *gin.Context) {
+          		c.JSON(200, gin.H{"message": "pong"})
+          	})
+          }
+          """,
+        s -> s.afterRecipe(cu -> {
+          expectMethodType(cu, "Default", "github.com/gin-gonic/gin");
+          expectMethodType(cu, "GET", "github.com/gin-gonic/gin.RouterGroup");
+          expectMethodType(cu, "JSON", "github.com/gin-gonic/gin.Context");
+          expectType(cu, "r", "github.com/gin-gonic/gin.Engine");
+        })));
 
-        // Constructing the project is what downloads gin, so the check for it belongs after.
-        assumeTrue(ModuleCache.contains("github.com/gin-gonic/gin", GIN_VERSION),
-          "github.com/gin-gonic/gin " + GIN_VERSION + " is not in the Go module cache");
+    // Constructing the project is what downloads gin, so the check for it belongs after.
+    assumeTrue(ModuleCache.contains("github.com/gin-gonic/gin", GIN_VERSION),
+      "github.com/gin-gonic/gin " + GIN_VERSION + " is not in the Go module cache");
 
-        rewriteRun(project);
-    }
+    rewriteRun(project);
+  }
 }

@@ -46,80 +46,80 @@ import static java.util.stream.Collectors.joining;
 @EqualsAndHashCode(callSuper = false)
 public class CombineRunInstructions extends Recipe {
 
-    @Option(displayName = "Separator",
-            description = "The separator to use between combined commands. Defaults to ' && '.",
-            example = " && ",
-            required = false)
-    @Nullable
-    String separator;
+  @Option(displayName = "Separator",
+    description = "The separator to use between combined commands. Defaults to ' && '.",
+    example = " && ",
+    required = false)
+  @Nullable
+  String separator;
 
-    @Override
-    public String getDisplayName() {
-        return "Combine consecutive `RUN` instructions";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Combine consecutive `RUN` instructions";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Combines consecutive `RUN` instructions into a single instruction to reduce image layers. " +
-                "Only shell form `RUN` instructions without flags are combined.";
-    }
+  @Override
+  public String getDescription() {
+    return "Combines consecutive `RUN` instructions into a single instruction to reduce image layers. " +
+      "Only shell form `RUN` instructions without flags are combined.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        String sep = separator != null ? separator : " && ";
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    String sep = separator != null ? separator : " && ";
 
-        return new DockerIsoVisitor<ExecutionContext>() {
-            @Override
-            public Docker.Stage visitStage(Docker.Stage stage, ExecutionContext ctx) {
-                List<Docker.Instruction> instructions = stage.getInstructions();
-                List<Docker.Instruction> newInstructions = new ArrayList<>();
+    return new DockerIsoVisitor<ExecutionContext>() {
+      @Override
+      public Docker.Stage visitStage(Docker.Stage stage, ExecutionContext ctx) {
+        List<Docker.Instruction> instructions = stage.getInstructions();
+        List<Docker.Instruction> newInstructions = new ArrayList<>();
 
-                List<Docker.Run> consecutiveRuns = new ArrayList<>();
-                for (Docker.Instruction instruction : instructions) {
-                    if (instruction instanceof Docker.Run && canCombine((Docker.Run) instruction)) {
-                        consecutiveRuns.add((Docker.Run) instruction);
-                    } else {
-                        // Flush any accumulated RUN instructions
-                        if (!consecutiveRuns.isEmpty()) {
-                            newInstructions.add(combineRuns(consecutiveRuns, sep));
-                            consecutiveRuns.clear();
-                        }
-                        newInstructions.add(instruction);
-                    }
-                }
-
-                // Flush any remaining RUN instructions
-                if (!consecutiveRuns.isEmpty()) {
-                    newInstructions.add(combineRuns(consecutiveRuns, sep));
-                }
-
-                if (newInstructions.size() == instructions.size()) {
-                    // No changes made
-                    return stage;
-                }
-
-                return stage.withInstructions(newInstructions);
+        List<Docker.Run> consecutiveRuns = new ArrayList<>();
+        for (Docker.Instruction instruction : instructions) {
+          if (instruction instanceof Docker.Run && canCombine((Docker.Run) instruction)) {
+            consecutiveRuns.add((Docker.Run) instruction);
+          } else {
+            // Flush any accumulated RUN instructions
+            if (!consecutiveRuns.isEmpty()) {
+              newInstructions.add(combineRuns(consecutiveRuns, sep));
+              consecutiveRuns.clear();
             }
+            newInstructions.add(instruction);
+          }
+        }
 
-            private boolean canCombine(Docker.Run run) {
-                // Only combine shell form RUN instructions
-                return run.getCommand() instanceof Docker.ShellForm &&
-                        // Don't combine if there are flags (like --mount, --network, etc.)
-                        (run.getFlags() == null || run.getFlags().isEmpty());
-            }
+        // Flush any remaining RUN instructions
+        if (!consecutiveRuns.isEmpty()) {
+          newInstructions.add(combineRuns(consecutiveRuns, sep));
+        }
 
-            private Docker.Run combineRuns(List<Docker.Run> runs, String sep) {
-                Docker.Run firstRun = runs.get(0);
-                if (runs.size() == 1) {
-                    return firstRun;
-                }
+        if (newInstructions.size() == instructions.size()) {
+          // No changes made
+          return stage;
+        }
 
-                String combined = runs.stream()
-                        .map(r -> ((Docker.ShellForm) r.getCommand()).getArgument().getText())
-                        .collect(joining(sep));
-                Docker.ShellForm command = (Docker.ShellForm) firstRun.getCommand();
-                return firstRun.withCommand(command.withArgument(command.getArgument().withText(combined)));
-            }
-        };
-    }
+        return stage.withInstructions(newInstructions);
+      }
+
+      private boolean canCombine(Docker.Run run) {
+        // Only combine shell form RUN instructions
+        return run.getCommand() instanceof Docker.ShellForm &&
+          // Don't combine if there are flags (like --mount, --network, etc.)
+          (run.getFlags() == null || run.getFlags().isEmpty());
+      }
+
+      private Docker.Run combineRuns(List<Docker.Run> runs, String sep) {
+        Docker.Run firstRun = runs.get(0);
+        if (runs.size() == 1) {
+          return firstRun;
+        }
+
+        String combined = runs.stream()
+          .map(r -> ((Docker.ShellForm) r.getCommand()).getArgument().getText())
+          .collect(joining(sep));
+        Docker.ShellForm command = (Docker.ShellForm) firstRun.getCommand();
+        return firstRun.withCommand(command.withArgument(command.getArgument().withText(combined)));
+      }
+    };
+  }
 }

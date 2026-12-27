@@ -30,82 +30,82 @@ import java.util.*;
 import static java.util.Collections.*;
 
 public class YamlRecipeBundleReader implements RecipeBundleReader {
-    private final @Getter RecipeBundle bundle;
-    private final YamlResourceLoader yamlLoader;
-    private final List<CategoryDescriptor> categoryOverride;
+  private final @Getter RecipeBundle bundle;
+  private final YamlResourceLoader yamlLoader;
+  private final List<CategoryDescriptor> categoryOverride;
 
-    public YamlRecipeBundleReader(RecipeBundle bundle, InputStream yamlLoader, URI source, Properties properties, RecipeMarketplace marketplace, Collection<RecipeBundleResolver> resolvers) {
-        this(bundle, yamlLoader, source, properties, marketplace, resolvers, emptyList());
+  public YamlRecipeBundleReader(RecipeBundle bundle, InputStream yamlLoader, URI source, Properties properties, RecipeMarketplace marketplace, Collection<RecipeBundleResolver> resolvers) {
+    this(bundle, yamlLoader, source, properties, marketplace, resolvers, emptyList());
+  }
+
+  public YamlRecipeBundleReader(RecipeBundle bundle, InputStream yamlLoader, URI source, Properties properties, RecipeMarketplace marketplace, Collection<RecipeBundleResolver> resolvers, List<CategoryDescriptor> categoryOverride) {
+    this.yamlLoader = new YamlResourceLoader(yamlLoader, source, properties, marketplace, resolvers);
+    this.bundle = bundle;
+    this.categoryOverride = categoryOverride;
+  }
+
+  @Override
+  public RecipeMarketplace read() {
+    Environment env = Environment.builder()
+      .scanYamlResources() // especially for rewrite-core provided category descriptors
+      .build();
+
+    RecipeMarketplace marketplace = new RecipeMarketplace();
+    for (RecipeListing listing : yamlLoader.listRecipeListings(bundle)) {
+      marketplace.install(listing, categoryOverride.isEmpty() ?
+        inferCategoriesFromName(env, listing.getName()) :
+        categoryOverride);
     }
 
-    public YamlRecipeBundleReader(RecipeBundle bundle, InputStream yamlLoader, URI source, Properties properties, RecipeMarketplace marketplace, Collection<RecipeBundleResolver> resolvers, List<CategoryDescriptor> categoryOverride) {
-        this.yamlLoader = new YamlResourceLoader(yamlLoader, source, properties, marketplace, resolvers);
-        this.bundle = bundle;
-        this.categoryOverride = categoryOverride;
+    return marketplace;
+  }
+
+  @Override
+  public RecipeDescriptor describe(RecipeListing listing) {
+    return prepare(listing, emptyMap()).getDescriptor();
+  }
+
+  @Override
+  public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
+    return new Environment(singleton(yamlLoader))
+      .activateRecipes(listing.getName());
+  }
+
+  private List<CategoryDescriptor> inferCategoriesFromName(Environment env, String name) {
+    // Extract package from recipe name (everything before the last dot)
+    int lastDot = name.lastIndexOf('.');
+    if (lastDot == -1) {
+      return emptyList();
     }
 
-    @Override
-    public RecipeMarketplace read() {
-        Environment env = Environment.builder()
-                .scanYamlResources() // especially for rewrite-core provided category descriptors
-                .build();
+    String packageName = name.substring(0, lastDot);
 
-        RecipeMarketplace marketplace = new RecipeMarketplace();
-        for (RecipeListing listing : yamlLoader.listRecipeListings(bundle)) {
-            marketplace.install(listing, categoryOverride.isEmpty() ?
-                    inferCategoriesFromName(env, listing.getName()) :
-                    categoryOverride);
+    String[] parts = packageName.split("\\.");
+    List<CategoryDescriptor> categories = new ArrayList<>(parts.length);
+
+    nextPart:
+    for (int i = 0; i < parts.length; i++) {
+      String part = parts[i];
+
+      String partialPackage = String.join(".", Arrays.copyOfRange(parts, 0, i + 1));
+      for (CategoryDescriptor categoryDescriptor : env.listCategoryDescriptors()) {
+        String categoryPackageName = categoryDescriptor.getPackageName();
+        if (categoryPackageName.equals(partialPackage)) {
+          if (categoryDescriptor.isRoot()) {
+            continue nextPart;
+          }
+          categories.add(categoryDescriptor);
+          continue nextPart;
         }
+      }
 
-        return marketplace;
+      if (!part.isEmpty()) {
+        @Language("markdown") String capitalized = Character.toUpperCase(part.charAt(0)) + part.substring(1);
+        categories.add(new CategoryDescriptor(capitalized, partialPackage, "", emptySet(),
+          false, 0, false));
+      }
     }
 
-    @Override
-    public RecipeDescriptor describe(RecipeListing listing) {
-        return prepare(listing, emptyMap()).getDescriptor();
-    }
-
-    @Override
-    public Recipe prepare(RecipeListing listing, Map<String, Object> options) {
-        return new Environment(singleton(yamlLoader))
-                .activateRecipes(listing.getName());
-    }
-
-    private List<CategoryDescriptor> inferCategoriesFromName(Environment env, String name) {
-        // Extract package from recipe name (everything before the last dot)
-        int lastDot = name.lastIndexOf('.');
-        if (lastDot == -1) {
-            return emptyList();
-        }
-
-        String packageName = name.substring(0, lastDot);
-
-        String[] parts = packageName.split("\\.");
-        List<CategoryDescriptor> categories = new ArrayList<>(parts.length);
-
-        nextPart:
-        for (int i = 0; i < parts.length; i++) {
-            String part = parts[i];
-
-            String partialPackage = String.join(".", Arrays.copyOfRange(parts, 0, i + 1));
-            for (CategoryDescriptor categoryDescriptor : env.listCategoryDescriptors()) {
-                String categoryPackageName = categoryDescriptor.getPackageName();
-                if (categoryPackageName.equals(partialPackage)) {
-                    if (categoryDescriptor.isRoot()) {
-                        continue nextPart;
-                    }
-                    categories.add(categoryDescriptor);
-                    continue nextPart;
-                }
-            }
-
-            if (!part.isEmpty()) {
-                @Language("markdown") String capitalized = Character.toUpperCase(part.charAt(0)) + part.substring(1);
-                categories.add(new CategoryDescriptor(capitalized, partialPackage, "", emptySet(),
-                        false, 0, false));
-            }
-        }
-
-        return categories;
-    }
+    return categories;
+  }
 }

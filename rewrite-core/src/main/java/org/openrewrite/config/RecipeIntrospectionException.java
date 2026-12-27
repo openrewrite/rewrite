@@ -17,11 +17,11 @@ package org.openrewrite.config;
 
 public class RecipeIntrospectionException extends RuntimeException {
 
-    public RecipeIntrospectionException(String message) {
-        super(message);
-    }
+  public RecipeIntrospectionException(String message) {
+    super(message);
+  }
 
-    public RecipeIntrospectionException(String message, Throwable cause) {
-        super(message, cause);
-    }
+  public RecipeIntrospectionException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

@@ -22,6 +22,6 @@ import java.util.Collection;
 
 @Value
 public class CompiledSource {
-    FirSession firSession;
-    Collection<KotlinSource> sources;
+  FirSession firSession;
+  Collection<KotlinSource> sources;
 }

@@ -32,52 +32,52 @@ import static org.openrewrite.groovy.Assertions.groovy;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class DeleteStatementTest implements RewriteTest {
-    @ParameterizedTest
-    @ValueSource(strings = {"if (keep) {}", "if (keep) { println 'remove' } else { println 'other' }"})
-    void deleteTopLevelIf(String statement) {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new GroovyIsoVisitor<>() {
-              @Override
-              public G.CompilationUnit visitCompilationUnit(G.CompilationUnit cu, ExecutionContext ctx) {
-                  for (Statement current : cu.getStatements()) {
-                      if (current instanceof J.If) {
-                          return (G.CompilationUnit) new DeleteStatement<>(current).visitNonNull(cu, ctx);
-                      }
-                  }
-                  return cu;
-              }
-          })),
-          groovy("def keep = true\n" + statement + "\nprintln keep\n", "def keep = true\nprintln keep\n")
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"if (keep) {}", "if (keep) { println 'remove' } else { println 'other' }"})
+  void deleteTopLevelIf(String statement) {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new GroovyIsoVisitor<>() {
+        @Override
+        public G.CompilationUnit visitCompilationUnit(G.CompilationUnit cu, ExecutionContext ctx) {
+          for (Statement current : cu.getStatements()) {
+            if (current instanceof J.If) {
+              return (G.CompilationUnit) new DeleteStatement<>(current).visitNonNull(cu, ctx);
+            }
+          }
+          return cu;
+        }
+      })),
+      groovy("def keep = true\n" + statement + "\nprintln keep\n", "def keep = true\nprintln keep\n")
+    );
+  }
 
-    @DocumentExample
-    @Test
-    void deleteStatement() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new GroovyIsoVisitor<>() {
-              @Override
-              public G.CompilationUnit visitCompilationUnit(G.CompilationUnit cu, ExecutionContext ctx) {
-                  G.CompilationUnit g = super.visitCompilationUnit(cu, ctx);
-                  List<Statement> statements = g.getStatements();
-                  for (int i = 0; i < statements.size(); i++) {
-                      Statement s = statements.get(i);
-                      if (i == 1) {
-                          g = (G.CompilationUnit) new DeleteStatement<>(s).visit(cu, ctx);
-                      }
-                  }
-                  return g;
-              }
-          })),
-          groovy(
-            """
-              int i = 0
-              i = 1
-              """,
-            """
-              int i = 0
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void deleteStatement() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new GroovyIsoVisitor<>() {
+        @Override
+        public G.CompilationUnit visitCompilationUnit(G.CompilationUnit cu, ExecutionContext ctx) {
+          G.CompilationUnit g = super.visitCompilationUnit(cu, ctx);
+          List<Statement> statements = g.getStatements();
+          for (int i = 0; i < statements.size(); i++) {
+            Statement s = statements.get(i);
+            if (i == 1) {
+              g = (G.CompilationUnit) new DeleteStatement<>(s).visit(cu, ctx);
+            }
+          }
+          return g;
+        }
+      })),
+      groovy(
+        """
+          int i = 0
+          i = 1
+          """,
+        """
+          int i = 0
+          """
+      )
+    );
+  }
 }

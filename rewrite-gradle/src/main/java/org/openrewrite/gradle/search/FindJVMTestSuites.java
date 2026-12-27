@@ -33,34 +33,34 @@ import static java.util.stream.Collectors.toSet;
 @EqualsAndHashCode(callSuper = false)
 public class FindJVMTestSuites extends Recipe {
 
-    transient JVMTestSuitesDefined jvmTestSuitesDefined = new JVMTestSuitesDefined(this);
+  transient JVMTestSuitesDefined jvmTestSuitesDefined = new JVMTestSuitesDefined(this);
 
-    @Option(displayName = "Insert rows",
-            description = "Whether to insert rows into the table. Defaults to true.")
-    @Nullable
-    Boolean insertRows;
+  @Option(displayName = "Insert rows",
+    description = "Whether to insert rows into the table. Defaults to true.")
+  @Nullable
+  Boolean insertRows;
 
-    String displayName = "Find Gradle JVMTestSuite plugin configuration";
+  String displayName = "Find Gradle JVMTestSuite plugin configuration";
 
-    String description = "Find Gradle JVMTestSuite plugin configurations and produce a data table.";
+  String description = "Find Gradle JVMTestSuite plugin configurations and produce a data table.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        boolean tableAvailable = this.insertRows == null || this.insertRows;
-        return Preconditions.check(new IsBuildGradle<>(), new JvmTestSuite.Matcher().asVisitor((suite, ctx) -> {
-            if (tableAvailable) {
-                jvmTestSuitesDefined.insertRow(ctx, new JVMTestSuitesDefined.Row(suite.getName()));
-            }
-            return SearchResult.found(suite.getTree());
-        }));
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    boolean tableAvailable = this.insertRows == null || this.insertRows;
+    return Preconditions.check(new IsBuildGradle<>(), new JvmTestSuite.Matcher().asVisitor((suite, ctx) -> {
+      if (tableAvailable) {
+        jvmTestSuitesDefined.insertRow(ctx, new JVMTestSuitesDefined.Row(suite.getName()));
+      }
+      return SearchResult.found(suite.getTree());
+    }));
+  }
+
+  public static Set<JvmTestSuite> jvmTestSuites(SourceFile sourceFile) {
+    if (!IsBuildGradle.matches(sourceFile.getSourcePath())) {
+      return emptySet();
     }
 
-    public static Set<JvmTestSuite> jvmTestSuites(SourceFile sourceFile) {
-        if (!IsBuildGradle.matches(sourceFile.getSourcePath())) {
-            return emptySet();
-        }
-
-        return new JvmTestSuite.Matcher().lower(sourceFile)
-                .collect(toSet());
-    }
+    return new JvmTestSuite.Matcher().lower(sourceFile)
+      .collect(toSet());
+  }
 }

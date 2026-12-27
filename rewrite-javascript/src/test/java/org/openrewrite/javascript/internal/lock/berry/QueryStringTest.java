@@ -31,30 +31,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class QueryStringTest {
 
-    static Stream<Arguments> escapes() {
-        return Stream.of(
-                Arguments.of("", ""),
-                Arguments.of("~!*()'", "~!*()'"),
-                Arguments.of("a b&c=d", "a%20b%26c%3Dd"),
-                Arguments.of("😀", "%F0%9F%98%80"),
-                Arguments.of("\ud800@", "%F0%90%81%80"),
-                Arguments.of("\udc00@x", "%F0%90%81%80x"),
-                Arguments.of("\ude00\ud83d", "%F2%90%80%BD"),
-                Arguments.of("p\ud800@workspace:.", "p%F0%90%81%80workspace%3A."),
-                Arguments.of("\ud800", null),
-                Arguments.of("\udc00", null),
-                Arguments.of("x\ud83d", null));
-    }
+  static Stream<Arguments> escapes() {
+    return Stream.of(
+      Arguments.of("", ""),
+      Arguments.of("~!*()'", "~!*()'"),
+      Arguments.of("a b&c=d", "a%20b%26c%3Dd"),
+      Arguments.of("😀", "%F0%9F%98%80"),
+      Arguments.of("\ud800@", "%F0%90%81%80"),
+      Arguments.of("\udc00@x", "%F0%90%81%80x"),
+      Arguments.of("\ude00\ud83d", "%F2%90%80%BD"),
+      Arguments.of("p\ud800@workspace:.", "p%F0%90%81%80workspace%3A."),
+      Arguments.of("\ud800", null),
+      Arguments.of("\udc00", null),
+      Arguments.of("x\ud83d", null));
+  }
 
-    @ParameterizedTest
-    @MethodSource("escapes")
-    void escapesAsNodeDoes(String input, @Nullable String escaped) {
-        if (escaped == null) {
-            assertThatThrownBy(() -> QueryString.escape(input))
-                    .isInstanceOf(JsError.class)
-                    .hasToString("URIError [ERR_INVALID_URI]: URI malformed");
-        } else {
-            assertThat(QueryString.escape(input)).isEqualTo(escaped);
-        }
+  @ParameterizedTest
+  @MethodSource("escapes")
+  void escapesAsNodeDoes(String input, @Nullable String escaped) {
+    if (escaped == null) {
+      assertThatThrownBy(() -> QueryString.escape(input))
+        .isInstanceOf(JsError.class)
+        .hasToString("URIError [ERR_INVALID_URI]: URI malformed");
+    } else {
+      assertThat(QueryString.escape(input)).isEqualTo(escaped);
     }
+  }
 }

@@ -31,39 +31,39 @@ import static org.openrewrite.javascript.Assertions.packageJson;
  */
 class UpgradeDependencyVersionRangeTest implements RewriteTest {
 
-    @ParameterizedTest(name = "{0} {1}")
-    @CsvSource(delimiter = ';', value = {
-      "devDependencies      ; ^6.0.3                                  ;",
-      "devDependencies      ; ^5.8.3                                  ; ^5.9.3",
-      "dependencies         ; >=5.9.3                                 ;",
-      "dependencies         ; ~5.9.5                                  ;",
-      "dependencies         ; 5.9.3                                   ;",
-      "dependencies         ; 5.9.2                                   ; ^5.9.3",
-      "dependencies         ; *                                       ; ^5.9.3",
-      "dependencies         ; latest                                  ; ^5.9.3",
-      "dependencies         ; ^5.0.0 || ^6.0.0                        ; ^5.9.3",
-      "optionalDependencies ; ^5.0.0                                  ; ^5.9.3",
-      "peerDependencies     ; ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0    ;",
-      "peerDependencies     ; >=5                                     ;",
-      "peerDependencies     ; ^5.9.5                                  ;",
-      "peerDependencies     ; ^4.0.0                                  ; ^5.9.3",
-      "peerDependencies     ; ~5.8.0                                  ; ^5.9.3"
-    })
-    void replacesARangeThatAdmitsAVersionBelowTheNewOnesLowest(String scope, String range, @Nullable String replaced) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("typescript", null, "^5.9.3")),
-          packageJson(manifest(scope, range), replaced == null ? null : manifest(scope, replaced),
-            nodeResolutionResult(PackageManager.Npm))
-        );
-    }
+  @ParameterizedTest(name = "{0} {1}")
+  @CsvSource(delimiter = ';', value = {
+    "devDependencies      ; ^6.0.3                                  ;",
+    "devDependencies      ; ^5.8.3                                  ; ^5.9.3",
+    "dependencies         ; >=5.9.3                                 ;",
+    "dependencies         ; ~5.9.5                                  ;",
+    "dependencies         ; 5.9.3                                   ;",
+    "dependencies         ; 5.9.2                                   ; ^5.9.3",
+    "dependencies         ; *                                       ; ^5.9.3",
+    "dependencies         ; latest                                  ; ^5.9.3",
+    "dependencies         ; ^5.0.0 || ^6.0.0                        ; ^5.9.3",
+    "optionalDependencies ; ^5.0.0                                  ; ^5.9.3",
+    "peerDependencies     ; ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0    ;",
+    "peerDependencies     ; >=5                                     ;",
+    "peerDependencies     ; ^5.9.5                                  ;",
+    "peerDependencies     ; ^4.0.0                                  ; ^5.9.3",
+    "peerDependencies     ; ~5.8.0                                  ; ^5.9.3"
+  })
+  void replacesARangeThatAdmitsAVersionBelowTheNewOnesLowest(String scope, String range, @Nullable String replaced) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("typescript", null, "^5.9.3")),
+      packageJson(manifest(scope, range), replaced == null ? null : manifest(scope, replaced),
+        nodeResolutionResult(PackageManager.Npm))
+    );
+  }
 
-    private static String manifest(String scope, String range) {
-        return "{\n" +
-               "  \"name\": \"app\",\n" +
-               "  \"version\": \"1.0.0\",\n" +
-               "  \"" + scope + "\": {\n" +
-               "    \"typescript\": \"" + range + "\"\n" +
-               "  }\n" +
-               "}\n";
-    }
+  private static String manifest(String scope, String range) {
+    return "{\n" +
+      "  \"name\": \"app\",\n" +
+      "  \"version\": \"1.0.0\",\n" +
+      "  \"" + scope + "\": {\n" +
+      "    \"typescript\": \"" + range + "\"\n" +
+      "  }\n" +
+      "}\n";
+  }
 }

@@ -35,122 +35,122 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class JsonMemberPrefixTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.parser(JsonParser.builder());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.parser(JsonParser.builder());
+  }
 
-    private static List<Json.Member> members(Json.Document doc) {
-        return ((Json.JsonObject) doc.getValue()).getMembers().stream()
-          .map(Json.Member.class::cast)
-          .toList();
-    }
+  private static List<Json.Member> members(Json.Document doc) {
+    return ((Json.JsonObject) doc.getValue()).getMembers().stream()
+      .map(Json.Member.class::cast)
+      .toList();
+  }
 
-    @Test
-    void leadingWhitespaceBelongsToTheMemberNotItsKey() {
-        rewriteRun(
-          json(
-            """
-              {
-                "_version": "1.65.0"
-              }
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Json.Member member = members(doc).get(0);
-                assertThat(member.getPrefix().getWhitespace()).isEqualTo("\n  ");
-                assertThat(member.getKey().getPrefix().getWhitespace()).isEmpty();
-            })
-          )
-        );
-    }
+  @Test
+  void leadingWhitespaceBelongsToTheMemberNotItsKey() {
+    rewriteRun(
+      json(
+        """
+          {
+            "_version": "1.65.0"
+          }
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Json.Member member = members(doc).get(0);
+          assertThat(member.getPrefix().getWhitespace()).isEqualTo("\n  ");
+          assertThat(member.getKey().getPrefix().getWhitespace()).isEmpty();
+        })
+      )
+    );
+  }
 
-    @Test
-    void everyMemberInAMultiMemberObject() {
-        rewriteRun(
-          json(
-            """
-              {
-                "a": 1,
-                "b": 2
-              }
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                for (Json.Member member : members(doc)) {
-                    assertThat(member.getPrefix().getWhitespace()).isEqualTo("\n  ");
-                    assertThat(member.getKey().getPrefix().getWhitespace()).isEmpty();
-                }
-            })
-          )
-        );
-    }
+  @Test
+  void everyMemberInAMultiMemberObject() {
+    rewriteRun(
+      json(
+        """
+          {
+            "a": 1,
+            "b": 2
+          }
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          for (Json.Member member : members(doc)) {
+            assertThat(member.getPrefix().getWhitespace()).isEqualTo("\n  ");
+            assertThat(member.getKey().getPrefix().getWhitespace()).isEmpty();
+          }
+        })
+      )
+    );
+  }
 
-    @Test
-    void nestedObjectMembers() {
-        rewriteRun(
-          json(
-            """
-              {
-                "libs": {
-                  "sap.makit": {}
-                }
-              }
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Json.Member outer = members(doc).get(0);
-                Json.Member inner = (Json.Member) ((Json.JsonObject) outer.getValue()).getMembers().get(0);
-                assertThat(outer.getPrefix().getWhitespace()).isEqualTo("\n  ");
-                assertThat(inner.getPrefix().getWhitespace()).isEqualTo("\n    ");
-                assertThat(inner.getKey().getPrefix().getWhitespace()).isEmpty();
-            })
-          )
-        );
-    }
+  @Test
+  void nestedObjectMembers() {
+    rewriteRun(
+      json(
+        """
+          {
+            "libs": {
+              "sap.makit": {}
+            }
+          }
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Json.Member outer = members(doc).get(0);
+          Json.Member inner = (Json.Member) ((Json.JsonObject) outer.getValue()).getMembers().get(0);
+          assertThat(outer.getPrefix().getWhitespace()).isEqualTo("\n  ");
+          assertThat(inner.getPrefix().getWhitespace()).isEqualTo("\n    ");
+          assertThat(inner.getKey().getPrefix().getWhitespace()).isEmpty();
+        })
+      )
+    );
+  }
 
-    @Test
-    void commentsPrecedingAMemberBelongToTheMember() {
-        rewriteRun(
-          json(
-            """
-              {
-                // a comment
-                "a": 1
-              }
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Json.Member member = members(doc).get(0);
-                assertThat(member.getPrefix().getWhitespace()).isEqualTo("\n  ");
-                assertThat(member.getPrefix().getComments()).extracting(Comment::getText).containsExactly(" a comment");
-                assertThat(member.getKey().getPrefix().getComments()).isEmpty();
-            })
-          )
-        );
-    }
+  @Test
+  void commentsPrecedingAMemberBelongToTheMember() {
+    rewriteRun(
+      json(
+        """
+          {
+            // a comment
+            "a": 1
+          }
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Json.Member member = members(doc).get(0);
+          assertThat(member.getPrefix().getWhitespace()).isEqualTo("\n  ");
+          assertThat(member.getPrefix().getComments()).extracting(Comment::getText).containsExactly(" a comment");
+          assertThat(member.getKey().getPrefix().getComments()).isEmpty();
+        })
+      )
+    );
+  }
 
-    @Test
-    void markingAMemberRendersTheMarkerAgainstTheKey() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JsonIsoVisitor<ExecutionContext>() {
-              @Override
-              public Json.Member visitMember(Json.Member member, ExecutionContext ctx) {
-                  return SearchResult.found(super.visitMember(member, ctx));
-              }
-          })),
-          json(
-            """
-              {
-                "libs": {
-                  "sap.makit": {}
-                }
-              }
-              """,
-            """
-              {
-                /*~~>*/"libs": {
-                  /*~~>*/"sap.makit": {}
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void markingAMemberRendersTheMarkerAgainstTheKey() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JsonIsoVisitor<ExecutionContext>() {
+        @Override
+        public Json.Member visitMember(Json.Member member, ExecutionContext ctx) {
+          return SearchResult.found(super.visitMember(member, ctx));
+        }
+      })),
+      json(
+        """
+          {
+            "libs": {
+              "sap.makit": {}
+            }
+          }
+          """,
+        """
+          {
+            /*~~>*/"libs": {
+              /*~~>*/"sap.makit": {}
+            }
+          }
+          """
+      )
+    );
+  }
 }

@@ -22,8 +22,8 @@ import static org.openrewrite.Tree.randomId;
 
 public class RandomizeIdVisitor<P> extends HclVisitor<P> {
 
-    @Override
-    public @Nullable Hcl postVisit(Hcl tree, P p) {
-        return tree.withId(randomId());
-    }
+  @Override
+  public @Nullable Hcl postVisit(Hcl tree, P p) {
+    return tree.withId(randomId());
+  }
 }

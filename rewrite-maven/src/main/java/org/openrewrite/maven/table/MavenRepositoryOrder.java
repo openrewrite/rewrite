@@ -22,28 +22,28 @@ import org.openrewrite.Recipe;
 
 public class MavenRepositoryOrder extends DataTable<MavenRepositoryOrder.Row> {
 
-    public MavenRepositoryOrder(Recipe recipe) {
-        super(recipe,
-                "Maven repository order",
-                "The order in which dependencies will be resolved for each `pom.xml` based on its defined repositories and effective `settings.xml`.");
-    }
+  public MavenRepositoryOrder(Recipe recipe) {
+    super(recipe,
+      "Maven repository order",
+      "The order in which dependencies will be resolved for each `pom.xml` based on its defined repositories and effective `settings.xml`.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Repository ID",
-                description = "The ID of the repository. Note that projects may define the same physical repository with different IDs.")
-        String id;
+  @Value
+  public static class Row {
+    @Column(displayName = "Repository ID",
+      description = "The ID of the repository. Note that projects may define the same physical repository with different IDs.")
+    String id;
 
-        @Column(displayName = "Repository URI",
-                description = "The URI of the repository.")
-        String uri;
+    @Column(displayName = "Repository URI",
+      description = "The URI of the repository.")
+    String uri;
 
-        @Column(displayName = "Known to exist",
-                description = "If the repository is provably reachable. If false, does not guarantee that the repository does not exist.")
-        boolean knownToExist;
+    @Column(displayName = "Known to exist",
+      description = "If the repository is provably reachable. If false, does not guarantee that the repository does not exist.")
+    boolean knownToExist;
 
-        @Column(displayName = "Rank",
-                description = "The index order of this repository in the repository list.")
-        int rank;
-    }
+    @Column(displayName = "Rank",
+      description = "The index order of this repository in the repository list.")
+    int rank;
+  }
 }

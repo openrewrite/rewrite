@@ -27,22 +27,22 @@ import java.util.List;
  */
 final class PackageConstraintResolver {
 
-    private final Config config;
+  private final Config config;
 
-    PackageConstraintResolver(Config config) {
-        this.config = config;
-    }
+  PackageConstraintResolver(Config config) {
+    this.config = config;
+  }
 
-    @Nullable
-    String reduce(List<String> versions, String range) {
-        if ("latest".equals(range)) {
-            return versions.isEmpty() ? null : versions.get(versions.size() - 1);
-        }
-        try {
-            return NodeSemver.maxSatisfying(versions, range,
-                    config.isLooseSemver() ? Config.LOOSE_SEMVER : Config.SEMVER);
-        } catch (IllegalArgumentException e) {
-            throw new JsError(JsError.TYPE_ERROR, e.getMessage());
-        }
+  @Nullable
+  String reduce(List<String> versions, String range) {
+    if ("latest".equals(range)) {
+      return versions.isEmpty() ? null : versions.get(versions.size() - 1);
     }
+    try {
+      return NodeSemver.maxSatisfying(versions, range,
+        config.isLooseSemver() ? Config.LOOSE_SEMVER : Config.SEMVER);
+    } catch (IllegalArgumentException e) {
+      throw new JsError(JsError.TYPE_ERROR, e.getMessage());
+    }
+  }
 }

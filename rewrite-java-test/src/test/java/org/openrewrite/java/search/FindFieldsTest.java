@@ -24,86 +24,86 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindFieldsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindFields("java.nio.charset.StandardCharsets", null,"UTF_8"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindFields("java.nio.charset.StandardCharsets", null, "UTF_8"));
+  }
 
-    @DocumentExample
-    @Test
-    void findFullyQualifiedFields() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  Object o = java.nio.charset.StandardCharsets.UTF_8;
-              }
-              """,
-            """
-              class Test {
-                  Object o = /*~~>*/java.nio.charset.StandardCharsets.UTF_8;
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findFullyQualifiedFields() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              Object o = java.nio.charset.StandardCharsets.UTF_8;
+          }
+          """,
+        """
+          class Test {
+              Object o = /*~~>*/java.nio.charset.StandardCharsets.UTF_8;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new FindFields("java.nio..*", true, "*")),
-          java(
-            """
-              class Test {
-                  Object o = java.nio.charset.StandardCharsets.UTF_8;
-              }
-              """,
-            """
-              class Test {
-                  Object o = /*~~>*/java.nio.charset.StandardCharsets.UTF_8;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fieldMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new FindFields("java.nio..*", true, "*")),
+      java(
+        """
+          class Test {
+              Object o = java.nio.charset.StandardCharsets.UTF_8;
+          }
+          """,
+        """
+          class Test {
+              Object o = /*~~>*/java.nio.charset.StandardCharsets.UTF_8;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findImported() {
-        rewriteRun(
-          java(
-            """
-              import java.nio.charset.StandardCharsets;
-              class Test {
-                  Object o = StandardCharsets.UTF_8;
-              }
-              """,
-            """
-              import java.nio.charset.StandardCharsets;
-              class Test {
-                  Object o = /*~~>*/StandardCharsets.UTF_8;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findImported() {
+    rewriteRun(
+      java(
+        """
+          import java.nio.charset.StandardCharsets;
+          class Test {
+              Object o = StandardCharsets.UTF_8;
+          }
+          """,
+        """
+          import java.nio.charset.StandardCharsets;
+          class Test {
+              Object o = /*~~>*/StandardCharsets.UTF_8;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findStaticallyImported() {
-        rewriteRun(
-          java(
-            """
-              import static java.nio.charset.StandardCharsets.*;
-              class Test {
-                  Object o = UTF_8;
-              }
-              """,
-            """
-              import static java.nio.charset.StandardCharsets.*;
-              class Test {
-                  Object o = /*~~>*/UTF_8;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findStaticallyImported() {
+    rewriteRun(
+      java(
+        """
+          import static java.nio.charset.StandardCharsets.*;
+          class Test {
+              Object o = UTF_8;
+          }
+          """,
+        """
+          import static java.nio.charset.StandardCharsets.*;
+          class Test {
+              Object o = /*~~>*/UTF_8;
+          }
+          """
+      )
+    );
+  }
 }

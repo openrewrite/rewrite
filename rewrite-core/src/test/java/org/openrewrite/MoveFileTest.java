@@ -26,565 +26,564 @@ import static org.openrewrite.test.SourceSpecs.text;
 class MoveFileTest implements RewriteTest {
 
 
-    @DocumentExample
-    @Test
-    void moveToRelativeToUnixFileName() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "**/application*.yml", "../resources")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/renameMe/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/renameMe/application-dev.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/application-dev.yml")))
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void moveToRelativeToUnixFileName() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "**/application*.yml", "../resources")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/renameMe/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/renameMe/application-dev.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/application-dev.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveRelativeToUnixFolderName() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "../resources")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/renameMe/nested/deeply/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/nested/deeply/application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/renameMe/nested/application-dev.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/nested/application-dev.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/renameMe/application-dev.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/application-dev.yml")))
-          )
-        );
-    }
+  @Test
+  void moveRelativeToUnixFolderName() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "../resources")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/renameMe/nested/deeply/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/nested/deeply/application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/renameMe/nested/application-dev.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/nested/application-dev.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/renameMe/application-dev.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/application-dev.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveToRelativeToWindowsFileName() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "src/**/application*.yml", "..\\profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\deeply\\profiles\\application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveToRelativeToWindowsFileName() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "src/**/application*.yml", "..\\profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\deeply\\profiles\\application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveToRelativeToWindowsFolderName() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "..\\profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\profiles\\nested\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\profiles\\deeply\\nested\\application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveToRelativeToWindowsFolderName() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "..\\profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\profiles\\nested\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\profiles\\deeply\\nested\\application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFilesToUnixSubDirectory() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "**/application*.yml", "profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/profiles/application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application-dev.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/profiles/application-dev.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFilesToUnixSubDirectory() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "**/application*.yml", "profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/profiles/application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application-dev.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/profiles/application-dev.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFolderToUnixSubDirectory() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main", null, "nested")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/nested/resources/application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFolderToUnixSubDirectory() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main", null, "nested")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/nested/resources/application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFilesToUnixNestedSubDirectory() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "**/application*.yml", "profiles/subdirectory")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/profiles/subdirectory/application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application-dev.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/profiles/subdirectory/application-dev.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFilesToUnixNestedSubDirectory() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "**/application*.yml", "profiles/subdirectory")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/profiles/subdirectory/application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application-dev.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/resources/profiles/subdirectory/application-dev.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFolderToUnixNestedSubDirectory() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main", null, "nested/subdirectory")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/nested/subdirectory/resources/application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFolderToUnixNestedSubDirectory() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main", null, "nested/subdirectory")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src/main/nested/subdirectory/resources/application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFilesToWindowsSubDirectory() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "src/**/application*.yml", "profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\nested\\profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\deeply\\nested\\profiles\\application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFilesToWindowsSubDirectory() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "src/**/application*.yml", "profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\nested\\profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\deeply\\nested\\profiles\\application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFolderToWindowsSubDirectory() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\nested\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\deeply\\nested\\application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFolderToWindowsSubDirectory() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\nested\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\deeply\\nested\\application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFilesToWindowsNestedSubDirectory() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "src/**/application*.yml", "profiles\\subdirectory")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\subdirectory\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\nested\\profiles\\subdirectory\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\deeply\\nested\\profiles\\subdirectory\\application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFilesToWindowsNestedSubDirectory() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "src/**/application*.yml", "profiles\\subdirectory")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\subdirectory\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\nested\\profiles\\subdirectory\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\deeply\\nested\\profiles\\subdirectory\\application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFolderToWindowsNestedSubDirectory() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "profiles\\subdirectory")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\subdirectory\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\subdirectory\\nested\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\subdirectory\\deeply\\nested\\application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFolderToWindowsNestedSubDirectory() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "profiles\\subdirectory")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\subdirectory\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\subdirectory\\nested\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("src\\main\\renameMe\\profiles\\subdirectory\\deeply\\nested\\application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFilesToExactUnixPath() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "**/application*.yml", "/profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application-dev.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/application-dev.yml")))
-          )
-        );
-    }
-
-
-    @Test
-    void moveFolderToExactUnixPath() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main/resources", null, "/profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/application-dev.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/application-dev.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/nested/application.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/nested/application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec ->
-              spec
-                .path("src/main/resources/deeply/nested/application-dev.yml")
-                .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/deeply/nested/application-dev.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFilesToExactUnixPath() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "**/application*.yml", "/profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application-dev.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/application-dev.yml")))
+      )
+    );
+  }
 
 
+  @Test
+  void moveFolderToExactUnixPath() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main/resources", null, "/profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/application-dev.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/application-dev.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/nested/application.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/nested/application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec ->
+          spec
+            .path("src/main/resources/deeply/nested/application-dev.yml")
+            .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles/deeply/nested/application-dev.yml")))
+      )
+    );
+  }
 
-    @Test
-    void moveFilesToExactWindowsPath() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "src/**/application*.yml", "\\profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\application.yml")))
-          )
-        );
-    }
 
-    @Test
-    void moveFolderToExactWindowsPath() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "\\profiles")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\nested\\application.yml")))
-          ),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\deeply\\nested\\application.yml")))
-          )
-        );
-    }
+  @Test
+  void moveFilesToExactWindowsPath() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "src/**/application*.yml", "\\profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void ignoreNonMatchingFiles() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "**/renameMe/application*.yml", "../resources")),
-          text(
-            "hello: world",
-            spec -> spec.path("src/main/renameMe/application.yaml") // extension is wrong
-          ),
-          text(
-            "hello: world",
-            spec -> spec.path("src/main/doNotRenameMe/application.yml") // folder name is wrong
-          ),
-          text(
-            "hello: world",
-            spec -> spec.path("src\\main\\renameMe\\application.yaml") // extension is wrong
-          ),
-          text(
-            "hello: world",
-            spec -> spec.path("src\\main\\doNotRenameMe\\application.yml") // folder name is wrong
-          )
-        );
-    }
+  @Test
+  void moveFolderToExactWindowsPath() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "\\profiles")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\nested\\application.yml")))
+      ),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("src\\main\\renameMe\\deeply\\nested\\application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of("profiles\\deeply\\nested\\application.yml")))
+      )
+    );
+  }
 
-    @Test
-    void ignoreNonMatchingFolders() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "../profiles")),
-          text(
-            "hello: world",
-            spec -> spec.path("src/main/.renameMe/application.yaml") // hidden folder name is wrong
-          ),
-          text(
-            "hello: world",
-            spec -> spec.path("src/main/doNotRenameMe/application.yml") // folder name is wrong
-          ),
-          text(
-            "hello: world",
-            spec -> spec.path("src\\main\\.renameMe\\application.yaml") // hidden folder name is wrong
-          ),
-          text(
-            "hello: world",
-            spec -> spec.path("src\\main\\doNotRenameMe\\application.yml") // folder name is wrong
-          )
-        );
-    }
+  @Test
+  void ignoreNonMatchingFiles() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "**/renameMe/application*.yml", "../resources")),
+      text(
+        "hello: world",
+        spec -> spec.path("src/main/renameMe/application.yaml") // extension is wrong
+      ),
+      text(
+        "hello: world",
+        spec -> spec.path("src/main/doNotRenameMe/application.yml") // folder name is wrong
+      ),
+      text(
+        "hello: world",
+        spec -> spec.path("src\\main\\renameMe\\application.yaml") // extension is wrong
+      ),
+      text(
+        "hello: world",
+        spec -> spec.path("src\\main\\doNotRenameMe\\application.yml") // folder name is wrong
+      )
+    );
+  }
 
-    @Test
-    void rootFiles() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "*.yml", "src/main/resources")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
-          )
-        );
-    }
+  @Test
+  void ignoreNonMatchingFolders() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("src/main/renameMe", null, "../profiles")),
+      text(
+        "hello: world",
+        spec -> spec.path("src/main/.renameMe/application.yaml") // hidden folder name is wrong
+      ),
+      text(
+        "hello: world",
+        spec -> spec.path("src/main/doNotRenameMe/application.yml") // folder name is wrong
+      ),
+      text(
+        "hello: world",
+        spec -> spec.path("src\\main\\.renameMe\\application.yaml") // hidden folder name is wrong
+      ),
+      text(
+        "hello: world",
+        spec -> spec.path("src\\main\\doNotRenameMe\\application.yml") // folder name is wrong
+      )
+    );
+  }
 
-    @Test
-    void rootUnixFolder() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("/", null, "src/main/resources")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
-          )
-        );
-    }
+  @Test
+  void rootFiles() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "*.yml", "src/main/resources")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
+      )
+    );
+  }
 
-    @Test
-    void rootWindowsFolder() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("\\", null, "src/main/resources")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
-          )
-        );
-    }
+  @Test
+  void rootUnixFolder() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("/", null, "src/main/resources")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
+      )
+    );
+  }
 
-    @Test
-    void absoluteSystemUnixPathIsRelativeToProjectRootWhenMovingFolder() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("/", null, "/src/main/resources")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
-          )
-        );
-    }
+  @Test
+  void rootWindowsFolder() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("\\", null, "src/main/resources")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
+      )
+    );
+  }
 
-    @Test
-    void absoluteSystemUnixPathIsRelativeToProjectRootWhenMovingFiles() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "*.yml", "/src/main/resources")),
-          text(
-            "hello: world",
-            "hello: world",
-            spec -> spec
-              .path("application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
-          )
-        );
-    }
+  @Test
+  void absoluteSystemUnixPathIsRelativeToProjectRootWhenMovingFolder() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("/", null, "/src/main/resources")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
+      )
+    );
+  }
 
-    @Test
-    void cantMoveFolderOutsideProjectRoot() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile("/", null, "../src/main/resources")),
-          text(
-            "hello: world",
-            spec -> spec
-              .path("application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("application.yml"))))
-          )
-        );
-    }
+  @Test
+  void absoluteSystemUnixPathIsRelativeToProjectRootWhenMovingFiles() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "*.yml", "/src/main/resources")),
+      text(
+        "hello: world",
+        "hello: world",
+        spec -> spec
+          .path("application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("src/main/resources/application.yml"))))
+      )
+    );
+  }
 
-    @Test
-    void cantMoveFileOutsideProjectRoot() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveFile(null, "*.yml", "../src/main/resources")),
-          text(
-            "hello: world",
-            spec -> spec
-              .path("application.yml")
-              .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("application.yml"))))
-          )
-        );
-    }
+  @Test
+  void cantMoveFolderOutsideProjectRoot() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile("/", null, "../src/main/resources")),
+      text(
+        "hello: world",
+        spec -> spec
+          .path("application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("application.yml"))))
+      )
+    );
+  }
+
+  @Test
+  void cantMoveFileOutsideProjectRoot() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveFile(null, "*.yml", "../src/main/resources")),
+      text(
+        "hello: world",
+        spec -> spec
+          .path("application.yml")
+          .afterRecipe(pt -> assertThat(pt.getSourcePath()).isEqualTo(Path.of(PathUtils.separatorsToSystem("application.yml"))))
+      )
+    );
+  }
 }

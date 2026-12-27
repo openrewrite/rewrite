@@ -30,39 +30,40 @@ import java.util.Optional;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddPropertyVisitor extends MavenIsoVisitor<ExecutionContext> {
-    String key;
-    String value;
+  String key;
+  String value;
 
-    @Nullable Boolean preserveExistingValue;
+  @Nullable
+  Boolean preserveExistingValue;
 
-    @Override
-    public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-        Xml.Document d = super.visitDocument(document, ctx);
-        Xml.Tag root = d.getRoot();
-        Optional<Xml.Tag> properties = root.getChild("properties");
-        if (!properties.isPresent()) {
-            Xml.Tag propertiesTag = Xml.Tag.build("<properties>\n<" + key + ">" + value + "</" + key + ">\n</properties>");
-            d = (Xml.Document) new AddToTagVisitor<ExecutionContext>(root, propertiesTag, new MavenTagInsertionComparator(root.getChildren())).visitNonNull(d, ctx);
-        } else if (!properties.get().getChild(key).isPresent()) {
-            Xml.Tag propertyTag = Xml.Tag.build("<" + key + ">" + value + "</" + key + ">");
-            d = (Xml.Document) new AddToTagVisitor<>(properties.get(), propertyTag, new TagNameComparator()).visitNonNull(d, ctx);
-        }
-        if (d != document) {
-            maybeUpdateModel();
-        }
-        return d;
+  @Override
+  public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+    Xml.Document d = super.visitDocument(document, ctx);
+    Xml.Tag root = d.getRoot();
+    Optional<Xml.Tag> properties = root.getChild("properties");
+    if (!properties.isPresent()) {
+      Xml.Tag propertiesTag = Xml.Tag.build("<properties>\n<" + key + ">" + value + "</" + key + ">\n</properties>");
+      d = (Xml.Document) new AddToTagVisitor<ExecutionContext>(root, propertiesTag, new MavenTagInsertionComparator(root.getChildren())).visitNonNull(d, ctx);
+    } else if (!properties.get().getChild(key).isPresent()) {
+      Xml.Tag propertyTag = Xml.Tag.build("<" + key + ">" + value + "</" + key + ">");
+      d = (Xml.Document) new AddToTagVisitor<>(properties.get(), propertyTag, new TagNameComparator()).visitNonNull(d, ctx);
     }
-
-    @Override
-    public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-        if (!Boolean.TRUE.equals(preserveExistingValue) &&
-            isPropertyTag() && key.equals(tag.getName())) {
-            String tagValue = tag.getValue().orElse(null);
-            // Only update if values are different, considering null values
-            if (!Objects.equals(value, tagValue)) {
-                return (Xml.Tag) new ChangeTagValueVisitor<>(tag, value).visitNonNull(tag, ctx);
-            }
-        }
-        return super.visitTag(tag, ctx);
+    if (d != document) {
+      maybeUpdateModel();
     }
+    return d;
+  }
+
+  @Override
+  public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+    if (!Boolean.TRUE.equals(preserveExistingValue) &&
+      isPropertyTag() && key.equals(tag.getName())) {
+      String tagValue = tag.getValue().orElse(null);
+      // Only update if values are different, considering null values
+      if (!Objects.equals(value, tagValue)) {
+        return (Xml.Tag) new ChangeTagValueVisitor<>(tag, value).visitNonNull(tag, ctx);
+      }
+    }
+    return super.visitTag(tag, ctx);
+  }
 }

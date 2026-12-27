@@ -30,118 +30,118 @@ import static org.openrewrite.groovy.Assertions.groovy;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class GroovyImportHeaderTest implements RewriteTest {
-    @Target(ElementType.LOCAL_VARIABLE)
-    public @interface Library {
-        String[] value();
-    }
+  @Target(ElementType.LOCAL_VARIABLE)
+  public @interface Library {
+    String[] value();
+  }
 
-    @Test
-    void addImportPreservesLeadingAnnotatedStatement() throws Exception {
-        var classpath = List.of(Paths.get(getClass().getProtectionDomain().getCodeSource().getLocation().toURI()));
-        rewriteRun(
-          spec -> spec.parser(GroovyParser.builder().classpath(classpath))
-            .recipe(toRecipe(() -> new AddImport<>("java.math.RoundingMode", null, false))),
-          groovy(
-            """
-              /* License header */
-              @Library(['shared@main']) _
+  @Test
+  void addImportPreservesLeadingAnnotatedStatement() throws Exception {
+    var classpath = List.of(Paths.get(getClass().getProtectionDomain().getCodeSource().getLocation().toURI()));
+    rewriteRun(
+      spec -> spec.parser(GroovyParser.builder().classpath(classpath))
+        .recipe(toRecipe(() -> new AddImport<>("java.math.RoundingMode", null, false))),
+      groovy(
+        """
+          /* License header */
+          @Library(['shared@main']) _
 
-              import java.util.List
-              import org.openrewrite.groovy.GroovyImportHeaderTest.Library
+          import java.util.List
+          import org.openrewrite.groovy.GroovyImportHeaderTest.Library
 
-              def modes = []
-              """,
-            """
-              /* License header */
-              @Library(['shared@main']) _
+          def modes = []
+          """,
+        """
+          /* License header */
+          @Library(['shared@main']) _
 
-              import java.math.RoundingMode
-              import java.util.List
-              import org.openrewrite.groovy.GroovyImportHeaderTest.Library
+          import java.math.RoundingMode
+          import java.util.List
+          import org.openrewrite.groovy.GroovyImportHeaderTest.Library
 
-              def modes = []
-              """,
-            source -> source.afterRecipe(cu -> {
-                try (var loader = new GroovyClassLoader(getClass().getClassLoader())) {
-                    loader.parseClass(cu.printAll());
-                }
-            })
-          )
-        );
-    }
+          def modes = []
+          """,
+        source -> source.afterRecipe(cu -> {
+          try (var loader = new GroovyClassLoader(getClass().getClassLoader())) {
+            loader.parseClass(cu.printAll());
+          }
+        })
+      )
+    );
+  }
 
-    @Test
-    void removeImportPreservesLeadingAnnotatedStatement() throws Exception {
-        var classpath = List.of(Paths.get(getClass().getProtectionDomain().getCodeSource().getLocation().toURI()));
-        rewriteRun(
-          spec -> spec.parser(GroovyParser.builder().classpath(classpath))
-            .recipe(toRecipe(() -> new RemoveImport<>("java.math.RoundingMode"))),
-          groovy(
-            """
-              /* License header */
-              @Library(['shared@main']) _
+  @Test
+  void removeImportPreservesLeadingAnnotatedStatement() throws Exception {
+    var classpath = List.of(Paths.get(getClass().getProtectionDomain().getCodeSource().getLocation().toURI()));
+    rewriteRun(
+      spec -> spec.parser(GroovyParser.builder().classpath(classpath))
+        .recipe(toRecipe(() -> new RemoveImport<>("java.math.RoundingMode"))),
+      groovy(
+        """
+          /* License header */
+          @Library(['shared@main']) _
 
-              import java.math.RoundingMode
-              import java.util.List
-              import org.openrewrite.groovy.GroovyImportHeaderTest.Library
+          import java.math.RoundingMode
+          import java.util.List
+          import org.openrewrite.groovy.GroovyImportHeaderTest.Library
 
-              def modes = []
-              """,
-            """
-              /* License header */
-              @Library(['shared@main']) _
+          def modes = []
+          """,
+        """
+          /* License header */
+          @Library(['shared@main']) _
 
-              import java.util.List
-              import org.openrewrite.groovy.GroovyImportHeaderTest.Library
+          import java.util.List
+          import org.openrewrite.groovy.GroovyImportHeaderTest.Library
 
-              def modes = []
-              """,
-            source -> source.afterRecipe(cu -> {
-                try (var loader = new GroovyClassLoader(getClass().getClassLoader())) {
-                    loader.parseClass(cu.printAll());
-                }
-            })
-          )
-        );
-    }
+          def modes = []
+          """,
+        source -> source.afterRecipe(cu -> {
+          try (var loader = new GroovyClassLoader(getClass().getClassLoader())) {
+            loader.parseClass(cu.printAll());
+          }
+        })
+      )
+    );
+  }
 
-    @Test
-    void addImportWithoutLeadingStatement() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.math.RoundingMode", null, false))),
-          groovy(
-            """
-              /* License header */
-              import java.util.List
+  @Test
+  void addImportWithoutLeadingStatement() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.math.RoundingMode", null, false))),
+      groovy(
+        """
+          /* License header */
+          import java.util.List
 
-              def modes = []
-              """,
-            """
-              /* License header */
-              import java.math.RoundingMode
-              import java.util.List
+          def modes = []
+          """,
+        """
+          /* License header */
+          import java.math.RoundingMode
+          import java.util.List
 
-              def modes = []
-              """
-          )
-        );
-    }
+          def modes = []
+          """
+      )
+    );
+  }
 
-    @Test
-    void addExistingImportDoesNotMoveStatements() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false))),
-          groovy(
-            """
-              /* License header */
-              println 'before imports'
+  @Test
+  void addExistingImportDoesNotMoveStatements() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false))),
+      groovy(
+        """
+          /* License header */
+          println 'before imports'
 
-              import java.util.List
+          import java.util.List
 
-              def modes = []
-              """
-          )
-        );
-    }
+          def modes = []
+          """
+      )
+    );
+  }
 
 }

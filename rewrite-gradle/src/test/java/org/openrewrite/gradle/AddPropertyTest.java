@@ -25,161 +25,161 @@ import static org.openrewrite.test.SourceSpecs.dir;
 
 class AddPropertyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AddProperty("org.gradle.caching", "true", true, null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AddProperty("org.gradle.caching", "true", true, null));
+  }
 
-    @Test
-    void addToExistingPropertiesFile() {
-        rewriteRun(
-          buildGradle("plugins { id 'java' }"),
-          properties(
-            //language=properties
-            """
-              project.name=helloworld
-              """,
-            //language=properties
-            """
-              org.gradle.caching=true
-              project.name=helloworld
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
+  @Test
+  void addToExistingPropertiesFile() {
+    rewriteRun(
+      buildGradle("plugins { id 'java' }"),
+      properties(
+        //language=properties
+        """
+          project.name=helloworld
+          """,
+        //language=properties
+        """
+          org.gradle.caching=true
+          project.name=helloworld
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
 
-    @Test
-    void overwriteExistingProperty() {
-        rewriteRun(
-          buildGradle("plugins { id 'java' }"),
-          properties(
-            //language=properties
-            """
-              project.name=helloworld
-              org.gradle.caching=false
-              """,
-            //language=properties
-            """
-              project.name=helloworld
-              org.gradle.caching=true
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
+  @Test
+  void overwriteExistingProperty() {
+    rewriteRun(
+      buildGradle("plugins { id 'java' }"),
+      properties(
+        //language=properties
+        """
+          project.name=helloworld
+          org.gradle.caching=false
+          """,
+        //language=properties
+        """
+          project.name=helloworld
+          org.gradle.caching=true
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
 
-    @Test
-    void addToNewPropertiesFile() {
-        rewriteRun(
-          buildGradle("plugins { id 'java' }"),
-          properties(
-            doesNotExist(),
-            //language=properties
-            """
-              org.gradle.caching=true
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
+  @Test
+  void addToNewPropertiesFile() {
+    rewriteRun(
+      buildGradle("plugins { id 'java' }"),
+      properties(
+        doesNotExist(),
+        //language=properties
+        """
+          org.gradle.caching=true
+          """,
+        spec -> spec.path("gradle.properties")
+      )
+    );
+  }
 
-    @Test
-    void addOnlyToSpecifiedFilePattern() {
-        rewriteRun(
-          spec -> spec.recipe(new AddProperty("org.gradle.caching", "true", null, "gradle.properties")),
-          buildGradle("plugins { id 'java' }"),
-          properties(
-            "",
-            //language=properties
-            """
-              org.gradle.caching=true
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          dir("project1",
-            properties(
-              "",
-              spec -> spec.path("gradle.properties")
-            )
-          ),
-          dir("project2",
-            properties(
-              "",
-              spec -> spec.path("gradle.properties")
-            )
-          )
-        );
-    }
+  @Test
+  void addOnlyToSpecifiedFilePattern() {
+    rewriteRun(
+      spec -> spec.recipe(new AddProperty("org.gradle.caching", "true", null, "gradle.properties")),
+      buildGradle("plugins { id 'java' }"),
+      properties(
+        "",
+        //language=properties
+        """
+          org.gradle.caching=true
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      dir("project1",
+        properties(
+          "",
+          spec -> spec.path("gradle.properties")
+        )
+      ),
+      dir("project2",
+        properties(
+          "",
+          spec -> spec.path("gradle.properties")
+        )
+      )
+    );
+  }
 
-    @Test
-    void addOnlyToSpecifiedFilePatternWithDotSlashPrefix() {
-        rewriteRun(
-          spec -> spec.recipe(new AddProperty("org.gradle.caching", "true", true, "./gradle.properties")),
-          buildGradle("plugins { id 'java' }"),
-          properties(
-            //language=properties
-            """
-            aaa=true
-            zzz=true
-            """,
-            //language=properties
-            """
-              aaa=true
-              org.gradle.caching=true
-              zzz=true
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          dir("project1",
-            properties(
-              "project1.prop=true",
-              spec -> spec.path("gradle.properties")
-            )
-          ),
-          dir("project2",
-            properties(
-              "project2.prop=true",
-              spec -> spec.path("gradle.properties")
-            )
-          )
-        );
-    }
+  @Test
+  void addOnlyToSpecifiedFilePatternWithDotSlashPrefix() {
+    rewriteRun(
+      spec -> spec.recipe(new AddProperty("org.gradle.caching", "true", true, "./gradle.properties")),
+      buildGradle("plugins { id 'java' }"),
+      properties(
+        //language=properties
+        """
+          aaa=true
+          zzz=true
+          """,
+        //language=properties
+        """
+          aaa=true
+          org.gradle.caching=true
+          zzz=true
+          """,
+        spec -> spec.path("gradle.properties")
+      ),
+      dir("project1",
+        properties(
+          "project1.prop=true",
+          spec -> spec.path("gradle.properties")
+        )
+      ),
+      dir("project2",
+        properties(
+          "project2.prop=true",
+          spec -> spec.path("gradle.properties")
+        )
+      )
+    );
+  }
 
-    @Test
-    void addPropertyAfterDeleteProperty() {
-        rewriteRun(
-          spec -> spec.recipeFromYaml(
-            """
-                type: specs.openrewrite.org/v1beta/recipe
-                name: org.openrewrite.testsuite.AddPropertyAfterDeleteProperty
-                displayName: test
-                description: test.
-                recipeList:
-                  - org.openrewrite.properties.DeleteProperty:
-                      propertyKey: dog
-                  - org.openrewrite.gradle.AddProperty:
-                      key: cat
-                      value: true
-                      overwrite: true
-              """,
-            "org.openrewrite.testsuite.AddPropertyAfterDeleteProperty"),
-          buildGradle("plugins { id 'java' }"),
-          properties(
-            //language=properties
-            """
-              aaa=true
-              dog=false
-              dog=true
-              zzz=true
-              """,
-            //language=properties
-            """
-              aaa=true
-              cat=true
-              zzz=true
-              """,
-            spec -> spec.path("gradle.properties")
-          ));
-    }
+  @Test
+  void addPropertyAfterDeleteProperty() {
+    rewriteRun(
+      spec -> spec.recipeFromYaml(
+        """
+            type: specs.openrewrite.org/v1beta/recipe
+            name: org.openrewrite.testsuite.AddPropertyAfterDeleteProperty
+            displayName: test
+            description: test.
+            recipeList:
+              - org.openrewrite.properties.DeleteProperty:
+                  propertyKey: dog
+              - org.openrewrite.gradle.AddProperty:
+                  key: cat
+                  value: true
+                  overwrite: true
+          """,
+        "org.openrewrite.testsuite.AddPropertyAfterDeleteProperty"),
+      buildGradle("plugins { id 'java' }"),
+      properties(
+        //language=properties
+        """
+          aaa=true
+          dog=false
+          dog=true
+          zzz=true
+          """,
+        //language=properties
+        """
+          aaa=true
+          cat=true
+          zzz=true
+          """,
+        spec -> spec.path("gradle.properties")
+      ));
+  }
 }

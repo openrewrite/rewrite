@@ -31,30 +31,30 @@ import org.openrewrite.kotlin.KotlinVisitor;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ReplaceCharToIntWithCode extends Recipe {
-    private static final MethodMatcher CHAR_TO_INT_METHOD_MATCHER = new MethodMatcher("kotlin.Char toInt()");
+  private static final MethodMatcher CHAR_TO_INT_METHOD_MATCHER = new MethodMatcher("kotlin.Char toInt()");
 
-    String displayName = "Replace `Char#toInt()` with `Char#code`";
+  String displayName = "Replace `Char#toInt()` with `Char#code`";
 
-    String description = "Replace the usage of the deprecated `Char#toInt()` with `Char#code`. " +
-               "Please ensure that your Kotlin version is 1.5 or later to support the `Char#code` property. " +
-               "Note that the current implementation does not perform a Kotlin version check.";
+  String description = "Replace the usage of the deprecated `Char#toInt()` with `Char#code`. " +
+    "Please ensure that your Kotlin version is 1.5 or later to support the `Char#code` property. " +
+    "Note that the current implementation does not perform a Kotlin version check.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new UsesMethod<>(CHAR_TO_INT_METHOD_MATCHER), new KotlinVisitor<ExecutionContext>() {
-            @Override
-            public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                if (CHAR_TO_INT_METHOD_MATCHER.matches(method) && method.getSelect() != null) {
-                    // Receiver may be JVM primitive `char` (Kotlin's non-nullable Char
-                    // collapses to a primitive in the type model) or boxed Character.
-                    return KotlinTemplate.builder("#{any()}.code")
-                            .build()
-                            .apply(getCursor(), method.getCoordinates().replace(), method.getSelect())
-                            .withPrefix(method.getPrefix());
-                }
-                return super.visitMethodInvocation(method, ctx);
-            }
-        });
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new UsesMethod<>(CHAR_TO_INT_METHOD_MATCHER), new KotlinVisitor<ExecutionContext>() {
+      @Override
+      public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        if (CHAR_TO_INT_METHOD_MATCHER.matches(method) && method.getSelect() != null) {
+          // Receiver may be JVM primitive `char` (Kotlin's non-nullable Char
+          // collapses to a primitive in the type model) or boxed Character.
+          return KotlinTemplate.builder("#{any()}.code")
+            .build()
+            .apply(getCursor(), method.getCoordinates().replace(), method.getSelect())
+            .withPrefix(method.getPrefix());
+        }
+        return super.visitMethodInvocation(method, ctx);
+      }
+    });
+  }
 
 }

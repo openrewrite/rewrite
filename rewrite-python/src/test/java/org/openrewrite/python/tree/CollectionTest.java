@@ -24,59 +24,59 @@ import static org.openrewrite.python.Assertions.python;
 
 class CollectionTest implements RewriteTest {
 
-    @Test
-    void listExpression() {
-        rewriteRun(
-          python("xs = [1, 2, 3]")
-        );
-    }
+  @Test
+  void listExpression() {
+    rewriteRun(
+      python("xs = [1, 2, 3]")
+    );
+  }
 
-    @Test
-    void listExpressionEmpty() {
-        rewriteRun(
-          python("xs = []")
-        );
-    }
+  @Test
+  void listExpressionEmpty() {
+    rewriteRun(
+      python("xs = []")
+    );
+  }
 
-    @Test
-    void tupleExpression() {
-        rewriteRun(
-          python("xs = (1, 2, 3)")
-        );
-    }
+  @Test
+  void tupleExpression() {
+    rewriteRun(
+      python("xs = (1, 2, 3)")
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "()", "( )"
-    })
-    void tupleExpressionEmpty(String arg) {
-        rewriteRun(
-          python("xs = %s".formatted(arg))
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "()", "( )"
+  })
+  void tupleExpressionEmpty(String arg) {
+    rewriteRun(
+      python("xs = %s".formatted(arg))
+    );
+  }
 
-    @Test
-    void tupleExpressionSingle() {
-        // ()     => tuple
-        // (1)    => int
-        // (1,)   => tuple      <-- test this case
-        // (1, 2) => tuple
-        rewriteRun(
-          python("xs = (1,)")
-        );
-    }
+  @Test
+  void tupleExpressionSingle() {
+    // ()     => tuple
+    // (1)    => int
+    // (1,)   => tuple      <-- test this case
+    // (1, 2) => tuple
+    rewriteRun(
+      python("xs = (1,)")
+    );
+  }
 
-    @Test
-    void dictExpression() {
-        rewriteRun(
-          python("xs = {\"foo\": \"bar\", \"foo2\": \"bar2\"}")
-        );
-    }
+  @Test
+  void dictExpression() {
+    rewriteRun(
+      python("xs = {\"foo\": \"bar\", \"foo2\": \"bar2\"}")
+    );
+  }
 
-    @Test
-    void dictExpressionEmpty() {
-        rewriteRun(
-          python("xs = {}")
-        );
-    }
+  @Test
+  void dictExpressionEmpty() {
+    rewriteRun(
+      python("xs = {}")
+    );
+  }
 }

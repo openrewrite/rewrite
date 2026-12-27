@@ -29,46 +29,46 @@ import java.util.UUID;
 
 @AllArgsConstructor
 public class TrailingCommaVisitor<P> extends KotlinIsoVisitor<P> {
-    private final boolean useTrailingComma;
+  private final boolean useTrailingComma;
 
-    @Override
-    public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, P p) {
-        J.MethodDeclaration m = super.visitMethodDeclaration(method, p);
-        return m.getPadding().withParameters(handleTrailingComma(m.getPadding().getParameters()));
+  @Override
+  public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, P p) {
+    J.MethodDeclaration m = super.visitMethodDeclaration(method, p);
+    return m.getPadding().withParameters(handleTrailingComma(m.getPadding().getParameters()));
+  }
+
+  @Override
+  public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, P p) {
+    J.MethodInvocation m = super.visitMethodInvocation(method, p);
+    return m.getPadding().withArguments(handleTrailingComma(m.getPadding().getArguments()));
+  }
+
+  private <T extends J> JContainer<T> handleTrailingComma(JContainer<T> container) {
+    List<JRightPadded<T>> rps = container.getPadding().getElements();
+
+    if (!rps.isEmpty()) {
+      JRightPadded<T> last = rps.get(rps.size() - 1);
+      JRightPadded<T> updated = last;
+      Markers markers = last.getMarkers();
+      Optional<TrailingComma> maybeTrailingComma = markers.findFirst(TrailingComma.class);
+
+      if (!useTrailingComma && maybeTrailingComma.isPresent()) {
+        markers = markers.removeByType(TrailingComma.class);
+        updated = last.withMarkers(markers).withAfter(KotlinTreeParserVisitor.merge(last.getAfter(), maybeTrailingComma.get().getSuffix()));
+      }
+
+      if (useTrailingComma && !maybeTrailingComma.isPresent()) {
+        markers = markers.add(new TrailingComma(UUID.randomUUID(), last.getAfter()));
+        updated = last.withMarkers(markers).withAfter(Space.EMPTY);
+      }
+
+      if (updated != last) {
+        JRightPadded<T> finalUpdated = updated;
+        rps = ListUtils.mapLast(rps, x -> finalUpdated);
+        container = container.getPadding().withElements(rps);
+      }
     }
 
-    @Override
-    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, P p) {
-        J.MethodInvocation m = super.visitMethodInvocation(method, p);
-        return m.getPadding().withArguments(handleTrailingComma(m.getPadding().getArguments()));
-    }
-
-    private <T extends J> JContainer<T> handleTrailingComma(JContainer<T> container) {
-        List<JRightPadded<T>> rps = container.getPadding().getElements();
-
-        if (!rps.isEmpty()) {
-            JRightPadded<T> last = rps.get(rps.size() - 1);
-            JRightPadded<T> updated = last;
-            Markers markers = last.getMarkers();
-            Optional<TrailingComma> maybeTrailingComma = markers.findFirst(TrailingComma.class);
-
-            if (!useTrailingComma && maybeTrailingComma.isPresent()) {
-                markers = markers.removeByType(TrailingComma.class);
-                updated = last.withMarkers(markers).withAfter(KotlinTreeParserVisitor.merge(last.getAfter(), maybeTrailingComma.get().getSuffix()));
-            }
-
-            if (useTrailingComma && !maybeTrailingComma.isPresent()) {
-                markers = markers.add(new TrailingComma(UUID.randomUUID(), last.getAfter()));
-                updated = last.withMarkers(markers).withAfter(Space.EMPTY);
-            }
-
-            if (updated != last) {
-                JRightPadded<T> finalUpdated = updated;
-                rps = ListUtils.mapLast(rps, x -> finalUpdated);
-                container = container.getPadding().withElements(rps);
-            }
-        }
-
-        return container;
-    }
+    return container;
+  }
 }

@@ -31,43 +31,43 @@ import static org.openrewrite.marker.OperatingSystemProvenance.hostname;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class CircleCiBuildEnvironment implements BuildEnvironment {
-    @With
-    UUID id;
+  @With
+  UUID id;
 
-    String buildId;
-    String buildUrl;
-    String host;
-    String job;
+  String buildId;
+  String buildUrl;
+  String host;
+  String job;
 
-    String branch;
+  String branch;
 
-    String repositoryURL;
+  String repositoryURL;
 
-    String sha1;
+  String sha1;
 
-    String tag;
+  String tag;
 
-    public static CircleCiBuildEnvironment build(UnaryOperator<String> environment) {
-        return new CircleCiBuildEnvironment(
-                randomId(),
-                environment.apply("CIRCLE_BUILD_NUM"),
-                environment.apply("CIRCLE_BUILD_URL"),
-                hostname(),
-                environment.apply("CIRCLE_JOB"),
-                environment.apply("CIRCLE_BRANCH"),
-                environment.apply("CIRCLE_REPOSITORY_URL"),
-                environment.apply("CIRCLE_SHA1"),
-                environment.apply("CIRCLE_TAG")
-        );
+  public static CircleCiBuildEnvironment build(UnaryOperator<String> environment) {
+    return new CircleCiBuildEnvironment(
+      randomId(),
+      environment.apply("CIRCLE_BUILD_NUM"),
+      environment.apply("CIRCLE_BUILD_URL"),
+      hostname(),
+      environment.apply("CIRCLE_JOB"),
+      environment.apply("CIRCLE_BRANCH"),
+      environment.apply("CIRCLE_REPOSITORY_URL"),
+      environment.apply("CIRCLE_SHA1"),
+      environment.apply("CIRCLE_TAG")
+    );
+  }
+
+  @Override
+  public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
+    if (StringUtils.isBlank(repositoryURL) || StringUtils.isBlank(sha1) || (
+      StringUtils.isBlank(branch) && StringUtils.isBlank(tag))) {
+      throw new IncompleteGitConfigException();
     }
-
-    @Override
-    public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
-        if (StringUtils.isBlank(repositoryURL) || StringUtils.isBlank(sha1) || (
-                StringUtils.isBlank(branch) && StringUtils.isBlank(tag))) {
-            throw new IncompleteGitConfigException();
-        }
-        return new GitProvenance(UUID.randomUUID(), repositoryURL, StringUtils.isBlank(branch) ? tag : branch,
-                sha1, null, null, emptyList());
-    }
+    return new GitProvenance(UUID.randomUUID(), repositoryURL, StringUtils.isBlank(branch) ? tag : branch,
+      sha1, null, null, emptyList());
+  }
 }

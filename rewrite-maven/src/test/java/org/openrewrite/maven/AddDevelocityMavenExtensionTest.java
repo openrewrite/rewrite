@@ -27,246 +27,246 @@ import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.xml.Assertions.xml;
 
 class AddDevelocityMavenExtensionTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AddDevelocityMavenExtension("1.17", "https://foo", null,
-          null, null, null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AddDevelocityMavenExtension("1.17", "https://foo", null,
+      null, null, null));
+  }
 
-    private static final SourceSpecs POM_XML_SOURCE_SPEC = pomXml(
+  private static final SourceSpecs POM_XML_SOURCE_SPEC = pomXml(
+    """
+      <project>
+          <groupId>com.mycompany.app</groupId>
+          <artifactId>my-app</artifactId>
+          <version>1</version>
+      </project>
       """
-        <project>
-            <groupId>com.mycompany.app</groupId>
-            <artifactId>my-app</artifactId>
-            <version>1</version>
-        </project>
+  );
+
+  @DocumentExample
+  @Test
+  void addGradleEnterpriseMavenExtensionToExistingExtensionsXmlFile() {
+    rewriteRun(
+      pomXml(
         """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+          </project>
+          """
+      ),
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <extensions>
+          </extensions>
+          """,
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <extensions>
+            <extension>
+              <groupId>com.gradle</groupId>
+              <artifactId>gradle-enterprise-maven-extension</artifactId>
+              <version>1.17</version>
+            </extension>
+          </extensions>
+          """,
+        spec -> spec.path(".mvn/extensions.xml")
+      ),
+      xml(
+        doesNotExist(),
+        """
+          <gradleEnterprise>
+            <server>
+              <url>https://foo</url>
+            </server>
+          </gradleEnterprise>
+          """,
+        spec -> spec.path(".mvn/gradle-enterprise.xml")
+      )
     );
+  }
 
-    @DocumentExample
-    @Test
-    void addGradleEnterpriseMavenExtensionToExistingExtensionsXmlFile() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-              </project>
-              """
-          ),
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <extensions>
-              </extensions>
-              """,
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <extensions>
-                <extension>
-                  <groupId>com.gradle</groupId>
-                  <artifactId>gradle-enterprise-maven-extension</artifactId>
-                  <version>1.17</version>
-                </extension>
-              </extensions>
-              """,
-            spec -> spec.path(".mvn/extensions.xml")
-          ),
-          xml(
-            doesNotExist(),
-            """
-              <gradleEnterprise>
-                <server>
-                  <url>https://foo</url>
-                </server>
-              </gradleEnterprise>
-              """,
-            spec -> spec.path(".mvn/gradle-enterprise.xml")
-          )
-        );
-    }
-
-    @Test
-    void createNewExtensionsXmlFileIfNotExist() {
-        rewriteRun(
-          POM_XML_SOURCE_SPEC,
-          xml(
-            doesNotExist(),
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <extensions>
-                <extension>
-                  <groupId>com.gradle</groupId>
-                  <artifactId>gradle-enterprise-maven-extension</artifactId>
-                  <version>1.17</version>
-                </extension>
-              </extensions>
-              """,
-            spec -> spec.path(".mvn/extensions.xml")
-          ),
-          xml(
-            doesNotExist(),
-            """
-              <gradleEnterprise>
-                <server>
-                  <url>https://foo</url>
-                </server>
-              </gradleEnterprise>
-              """,
-            spec -> spec.path(".mvn/gradle-enterprise.xml")
-          )
-        );
-    }
+  @Test
+  void createNewExtensionsXmlFileIfNotExist() {
+    rewriteRun(
+      POM_XML_SOURCE_SPEC,
+      xml(
+        doesNotExist(),
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <extensions>
+            <extension>
+              <groupId>com.gradle</groupId>
+              <artifactId>gradle-enterprise-maven-extension</artifactId>
+              <version>1.17</version>
+            </extension>
+          </extensions>
+          """,
+        spec -> spec.path(".mvn/extensions.xml")
+      ),
+      xml(
+        doesNotExist(),
+        """
+          <gradleEnterprise>
+            <server>
+              <url>https://foo</url>
+            </server>
+          </gradleEnterprise>
+          """,
+        spec -> spec.path(".mvn/gradle-enterprise.xml")
+      )
+    );
+  }
 
 
-    // if not version of GradleEnterpriseMavenExtension specified, then no version specified in file '.mvn/extensions.xml'
-    @Test
-    void noVersionSpecified() {
-        rewriteRun(
-          spec -> spec.recipe(new AddDevelocityMavenExtension(null, "https://foo", null, null, null, null)),
-          POM_XML_SOURCE_SPEC,
-          xml(
-            null,
-            spec -> spec.path(".mvn/extensions.xml").after(after -> assertThat(after)
-              .startsWith("""
-                <?xml version="1.0" encoding="UTF-8"?>
-                <extensions>
-                  <extension>
-                    <groupId>com.gradle</groupId>
-                    <artifactId>develocity-maven-extension</artifactId>
-                    <version>""")
-              .containsPattern("<version>\\S+</version>\n  </extension>\n</extensions>\n?$")
-              .actual())
-          ),
-          xml(
-            doesNotExist(),
-            """
-              <develocity>
-                <server>
-                  <url>https://foo</url>
-                </server>
-              </develocity>
-              """,
-            spec -> spec.path(".mvn/develocity.xml")
-          )
-        );
-    }
+  // if not version of GradleEnterpriseMavenExtension specified, then no version specified in file '.mvn/extensions.xml'
+  @Test
+  void noVersionSpecified() {
+    rewriteRun(
+      spec -> spec.recipe(new AddDevelocityMavenExtension(null, "https://foo", null, null, null, null)),
+      POM_XML_SOURCE_SPEC,
+      xml(
+        null,
+        spec -> spec.path(".mvn/extensions.xml").after(after -> assertThat(after)
+          .startsWith("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <extensions>
+              <extension>
+                <groupId>com.gradle</groupId>
+                <artifactId>develocity-maven-extension</artifactId>
+                <version>""")
+          .containsPattern("<version>\\S+</version>\n  </extension>\n</extensions>\n?$")
+          .actual())
+      ),
+      xml(
+        doesNotExist(),
+        """
+          <develocity>
+            <server>
+              <url>https://foo</url>
+            </server>
+          </develocity>
+          """,
+        spec -> spec.path(".mvn/develocity.xml")
+      )
+    );
+  }
 
-    // No change if the `.mvn/gradle-enterprise.xml` file already exists.
-    @Test
-    void noChangeIfGradleEnterpriseXmlExists() {
-        rewriteRun(
-          POM_XML_SOURCE_SPEC,
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
-              <gradleEnterprise>
-              </gradleEnterprise>
-              """,
-            spec -> spec.path(".mvn/gradle-enterprise.xml")
-          )
-        );
-    }
+  // No change if the `.mvn/gradle-enterprise.xml` file already exists.
+  @Test
+  void noChangeIfGradleEnterpriseXmlExists() {
+    rewriteRun(
+      POM_XML_SOURCE_SPEC,
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+          <gradleEnterprise>
+          </gradleEnterprise>
+          """,
+        spec -> spec.path(".mvn/gradle-enterprise.xml")
+      )
+    );
+  }
 
-    @Test
-    void noChangeIfDevelocityXmlExists() {
-        rewriteRun(
-          POM_XML_SOURCE_SPEC,
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
-              <develocity>
-              </develocity>
-              """,
-            spec -> spec.path(".mvn/develocity.xml")
-          )
-        );
-    }
+  @Test
+  void noChangeIfDevelocityXmlExists() {
+    rewriteRun(
+      POM_XML_SOURCE_SPEC,
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+          <develocity>
+          </develocity>
+          """,
+        spec -> spec.path(".mvn/develocity.xml")
+      )
+    );
+  }
 
-    @Test
-    void allGradleEnterpriseSettings() {
-        rewriteRun(
-          spec -> spec.recipe(new AddDevelocityMavenExtension("1.17", "https://foo", true, true, false, AddDevelocityMavenExtension.PublishCriteria.Failure)),
-          POM_XML_SOURCE_SPEC,
-          xml(
-            doesNotExist(),
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <extensions>
-                <extension>
-                  <groupId>com.gradle</groupId>
-                  <artifactId>gradle-enterprise-maven-extension</artifactId>
-                  <version>1.17</version>
-                </extension>
-              </extensions>
-              """,
-            spec -> spec.path(".mvn/extensions.xml")
-          ),
-          xml(
-            doesNotExist(),
-            """
-              <gradleEnterprise>
-                <server>
-                  <url>https://foo</url>
-                  <allowUntrusted>true</allowUntrusted>
-                </server>
-                <buildScan>
-                  <backgroundBuildScanUpload>false</backgroundBuildScanUpload>
-                  <publish>ON_FAILURE</publish>
-                  <capture>
-                    <goalInputFiles>true</goalInputFiles>
-                  </capture>
-                </buildScan>
-              </gradleEnterprise>
-              """,
-            spec -> spec.path(".mvn/gradle-enterprise.xml")
-          )
-        );
-    }
+  @Test
+  void allGradleEnterpriseSettings() {
+    rewriteRun(
+      spec -> spec.recipe(new AddDevelocityMavenExtension("1.17", "https://foo", true, true, false, AddDevelocityMavenExtension.PublishCriteria.Failure)),
+      POM_XML_SOURCE_SPEC,
+      xml(
+        doesNotExist(),
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <extensions>
+            <extension>
+              <groupId>com.gradle</groupId>
+              <artifactId>gradle-enterprise-maven-extension</artifactId>
+              <version>1.17</version>
+            </extension>
+          </extensions>
+          """,
+        spec -> spec.path(".mvn/extensions.xml")
+      ),
+      xml(
+        doesNotExist(),
+        """
+          <gradleEnterprise>
+            <server>
+              <url>https://foo</url>
+              <allowUntrusted>true</allowUntrusted>
+            </server>
+            <buildScan>
+              <backgroundBuildScanUpload>false</backgroundBuildScanUpload>
+              <publish>ON_FAILURE</publish>
+              <capture>
+                <goalInputFiles>true</goalInputFiles>
+              </capture>
+            </buildScan>
+          </gradleEnterprise>
+          """,
+        spec -> spec.path(".mvn/gradle-enterprise.xml")
+      )
+    );
+  }
 
-    @Test
-    void allDevelocitySettings() {
-        rewriteRun(
-          spec -> spec.recipe(new AddDevelocityMavenExtension("1.21", "https://foo", true, true, false, AddDevelocityMavenExtension.PublishCriteria.Failure)),
-          POM_XML_SOURCE_SPEC,
-          xml(
-            doesNotExist(),
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <extensions>
-                <extension>
-                  <groupId>com.gradle</groupId>
-                  <artifactId>develocity-maven-extension</artifactId>
-                  <version>1.21</version>
-                </extension>
-              </extensions>
-              """,
-            spec -> spec.path(".mvn/extensions.xml")
-          ),
-          xml(
-            doesNotExist(),
-            """
-              <develocity>
-                <server>
-                  <url>https://foo</url>
-                  <allowUntrusted>true</allowUntrusted>
-                </server>
-                <buildScan>
-                  <backgroundBuildScanUpload>false</backgroundBuildScanUpload>
-                  <publishing>
-                    <onlyIf>!buildResult.failures.empty</onlyIf>
-                  </publishing>
-                  <capture>
-                    <fileFingerprints>true</fileFingerprints>
-                  </capture>
-                </buildScan>
-              </develocity>
-              """,
-            spec -> spec.path(".mvn/develocity.xml")
-          )
-        );
-    }
+  @Test
+  void allDevelocitySettings() {
+    rewriteRun(
+      spec -> spec.recipe(new AddDevelocityMavenExtension("1.21", "https://foo", true, true, false, AddDevelocityMavenExtension.PublishCriteria.Failure)),
+      POM_XML_SOURCE_SPEC,
+      xml(
+        doesNotExist(),
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <extensions>
+            <extension>
+              <groupId>com.gradle</groupId>
+              <artifactId>develocity-maven-extension</artifactId>
+              <version>1.21</version>
+            </extension>
+          </extensions>
+          """,
+        spec -> spec.path(".mvn/extensions.xml")
+      ),
+      xml(
+        doesNotExist(),
+        """
+          <develocity>
+            <server>
+              <url>https://foo</url>
+              <allowUntrusted>true</allowUntrusted>
+            </server>
+            <buildScan>
+              <backgroundBuildScanUpload>false</backgroundBuildScanUpload>
+              <publishing>
+                <onlyIf>!buildResult.failures.empty</onlyIf>
+              </publishing>
+              <capture>
+                <fileFingerprints>true</fileFingerprints>
+              </capture>
+            </buildScan>
+          </develocity>
+          """,
+        spec -> spec.path(".mvn/develocity.xml")
+      )
+    );
+  }
 
 }

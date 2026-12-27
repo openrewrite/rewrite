@@ -27,121 +27,121 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindCommentsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void findText() {
-        rewriteRun(
-          spec -> spec.recipe(new FindComments(List.of("test", "12.*"))),
-          java(
-            """
-              // not this one
-              // test
-              // not this one, either
-              // comment 123
-              class Test {
-                  int n = 123;
-                  String s = "test";
-                  String t = "mytest";
-              }
-              """,
-            """
-              // not this one
-              /*~~>*/// test
-              // not this one, either
-              /*~~>*/// comment 123
-              class Test {
-                  int n = /*~~>*/123;
-                  String s = /*~~>*/"test";
-                  String t = /*~~>*/"mytest";
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findText() {
+    rewriteRun(
+      spec -> spec.recipe(new FindComments(List.of("test", "12.*"))),
+      java(
+        """
+          // not this one
+          // test
+          // not this one, either
+          // comment 123
+          class Test {
+              int n = 123;
+              String s = "test";
+              String t = "mytest";
+          }
+          """,
+        """
+          // not this one
+          /*~~>*/// test
+          // not this one, either
+          /*~~>*/// comment 123
+          class Test {
+              int n = /*~~>*/123;
+              String s = /*~~>*/"test";
+              String t = /*~~>*/"mytest";
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findInJavadoc() {
-        rewriteRun(
-          spec -> spec.recipe(new FindComments(List.of("foo"))),
-          java(
-            """
-              /** Example with a {@code foo} in Javadoc.
-              *   Here another foo.
-              */
-              class Test {
-              }
-              """,
-            """
-              /** Example with a {@code ~~>foo} in Javadoc.
-              *~~>   Here another foo.
-              */
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findInJavadoc() {
+    rewriteRun(
+      spec -> spec.recipe(new FindComments(List.of("foo"))),
+      java(
+        """
+          /** Example with a {@code foo} in Javadoc.
+          *   Here another foo.
+          */
+          class Test {
+          }
+          """,
+        """
+          /** Example with a {@code ~~>foo} in Javadoc.
+          *~~>   Here another foo.
+          */
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findSecrets() {
-        rewriteRun(
-          spec -> spec.recipe(Environment.builder()
-            .scanRuntimeClasspath()
-            .build()
-            .activateRecipes("org.openrewrite.java.search.FindSecrets")),
-          java(
-            """
-              class Test {
-                  String uhOh = "-----BEGIN RSA PRIVATE KEY-----";
-              }
-              """,
-            """
-              class Test {
-                  String uhOh = /*~~>*/"-----BEGIN RSA PRIVATE KEY-----";
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findSecrets() {
+    rewriteRun(
+      spec -> spec.recipe(Environment.builder()
+        .scanRuntimeClasspath()
+        .build()
+        .activateRecipes("org.openrewrite.java.search.FindSecrets")),
+      java(
+        """
+          class Test {
+              String uhOh = "-----BEGIN RSA PRIVATE KEY-----";
+          }
+          """,
+        """
+          class Test {
+              String uhOh = /*~~>*/"-----BEGIN RSA PRIVATE KEY-----";
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findInLiteralSource() {
-        rewriteRun(
-          spec -> spec.recipe(new FindComments(List.of("0xff", "254"))),
-          java(
-            """
-              class Test {
-                  int i1 = 0xff;
-                  int i2 = 0xfe;
-              }
-              """,
-            """
-              class Test {
-                  int i1 = /*~~>*/0xff;
-                  int i2 = /*~~>*/0xfe;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findInLiteralSource() {
+    rewriteRun(
+      spec -> spec.recipe(new FindComments(List.of("0xff", "254"))),
+      java(
+        """
+          class Test {
+              int i1 = 0xff;
+              int i2 = 0xfe;
+          }
+          """,
+        """
+          class Test {
+              int i1 = /*~~>*/0xff;
+              int i2 = /*~~>*/0xfe;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findInComment(){
-        rewriteRun(
-          spec -> spec.recipe(new FindComments(List.of("foo"))),
-          java(
-                """
-              // Example comment with foo
-              class Test {
-              }
-              """
-            ,
-                """
-              /*~~>*/// Example comment with foo
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findInComment() {
+    rewriteRun(
+      spec -> spec.recipe(new FindComments(List.of("foo"))),
+      java(
+        """
+          // Example comment with foo
+          class Test {
+          }
+          """
+      ,
+        """
+          /*~~>*/// Example comment with foo
+          class Test {
+          }
+          """
+      )
+    );
+  }
 }

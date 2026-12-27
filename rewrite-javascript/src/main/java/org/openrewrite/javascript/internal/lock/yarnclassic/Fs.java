@@ -25,46 +25,46 @@ import org.openrewrite.javascript.internal.lock.StripBom;
  */
 final class Fs {
 
-    private Fs() {
-    }
+  private Fs() {
+  }
 
-    /**
-     * {@code readJsonAndFile}'s object: JSON.parse of the file without its byte order mark.
-     * @throws JsError the {@code SyntaxError} of JSON that does not parse, its message naming the file.
-     */
-    static @Nullable Object readJson(String file, String text) {
-        try {
-            return Js.jsonParse(StripBom.stripBom(text));
-        } catch (JsError e) {
-            throw new JsError(e.getName(), file + ": " + e.getMessage());
-        }
+  /**
+   * {@code readJsonAndFile}'s object: JSON.parse of the file without its byte order mark.
+   * @throws JsError the {@code SyntaxError} of JSON that does not parse, its message naming the file.
+   */
+  static @Nullable Object readJson(String file, String text) {
+    try {
+      return Js.jsonParse(StripBom.stripBom(text));
+    } catch (JsError e) {
+      throw new JsError(e.getName(), file + ": " + e.getMessage());
     }
+  }
 
-    /**
-     * The line ending of the file it replaces, the first CR or LF in it, else the host's {@code os.EOL} ({@code os} is
-     * {@code process.platform}, null when unknown).
-     */
-    static String writeFilePreservingEol(@Nullable String existing, String data, @Nullable String os) {
-        String eol = null;
-        if (existing != null) {
-            for (int i = 0; i < existing.length(); i++) {
-                char c = existing.charAt(i);
-                if (c == '\r') {
-                    eol = "\r\n";
-                    break;
-                }
-                if (c == '\n') {
-                    eol = "\n";
-                    break;
-                }
-            }
+  /**
+   * The line ending of the file it replaces, the first CR or LF in it, else the host's {@code os.EOL} ({@code os} is
+   * {@code process.platform}, null when unknown).
+   */
+  static String writeFilePreservingEol(@Nullable String existing, String data, @Nullable String os) {
+    String eol = null;
+    if (existing != null) {
+      for (int i = 0; i < existing.length(); i++) {
+        char c = existing.charAt(i);
+        if (c == '\r') {
+          eol = "\r\n";
+          break;
         }
-        if (eol == null) {
-            if (os == null) {
-                throw new CannotKnow("the line ending yarn writes (os.EOL of the host), as the lock holds none");
-            }
-            eol = "win32".equals(os) ? "\r\n" : "\n";
+        if (c == '\n') {
+          eol = "\n";
+          break;
         }
-        return "\n".equals(eol) ? data : data.replace("\n", eol);
+      }
     }
+    if (eol == null) {
+      if (os == null) {
+        throw new CannotKnow("the line ending yarn writes (os.EOL of the host), as the lock holds none");
+      }
+      eol = "win32".equals(os) ? "\r\n" : "\n";
+    }
+    return "\n".equals(eol) ? data : data.replace("\n", eol);
+  }
 }

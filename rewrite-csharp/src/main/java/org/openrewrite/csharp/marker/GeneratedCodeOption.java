@@ -31,18 +31,18 @@ import java.util.UUID;
 @Value
 @With
 public class GeneratedCodeOption implements Marker, RpcCodec<GeneratedCodeOption> {
-    UUID id;
-    boolean generated;
+  UUID id;
+  boolean generated;
 
-    @Override
-    public void rpcSend(GeneratedCodeOption after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, GeneratedCodeOption::isGenerated);
-    }
+  @Override
+  public void rpcSend(GeneratedCodeOption after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, GeneratedCodeOption::isGenerated);
+  }
 
-    @Override
-    public GeneratedCodeOption rpcReceive(GeneratedCodeOption before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.id, UUID::fromString))
-                .withGenerated(q.receive(before.generated));
-    }
+  @Override
+  public GeneratedCodeOption rpcReceive(GeneratedCodeOption before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.id, UUID::fromString))
+      .withGenerated(q.receive(before.generated));
+  }
 }

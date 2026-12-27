@@ -22,15 +22,15 @@ import java.io.Serializable;
 
 @Value
 public class GradlePluginDescriptor implements Serializable {
-    /**
-     * The fully qualified name of the class which implements the plugin.
-     */
-    String fullyQualifiedClassName;
+  /**
+   * The fully qualified name of the class which implements the plugin.
+   */
+  String fullyQualifiedClassName;
 
-    /**
-     * The ID by which a plugin can be applied in the plugins{} block. Not all Gradle plugins have an ID, including
-     * script plugins, or plugins which are implementation details of other plugins.
-     */
-    @Nullable
-    String id;
+  /**
+   * The ID by which a plugin can be applied in the plugins{} block. Not all Gradle plugins have an ID, including
+   * script plugins, or plugins which are implementation details of other plugins.
+   */
+  @Nullable
+  String id;
 }

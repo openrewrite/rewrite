@@ -24,15 +24,15 @@ import java.util.UUID;
 @Value
 @With
 public class LambdaStyle implements Marker {
-    UUID id;
-    /**
-     * `true` indicates a lambda of the form (parameter) -> body
-     * `false` indicates a lambda of the form { parameter -> body }
-     */
-    boolean javaStyle;
+  UUID id;
+  /**
+   * `true` indicates a lambda of the form (parameter) -> body
+   * `false` indicates a lambda of the form { parameter -> body }
+   */
+  boolean javaStyle;
 
-    /**
-     * `true` indicates the presence of an arrow
-     */
-    boolean arrow;
+  /**
+   * `true` indicates the presence of an arrow
+   */
+  boolean arrow;
 }

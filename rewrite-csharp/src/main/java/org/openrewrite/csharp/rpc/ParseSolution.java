@@ -28,24 +28,24 @@ import java.util.Map;
  */
 @Value
 class ParseSolution implements RpcRequest {
-    /**
-     * Path to the .sln or .csproj file to parse.
-     */
-    Path path;
+  /**
+   * Path to the .sln or .csproj file to parse.
+   */
+  Path path;
 
-    /**
-     * Repository root directory for computing relative source paths.
-     */
-    Path rootDir;
+  /**
+   * Repository root directory for computing relative source paths.
+   */
+  Path rootDir;
 
-    /**
-     * Options to pass to the C# side, such as whether to require print-equals-input validation.
-     */
-    Map<String, Object> options;
+  /**
+   * Options to pass to the C# side, such as whether to require print-equals-input validation.
+   */
+  Map<String, Object> options;
 
-    /**
-     * Whether the response holds the project files alone, and each source file follows from
-     * {@link ParseSolutionNext}, parsed as it is asked for. A server that predates it answers with every file.
-     */
-    boolean stream;
+  /**
+   * Whether the response holds the project files alone, and each source file follows from
+   * {@link ParseSolutionNext}, parsed as it is asked for. A server that predates it answers with every file.
+   */
+  boolean stream;
 }

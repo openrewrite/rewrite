@@ -25,23 +25,23 @@ import org.openrewrite.rpc.RpcSendQueue;
 @Getter
 public class GolangSpaceRpcCodec extends DynamicDispatchRpcCodec<Space> {
 
-    @Override
-    public String getSourceFileType() {
-        return Go.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Go.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends Space> getType() {
-        return Space.class;
-    }
+  @Override
+  public Class<? extends Space> getType() {
+    return Space.class;
+  }
 
-    @Override
-    public void rpcSend(Space after, RpcSendQueue q) {
-        new GolangSender().visitSpace(after, q);
-    }
+  @Override
+  public void rpcSend(Space after, RpcSendQueue q) {
+    new GolangSender().visitSpace(after, q);
+  }
 
-    @Override
-    public Space rpcReceive(Space before, RpcReceiveQueue q) {
-        return new GolangReceiver().visitSpace(before, q);
-    }
+  @Override
+  public Space rpcReceive(Space before, RpcReceiveQueue q) {
+    return new GolangReceiver().visitSpace(before, q);
+  }
 }

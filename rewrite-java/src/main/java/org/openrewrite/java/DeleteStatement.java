@@ -49,100 +49,100 @@ import org.openrewrite.java.tree.Statement;
  * </pre>
  */
 public class DeleteStatement<P> extends JavaIsoVisitor<P> {
-    private final Statement statement;
+  private final Statement statement;
 
-    public DeleteStatement(Statement statement) {
-        this.statement = statement;
+  public DeleteStatement(Statement statement) {
+    this.statement = statement;
+  }
+
+  @Override
+  public @Nullable Statement visitStatement(Statement statement, P p) {
+    Statement s = super.visitStatement(statement, p);
+
+    // Only remove a statement directly if it appears as top-level statement in a script file
+    // Otherwise, allow this statement to be removed by #visitBlock
+    // This prevents the visitor from removing statements that are not top-level statements or direct children of a block.
+    if (!(getCursor().getParentOrThrow().getValue() instanceof SourceFile)) {
+      return s;
     }
 
-    @Override
-    public @Nullable Statement visitStatement(Statement statement, P p) {
-        Statement s = super.visitStatement(statement, p);
-
-        // Only remove a statement directly if it appears as top-level statement in a script file
-        // Otherwise, allow this statement to be removed by #visitBlock
-        // This prevents the visitor from removing statements that are not top-level statements or direct children of a block.
-        if (!(getCursor().getParentOrThrow().getValue() instanceof SourceFile)) {
-            return s;
-        }
-
-        if (this.statement.isScope(s)) {
-            return s instanceof J.Block ? emptyBlock() : null;
-        }
-
-        return s;
+    if (this.statement.isScope(s)) {
+      return s instanceof J.Block ? emptyBlock() : null;
     }
 
-    @Override
-    public J.@Nullable If visitIf(J.If iff, P p) {
-        J.If i = super.visitIf(iff, p);
-        if (i == null) {
-            return null;
-        }
+    return s;
+  }
 
-        if (statement.isScope(i.getThenPart())) {
-            i = i.withThenPart(emptyBlock());
-        } else if (i.getElsePart() != null && statement.isScope(i.getElsePart().getBody())) {
-            i = i.withElsePart(i.getElsePart().withBody(emptyBlock()));
-        }
-
-        return i;
+  @Override
+  public J.@Nullable If visitIf(J.If iff, P p) {
+    J.If i = super.visitIf(iff, p);
+    if (i == null) {
+      return null;
     }
 
-    @Override
-    public J.ForLoop visitForLoop(J.ForLoop forLoop, P p) {
-        return statement.isScope(forLoop.getBody()) ?
-                forLoop.withBody(emptyBlock()) :
-                super.visitForLoop(forLoop, p);
+    if (statement.isScope(i.getThenPart())) {
+      i = i.withThenPart(emptyBlock());
+    } else if (i.getElsePart() != null && statement.isScope(i.getElsePart().getBody())) {
+      i = i.withElsePart(i.getElsePart().withBody(emptyBlock()));
     }
 
-    @Override
-    public J.ForLoop.Control visitForControl(J.ForLoop.Control control, P p) {
-        return control;
-    }
+    return i;
+  }
 
-    @Override
-    public J.ForEachLoop visitForEachLoop(J.ForEachLoop forEachLoop, P p) {
-        return statement.isScope(forEachLoop.getBody()) ?
-                forEachLoop.withBody(emptyBlock()) :
-                super.visitForEachLoop(forEachLoop, p);
-    }
+  @Override
+  public J.ForLoop visitForLoop(J.ForLoop forLoop, P p) {
+    return statement.isScope(forLoop.getBody()) ?
+      forLoop.withBody(emptyBlock()) :
+      super.visitForLoop(forLoop, p);
+  }
 
-    @Override
-    public J.ForEachLoop.Control visitForEachControl(J.ForEachLoop.Control control, P p) {
-        return control;
-    }
+  @Override
+  public J.ForLoop.Control visitForControl(J.ForLoop.Control control, P p) {
+    return control;
+  }
 
-    @Override
-    public J.WhileLoop visitWhileLoop(J.WhileLoop whileLoop, P p) {
-        return statement.isScope(whileLoop.getBody()) ? whileLoop.withBody(emptyBlock()) :
-                super.visitWhileLoop(whileLoop, p);
-    }
+  @Override
+  public J.ForEachLoop visitForEachLoop(J.ForEachLoop forEachLoop, P p) {
+    return statement.isScope(forEachLoop.getBody()) ?
+      forEachLoop.withBody(emptyBlock()) :
+      super.visitForEachLoop(forEachLoop, p);
+  }
 
-    @Override
-    public J.DoWhileLoop visitDoWhileLoop(J.DoWhileLoop doWhileLoop, P p) {
-        return statement.isScope(doWhileLoop.getBody()) ? doWhileLoop.withBody(emptyBlock()) :
-                super.visitDoWhileLoop(doWhileLoop, p);
-    }
+  @Override
+  public J.ForEachLoop.Control visitForEachControl(J.ForEachLoop.Control control, P p) {
+    return control;
+  }
 
-    @Override
-    public J.Block visitBlock(J.Block block, P p) {
-        J.Block b = super.visitBlock(block, p);
-        return b.withStatements(ListUtils.filter(b.getStatements(), s ->
-                !statement.isScope(s)));
-    }
+  @Override
+  public J.WhileLoop visitWhileLoop(J.WhileLoop whileLoop, P p) {
+    return statement.isScope(whileLoop.getBody()) ? whileLoop.withBody(emptyBlock()) :
+      super.visitWhileLoop(whileLoop, p);
+  }
 
-    @Override
-    public J preVisit(J tree, P p) {
-        if (statement.isScope(tree)) {
-            for (JavaType.FullyQualified referenced : FindReferencedTypes.find(tree)) {
-                maybeRemoveImport(referenced);
-            }
-        }
-        return super.preVisit(tree, p);
-    }
+  @Override
+  public J.DoWhileLoop visitDoWhileLoop(J.DoWhileLoop doWhileLoop, P p) {
+    return statement.isScope(doWhileLoop.getBody()) ? doWhileLoop.withBody(emptyBlock()) :
+      super.visitDoWhileLoop(doWhileLoop, p);
+  }
 
-    private Statement emptyBlock() {
-        return J.Block.createEmptyBlock();
+  @Override
+  public J.Block visitBlock(J.Block block, P p) {
+    J.Block b = super.visitBlock(block, p);
+    return b.withStatements(ListUtils.filter(b.getStatements(), s ->
+      !statement.isScope(s)));
+  }
+
+  @Override
+  public J preVisit(J tree, P p) {
+    if (statement.isScope(tree)) {
+      for (JavaType.FullyQualified referenced : FindReferencedTypes.find(tree)) {
+        maybeRemoveImport(referenced);
+      }
     }
+    return super.preVisit(tree, p);
+  }
+
+  private Statement emptyBlock() {
+    return J.Block.createEmptyBlock();
+  }
 }

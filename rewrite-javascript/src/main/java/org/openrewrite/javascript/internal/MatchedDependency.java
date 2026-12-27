@@ -20,7 +20,7 @@ import lombok.Value;
 /** A dependency match for `UpgradeDependencyVersion`: where it lives + its current version. */
 @Value
 public class MatchedDependency {
-    String packageName;
-    String dependencyScope;
-    String currentVersion;
+  String packageName;
+  String dependencyScope;
+  String currentVersion;
 }

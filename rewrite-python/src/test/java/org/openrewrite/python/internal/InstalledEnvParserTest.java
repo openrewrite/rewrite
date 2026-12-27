@@ -29,61 +29,61 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class InstalledEnvParserTest {
 
-    private static void writeDistInfo(Path sitePackages, String name, String version, String metadata) throws IOException {
-        Path distInfo = sitePackages.resolve(name + "-" + version + ".dist-info");
-        Files.createDirectories(distInfo);
-        Files.write(distInfo.resolve("METADATA"), metadata.getBytes(StandardCharsets.UTF_8));
-    }
+  private static void writeDistInfo(Path sitePackages, String name, String version, String metadata) throws IOException {
+    Path distInfo = sitePackages.resolve(name + "-" + version + ".dist-info");
+    Files.createDirectories(distInfo);
+    Files.write(distInfo.resolve("METADATA"), metadata.getBytes(StandardCharsets.UTF_8));
+  }
 
-    @Test
-    void envIsIntactOnlyWhileItsPackagesAreOnDisk(@TempDir Path env) throws IOException {
-        Path sitePackages = env.resolve("lib/python3.12/site-packages");
-        writeDistInfo(sitePackages, "a", "1.0.0", """
-          Metadata-Version: 2.4
-          Name: a
-          Version: 1.0.0
-          """);
-        assertThat(InstalledEnvParser.isIntact(env)).isTrue();
+  @Test
+  void envIsIntactOnlyWhileItsPackagesAreOnDisk(@TempDir Path env) throws IOException {
+    Path sitePackages = env.resolve("lib/python3.12/site-packages");
+    writeDistInfo(sitePackages, "a", "1.0.0", """
+      Metadata-Version: 2.4
+      Name: a
+      Version: 1.0.0
+      """);
+    assertThat(InstalledEnvParser.isIntact(env)).isTrue();
 
-        Path distInfo = sitePackages.resolve("a-1.0.0.dist-info");
-        Files.delete(distInfo.resolve("METADATA"));
-        assertThat(InstalledEnvParser.isIntact(env)).isFalse();
+    Path distInfo = sitePackages.resolve("a-1.0.0.dist-info");
+    Files.delete(distInfo.resolve("METADATA"));
+    assertThat(InstalledEnvParser.isIntact(env)).isFalse();
 
-        Files.delete(distInfo);
-        assertThat(InstalledEnvParser.isIntact(env)).isFalse();
-    }
+    Files.delete(distInfo);
+    assertThat(InstalledEnvParser.isIntact(env)).isFalse();
+  }
 
-    @Test
-    void linksRequiredDependenciesDeeplyButNotThoseOfExtras(@TempDir Path env) throws IOException {
-        Path sitePackages = env.resolve("lib/python3.12/site-packages");
-        writeDistInfo(sitePackages, "a", "1.0.0", """
-          Metadata-Version: 2.4
-          Name: a
-          Version: 1.0.0
-          Requires-Dist: b>=1.0
-          Requires-Dist: c>=1.0; extra == "socks"
-          """);
-        writeDistInfo(sitePackages, "b", "1.0.0", """
-          Metadata-Version: 2.4
-          Name: b
-          Version: 1.0.0
-          Requires-Dist: c>=1.0
-          """);
-        writeDistInfo(sitePackages, "c", "1.0.0", """
-          Metadata-Version: 2.4
-          Name: c
-          Version: 1.0.0
-          """);
+  @Test
+  void linksRequiredDependenciesDeeplyButNotThoseOfExtras(@TempDir Path env) throws IOException {
+    Path sitePackages = env.resolve("lib/python3.12/site-packages");
+    writeDistInfo(sitePackages, "a", "1.0.0", """
+      Metadata-Version: 2.4
+      Name: a
+      Version: 1.0.0
+      Requires-Dist: b>=1.0
+      Requires-Dist: c>=1.0; extra == "socks"
+      """);
+    writeDistInfo(sitePackages, "b", "1.0.0", """
+      Metadata-Version: 2.4
+      Name: b
+      Version: 1.0.0
+      Requires-Dist: c>=1.0
+      """);
+    writeDistInfo(sitePackages, "c", "1.0.0", """
+      Metadata-Version: 2.4
+      Name: c
+      Version: 1.0.0
+      """);
 
-        List<ResolvedDependency> resolved = InstalledEnvParser.parse(env);
+    List<ResolvedDependency> resolved = InstalledEnvParser.parse(env);
 
-        assertThat(resolved).hasSize(3);
-        ResolvedDependency a = resolved.get(0);
-        ResolvedDependency b = resolved.get(1);
-        ResolvedDependency c = resolved.get(2);
-        assertThat(a.getDependencies()).containsExactly(b);
-        assertThat(b.getDependencies().get(0)).isSameAs(c);
-        assertThat(a.getDependencies().get(0).getDependencies().get(0)).isSameAs(c);
-        assertThat(c.getDependencies()).isNull();
-    }
+    assertThat(resolved).hasSize(3);
+    ResolvedDependency a = resolved.get(0);
+    ResolvedDependency b = resolved.get(1);
+    ResolvedDependency c = resolved.get(2);
+    assertThat(a.getDependencies()).containsExactly(b);
+    assertThat(b.getDependencies().get(0)).isSameAs(c);
+    assertThat(a.getDependencies().get(0).getDependencies().get(0)).isSameAs(c);
+    assertThat(c.getDependencies()).isNull();
+  }
 }

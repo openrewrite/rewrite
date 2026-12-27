@@ -21,27 +21,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ExpectTest {
 
-    @Test
-    void noLineIsExact() {
-        assertThat(Expect.of(null).isExact()).isTrue();
-        assertThat(Expect.of("  \n").isExact()).isTrue();
-        assertThat(Expect.of(null).words()).isEmpty();
-    }
+  @Test
+  void noLineIsExact() {
+    assertThat(Expect.of(null).isExact()).isTrue();
+    assertThat(Expect.of("  \n").isExact()).isTrue();
+    assertThat(Expect.of(null).words()).isEmpty();
+  }
 
-    @Test
-    void theFirstWordIsTheKind() {
-        Expect expect = Expect.of("cannot-know the manifest pnpm reads from packages/c/package.yaml\n");
-        assertThat(expect.getKind()).isEqualTo("cannot-know");
-        assertThat(expect.getRest()).isEqualTo("the manifest pnpm reads from packages/c/package.yaml");
-        assertThat(expect.words()).startsWith("cannot-know", "the");
-    }
+  @Test
+  void theFirstWordIsTheKind() {
+    Expect expect = Expect.of("cannot-know the manifest pnpm reads from packages/c/package.yaml\n");
+    assertThat(expect.getKind()).isEqualTo("cannot-know");
+    assertThat(expect.getRest()).isEqualTo("the manifest pnpm reads from packages/c/package.yaml");
+    assertThat(expect.words()).startsWith("cannot-know", "the");
+  }
 
-    @Test
-    void notReproducedAndPmFailsCarryTheirReason() {
-        Expect skipped = Expect.of("not-reproduced the before lock was made by hand to differ from its tarball");
-        assertThat(skipped.getKind()).isEqualTo(Expect.NOT_REPRODUCED);
-        assertThat(skipped.getRest()).isEqualTo("the before lock was made by hand to differ from its tarball");
-        assertThat(Expect.of("pm-fails TypeError: r.startsWith is not a function").getKind())
-          .isEqualTo(Expect.PM_FAILS);
-    }
+  @Test
+  void notReproducedAndPmFailsCarryTheirReason() {
+    Expect skipped = Expect.of("not-reproduced the before lock was made by hand to differ from its tarball");
+    assertThat(skipped.getKind()).isEqualTo(Expect.NOT_REPRODUCED);
+    assertThat(skipped.getRest()).isEqualTo("the before lock was made by hand to differ from its tarball");
+    assertThat(Expect.of("pm-fails TypeError: r.startsWith is not a function").getKind())
+      .isEqualTo(Expect.PM_FAILS);
+  }
 }

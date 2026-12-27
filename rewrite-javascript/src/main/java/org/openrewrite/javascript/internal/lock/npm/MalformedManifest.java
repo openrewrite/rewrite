@@ -20,11 +20,11 @@ package org.openrewrite.javascript.internal.lock.npm;
  * naming nothing on an edge the build reaches (npm writes none); the message names what was refused.
  */
 public final class MalformedManifest extends IllegalStateException {
-    public MalformedManifest(String message) {
-        super(message);
-    }
+  public MalformedManifest(String message) {
+    super(message);
+  }
 
-    public MalformedManifest(String message, Throwable cause) {
-        super(message, cause);
-    }
+  public MalformedManifest(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

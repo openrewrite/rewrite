@@ -23,30 +23,30 @@ import org.openrewrite.Recipe;
 
 public class ExposedPorts extends DataTable<ExposedPorts.Row> {
 
-    public ExposedPorts(Recipe recipe) {
-        super(recipe,
-                "Docker exposed ports",
-                "Records all ports exposed in EXPOSE instructions in Dockerfiles.");
-    }
+  public ExposedPorts(Recipe recipe) {
+    super(recipe,
+      "Docker exposed ports",
+      "Records all ports exposed in EXPOSE instructions in Dockerfiles.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source file",
-                description = "The Dockerfile containing the EXPOSE instruction.")
-        String sourceFile;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source file",
+      description = "The Dockerfile containing the EXPOSE instruction.")
+    String sourceFile;
 
-        @Column(displayName = "Stage name",
-                description = "The build stage name if the EXPOSE is in a named stage.")
-        @Nullable
-        String stageName;
+    @Column(displayName = "Stage name",
+      description = "The build stage name if the EXPOSE is in a named stage.")
+    @Nullable
+    String stageName;
 
-        @Column(displayName = "Port",
-                description = "The port number or range (e.g., '80' or '8000-8100').")
-        String port;
+    @Column(displayName = "Port",
+      description = "The port number or range (e.g., '80' or '8000-8100').")
+    String port;
 
-        @Column(displayName = "Protocol",
-                description = "The protocol if specified (tcp or udp), null if not specified.")
-        @Nullable
-        String protocol;
-    }
+    @Column(displayName = "Protocol",
+      description = "The protocol if specified (tcp or udp), null if not specified.")
+    @Nullable
+    String protocol;
+  }
 }

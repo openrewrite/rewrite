@@ -24,71 +24,71 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ImplicitParameterInLambdaTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ImplicitParameterInLambda());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ImplicitParameterInLambda());
+  }
 
-    @DocumentExample
-    @Test
-    void removeIt() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  listOf(1, 2, 3).forEach { it -> it.and(6) }
-                  val a: (Int) -> Int = { it -> it + 5 }
-              }
-              """,
-            """
-              fun method() {
-                  listOf(1, 2, 3).forEach { it.and(6) }
-                  val a: (Int) -> Int = { it + 5 }
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void removeIt() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              listOf(1, 2, 3).forEach { it -> it.and(6) }
+              val a: (Int) -> Int = { it -> it + 5 }
+          }
+          """,
+        """
+          fun method() {
+              listOf(1, 2, 3).forEach { it.and(6) }
+              val a: (Int) -> Int = { it + 5 }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noChangeWithType() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  val d = {it: Int -> it + 5 } // Compliant, need to know the type
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void noChangeWithType() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              val d = {it: Int -> it + 5 } // Compliant, need to know the type
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noChangeIfAlreadyImplicit() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  listOf(1, 2, 3).forEach { it.and(6) }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void noChangeIfAlreadyImplicit() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              listOf(1, 2, 3).forEach { it.and(6) }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noChangeWithMultiParameters() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method() {
-                  listOf(1, 2, 3).forEachIndexed { it, index ->
-                      val result = it * index
-                      println(result)
-                  }
+  @Test
+  void noChangeWithMultiParameters() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method() {
+              listOf(1, 2, 3).forEachIndexed { it, index ->
+                  val result = it * index
+                  println(result)
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

@@ -21,14 +21,14 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 
 public class RemoveTrailingWhitespace extends Recipe {
-    @Getter
-    final String displayName = "Remove trailing whitespace";
+  @Getter
+  final String displayName = "Remove trailing whitespace";
 
-    @Getter
-    final String description = "Remove any extra trailing whitespace from the end of each line.";
+  @Getter
+  final String description = "Remove any extra trailing whitespace from the end of each line.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new RemoveTrailingWhitespaceVisitor<>();
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new RemoveTrailingWhitespaceVisitor<>();
+  }
 }

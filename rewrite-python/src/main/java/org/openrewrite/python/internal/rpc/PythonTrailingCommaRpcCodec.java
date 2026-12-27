@@ -35,26 +35,26 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Getter
 public class PythonTrailingCommaRpcCodec extends DynamicDispatchRpcCodec<TrailingComma> {
 
-    @Override
-    public String getSourceFileType() {
-        return Py.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Py.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends TrailingComma> getType() {
-        return TrailingComma.class;
-    }
+  @Override
+  public Class<? extends TrailingComma> getType() {
+    return TrailingComma.class;
+  }
 
-    @Override
-    public void rpcSend(TrailingComma after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getSuffix()), space -> new PythonSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(TrailingComma after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getSuffix()), space -> new PythonSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public TrailingComma rpcReceive(TrailingComma before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withSuffix(q.receive(before.getSuffix(), space -> new PythonReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public TrailingComma rpcReceive(TrailingComma before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withSuffix(q.receive(before.getSuffix(), space -> new PythonReceiver().visitSpace(space, q)));
+  }
 }

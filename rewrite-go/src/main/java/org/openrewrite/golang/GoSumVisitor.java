@@ -29,47 +29,47 @@ import org.openrewrite.marker.Markers;
 @SuppressWarnings("unused")
 public class GoSumVisitor<P> extends TreeVisitor<GoSumTree, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof GoSum;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof GoSum;
+  }
 
-    @Override
-    public String getLanguage() {
-        return "gosum";
-    }
+  @Override
+  public String getLanguage() {
+    return "gosum";
+  }
 
-    public GoSumTree visitGoSum(GoSum goSum, P p) {
-        GoSum g = goSum;
-        g = g.withPrefix(visitSpace(g.getPrefix(), p));
-        g = g.withMarkers(visitMarkers(g.getMarkers(), p));
-        g = g.withLines(ListUtils.map(g.getLines(), l -> visitRightPadded(l, p)));
-        return g.withEof(visitSpace(g.getEof(), p));
-    }
+  public GoSumTree visitGoSum(GoSum goSum, P p) {
+    GoSum g = goSum;
+    g = g.withPrefix(visitSpace(g.getPrefix(), p));
+    g = g.withMarkers(visitMarkers(g.getMarkers(), p));
+    g = g.withLines(ListUtils.map(g.getLines(), l -> visitRightPadded(l, p)));
+    return g.withEof(visitSpace(g.getEof(), p));
+  }
 
-    public GoSumTree visitLine(GoSum.Line line, P p) {
-        GoSum.Line l = line;
-        l = l.withPrefix(visitSpace(l.getPrefix(), p));
-        return l.withMarkers(visitMarkers(l.getMarkers(), p));
-    }
+  public GoSumTree visitLine(GoSum.Line line, P p) {
+    GoSum.Line l = line;
+    l = l.withPrefix(visitSpace(l.getPrefix(), p));
+    return l.withMarkers(visitMarkers(l.getMarkers(), p));
+  }
 
-    public Space visitSpace(Space space, P p) {
-        return space;
-    }
+  public Space visitSpace(Space space, P p) {
+    return space;
+  }
 
-    public <T extends GoSumTree> @Nullable JRightPadded<T> visitRightPadded(@Nullable JRightPadded<T> right, P p) {
-        if (right == null) {
-            return null;
-        }
-        setCursor(new Cursor(getCursor(), right));
-        T t = visitAndCast(right.getElement(), p);
-        setCursor(getCursor().getParent());
-        if (t == null) {
-            return null;
-        }
-        Space after = visitSpace(right.getAfter(), p);
-        Markers markers = visitMarkers(right.getMarkers(), p);
-        return after == right.getAfter() && t == right.getElement() && markers == right.getMarkers() ?
-                right : new JRightPadded<>(t, after, markers);
+  public <T extends GoSumTree> @Nullable JRightPadded<T> visitRightPadded(@Nullable JRightPadded<T> right, P p) {
+    if (right == null) {
+      return null;
     }
+    setCursor(new Cursor(getCursor(), right));
+    T t = visitAndCast(right.getElement(), p);
+    setCursor(getCursor().getParent());
+    if (t == null) {
+      return null;
+    }
+    Space after = visitSpace(right.getAfter(), p);
+    Markers markers = visitMarkers(right.getMarkers(), p);
+    return after == right.getAfter() && t == right.getElement() && markers == right.getMarkers() ?
+      right : new JRightPadded<>(t, after, markers);
+  }
 }

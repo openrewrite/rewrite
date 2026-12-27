@@ -30,51 +30,51 @@ import static java.util.Objects.requireNonNull;
 @EqualsAndHashCode(callSuper = false)
 public class HasJavaVersion extends Recipe {
 
-    @Option(displayName = "Java version",
-            description = "An exact version number or node-style semver selector used to select the version number.",
-            example = "17.X")
-    String version;
+  @Option(displayName = "Java version",
+    description = "An exact version number or node-style semver selector used to select the version number.",
+    example = "17.X")
+  String version;
 
-    @Option(displayName = "Version check against target compatibility",
-            description = "The source and target compatibility versions can be different. This option allows you to " +
-                          "check against the target compatibility version instead of the source compatibility version.",
-            example = "17.X",
-            required = false)
-    @Nullable
-    Boolean checkTargetCompatibility;
+  @Option(displayName = "Version check against target compatibility",
+    description = "The source and target compatibility versions can be different. This option allows you to " +
+      "check against the target compatibility version instead of the source compatibility version.",
+    example = "17.X",
+    required = false)
+  @Nullable
+  Boolean checkTargetCompatibility;
 
-    String displayName = "Find files compiled at a specific Java version";
+  String displayName = "Find files compiled at a specific Java version";
 
-    String description = "Finds Java source files matching a particular language level. " +
-               "This is useful especially as a precondition for other recipes.";
+  String description = "Finds Java source files matching a particular language level. " +
+    "This is useful especially as a precondition for other recipes.";
 
-    @SuppressWarnings("ConstantConditions")
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate();
-        if (version != null) {
-            validated = validated.and(Semver.validate(version, null));
+  @SuppressWarnings("ConstantConditions")
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate();
+    if (version != null) {
+      validated = validated.and(Semver.validate(version, null));
+    }
+    return validated;
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    VersionComparator versionComparator = requireNonNull(Semver.validate(version, null).getValue());
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree != null) {
+          return tree.getMarkers().findFirst(JavaVersion.class)
+            .filter(version -> versionComparator.isValid(null, Integer.toString(
+              Boolean.TRUE.equals(checkTargetCompatibility) ?
+                version.getMajorReleaseVersion() :
+                version.getMajorVersion())))
+            .map(version -> SearchResult.found(tree))
+            .orElse(tree);
         }
-        return validated;
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        VersionComparator versionComparator = requireNonNull(Semver.validate(version, null).getValue());
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree != null) {
-                    return tree.getMarkers().findFirst(JavaVersion.class)
-                            .filter(version -> versionComparator.isValid(null, Integer.toString(
-                                    Boolean.TRUE.equals(checkTargetCompatibility) ?
-                                            version.getMajorReleaseVersion() :
-                                            version.getMajorVersion())))
-                            .map(version -> SearchResult.found(tree))
-                            .orElse(tree);
-                }
-                return tree;
-            }
-        };
-    }
+        return tree;
+      }
+    };
+  }
 }

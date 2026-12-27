@@ -24,17 +24,17 @@ import static org.openrewrite.python.Assertions.python;
 
 class DelTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "del x",
-      "del  x",
-      "del x, y",
-      "del  x, y",
-      "del x , y",
-      "del x,  y",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "del x",
+    "del  x",
+    "del x, y",
+    "del  x, y",
+    "del x , y",
+    "del x,  y",
     })
-    void del(@Language("py") String arg) {
-        rewriteRun(python(arg));
-    }
+  void del(@Language("py") String arg) {
+    rewriteRun(python(arg));
+  }
 
 }

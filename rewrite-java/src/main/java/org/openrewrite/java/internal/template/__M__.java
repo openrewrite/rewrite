@@ -16,9 +16,9 @@
 package org.openrewrite.java.internal.template;
 
 public class __M__ {
-    public static native Object any(Object o);
+  public static native Object any(Object o);
 
-    public static native Object any(java.util.function.Predicate<Boolean> o);
+  public static native Object any(java.util.function.Predicate<Boolean> o);
 
-    public static native <T> Object anyT();
+  public static native <T> Object anyT();
 }

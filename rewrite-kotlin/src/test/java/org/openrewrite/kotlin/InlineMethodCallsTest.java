@@ -23,20 +23,20 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class InlineMethodCallsTest implements RewriteTest {
 
-    @Test
-    void leavesKotlinUnchanged() {
-        rewriteRun(
-          spec -> spec.recipe(new InlineMethodCalls("Lib cmp(long, long)", "java.lang.Long.compare(a, b)", null, null, null)),
-          kotlin(
-            """
-              object Lib {
-                  @JvmStatic fun cmp(a: Long, b: Long): Int = 0
-              }
-              fun usage(x: Long, y: Long): Int {
-                  return Lib.cmp(x, y)
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void leavesKotlinUnchanged() {
+    rewriteRun(
+      spec -> spec.recipe(new InlineMethodCalls("Lib cmp(long, long)", "java.lang.Long.compare(a, b)", null, null, null)),
+      kotlin(
+        """
+          object Lib {
+              @JvmStatic fun cmp(a: Long, b: Long): Int = 0
+          }
+          fun usage(x: Long, y: Long): Int {
+              return Lib.cmp(x, y)
+          }
+          """
+      )
+    );
+  }
 }

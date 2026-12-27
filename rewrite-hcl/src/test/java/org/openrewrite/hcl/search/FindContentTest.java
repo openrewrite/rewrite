@@ -23,50 +23,50 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class FindContentTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void find() {
-        rewriteRun(
-          spec -> spec.recipe(new FindContent("$.provider")),
-          hcl(
-            """
-              provider {
-              }
-              """,
-            """
-              /*~~>*/provider {
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void find() {
+    rewriteRun(
+      spec -> spec.recipe(new FindContent("$.provider")),
+      hcl(
+        """
+          provider {
+          }
+          """,
+        """
+          /*~~>*/provider {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void findAttributeOfResourceSelectedByFilter() {
-        rewriteRun(
-          spec -> spec.recipe(new FindContent("$.resource.aws_db_instance[?(@.engine == 'mysql')].engine_version")),
-          hcl(
-            """
-              resource "aws_db_instance" "a" {
-                engine         = "mysql"
-                engine_version = "5.7"
-              }
-              resource "aws_db_instance" "b" {
-                engine         = "postgres"
-                engine_version = "13"
-              }
-              """,
-            """
-              resource "aws_db_instance" "a" {
-                engine         = "mysql"
-                /*~~>*/engine_version = "5.7"
-              }
-              resource "aws_db_instance" "b" {
-                engine         = "postgres"
-                engine_version = "13"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void findAttributeOfResourceSelectedByFilter() {
+    rewriteRun(
+      spec -> spec.recipe(new FindContent("$.resource.aws_db_instance[?(@.engine == 'mysql')].engine_version")),
+      hcl(
+        """
+          resource "aws_db_instance" "a" {
+            engine         = "mysql"
+            engine_version = "5.7"
+          }
+          resource "aws_db_instance" "b" {
+            engine         = "postgres"
+            engine_version = "13"
+          }
+          """,
+        """
+          resource "aws_db_instance" "a" {
+            engine         = "mysql"
+            /*~~>*/engine_version = "5.7"
+          }
+          resource "aws_db_instance" "b" {
+            engine         = "postgres"
+            engine_version = "13"
+          }
+          """
+      )
+    );
+  }
 }

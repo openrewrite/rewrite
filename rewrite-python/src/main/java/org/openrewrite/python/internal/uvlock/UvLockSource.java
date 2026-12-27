@@ -28,47 +28,47 @@ import lombok.With;
 @With
 public class UvLockSource {
 
-    public enum Type {
-        REGISTRY("registry"),
-        VIRTUAL("virtual"),
-        EDITABLE("editable"),
-        PATH("path"),
-        DIRECTORY("directory"),
-        GIT("git"),
-        URL("url");
+  public enum Type {
+    REGISTRY("registry"),
+    VIRTUAL("virtual"),
+    EDITABLE("editable"),
+    PATH("path"),
+    DIRECTORY("directory"),
+    GIT("git"),
+    URL("url");
 
-        private final String key;
+    private final String key;
 
-        Type(String key) {
-            this.key = key;
+    Type(String key) {
+      this.key = key;
+    }
+
+    public String getKey() {
+      return key;
+    }
+
+    public static Type fromKey(String key) {
+      for (Type type : values()) {
+        if (type.key.equals(key)) {
+          return type;
         }
-
-        public String getKey() {
-            return key;
-        }
-
-        public static Type fromKey(String key) {
-            for (Type type : values()) {
-                if (type.key.equals(key)) {
-                    return type;
-                }
-            }
-            throw new UvLockFormatException("Unrecognized package source type: " + key);
-        }
+      }
+      throw new UvLockFormatException("Unrecognized package source type: " + key);
     }
+  }
 
-    Type type;
-    String value;
+  Type type;
+  String value;
 
-    public static UvLockSource registry(String url) {
-        return new UvLockSource(Type.REGISTRY, url);
-    }
+  public static UvLockSource registry(String url) {
+    return new UvLockSource(Type.REGISTRY, url);
+  }
 
-    public static UvLockSource virtual(String path) {
-        return new UvLockSource(Type.VIRTUAL, path);
-    }
+  public static UvLockSource virtual(String path) {
+    return new UvLockSource(Type.VIRTUAL, path);
+  }
 
-    public static UvLockSource editable(String path) {
-        return new UvLockSource(Type.EDITABLE, path);
-    }
+  public static UvLockSource editable(String path) {
+    return new UvLockSource(Type.EDITABLE, path);
+  }
 }

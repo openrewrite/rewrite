@@ -38,36 +38,36 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class WhatwgUrlTest {
 
-    static Stream<Arguments> cases() {
-        try (InputStream is = WhatwgUrlTest.class.getResourceAsStream("/npm-arborist/url-cases")) {
-            List<Arguments> rows = new ArrayList<>();
-            for (JsonNode row : new ObjectMapper().readTree(is)) {
-                rows.add(Arguments.of(row.get("input").asText(), row.get("base").isNull() ? null :
-                        row.get("base").asText(), row));
-            }
-            return rows.stream();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  static Stream<Arguments> cases() {
+    try (InputStream is = WhatwgUrlTest.class.getResourceAsStream("/npm-arborist/url-cases")) {
+      List<Arguments> rows = new ArrayList<>();
+      for (JsonNode row : new ObjectMapper().readTree(is)) {
+        rows.add(Arguments.of(row.get("input").asText(), row.get("base").isNull() ? null :
+          row.get("base").asText(), row));
+      }
+      return rows.stream();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    @ParameterizedTest(name = "{0} against {1}")
-    @MethodSource("cases")
-    void parsesAsNodeDoes(String input, @Nullable String base, JsonNode expected) {
-        if (expected.has("invalid")) {
-            assertThatThrownBy(() -> WhatwgUrl.parse(input, base)).isInstanceOf(IllegalArgumentException.class);
-            return;
-        }
-        WhatwgUrl url = WhatwgUrl.parse(input, base);
-        assertThat(url.getHref()).as("href").isEqualTo(expected.get("href").asText());
-        assertThat(url.getProtocol()).as("protocol").isEqualTo(expected.get("protocol").asText());
-        assertThat(url.getUsername()).as("username").isEqualTo(expected.get("username").asText());
-        assertThat(url.getPassword()).as("password").isEqualTo(expected.get("password").asText());
-        assertThat(url.getHost()).as("host").isEqualTo(expected.get("host").asText());
-        assertThat(url.getHostname()).as("hostname").isEqualTo(expected.get("hostname").asText());
-        assertThat(url.getPort()).as("port").isEqualTo(expected.get("port").asText());
-        assertThat(url.getPathname()).as("pathname").isEqualTo(expected.get("pathname").asText());
-        assertThat(url.getSearch()).as("search").isEqualTo(expected.get("search").asText());
-        assertThat(url.getHash()).as("hash").isEqualTo(expected.get("hash").asText());
+  @ParameterizedTest(name = "{0} against {1}")
+  @MethodSource("cases")
+  void parsesAsNodeDoes(String input, @Nullable String base, JsonNode expected) {
+    if (expected.has("invalid")) {
+      assertThatThrownBy(() -> WhatwgUrl.parse(input, base)).isInstanceOf(IllegalArgumentException.class);
+      return;
     }
+    WhatwgUrl url = WhatwgUrl.parse(input, base);
+    assertThat(url.getHref()).as("href").isEqualTo(expected.get("href").asText());
+    assertThat(url.getProtocol()).as("protocol").isEqualTo(expected.get("protocol").asText());
+    assertThat(url.getUsername()).as("username").isEqualTo(expected.get("username").asText());
+    assertThat(url.getPassword()).as("password").isEqualTo(expected.get("password").asText());
+    assertThat(url.getHost()).as("host").isEqualTo(expected.get("host").asText());
+    assertThat(url.getHostname()).as("hostname").isEqualTo(expected.get("hostname").asText());
+    assertThat(url.getPort()).as("port").isEqualTo(expected.get("port").asText());
+    assertThat(url.getPathname()).as("pathname").isEqualTo(expected.get("pathname").asText());
+    assertThat(url.getSearch()).as("search").isEqualTo(expected.get("search").asText());
+    assertThat(url.getHash()).as("hash").isEqualTo(expected.get("hash").asText());
+  }
 }

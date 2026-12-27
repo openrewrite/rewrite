@@ -95,159 +95,159 @@ import java.util.function.Supplier;
 @Incubating(since = "8.82.0")
 public interface JavaTypeFactory {
 
-    // ---------------------------------------------------------------------
-    // Stub-then-initialize ({@code compute*})
-    //
-    // For types whose construction graph can recurse back to the same key.
-    // The factory registers a stub in the cache BEFORE the initializer runs
-    // so recursive lookups during initialization see the partial instance
-    // instead of looping. The initializer typically ends by calling
-    // {@code unsafeSet} to populate the stub's remaining fields.
-    // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // Stub-then-initialize ({@code compute*})
+  //
+  // For types whose construction graph can recurse back to the same key.
+  // The factory registers a stub in the cache BEFORE the initializer runs
+  // so recursive lookups during initialization see the partial instance
+  // instead of looping. The initializer typically ends by calling
+  // {@code unsafeSet} to populate the stub's remaining fields.
+  // ---------------------------------------------------------------------
 
-    /**
-     * Cache-or-build for a fully-attributed {@link JavaType.Class}.
-     * <p>
-     * If a Class is already cached for {@code fqn}, the cached instance is
-     * returned and {@code initializer} does not run. Otherwise a stub is
-     * constructed with {@code flags} and {@code kind}, registered in the
-     * cache, and the initializer runs to populate the remaining fields
-     * (typically via {@link JavaType.Class#unsafeSet}).
-     * {@code flags} and {@code kind} are the caller's best knowledge before
-     * loading the class, and the initializer may overwrite them.
-     *
-     * @param fqn the fully-qualified name of the class, in the form
+  /**
+   * Cache-or-build for a fully-attributed {@link JavaType.Class}.
+   * <p>
+   * If a Class is already cached for {@code fqn}, the cached instance is
+   * returned and {@code initializer} does not run. Otherwise a stub is
+   * constructed with {@code flags} and {@code kind}, registered in the
+   * cache, and the initializer runs to populate the remaining fields
+   * (typically via {@link JavaType.Class#unsafeSet}).
+   * {@code flags} and {@code kind} are the caller's best knowledge before
+   * loading the class, and the initializer may overwrite them.
+   *
+   * @param fqn the fully-qualified name of the class, in the form
      *            {@link JavaType.FullyQualified#getFullyQualifiedName()} returns.
-     */
-    JavaType.Class computeClass(String fqn, long flags,
-                                JavaType.FullyQualified.Kind kind,
-                                Consumer<JavaType.Class> initializer);
+   */
+  JavaType.Class computeClass(String fqn, long flags,
+    JavaType.FullyQualified.Kind kind,
+    Consumer<JavaType.Class> initializer);
 
-    /**
-     * {@link #computeClass(String, long, JavaType.FullyQualified.Kind, Consumer)} for a class whose source the parser
-     * knows. A factory that also serves classes from elsewhere, as a dependency's, can tell by it a class one of the
-     * parsed sources declares from another of the same name. The default ignores it.
-     *
-     * @param source the path of the {@link org.openrewrite.Parser.Input} that declares the class, or null for a
+  /**
+   * {@link #computeClass(String, long, JavaType.FullyQualified.Kind, Consumer)} for a class whose source the parser
+   * knows. A factory that also serves classes from elsewhere, as a dependency's, can tell by it a class one of the
+   * parsed sources declares from another of the same name. The default ignores it.
+   *
+   * @param source the path of the {@link org.openrewrite.Parser.Input} that declares the class, or null for a
      *               class the compiler read from a class file or a library.
-     */
-    @Incubating(since = "8.125.0")
-    default JavaType.Class computeClass(String fqn, long flags,
-                                        JavaType.FullyQualified.Kind kind,
-                                        @Nullable Path source,
-                                        Consumer<JavaType.Class> initializer) {
-        return computeClass(fqn, flags, kind, initializer);
-    }
+   */
+  @Incubating(since = "8.125.0")
+  default JavaType.Class computeClass(String fqn, long flags,
+    JavaType.FullyQualified.Kind kind,
+    @Nullable Path source,
+    Consumer<JavaType.Class> initializer) {
+    return computeClass(fqn, flags, kind, initializer);
+  }
 
-    /**
-     * Cache-or-build for {@link JavaType.Parameterized}. The initializer's
-     * recursive {@code type(...)} calls on type arguments can re-encounter the
-     * same signature (e.g. F-bounded polymorphism, Kotlin parameterized
-     * self-refs). The pre-registered stub lets those recursive lookups
-     * observe a usable partially-populated instance rather than re-entering
-     * the builder and looping. The initializer typically seeds the stub with
-     * its raw class via {@link JavaType.Parameterized#unsafeSet} before
-     * resolving type arguments.
-     *
-     * @param signature an opaque per-factory key from
+  /**
+   * Cache-or-build for {@link JavaType.Parameterized}. The initializer's
+   * recursive {@code type(...)} calls on type arguments can re-encounter the
+   * same signature (e.g. F-bounded polymorphism, Kotlin parameterized
+   * self-refs). The pre-registered stub lets those recursive lookups
+   * observe a usable partially-populated instance rather than re-entering
+   * the builder and looping. The initializer typically seeds the stub with
+   * its raw class via {@link JavaType.Parameterized#unsafeSet} before
+   * resolving type arguments.
+   *
+   * @param signature an opaque per-factory key from
      *                  {@link JavaTypeSignatureBuilder#parameterizedSignature}
      *                  &mdash; canonical shape
      *                  {@code java.util.List<java.util.List<Integer>>}.
-     */
-    JavaType.Parameterized computeParameterized(String signature,
-                                                Consumer<JavaType.Parameterized> initializer);
+   */
+  JavaType.Parameterized computeParameterized(String signature,
+    Consumer<JavaType.Parameterized> initializer);
 
-    /**
-     * Cache-or-build for {@link JavaType.GenericTypeVariable}. Type variable
-     * bounds can reference the variable itself &mdash; e.g.
-     * {@code <T extends Comparable<T>>} where {@code T}'s upper bound is a
-     * {@link JavaType.Parameterized} that references {@code T} itself.
-     * Pre-registering the stub before the initializer runs makes the
-     * recursive lookup find the stub instead of looping.
-     *
-     * @param signature an opaque per-factory key from
+  /**
+   * Cache-or-build for {@link JavaType.GenericTypeVariable}. Type variable
+   * bounds can reference the variable itself &mdash; e.g.
+   * {@code <T extends Comparable<T>>} where {@code T}'s upper bound is a
+   * {@link JavaType.Parameterized} that references {@code T} itself.
+   * Pre-registering the stub before the initializer runs makes the
+   * recursive lookup find the stub instead of looping.
+   *
+   * @param signature an opaque per-factory key from
      *                  {@link JavaTypeSignatureBuilder#genericSignature}
      *                  &mdash; canonical shape
      *                  {@code Generic{U extends java.lang.Comparable}}
      *                  (covariant) or {@code Generic{U super java.lang.Comparable}}
      *                  (contravariant).
-     */
-    JavaType.GenericTypeVariable computeGenericTypeVariable(
-            String signature, String name,
-            JavaType.GenericTypeVariable.Variance variance,
-            Consumer<JavaType.GenericTypeVariable> initializer);
+   */
+  JavaType.GenericTypeVariable computeGenericTypeVariable(
+    String signature, String name,
+    JavaType.GenericTypeVariable.Variance variance,
+    Consumer<JavaType.GenericTypeVariable> initializer);
 
-    /**
-     * Cache-or-build for {@link JavaType.MultiCatch}, which also describes a union type.
-     * Mapping an alternative can reach the same union again, as a member of the
-     * alternative's class, so the stub is registered before the initializer runs.
-     *
-     * @param signature an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
+  /**
+   * Cache-or-build for {@link JavaType.MultiCatch}, which also describes a union type.
+   * Mapping an alternative can reach the same union again, as a member of the
+   * alternative's class, so the stub is registered before the initializer runs.
+   *
+   * @param signature an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
      *                  built from the union's alternatives.
-     */
-    JavaType.MultiCatch computeMultiCatch(String signature,
-                                          Consumer<JavaType.MultiCatch> initializer);
+   */
+  JavaType.MultiCatch computeMultiCatch(String signature,
+    Consumer<JavaType.MultiCatch> initializer);
 
-    /**
-     * Build for {@link JavaType.Method} with cycle-breaking on the same key.
-     * Unlike {@link #variableFor}/{@link #arrayFor}/{@link #intersectionFor},
-     * a method's attribution can recurse back to its own signature: an
-     * annotation-element method whose own annotations reference an annotation
-     * whose element is that same method (the Spring {@code @AliasFor} shape &mdash;
-     * {@code value()} is annotated {@code @AliasFor}, and {@code @AliasFor}'s
-     * element is {@code value()}). So this mirrors {@link #computeClass}:
-     * {@code stub} constructs the bare instance from non-recursive header fields,
-     * which is cached <em>before</em> {@code initializer} runs the (possibly
-     * self-referential) attribution onto that same instance. A re-entrant lookup
-     * on the same signature then hits the cached stub instead of recursing &mdash;
-     * the signature and cache are the cycle-breaker, the same way they are for
-     * {@link #computeClass}.
-     *
-     * @param signature   an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
+  /**
+   * Build for {@link JavaType.Method} with cycle-breaking on the same key.
+   * Unlike {@link #variableFor}/{@link #arrayFor}/{@link #intersectionFor},
+   * a method's attribution can recurse back to its own signature: an
+   * annotation-element method whose own annotations reference an annotation
+   * whose element is that same method (the Spring {@code @AliasFor} shape &mdash;
+   * {@code value()} is annotated {@code @AliasFor}, and {@code @AliasFor}'s
+   * element is {@code value()}). So this mirrors {@link #computeClass}:
+   * {@code stub} constructs the bare instance from non-recursive header fields,
+   * which is cached <em>before</em> {@code initializer} runs the (possibly
+   * self-referential) attribution onto that same instance. A re-entrant lookup
+   * on the same signature then hits the cached stub instead of recursing &mdash;
+   * the signature and cache are the cycle-breaker, the same way they are for
+   * {@link #computeClass}.
+   *
+   * @param signature   an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
      *                    &mdash; canonical shape
      *                    {@code com.MyThing{name=add,return=void,parameters=[Integer]}}.
-     * @param stub        constructs the bare method from non-recursive header fields
+   * @param stub        constructs the bare method from non-recursive header fields
      *                    (name, flags, parameter names, default value, declared
      *                    formal type names); must not resolve any type that could
      *                    recurse to this signature.
-     * @param initializer populates the cached stub's recursive attribution
+   * @param initializer populates the cached stub's recursive attribution
      *                    (declaring type, return type, parameter types, thrown
      *                    exceptions, annotations) via {@code unsafeSet}.
-     */
-    JavaType.Method methodFor(String signature, Supplier<JavaType.Method> stub,
-                              Consumer<JavaType.Method> initializer);
+   */
+  JavaType.Method methodFor(String signature, Supplier<JavaType.Method> stub,
+    Consumer<JavaType.Method> initializer);
 
-    // ---------------------------------------------------------------------
-    // Atomic build ({@code *For})
-    //
-    // For types without self-recursion on the same key. The supplier
-    // constructs the instance fully before the factory caches it; no
-    // half-built object is ever observable through the cache.
-    // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // Atomic build ({@code *For})
+  //
+  // For types without self-recursion on the same key. The supplier
+  // constructs the instance fully before the factory caches it; no
+  // half-built object is ever observable through the cache.
+  // ---------------------------------------------------------------------
 
-    /**
-     * Atomic build for {@link JavaType.Variable}.
-     *
-     * @param signature an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
+  /**
+   * Atomic build for {@link JavaType.Variable}.
+   *
+   * @param signature an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
      *                  &mdash; canonical shape {@code com.MyThing{name=MY_FIELD}}.
-     */
-    JavaType.Variable variableFor(String signature, Supplier<JavaType.Variable> builder);
+   */
+  JavaType.Variable variableFor(String signature, Supplier<JavaType.Variable> builder);
 
-    /**
-     * Atomic build for {@link JavaType.Array}.
-     *
-     * @param signature an opaque per-factory key from
+  /**
+   * Atomic build for {@link JavaType.Array}.
+   *
+   * @param signature an opaque per-factory key from
      *                  {@link JavaTypeSignatureBuilder#arraySignature}
      *                  &mdash; canonical shape {@code Integer[]}.
-     */
-    JavaType.Array arrayFor(String signature, Supplier<JavaType.Array> builder);
+   */
+  JavaType.Array arrayFor(String signature, Supplier<JavaType.Array> builder);
 
-    /**
-     * Atomic build for {@link JavaType.Intersection}.
-     *
-     * @param signature an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
+  /**
+   * Atomic build for {@link JavaType.Intersection}.
+   *
+   * @param signature an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
      *                  built from the intersection's component bounds.
-     */
-    JavaType.Intersection intersectionFor(String signature,
-                                          Supplier<JavaType.Intersection> builder);
+   */
+  JavaType.Intersection intersectionFor(String signature,
+    Supplier<JavaType.Intersection> builder);
 }

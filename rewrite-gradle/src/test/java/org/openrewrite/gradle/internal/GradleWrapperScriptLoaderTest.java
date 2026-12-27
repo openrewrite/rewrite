@@ -21,27 +21,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class GradleWrapperScriptLoaderTest {
 
-    private final GradleWrapperScriptLoader loader = new GradleWrapperScriptLoader();
+  private final GradleWrapperScriptLoader loader = new GradleWrapperScriptLoader();
 
-    @Test
-    void exactMatchReturnsRequestedVersion() {
-        GradleWrapperScriptLoader.Nearest nearest = loader.findNearest("8.0");
-        assertThat(nearest.getResolved().getVersion()).isEqualTo("8.0");
-    }
+  @Test
+  void exactMatchReturnsRequestedVersion() {
+    GradleWrapperScriptLoader.Nearest nearest = loader.findNearest("8.0");
+    assertThat(nearest.getResolved().getVersion()).isEqualTo("8.0");
+  }
 
-    @Test
-    void unmappedVersionFallsBackToNearest() {
-        GradleWrapperScriptLoader.Nearest nearest = loader.findNearest("99.0");
-        // Should resolve to the latest known version rather than failing
-        assertThat(nearest.getResolved()).isNotNull();
-        assertThat(nearest.getResolved().getVersion()).isNotEqualTo("99.0");
-    }
+  @Test
+  void unmappedVersionFallsBackToNearest() {
+    GradleWrapperScriptLoader.Nearest nearest = loader.findNearest("99.0");
+    // Should resolve to the latest known version rather than failing
+    assertThat(nearest.getResolved()).isNotNull();
+    assertThat(nearest.getResolved().getVersion()).isNotEqualTo("99.0");
+  }
 
-    @Test
-    void unmappedPatchVersionFallsBackToNearestBelow() {
-        // Request a version between two known versions; should get the one just below
-        GradleWrapperScriptLoader.Nearest nearest = loader.findNearest("8.0.9");
-        assertThat(nearest.getResolved()).isNotNull();
-        assertThat(nearest.getResolved().getVersion()).isEqualTo("8.0.2");
-    }
+  @Test
+  void unmappedPatchVersionFallsBackToNearestBelow() {
+    // Request a version between two known versions; should get the one just below
+    GradleWrapperScriptLoader.Nearest nearest = loader.findNearest("8.0.9");
+    assertThat(nearest.getResolved()).isNotNull();
+    assertThat(nearest.getResolved().getVersion()).isEqualTo("8.0.2");
+  }
 }

@@ -23,38 +23,38 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class MethodParamPadStyle implements Style {
-    /**
-     * Whether to add spacing between the method declarations (or method invocations) identifier and the start of the left parenthesis.
-     * <p>
-     * When true:
-     * <p>
-     * {@code method (a, b);}
-     * <p>
-     * When false:
-     * <p>
-     * {@code method(a, b);}
-     */
-    Boolean space;
+  /**
+   * Whether to add spacing between the method declarations (or method invocations) identifier and the start of the left parenthesis.
+   * <p>
+   * When true:
+   * <p>
+   * {@code method (a, b);}
+   * <p>
+   * When false:
+   * <p>
+   * {@code method(a, b);}
+   */
+  Boolean space;
 
-    /**
-     * Whether to allow a linebreak between the method declaration (or method invocation) identifier and the start of the left parenthesis.
-     * Note this does not add a linebreak if one is missing. It only controls whether a linebreak is permitted.
-     * <p>
-     * When true:
-     * <pre>{@code method // acceptable
+  /**
+   * Whether to allow a linebreak between the method declaration (or method invocation) identifier and the start of the left parenthesis.
+   * Note this does not add a linebreak if one is missing. It only controls whether a linebreak is permitted.
+   * <p>
+   * When true:
+   * <pre>{@code method // acceptable
      *      (a, b);
      * }</pre>
-     * <p>
-     * When false, the linebreak would be removed, becoming:
-     * <p>
-     * {@code method(a, b);}
-     * <p>
-     */
-    Boolean allowLineBreaks;
+   * <p>
+   * When false, the linebreak would be removed, becoming:
+   * <p>
+   * {@code method(a, b);}
+   * <p>
+   */
+  Boolean allowLineBreaks;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.methodParamPadStyle(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.methodParamPadStyle(), this);
+  }
 
 }

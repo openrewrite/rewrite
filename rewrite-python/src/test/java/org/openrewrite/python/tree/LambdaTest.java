@@ -22,15 +22,15 @@ import static org.openrewrite.python.Assertions.python;
 
 class LambdaTest implements RewriteTest {
 
-    @Test
-    void group() {
-        rewriteRun(
-          python(
-            """
-              x = lambda a : a + 10
-              """
-          )
-        );
-    }
+  @Test
+  void group() {
+    rewriteRun(
+      python(
+        """
+          x = lambda a : a + 10
+          """
+      )
+    );
+  }
 
 }

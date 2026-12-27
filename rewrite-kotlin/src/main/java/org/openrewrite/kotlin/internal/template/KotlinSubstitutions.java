@@ -31,127 +31,127 @@ import static java.util.Collections.nCopies;
 import static org.openrewrite.Tree.randomId;
 
 public class KotlinSubstitutions extends Substitutions {
-    private final Object[] parameters;
+  private final Object[] parameters;
 
-    public KotlinSubstitutions(String code, Object[] parameters) {
-        super(code, emptySet(), parameters);
-        this.parameters = parameters;
-    }
+  public KotlinSubstitutions(String code, Object[] parameters) {
+    super(code, emptySet(), parameters);
+    this.parameters = parameters;
+  }
 
-    @Override
-    protected String newObjectParameter(String fqn, int index) {
-        return placeholder(toKotlinTypeSyntax(fqn, index, true), index);
-    }
+  @Override
+  protected String newObjectParameter(String fqn, int index) {
+    return placeholder(toKotlinTypeSyntax(fqn, index, true), index);
+  }
 
-    private static String placeholder(String kotlinType, int index) {
-        return "__P__./*__p" + index + "__*/p<" + kotlinType + ">()";
-    }
+  private static String placeholder(String kotlinType, int index) {
+    return "__P__./*__p" + index + "__*/p<" + kotlinType + ">()";
+  }
 
-    // Kotlin has no `T[]` syntax and no raw types: a bare generic name resolves to an error type, which
-    // suppresses attribution of members selected on the placeholder. Star-project raw types (top-level only)
-    // and render arrays as kotlin.Array<T> / primitive array types.
-    private String toKotlinTypeSyntax(String fqn, int index, boolean starProjectRaw) {
-        if (fqn.endsWith("[]")) {
-            return toKotlinArrayType(fqn.substring(0, fqn.length() - 2), index);
-        }
-        String kotlinType = fqn
-                .replace("? extends ", "out ")
-                .replace("? super ", "in ")
-                .replace("?", "*");
-        if (starProjectRaw && kotlinType.indexOf('<') < 0) {
-            int arity = genericArity(index);
-            if (arity > 0) {
-                return kotlinType + "<" + String.join(", ", nCopies(arity, "*")) + ">";
-            }
-        }
-        return kotlinType;
+  // Kotlin has no `T[]` syntax and no raw types: a bare generic name resolves to an error type, which
+  // suppresses attribution of members selected on the placeholder. Star-project raw types (top-level only)
+  // and render arrays as kotlin.Array<T> / primitive array types.
+  private String toKotlinTypeSyntax(String fqn, int index, boolean starProjectRaw) {
+    if (fqn.endsWith("[]")) {
+      return toKotlinArrayType(fqn.substring(0, fqn.length() - 2), index);
     }
+    String kotlinType = fqn
+      .replace("? extends ", "out ")
+      .replace("? super ", "in ")
+      .replace("?", "*");
+    if (starProjectRaw && kotlinType.indexOf('<') < 0) {
+      int arity = genericArity(index);
+      if (arity > 0) {
+        return kotlinType + "<" + String.join(", ", nCopies(arity, "*")) + ">";
+      }
+    }
+    return kotlinType;
+  }
 
-    private String toKotlinArrayType(String elementFqn, int index) {
-        switch (elementFqn) {
-            case "boolean":
-                return "kotlin.BooleanArray";
-            case "byte":
-                return "kotlin.ByteArray";
-            case "char":
-                return "kotlin.CharArray";
-            case "double":
-                return "kotlin.DoubleArray";
-            case "float":
-                return "kotlin.FloatArray";
-            case "int":
-                return "kotlin.IntArray";
-            case "long":
-                return "kotlin.LongArray";
-            case "short":
-                return "kotlin.ShortArray";
-            case "java.lang.Object":
-                return "kotlin.Array<*>";
-            default:
-                return "kotlin.Array<" + toKotlinTypeSyntax(elementFqn, index, false) + ">";
-        }
+  private String toKotlinArrayType(String elementFqn, int index) {
+    switch(elementFqn) {
+      case "boolean":
+        return "kotlin.BooleanArray";
+      case "byte":
+        return "kotlin.ByteArray";
+      case "char":
+        return "kotlin.CharArray";
+      case "double":
+        return "kotlin.DoubleArray";
+      case "float":
+        return "kotlin.FloatArray";
+      case "int":
+        return "kotlin.IntArray";
+      case "long":
+        return "kotlin.LongArray";
+      case "short":
+        return "kotlin.ShortArray";
+      case "java.lang.Object":
+        return "kotlin.Array<*>";
+      default:
+        return "kotlin.Array<" + toKotlinTypeSyntax(elementFqn, index, false) + ">";
     }
+  }
 
-    // The template-declared type is a shallow class with no type parameters, so a raw type's arity is
-    // recovered from the actual argument instead.
-    private int genericArity(int index) {
-        if (index < 0 || index >= parameters.length || !(parameters[index] instanceof TypedTree)) {
-            return 0;
-        }
-        JavaType type = ((TypedTree) parameters[index]).getType();
-        if (type instanceof JavaType.Parameterized) {
-            return ((JavaType.Parameterized) type).getTypeParameters().size();
-        }
-        if (type instanceof JavaType.FullyQualified) {
-            return ((JavaType.FullyQualified) type).getTypeParameters().size();
-        }
-        return 0;
+  // The template-declared type is a shallow class with no type parameters, so a raw type's arity is
+  // recovered from the actual argument instead.
+  private int genericArity(int index) {
+    if (index < 0 || index >= parameters.length || !(parameters[index] instanceof TypedTree)) {
+      return 0;
     }
+    JavaType type = ((TypedTree) parameters[index]).getType();
+    if (type instanceof JavaType.Parameterized) {
+      return ((JavaType.Parameterized) type).getTypeParameters().size();
+    }
+    if (type instanceof JavaType.FullyQualified) {
+      return ((JavaType.FullyQualified) type).getTypeParameters().size();
+    }
+    return 0;
+  }
 
-    @Override
-    protected String newPrimitiveParameter(String fqn, int index) {
-        JavaType.Primitive primitive = JavaType.Primitive.fromKeyword(fqn);
-        return primitive == null ? newObjectParameter(fqn, index) : placeholder(toKotlinType(primitive), index);
-    }
+  @Override
+  protected String newPrimitiveParameter(String fqn, int index) {
+    JavaType.Primitive primitive = JavaType.Primitive.fromKeyword(fqn);
+    return primitive == null ? newObjectParameter(fqn, index) : placeholder(toKotlinType(primitive), index);
+  }
 
-    private static String toKotlinType(JavaType.Primitive primitive) {
-        switch (primitive) {
-            case Boolean:
-                return "kotlin.Boolean";
-            case Byte:
-                return "kotlin.Byte";
-            case Char:
-                return "kotlin.Char";
-            case Double:
-                return "kotlin.Double";
-            case Float:
-                return "kotlin.Float";
-            case Int:
-                return "kotlin.Int";
-            case Long:
-                return "kotlin.Long";
-            case Short:
-                return "kotlin.Short";
-            case String:
-                return "kotlin.String";
-            case Void:
-                return "kotlin.Unit";
-            case Null:
-                return "kotlin.Nothing?";
-            case None:
-            default:
-                return "kotlin.Any";
-        }
+  private static String toKotlinType(JavaType.Primitive primitive) {
+    switch(primitive) {
+      case Boolean:
+        return "kotlin.Boolean";
+      case Byte:
+        return "kotlin.Byte";
+      case Char:
+        return "kotlin.Char";
+      case Double:
+        return "kotlin.Double";
+      case Float:
+        return "kotlin.Float";
+      case Int:
+        return "kotlin.Int";
+      case Long:
+        return "kotlin.Long";
+      case Short:
+        return "kotlin.Short";
+      case String:
+        return "kotlin.String";
+      case Void:
+        return "kotlin.Unit";
+      case Null:
+        return "kotlin.Nothing?";
+      case None:
+      default:
+        return "kotlin.Any";
     }
+  }
 
-    @Override
-    public J toStatement(J j) {
-        return j instanceof Expression && !(j instanceof Statement) ?
-                new K.ExpressionStatement(randomId(), (Expression) j) : j;
-    }
+  @Override
+  public J toStatement(J j) {
+    return j instanceof Expression && !(j instanceof Statement) ?
+      new K.ExpressionStatement(randomId(), (Expression) j) : j;
+  }
 
-    @Override
-    public Expression maybeParenthesize(Expression newTree, Cursor cursor) {
-        return KotlinParenthesizeVisitor.maybeParenthesize(newTree, cursor);
-    }
+  @Override
+  public Expression maybeParenthesize(Expression newTree, Cursor cursor) {
+    return KotlinParenthesizeVisitor.maybeParenthesize(newTree, cursor);
+  }
 }

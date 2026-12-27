@@ -28,44 +28,44 @@ import org.openrewrite.marker.Markers;
  */
 public class GoSumPrinter<P> extends GoSumVisitor<PrintOutputCapture<P>> {
 
-    @Override
-    public GoSumTree visitGoSum(GoSum goSum, PrintOutputCapture<P> p) {
-        beforeSyntax(goSum.getPrefix(), goSum.getMarkers(), p);
-        for (JRightPadded<GoSum.Line> line : goSum.getLines()) {
-            visit(line.getElement(), p);
-            visitSpace(line.getAfter(), p);
-        }
-        afterSyntax(goSum.getMarkers(), p);
-        visitSpace(goSum.getEof(), p);
-        return goSum;
+  @Override
+  public GoSumTree visitGoSum(GoSum goSum, PrintOutputCapture<P> p) {
+    beforeSyntax(goSum.getPrefix(), goSum.getMarkers(), p);
+    for (JRightPadded<GoSum.Line> line : goSum.getLines()) {
+      visit(line.getElement(), p);
+      visitSpace(line.getAfter(), p);
     }
+    afterSyntax(goSum.getMarkers(), p);
+    visitSpace(goSum.getEof(), p);
+    return goSum;
+  }
 
-    @Override
-    public GoSumTree visitLine(GoSum.Line line, PrintOutputCapture<P> p) {
-        beforeSyntax(line.getPrefix(), line.getMarkers(), p);
-        p.append(line.getModulePath());
-        p.append(' ');
-        p.append(line.getVersion());
-        if (line.isGoMod()) {
-            p.append("/go.mod");
-        }
-        p.append(' ');
-        p.append(line.getHash());
-        afterSyntax(line.getMarkers(), p);
-        return line;
+  @Override
+  public GoSumTree visitLine(GoSum.Line line, PrintOutputCapture<P> p) {
+    beforeSyntax(line.getPrefix(), line.getMarkers(), p);
+    p.append(line.getModulePath());
+    p.append(' ');
+    p.append(line.getVersion());
+    if (line.isGoMod()) {
+      p.append("/go.mod");
     }
+    p.append(' ');
+    p.append(line.getHash());
+    afterSyntax(line.getMarkers(), p);
+    return line;
+  }
 
-    @Override
-    public Space visitSpace(Space space, PrintOutputCapture<P> p) {
-        GolangPrinter.printSpace(space, getCursor(), p);
-        return space;
-    }
+  @Override
+  public Space visitSpace(Space space, PrintOutputCapture<P> p) {
+    GolangPrinter.printSpace(space, getCursor(), p);
+    return space;
+  }
 
-    private void beforeSyntax(Space prefix, Markers markers, PrintOutputCapture<P> p) {
-        GolangPrinter.beforeSyntax(prefix, markers, getCursor(), p);
-    }
+  private void beforeSyntax(Space prefix, Markers markers, PrintOutputCapture<P> p) {
+    GolangPrinter.beforeSyntax(prefix, markers, getCursor(), p);
+  }
 
-    private void afterSyntax(Markers markers, PrintOutputCapture<P> p) {
-        GolangPrinter.afterSyntax(markers, getCursor(), p);
-    }
+  private void afterSyntax(Markers markers, PrintOutputCapture<P> p) {
+    GolangPrinter.afterSyntax(markers, getCursor(), p);
+  }
 }

@@ -18,68 +18,68 @@ package org.openrewrite.hcl.tree;
 import java.util.Comparator;
 
 public abstract class CoordinateBuilder {
-    Hcl tree;
+  Hcl tree;
 
-    CoordinateBuilder(Hcl tree) {
-        this.tree = tree;
+  CoordinateBuilder(Hcl tree) {
+    this.tree = tree;
+  }
+
+  HclCoordinates before(Space.Location location) {
+    return new HclCoordinates(tree, location, HclCoordinates.Mode.BEFORE, null);
+  }
+
+  HclCoordinates after(Space.Location location) {
+    return new HclCoordinates(tree, location, HclCoordinates.Mode.AFTER, null);
+  }
+
+  HclCoordinates replace(Space.Location location) {
+    return new HclCoordinates(tree, location, HclCoordinates.Mode.REPLACEMENT, null);
+  }
+
+  public static class Expression extends CoordinateBuilder {
+    Expression(org.openrewrite.hcl.tree.Expression tree) {
+      super(tree);
     }
 
-    HclCoordinates before(Space.Location location) {
-        return new HclCoordinates(tree, location, HclCoordinates.Mode.BEFORE, null);
+    public HclCoordinates replace() {
+      return replace(Space.Location.EXPRESSION_PREFIX);
+    }
+  }
+
+  public static class Block extends Expression {
+    Block(Hcl.Block tree) {
+      super(tree);
     }
 
-    HclCoordinates after(Space.Location location) {
-        return new HclCoordinates(tree, location, HclCoordinates.Mode.AFTER, null);
+    public HclCoordinates last() {
+      return before(Space.Location.BLOCK_CLOSE);
     }
 
-    HclCoordinates replace(Space.Location location) {
-        return new HclCoordinates(tree, location, HclCoordinates.Mode.REPLACEMENT, null);
+    public HclCoordinates add(Comparator<BodyContent> idealOrdering) {
+      return new HclCoordinates(tree, Space.Location.BLOCK_CLOSE, HclCoordinates.Mode.BEFORE, idealOrdering);
     }
 
-    public static class Expression extends CoordinateBuilder {
-        Expression(org.openrewrite.hcl.tree.Expression tree) {
-            super(tree);
-        }
+    @Override
+    public HclCoordinates replace() {
+      return replace(Space.Location.BLOCK);
+    }
+  }
 
-        public HclCoordinates replace() {
-            return replace(Space.Location.EXPRESSION_PREFIX);
-        }
+  public static class ConfigFile extends CoordinateBuilder {
+    ConfigFile(Hcl.ConfigFile tree) {
+      super(tree);
     }
 
-    public static class Block extends Expression {
-        Block(Hcl.Block tree) {
-            super(tree);
-        }
-
-        public HclCoordinates last() {
-            return before(Space.Location.BLOCK_CLOSE);
-        }
-
-        public HclCoordinates add(Comparator<BodyContent> idealOrdering) {
-            return new HclCoordinates(tree, Space.Location.BLOCK_CLOSE, HclCoordinates.Mode.BEFORE, idealOrdering);
-        }
-
-        @Override
-        public HclCoordinates replace() {
-            return replace(Space.Location.BLOCK);
-        }
+    public HclCoordinates last() {
+      return before(Space.Location.CONFIG_FILE_EOF);
     }
 
-    public static class ConfigFile extends CoordinateBuilder {
-        ConfigFile(Hcl.ConfigFile tree) {
-            super(tree);
-        }
-
-        public HclCoordinates last() {
-            return before(Space.Location.CONFIG_FILE_EOF);
-        }
-
-        public HclCoordinates add(Comparator<BodyContent> idealOrdering) {
-            return new HclCoordinates(tree, Space.Location.CONFIG_FILE_EOF, HclCoordinates.Mode.BEFORE, idealOrdering);
-        }
-
-        public HclCoordinates first() {
-            return before(Space.Location.CONFIG_FILE);
-        }
+    public HclCoordinates add(Comparator<BodyContent> idealOrdering) {
+      return new HclCoordinates(tree, Space.Location.CONFIG_FILE_EOF, HclCoordinates.Mode.BEFORE, idealOrdering);
     }
+
+    public HclCoordinates first() {
+      return before(Space.Location.CONFIG_FILE);
+    }
+  }
 }

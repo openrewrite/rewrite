@@ -23,34 +23,34 @@ import org.openrewrite.Recipe;
 
 public class SearchResults extends DataTable<SearchResults.Row> {
 
-    public SearchResults(Recipe recipe) {
-        super(recipe, "Source files that had search results",
-                "Search results that were found during the recipe run.");
-    }
+  public SearchResults(Recipe recipe) {
+    super(recipe, "Source files that had search results",
+      "Search results that were found during the recipe run.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path of search result before the run",
-                description = "The source path of the file with the search result markers present.")
-        @Nullable
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path of search result before the run",
+      description = "The source path of the file with the search result markers present.")
+    @Nullable
+    String sourcePath;
 
-        @Column(displayName = "Source path of search result after run the run",
-                description = "A recipe may modify the source path. This is the path after the run. `null` when a source file was deleted during the run.")
-        @Nullable
-        String afterSourcePath;
+    @Column(displayName = "Source path of search result after run the run",
+      description = "A recipe may modify the source path. This is the path after the run. `null` when a source file was deleted during the run.")
+    @Nullable
+    String afterSourcePath;
 
-        @Column(displayName = "Result",
-                description = "The trimmed printed tree of the LST element that the marker is attached to.")
-        String result;
+    @Column(displayName = "Result",
+      description = "The trimmed printed tree of the LST element that the marker is attached to.")
+    String result;
 
-        @Column(displayName = "Description",
-                description = "The content of the description of the marker.")
-        @Nullable
-        String description;
+    @Column(displayName = "Description",
+      description = "The content of the description of the marker.")
+    @Nullable
+    String description;
 
-        @Column(displayName = "Recipe that added the search marker",
-                description = "The specific recipe that added the Search marker.")
-        String recipe;
-    }
+    @Column(displayName = "Recipe that added the search marker",
+      description = "The specific recipe that added the Search marker.")
+    String recipe;
+  }
 }

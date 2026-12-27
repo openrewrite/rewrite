@@ -35,9 +35,9 @@ import java.util.UUID;
 @Value
 @With
 public class AnnotationConstructor implements Marker {
-    UUID id;
+  UUID id;
 
-    public AnnotationConstructor(UUID id) {
-        this.id = id;
-    }
+  public AnnotationConstructor(UUID id) {
+    this.id = id;
+  }
 }

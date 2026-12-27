@@ -22,19 +22,19 @@ import static org.openrewrite.java.Assertions.java;
 
 class EmptyTest implements RewriteTest {
 
-    @SuppressWarnings("UnnecessarySemicolon")
-    @Test
-    void empty() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      ;
-                  }
+  @SuppressWarnings("UnnecessarySemicolon")
+  @Test
+  void empty() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  ;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

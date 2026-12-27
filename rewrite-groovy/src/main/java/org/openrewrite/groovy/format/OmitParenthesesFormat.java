@@ -28,28 +28,28 @@ import static java.util.Objects.requireNonNull;
 
 @SuppressWarnings("unused")
 public class OmitParenthesesFormat extends Recipe {
-    @Getter
-    final String displayName = "Stylize Groovy code to omit parentheses";
+  @Getter
+  final String displayName = "Stylize Groovy code to omit parentheses";
 
-    @Getter
-    final String description = "Omit parentheses for last argument lambdas in Groovy code.";
+  @Getter
+  final String description = "Omit parentheses for last argument lambdas in Groovy code.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new OmitParenthesesFromCompilationUnitStyle();
+  }
+
+  private static class OmitParenthesesFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new OmitParenthesesFromCompilationUnitStyle();
-    }
-
-    private static class OmitParenthesesFromCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
-        @Override
-        public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                SourceFile cu = (SourceFile) requireNonNull(tree);
-                OmitParenthesesStyle style = Style.from(OmitParenthesesStyle.class, cu, () -> OmitParenthesesStyle.DEFAULT);
-                if (style.getLastArgumentLambda()) {
-                    doAfterVisit(new OmitParenthesesForLastArgumentLambda().getVisitor());
-                }
-            }
-            return super.visit(tree, ctx);
+    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        SourceFile cu = (SourceFile) requireNonNull(tree);
+        OmitParenthesesStyle style = Style.from(OmitParenthesesStyle.class, cu, () -> OmitParenthesesStyle.DEFAULT);
+        if (style.getLastArgumentLambda()) {
+          doAfterVisit(new OmitParenthesesForLastArgumentLambda().getVisitor());
         }
+      }
+      return super.visit(tree, ctx);
     }
+  }
 }

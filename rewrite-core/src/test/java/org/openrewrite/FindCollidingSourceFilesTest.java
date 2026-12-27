@@ -23,18 +23,18 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class FindCollidingSourceFilesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindCollidingSourceFiles());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindCollidingSourceFiles());
+  }
 
-    @DocumentExample
-    @Test
-    void findsCollision() {
-        rewriteRun(
-          text("", "~~(Duplicate source file foo.txt)~~>", spec -> spec.path("foo.txt")),
-          text("", "~~(Duplicate source file foo.txt)~~>", spec -> spec.path("foo.txt")),
-          text("", spec -> spec.path("bar.txt"))
-        );
-    }
+  @DocumentExample
+  @Test
+  void findsCollision() {
+    rewriteRun(
+      text("", "~~(Duplicate source file foo.txt)~~>", spec -> spec.path("foo.txt")),
+      text("", "~~(Duplicate source file foo.txt)~~>", spec -> spec.path("foo.txt")),
+      text("", spec -> spec.path("bar.txt"))
+    );
+  }
 }

@@ -37,89 +37,89 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class CSharpGracefulShutdownIntegTest {
 
-    @Test
-    void serverExitsCleanlyWhenStdinCloses(@TempDir Path tempDir) throws Exception {
-        // --metrics-csv is what wraps the message handler, and only the wrapper has to
-        // forward the buffer-release callback; without the flag nothing is under test.
-        Process server = new ProcessBuilder("dotnet", "run",
-          "--project", locateToolProject().toString(),
-          "--framework", "net10.0",
-          // An implicit build would stream MSBuild output into the JSON-RPC pipe.
-          "--no-build",
-          "--metrics-csv=" + tempDir.resolve("metrics.csv"))
-          .redirectError(ProcessBuilder.Redirect.DISCARD)
-          .start();
-        try {
-            // One consumed message is enough to leave bytes in the buffer, and it also
-            // guarantees the server is listening rather than racing an EOF at startup.
-            request(server, "GetLanguages");
+  @Test
+  void serverExitsCleanlyWhenStdinCloses(@TempDir Path tempDir) throws Exception {
+    // --metrics-csv is what wraps the message handler, and only the wrapper has to
+    // forward the buffer-release callback; without the flag nothing is under test.
+    Process server = new ProcessBuilder("dotnet", "run",
+      "--project", locateToolProject().toString(),
+      "--framework", "net10.0",
+      // An implicit build would stream MSBuild output into the JSON-RPC pipe.
+      "--no-build",
+      "--metrics-csv=" + tempDir.resolve("metrics.csv"))
+      .redirectError(ProcessBuilder.Redirect.DISCARD)
+      .start();
+    try {
+      // One consumed message is enough to leave bytes in the buffer, and it also
+      // guarantees the server is listening rather than racing an EOF at startup.
+      request(server, "GetLanguages");
 
-            server.getOutputStream().close();
+      server.getOutputStream().close();
 
-            assertThat(server.waitFor(60, TimeUnit.SECONDS))
-              .as("server should exit on its own once stdin closes")
-              .isTrue();
-            assertThat(server.exitValue())
-              .as("an aborted process reports 134, not 0")
-              .isZero();
-        } finally {
-            server.destroyForcibly();
-        }
+      assertThat(server.waitFor(60, TimeUnit.SECONDS))
+        .as("server should exit on its own once stdin closes")
+        .isTrue();
+      assertThat(server.exitValue())
+        .as("an aborted process reports 134, not 0")
+        .isZero();
+    } finally {
+      server.destroyForcibly();
     }
+  }
 
-    /** The server project, built by the {@code csharpBuild} Gradle task this suite depends on. */
-    private static Path locateToolProject() {
-        Path base = Paths.get(System.getProperty("user.dir"));
-        for (Path csharpDir : new Path[]{base.resolve("csharp"), base.resolve("rewrite-csharp/csharp")}) {
-            Path csproj = csharpDir.resolve("OpenRewrite.Tool/OpenRewrite.Tool.csproj");
-            if (Files.exists(csproj)) {
-                return csproj.toAbsolutePath().normalize();
-            }
-        }
-        throw new IllegalStateException("Could not find the C# Rewrite project");
+  /** The server project, built by the {@code csharpBuild} Gradle task this suite depends on. */
+  private static Path locateToolProject() {
+    Path base = Paths.get(System.getProperty("user.dir"));
+    for (Path csharpDir : new Path[]{base.resolve("csharp"), base.resolve("rewrite-csharp/csharp")}) {
+      Path csproj = csharpDir.resolve("OpenRewrite.Tool/OpenRewrite.Tool.csproj");
+      if (Files.exists(csproj)) {
+        return csproj.toAbsolutePath().normalize();
+      }
     }
+    throw new IllegalStateException("Could not find the C# Rewrite project");
+  }
 
-    /** Sends a parameterless JSON-RPC request and drains the reply off the header-delimited stream. */
-    private static void request(Process server, String method) throws IOException {
-        byte[] body = ("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":{}}")
-          .getBytes(StandardCharsets.UTF_8);
-        OutputStream out = server.getOutputStream();
-        out.write(("Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-        out.write(body);
-        out.flush();
+  /** Sends a parameterless JSON-RPC request and drains the reply off the header-delimited stream. */
+  private static void request(Process server, String method) throws IOException {
+    byte[] body = ("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":{}}")
+      .getBytes(StandardCharsets.UTF_8);
+    OutputStream out = server.getOutputStream();
+    out.write(("Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+    out.write(body);
+    out.flush();
 
-        InputStream in = server.getInputStream();
-        int contentLength = -1;
-        for (String line = readLine(in); ; line = readLine(in)) {
-            if (line.isEmpty()) {
-                if (contentLength < 0) {
-                    throw new IOException("Reply had no Content-Length header");
-                }
-                break;
-            }
-            if (line.regionMatches(true, 0, "Content-Length:", 0, 15)) {
-                contentLength = Integer.parseInt(line.substring(15).trim());
-            }
+    InputStream in = server.getInputStream();
+    int contentLength = -1;
+    for (String line = readLine(in); ; line = readLine(in)) {
+      if (line.isEmpty()) {
+        if (contentLength < 0) {
+          throw new IOException("Reply had no Content-Length header");
         }
-        for (int read = 0; read < contentLength; ) {
-            long skipped = in.skip(contentLength - read);
-            if (skipped <= 0) {
-                throw new IOException("Reply body truncated");
-            }
-            read += (int) skipped;
-        }
+        break;
+      }
+      if (line.regionMatches(true, 0, "Content-Length:", 0, 15)) {
+        contentLength = Integer.parseInt(line.substring(15).trim());
+      }
     }
-
-    private static String readLine(InputStream in) throws IOException {
-        StringBuilder line = new StringBuilder();
-        for (int c = in.read(); c != '\n'; c = in.read()) {
-            if (c == -1) {
-                throw new IOException("Server closed stdout before replying");
-            }
-            if (c != '\r') {
-                line.append((char) c);
-            }
-        }
-        return line.toString();
+    for (int read = 0; read < contentLength; ) {
+      long skipped = in.skip(contentLength - read);
+      if (skipped <= 0) {
+        throw new IOException("Reply body truncated");
+      }
+      read += (int) skipped;
     }
+  }
+
+  private static String readLine(InputStream in) throws IOException {
+    StringBuilder line = new StringBuilder();
+    for (int c = in.read(); c != '\n'; c = in.read()) {
+      if (c == -1) {
+        throw new IOException("Server closed stdout before replying");
+      }
+      if (c != '\r') {
+        line.append((char) c);
+      }
+    }
+    return line.toString();
+  }
 }

@@ -27,15 +27,15 @@ import java.util.UUID;
 @Value
 @With
 public class ImplicitTypeParameters implements Marker, RpcCodec<ImplicitTypeParameters> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(ImplicitTypeParameters after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(ImplicitTypeParameters after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public ImplicitTypeParameters rpcReceive(ImplicitTypeParameters before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public ImplicitTypeParameters rpcReceive(ImplicitTypeParameters before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

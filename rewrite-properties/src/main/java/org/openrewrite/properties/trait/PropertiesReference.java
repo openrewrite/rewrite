@@ -30,64 +30,64 @@ import java.util.regex.Pattern;
 
 @Value
 public class PropertiesReference implements Reference {
-    Cursor cursor;
-    Kind kind;
+  Cursor cursor;
+  Kind kind;
+
+  @Override
+  public String getValue() {
+    if (getTree() instanceof Properties.Entry) {
+      return ((Properties.Entry) getTree()).getValue().getText();
+    }
+    throw new IllegalArgumentException("getTree() must be an Properties.Entry: " + getTree().getClass());
+  }
+
+  @Override
+  public boolean supportsRename() {
+    return true;
+  }
+
+  @Override
+  public Tree rename(Renamer renamer, Cursor cursor, ExecutionContext ctx) {
+    Tree tree = cursor.getValue();
+    if (tree instanceof Properties.Entry) {
+      Properties.Entry entry = (Properties.Entry) tree;
+      String newValueText = renamer.rename(this);
+      return entry.withValue(entry.getValue().withText(newValueText));
+    }
+    return tree;
+  }
+
+  public static class Provider extends AbstractProvider<PropertiesReference> {
+    private static final Predicate<String> applicationPropertiesMatcher = Pattern.compile("^application(-[\\p{L}\\p{Nd}_.+@-]+)?\\.properties$").asPredicate();
+    private static final SimpleTraitMatcher<PropertiesReference> matcher = new SimpleTraitMatcher<PropertiesReference>() {
+      private final Predicate<String> javaFullyQualifiedTypeMatcher = Pattern.compile(
+        "^\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*" +
+          "\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*" +
+          "(?:\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)*$").asPredicate();
+
+      @Override
+      protected @Nullable PropertiesReference test(Cursor cursor) {
+        Object value = cursor.getValue();
+        if (value instanceof Properties.Entry &&
+          javaFullyQualifiedTypeMatcher.test(((Properties.Entry) value).getValue().getText())) {
+          return new PropertiesReference(cursor, determineKind(((Properties.Entry) value).getValue().getText()));
+        }
+        return null;
+      }
+
+      private Kind determineKind(String value) {
+        return Character.isUpperCase(value.charAt(value.lastIndexOf('.') + 1)) ? Kind.TYPE : Kind.PACKAGE;
+      }
+    };
 
     @Override
-    public String getValue() {
-        if (getTree() instanceof Properties.Entry) {
-            return ((Properties.Entry) getTree()).getValue().getText();
-        }
-        throw new IllegalArgumentException("getTree() must be an Properties.Entry: " + getTree().getClass());
+    public boolean isAcceptable(SourceFile sourceFile) {
+      return sourceFile instanceof Properties.File && applicationPropertiesMatcher.test(sourceFile.getSourcePath().getFileName().toString());
     }
 
     @Override
-    public boolean supportsRename() {
-        return true;
+    public SimpleTraitMatcher<PropertiesReference> getMatcher() {
+      return matcher;
     }
-
-    @Override
-    public Tree rename(Renamer renamer, Cursor cursor, ExecutionContext ctx) {
-        Tree tree = cursor.getValue();
-        if (tree instanceof Properties.Entry) {
-            Properties.Entry entry = (Properties.Entry) tree;
-            String newValueText = renamer.rename(this);
-            return entry.withValue(entry.getValue().withText(newValueText));
-        }
-        return tree;
-    }
-
-    public static class Provider extends AbstractProvider<PropertiesReference> {
-        private static final Predicate<String> applicationPropertiesMatcher = Pattern.compile("^application(-[\\p{L}\\p{Nd}_.+@-]+)?\\.properties$").asPredicate();
-        private static final SimpleTraitMatcher<PropertiesReference> matcher = new SimpleTraitMatcher<PropertiesReference>() {
-            private final Predicate<String> javaFullyQualifiedTypeMatcher = Pattern.compile(
-                    "^\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*" +
-                            "\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*" +
-                            "(?:\\.\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*)*$").asPredicate();
-
-            @Override
-            protected @Nullable PropertiesReference test(Cursor cursor) {
-                Object value = cursor.getValue();
-                if (value instanceof Properties.Entry &&
-                        javaFullyQualifiedTypeMatcher.test(((Properties.Entry) value).getValue().getText())) {
-                    return new PropertiesReference(cursor, determineKind(((Properties.Entry) value).getValue().getText()));
-                }
-                return null;
-            }
-
-            private Kind determineKind(String value) {
-                return Character.isUpperCase(value.charAt(value.lastIndexOf('.') + 1)) ? Kind.TYPE : Kind.PACKAGE;
-            }
-        };
-
-        @Override
-        public boolean isAcceptable(SourceFile sourceFile) {
-            return sourceFile instanceof Properties.File && applicationPropertiesMatcher.test(sourceFile.getSourcePath().getFileName().toString());
-        }
-
-        @Override
-        public SimpleTraitMatcher<PropertiesReference> getMatcher() {
-            return matcher;
-        }
-    }
+  }
 }

@@ -24,22 +24,22 @@ import org.openrewrite.style.StyleHelper;
 @With
 public class TabsAndIndentsStyle implements PythonStyle {
 
-    boolean useTabCharacter;
-    int tabSize;
-    int indentSize;
-    int continuationIndent;
-    boolean keepIndentsOnEmptyLines;
-    MethodDeclarationParameters methodDeclarationParameters;
+  boolean useTabCharacter;
+  int tabSize;
+  int indentSize;
+  int continuationIndent;
+  boolean keepIndentsOnEmptyLines;
+  MethodDeclarationParameters methodDeclarationParameters;
 
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.tabsAndIndents(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.tabsAndIndents(), this);
+  }
 
-    @Value
-    @With
-    public static class MethodDeclarationParameters {
-        boolean alignMultilineParameters;
-    }
+  @Value
+  @With
+  public static class MethodDeclarationParameters {
+    boolean alignMultilineParameters;
+  }
 }

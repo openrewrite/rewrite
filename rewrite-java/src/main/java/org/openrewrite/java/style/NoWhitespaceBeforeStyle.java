@@ -23,54 +23,54 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class NoWhitespaceBeforeStyle implements Style {
-    /**
-     * Whether whitespace is allowed if the token is at a linebreak.
-     */
-    Boolean allowLineBreaks;
+  /**
+   * Whether whitespace is allowed if the token is at a linebreak.
+   */
+  Boolean allowLineBreaks;
 
-    /**
-     * The . (dot) operator.
-     */
-    Boolean dot;
+  /**
+   * The . (dot) operator.
+   */
+  Boolean dot;
 
-    /**
-     * The , (comma) operator.
-     */
-    Boolean comma;
+  /**
+   * The , (comma) operator.
+   */
+  Boolean comma;
 
-    /**
-     * The statement terminator ({@code ;}).
-     */
-    Boolean semi;
+  /**
+   * The statement terminator ({@code ;}).
+   */
+  Boolean semi;
 
-    /**
-     * A < symbol signifying the start of type arguments or type parameters.
-     */
-    Boolean genericStart;
+  /**
+   * A < symbol signifying the start of type arguments or type parameters.
+   */
+  Boolean genericStart;
 
-    /**
-     * A > symbol signifying the end of type arguments or type parameters.
-     */
-    Boolean genericEnd;
+  /**
+   * A > symbol signifying the end of type arguments or type parameters.
+   */
+  Boolean genericEnd;
 
-    /**
-     * A :: reference to a method or constructor.
-     */
-    Boolean methodRef;
+  /**
+   * A :: reference to a method or constructor.
+   */
+  Boolean methodRef;
 
-    /**
-     * The ++ (postfix increment) operator.
-     */
-    Boolean postInc;
+  /**
+   * The ++ (postfix increment) operator.
+   */
+  Boolean postInc;
 
-    /**
-     * The -- (postfix decrement) operator.
-     */
-    Boolean postDec;
+  /**
+   * The -- (postfix decrement) operator.
+   */
+  Boolean postDec;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.noWhitespaceBeforeStyle(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.noWhitespaceBeforeStyle(), this);
+  }
 
 }

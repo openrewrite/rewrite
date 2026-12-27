@@ -29,72 +29,72 @@ import static java.util.Collections.emptyList;
 import static java.util.stream.Collectors.toList;
 
 public class CoalescePropertiesVisitor<P> extends YamlIsoVisitor<P> {
-    private final FindIndentYamlVisitor<P> findIndent = new FindIndentYamlVisitor<>();
-    private final List<JsonPathMatcher> exclusionMatchers;
-    private final List<JsonPathMatcher> applyToMatchers;
+  private final FindIndentYamlVisitor<P> findIndent = new FindIndentYamlVisitor<>();
+  private final List<JsonPathMatcher> exclusionMatchers;
+  private final List<JsonPathMatcher> applyToMatchers;
 
-    @JsonCreator
-    public CoalescePropertiesVisitor(@Nullable final List<String> exclusions, @Nullable final List<String> applyTo) {
-        exclusionMatchers = exclusions == null ? emptyList() : exclusions.stream().map(JsonPathMatcher::new).collect(toList());
-        applyToMatchers = applyTo == null ? emptyList() : applyTo.stream().map(JsonPathMatcher::new).collect(toList());
+  @JsonCreator
+  public CoalescePropertiesVisitor(@Nullable final List<String> exclusions, @Nullable final List<String> applyTo) {
+    exclusionMatchers = exclusions == null ? emptyList() : exclusions.stream().map(JsonPathMatcher::new).collect(toList());
+    applyToMatchers = applyTo == null ? emptyList() : applyTo.stream().map(JsonPathMatcher::new).collect(toList());
+  }
+
+  @Override
+  public Yaml.Document visitDocument(Yaml.Document document, P p) {
+    if (ReplaceAliasWithAnchorValueVisitor.hasResolvableAlias(document)) {
+      return document;
     }
+    findIndent.visit(document, p);
+    return super.visitDocument(document, p);
+  }
 
-    @Override
-    public Yaml.Document visitDocument(Yaml.Document document, P p) {
-        if (ReplaceAliasWithAnchorValueVisitor.hasResolvableAlias(document)) {
-            return document;
+  @Override
+  public Yaml.Mapping visitMapping(Yaml.Mapping mapping, P p) {
+    Yaml.Mapping m = super.visitMapping(mapping, p);
+
+    return m.withEntries(ListUtils.map(m.getEntries(), entry -> {
+      if (entry.getValue() instanceof Yaml.Mapping) {
+        Yaml.Mapping valueMapping = (Yaml.Mapping) entry.getValue();
+        if (valueMapping.getEntries().size() == 1) {
+          Yaml.Mapping.Entry subEntry = valueMapping.getEntries().get(0);
+          if (!subEntry.getPrefix().contains("#") && !isExcluded(entry, subEntry) && isApplied(entry)) {
+            int indentToUse = findIndent.getMostCommonIndent() > 0 ? findIndent.getMostCommonIndent() : 4;
+            doAfterVisit(new ShiftFormatLeftVisitor<>(subEntry.getValue(), indentToUse));
+
+            Yaml.Scalar coalescedKey = ((Yaml.Scalar) entry.getKey()).withValue(entry.getKey().getValue() + "." + subEntry.getKey().getValue());
+            return entry.withKey(coalescedKey).withValue(subEntry.getValue());
+          }
         }
-        findIndent.visit(document, p);
-        return super.visitDocument(document, p);
+      }
+      return entry;
+    }));
+  }
+
+  private boolean isExcluded(Yaml.Mapping.Entry entry, Yaml.Mapping.Entry subEntry) {
+    if (exclusionMatchers.isEmpty()) {
+      return false;
     }
+    Cursor c = new Cursor(getCursor(), entry);
+    Cursor c2 = new Cursor(c, subEntry);
+    return match(c, exclusionMatchers) || exclusionMatchers.stream().anyMatch(it -> it.matches(c2));
+  }
 
-    @Override
-    public Yaml.Mapping visitMapping(Yaml.Mapping mapping, P p) {
-        Yaml.Mapping m = super.visitMapping(mapping, p);
-
-        return m.withEntries(ListUtils.map(m.getEntries(), entry -> {
-            if (entry.getValue() instanceof Yaml.Mapping) {
-                Yaml.Mapping valueMapping = (Yaml.Mapping) entry.getValue();
-                if (valueMapping.getEntries().size() == 1) {
-                    Yaml.Mapping.Entry subEntry = valueMapping.getEntries().get(0);
-                    if (!subEntry.getPrefix().contains("#") && !isExcluded(entry, subEntry) && isApplied(entry)) {
-                        int indentToUse = findIndent.getMostCommonIndent() > 0 ? findIndent.getMostCommonIndent() : 4;
-                        doAfterVisit(new ShiftFormatLeftVisitor<>(subEntry.getValue(), indentToUse));
-
-                        Yaml.Scalar coalescedKey = ((Yaml.Scalar) entry.getKey()).withValue(entry.getKey().getValue() + "." + subEntry.getKey().getValue());
-                        return entry.withKey(coalescedKey).withValue(subEntry.getValue());
-                    }
-                }
-            }
-            return entry;
-        }));
+  private boolean isApplied(Yaml.Mapping.Entry entry) {
+    if (applyToMatchers.isEmpty()) {
+      return true;
     }
+    Cursor c = new Cursor(getCursor(), entry);
+    return match(c, applyToMatchers);
+  }
 
-    private boolean isExcluded(Yaml.Mapping.Entry entry, Yaml.Mapping.Entry subEntry) {
-        if (exclusionMatchers.isEmpty()) {
-            return false;
-        }
-        Cursor c = new Cursor(getCursor(), entry);
-        Cursor c2 = new Cursor(c, subEntry);
-        return match(c, exclusionMatchers) || exclusionMatchers.stream().anyMatch(it -> it.matches(c2));
+  private boolean match(Cursor c, List<JsonPathMatcher> matchers) {
+    while (c != null && !c.isRoot()) {
+      Cursor current = c;
+      if (matchers.stream().anyMatch(it -> it.matches(current))) {
+        return true;
+      }
+      c = c.getParent();
     }
-
-    private boolean isApplied(Yaml.Mapping.Entry entry) {
-        if (applyToMatchers.isEmpty()) {
-            return true;
-        }
-        Cursor c = new Cursor(getCursor(), entry);
-        return match(c, applyToMatchers);
-    }
-
-    private boolean match(Cursor c, List<JsonPathMatcher> matchers) {
-        while (c != null && !c.isRoot()) {
-            Cursor current = c;
-            if (matchers.stream().anyMatch(it -> it.matches(current))) {
-                return true;
-            }
-            c = c.getParent();
-        }
-        return false;
-    }
+    return false;
+  }
 }

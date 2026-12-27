@@ -27,75 +27,75 @@ import java.time.Duration;
  */
 @Incubating(since = "8.93.0")
 public final class SourceFileDeadline implements AutoCloseable {
-    private static final ThreadLocal<@Nullable SourceFileDeadline> CURRENT = new ThreadLocal<>();
+  private static final ThreadLocal<@Nullable SourceFileDeadline> CURRENT = new ThreadLocal<>();
 
-    // Plain and never cleared, so check() is nearly free until a deadline is used. Each thread writes it on its
-    // first start(), as only its own write is guaranteed visible to it, and writing on every start() contends.
-    private static boolean everStarted;
-    private static final ThreadLocal<@Nullable Boolean> STARTED_ON_THREAD = new ThreadLocal<>();
+  // Plain and never cleared, so check() is nearly free until a deadline is used. Each thread writes it on its
+  // first start(), as only its own write is guaranteed visible to it, and writing on every start() contends.
+  private static boolean everStarted;
+  private static final ThreadLocal<@Nullable Boolean> STARTED_ON_THREAD = new ThreadLocal<>();
 
-    private final Recipe recipe;
-    private final SourceFile sourceFile;
-    private final long startNanos = System.nanoTime();
-    private final long timeoutNanos;
-    private final @Nullable SourceFileDeadline previous = CURRENT.get();
+  private final Recipe recipe;
+  private final SourceFile sourceFile;
+  private final long startNanos = System.nanoTime();
+  private final long timeoutNanos;
+  private final @Nullable SourceFileDeadline previous = CURRENT.get();
 
-    // Stays set even if the recipe catches the exception thrown by check()
-    private boolean abandoned;
+  // Stays set even if the recipe catches the exception thrown by check()
+  private boolean abandoned;
 
-    private SourceFileDeadline(Recipe recipe, SourceFile sourceFile, long timeoutNanos) {
-        this.recipe = recipe;
-        this.sourceFile = sourceFile;
-        this.timeoutNanos = timeoutNanos;
+  private SourceFileDeadline(Recipe recipe, SourceFile sourceFile, long timeoutNanos) {
+    this.recipe = recipe;
+    this.sourceFile = sourceFile;
+    this.timeoutNanos = timeoutNanos;
+  }
+
+  static SourceFileDeadline start(Recipe recipe, SourceFile sourceFile, long timeoutNanos) {
+    SourceFileDeadline deadline = new SourceFileDeadline(recipe, sourceFile, timeoutNanos);
+    if (STARTED_ON_THREAD.get() == null) {
+      STARTED_ON_THREAD.set(true);
+      everStarted = true;
     }
+    CURRENT.set(deadline);
+    return deadline;
+  }
 
-    static SourceFileDeadline start(Recipe recipe, SourceFile sourceFile, long timeoutNanos) {
-        SourceFileDeadline deadline = new SourceFileDeadline(recipe, sourceFile, timeoutNanos);
-        if (STARTED_ON_THREAD.get() == null) {
-            STARTED_ON_THREAD.set(true);
-            everStarted = true;
-        }
-        CURRENT.set(deadline);
-        return deadline;
+  /**
+   * @throws SourceFileTimeoutException if the deadline in effect on this thread has passed.
+   */
+  public static void check() {
+    if (everStarted) {
+      checkCurrent();
     }
+  }
 
-    /**
-     * @throws SourceFileTimeoutException if the deadline in effect on this thread has passed.
-     */
-    public static void check() {
-        if (everStarted) {
-            checkCurrent();
-        }
+  private static void checkCurrent() {
+    SourceFileDeadline deadline = CURRENT.get();
+    if (deadline != null && System.nanoTime() - deadline.startNanos > deadline.timeoutNanos) {
+      deadline.abandoned = true;
+      throw deadline.timeout();
     }
+  }
 
-    private static void checkCurrent() {
-        SourceFileDeadline deadline = CURRENT.get();
-        if (deadline != null && System.nanoTime() - deadline.startNanos > deadline.timeoutNanos) {
-            deadline.abandoned = true;
-            throw deadline.timeout();
-        }
-    }
+  boolean isAbandoned() {
+    return abandoned;
+  }
 
-    boolean isAbandoned() {
-        return abandoned;
+  void throwIfAbandoned() {
+    if (abandoned) {
+      throw timeout();
     }
+  }
 
-    void throwIfAbandoned() {
-        if (abandoned) {
-            throw timeout();
-        }
-    }
+  private SourceFileTimeoutException timeout() {
+    return new SourceFileTimeoutException(recipe, sourceFile.getSourcePath(), Duration.ofNanos(timeoutNanos));
+  }
 
-    private SourceFileTimeoutException timeout() {
-        return new SourceFileTimeoutException(recipe, sourceFile.getSourcePath(), Duration.ofNanos(timeoutNanos));
+  @Override
+  public void close() {
+    if (previous == null) {
+      CURRENT.remove();
+    } else {
+      CURRENT.set(previous);
     }
-
-    @Override
-    public void close() {
-        if (previous == null) {
-            CURRENT.remove();
-        } else {
-            CURRENT.set(previous);
-        }
-    }
+  }
 }

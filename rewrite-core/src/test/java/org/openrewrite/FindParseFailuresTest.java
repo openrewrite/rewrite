@@ -36,80 +36,80 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class FindParseFailuresTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindParseFailures(5, null, null, null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindParseFailures(5, null, null, null));
+  }
 
-    @Test
-    void findParseFailures() {
-        ParseExceptionResult per = ParseExceptionResult.build(PlainTextParser.class, new RuntimeException("boom"), null);
-        rewriteRun(
-          spec -> spec.dataTable(ParseFailures.Row.class, rows -> {
-              assertThat(rows).hasSize(1);
-              ParseFailures.Row row = rows.getFirst();
-              assertThat(row.getParser()).isEqualTo("PlainTextParser");
-              assertThat(row.getSourcePath()).isEqualTo("file.txt");
-              assertThat(row.getExceptionType()).isEqualTo("RuntimeException");
-              assertThat(row.getSnippet()).isEqualTo("hello");
-          }),
-          text(
-            "hello world!",
-            "~~(%s)~~>hello world!".formatted(per.getMessage()),
-            spec -> spec
-              .mapBeforeRecipe(pt -> pt
-                .withSnippets(List.of(new PlainText.Snippet(
-                  randomId(),
-                  new Markers(randomId(), List.of(per)),
-                  pt.getText())))
-                .withText("")
-              )
+  @Test
+  void findParseFailures() {
+    ParseExceptionResult per = ParseExceptionResult.build(PlainTextParser.class, new RuntimeException("boom"), null);
+    rewriteRun(
+      spec -> spec.dataTable(ParseFailures.Row.class, rows -> {
+        assertThat(rows).hasSize(1);
+        ParseFailures.Row row = rows.getFirst();
+        assertThat(row.getParser()).isEqualTo("PlainTextParser");
+        assertThat(row.getSourcePath()).isEqualTo("file.txt");
+        assertThat(row.getExceptionType()).isEqualTo("RuntimeException");
+        assertThat(row.getSnippet()).isEqualTo("hello");
+      }),
+      text(
+        "hello world!",
+        "~~(%s)~~>hello world!".formatted(per.getMessage()),
+        spec -> spec
+          .mapBeforeRecipe(pt -> pt
+              .withSnippets(List.of(new PlainText.Snippet(
+                randomId(),
+                new Markers(randomId(), List.of(per)),
+                pt.getText())))
+              .withText("")
           )
-        );
-    }
+      )
+    );
+  }
 
-    @Test
-    void findParseFailuresAfter() {
-        long t0 = LocalDate.parse("2025-01-01").atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
-        long t1 = LocalDate.parse("2025-01-02").atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
-        ParseExceptionResult per = ParseExceptionResult.build(PlainTextParser.class, new RuntimeException("boom"), null);
-        rewriteRun(
-          spec -> spec.recipe(new FindParseFailures(5, null, null, "2025-01-02"))
-            .dataTable(ParseFailures.Row.class, rows -> {
-                assertThat(rows).hasSize(1);
-                ParseFailures.Row row = rows.getFirst();
-                assertThat(row.getParser()).isEqualTo("PlainTextParser");
-                assertThat(row.getSourcePath()).isEqualTo("file1.txt");
-                assertThat(row.getExceptionType()).isEqualTo("RuntimeException");
-                assertThat(row.getSnippet()).isEqualTo("hello");
-            }),
-          text(
-            "hello world!",
-            spec -> spec
-              .path("file0.txt")
-              .mapBeforeRecipe(pt -> pt
-                .withMarkers(Markers.build(Set.of(new BuildMetadata(randomId(), Map.of("createdAt", Long.toString(t0))))))
-                .withSnippets(List.of(new PlainText.Snippet(
-                  randomId(),
-                  new Markers(randomId(), List.of(per)),
-                  pt.getText())))
-                .withText("")
-              )
-          ),
-          text(
-            "hello world!",
-            "~~(%s)~~>hello world!".formatted(per.getMessage()),
-            spec -> spec
-              .path("file1.txt")
-              .mapBeforeRecipe(pt -> pt
-                .withMarkers(Markers.build(Set.of(new BuildMetadata(randomId(), Map.of("createdAt", Long.toString(t1))))))
-                .withSnippets(List.of(new PlainText.Snippet(
-                  randomId(),
-                  new Markers(randomId(), List.of(per)),
-                  pt.getText())))
-                .withText("")
-              )
+  @Test
+  void findParseFailuresAfter() {
+    long t0 = LocalDate.parse("2025-01-01").atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
+    long t1 = LocalDate.parse("2025-01-02").atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
+    ParseExceptionResult per = ParseExceptionResult.build(PlainTextParser.class, new RuntimeException("boom"), null);
+    rewriteRun(
+      spec -> spec.recipe(new FindParseFailures(5, null, null, "2025-01-02"))
+        .dataTable(ParseFailures.Row.class, rows -> {
+          assertThat(rows).hasSize(1);
+          ParseFailures.Row row = rows.getFirst();
+          assertThat(row.getParser()).isEqualTo("PlainTextParser");
+          assertThat(row.getSourcePath()).isEqualTo("file1.txt");
+          assertThat(row.getExceptionType()).isEqualTo("RuntimeException");
+          assertThat(row.getSnippet()).isEqualTo("hello");
+        }),
+      text(
+        "hello world!",
+        spec -> spec
+          .path("file0.txt")
+          .mapBeforeRecipe(pt -> pt
+              .withMarkers(Markers.build(Set.of(new BuildMetadata(randomId(), Map.of("createdAt", Long.toString(t0))))))
+              .withSnippets(List.of(new PlainText.Snippet(
+                randomId(),
+                new Markers(randomId(), List.of(per)),
+                pt.getText())))
+              .withText("")
           )
-        );
-    }
+      ),
+      text(
+        "hello world!",
+        "~~(%s)~~>hello world!".formatted(per.getMessage()),
+        spec -> spec
+          .path("file1.txt")
+          .mapBeforeRecipe(pt -> pt
+              .withMarkers(Markers.build(Set.of(new BuildMetadata(randomId(), Map.of("createdAt", Long.toString(t1))))))
+              .withSnippets(List.of(new PlainText.Snippet(
+                randomId(),
+                new Markers(randomId(), List.of(per)),
+                pt.getText())))
+              .withText("")
+          )
+      )
+    );
+  }
 }

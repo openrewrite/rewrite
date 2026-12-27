@@ -25,17 +25,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TarballHttpResolverTest {
 
-    @ParameterizedTest(name = "isTgzUrl({0}) = {1}")
-    @CsvSource(delimiter = '|', value = {
-            "https://example.org/package.tar.gz|true",
-            "https://example.org/package.tgz|true",
-            "https://example.org/package|true",
-            "https://example.org/package.git|false",
-            "https://example.org/package.tgz.git|false",
-            "ftp://example.org/package.tgz|false",
-            "1.2.3|false",
+  @ParameterizedTest(name = "isTgzUrl({0}) = {1}")
+  @CsvSource(delimiter = '|', value = {
+    "https://example.org/package.tar.gz|true",
+    "https://example.org/package.tgz|true",
+    "https://example.org/package|true",
+    "https://example.org/package.git|false",
+    "https://example.org/package.tgz.git|false",
+    "ftp://example.org/package.tgz|false",
+    "1.2.3|false",
     })
-    void detectsATarballUrl(String url, boolean expected) {
-        assertThat(TarballHttpResolver.isTgzUrl(url)).isEqualTo(expected);
-    }
+  void detectsATarballUrl(String url, boolean expected) {
+    assertThat(TarballHttpResolver.isTgzUrl(url)).isEqualTo(expected);
+  }
 }

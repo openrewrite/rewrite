@@ -21,10 +21,10 @@ import org.openrewrite.java.tree.J;
 
 @Value
 public class GradlePlugin {
-    J.MethodInvocation pluginDefinition;
+  J.MethodInvocation pluginDefinition;
 
-    String pluginId;
+  String pluginId;
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 }

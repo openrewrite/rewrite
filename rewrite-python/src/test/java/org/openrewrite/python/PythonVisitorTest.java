@@ -36,93 +36,93 @@ import static org.openrewrite.python.Assertions.python;
 @DisabledIfEnvironmentVariable(named = "CI", matches = "true", disabledReason = "No remote client/server available")
 class PythonVisitorTest implements RewriteTest {
 
-    private static List<String> collectTypeNames(Py.CompilationUnit cu) {
-        return new PythonVisitor<List<String>>() {
-            @Override
-            public <N extends NameTree> N visitTypeName(N nameTree, List<String> ns) {
-                // visitFieldAccess() calls visitTypeName() on the field access itself, the others on a child
-                Cursor parent = getCursor().getValue() == nameTree ? getCursor().getParentOrThrow() : getCursor();
-                ns.add(nameTree.getClass().getSimpleName() + ":" + nameTree.printTrimmed(parent));
-                return nameTree;
-            }
-        }.reduce(cu, new ArrayList<>());
-    }
+  private static List<String> collectTypeNames(Py.CompilationUnit cu) {
+    return new PythonVisitor<List<String>>() {
+      @Override
+      public <N extends NameTree> N visitTypeName(N nameTree, List<String> ns) {
+        // visitFieldAccess() calls visitTypeName() on the field access itself, the others on a child
+        Cursor parent = getCursor().getValue() == nameTree ? getCursor().getParentOrThrow() : getCursor();
+        ns.add(nameTree.getClass().getSimpleName() + ":" + nameTree.printTrimmed(parent));
+        return nameTree;
+      }
+    }.reduce(cu, new ArrayList<>());
+  }
 
-    @Test
-    void parameterAnnotationIsVisitedAsTypeName() {
-        rewriteRun(
-          python(
-            """
-              from typing import List
+  @Test
+  void parameterAnnotationIsVisitedAsTypeName() {
+    rewriteRun(
+      python(
+        """
+          from typing import List
 
-              def foo(items: List[str]) -> List[int]:
-                  pass
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
-              .contains("ParameterizedType:List[str]"))
-          )
-        );
-    }
+          def foo(items: List[str]) -> List[int]:
+              pass
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
+          .contains("ParameterizedType:List[str]"))
+      )
+    );
+  }
 
-    @Test
-    void returnTypeHintTreeIsVisitedAsTypeName() {
-        rewriteRun(
-          python(
-            """
-              class Box:
-                  pass
+  @Test
+  void returnTypeHintTreeIsVisitedAsTypeName() {
+    rewriteRun(
+      python(
+        """
+          class Box:
+              pass
 
-              def g() -> Box:
-                  pass
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
-              .contains("Identifier:Box"))
-          )
-        );
-    }
+          def g() -> Box:
+              pass
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
+          .contains("Identifier:Box"))
+      )
+    );
+  }
 
-    @Test
-    void exceptionTypeExpressionIsVisitedAsTypeName() {
-        rewriteRun(
-          python(
-            """
-              try:
-                  pass
-              except ValueError:
-                  pass
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
-              .contains("Identifier:ValueError"))
-          )
-        );
-    }
+  @Test
+  void exceptionTypeExpressionIsVisitedAsTypeName() {
+    rewriteRun(
+      python(
+        """
+          try:
+              pass
+          except ValueError:
+              pass
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
+          .contains("Identifier:ValueError"))
+      )
+    );
+  }
 
-    @Test
-    void unionTypeMembersAreVisitedAsTypeNames() {
-        rewriteRun(
-          python(
-            """
-              def f(x: int | str) -> None:
-                  pass
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
-              .contains("Identifier:int", "Identifier:str"))
-          )
-        );
-    }
+  @Test
+  void unionTypeMembersAreVisitedAsTypeNames() {
+    rewriteRun(
+      python(
+        """
+          def f(x: int | str) -> None:
+              pass
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
+          .contains("Identifier:int", "Identifier:str"))
+      )
+    );
+  }
 
-    @Test
-    void typeAliasValueIsVisitedAsTypeName() {
-        rewriteRun(
-          python(
-            """
-              from typing import List
+  @Test
+  void typeAliasValueIsVisitedAsTypeName() {
+    rewriteRun(
+      python(
+        """
+          from typing import List
 
-              type Aliased = List
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
-              .contains("Identifier:List"))
-          )
-        );
-    }
+          type Aliased = List
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(collectTypeNames(cu))
+          .contains("Identifier:List"))
+      )
+    );
+  }
 }

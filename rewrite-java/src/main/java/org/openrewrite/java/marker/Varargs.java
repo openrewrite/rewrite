@@ -34,16 +34,16 @@ import java.util.UUID;
 @Value
 @With
 public class Varargs implements Marker, RpcCodec<Varargs> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(Varargs after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(Varargs after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public Varargs rpcReceive(Varargs before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public Varargs rpcReceive(Varargs before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

@@ -49,51 +49,51 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 @Value
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class InferredType implements Marker {
-    private static final Map<Evidence, InferredType> SHARED = new EnumMap<>(Evidence.class);
+  private static final Map<Evidence, InferredType> SHARED = new EnumMap<>(Evidence.class);
 
-    static {
-        for (Evidence evidence : Evidence.values()) {
-            UUID id = UUID.nameUUIDFromBytes((InferredType.class.getName() + "." + evidence.name()).getBytes(UTF_8));
-            SHARED.put(evidence, new InferredType(id, evidence));
-        }
+  static {
+    for (Evidence evidence : Evidence.values()) {
+      UUID id = UUID.nameUUIDFromBytes((InferredType.class.getName() + "." + evidence.name()).getBytes(UTF_8));
+      SHARED.put(evidence, new InferredType(id, evidence));
     }
+  }
 
-    @With
-    UUID id;
+  @With
+  UUID id;
 
-    Evidence evidence;
+  Evidence evidence;
+
+  /**
+   * The marker that every tree whose type rests on this evidence shares.
+   */
+  public static InferredType of(Evidence evidence) {
+    return SHARED.get(evidence);
+  }
+
+  // the id stays a parameter so that a reader never writes one into the shared marker's field
+  @JsonCreator
+  private static InferredType read(@JsonProperty("id") UUID id, @JsonProperty("evidence") Evidence evidence) {
+    return of(evidence);
+  }
+
+  /**
+   * What an inferred type rests on, strongest first. A type that rests on several kinds rests on the weakest of them.
+   */
+  public enum Evidence {
+    /**
+     * The values that flow into a variable, a parameter or a return across the repository, which all agree:
+     * assignments, the arguments of every call that reaches a function, and what its returns return.
+     */
+    FLOW,
 
     /**
-     * The marker that every tree whose type rests on this evidence shares.
+     * A framework's documented convention that names a component in a string, as {@code entityNew("User")} does.
      */
-    public static InferredType of(Evidence evidence) {
-        return SHARED.get(evidence);
-    }
-
-    // the id stays a parameter so that a reader never writes one into the shared marker's field
-    @JsonCreator
-    private static InferredType read(@JsonProperty("id") UUID id, @JsonProperty("evidence") Evidence evidence) {
-        return of(evidence);
-    }
+    FRAMEWORK,
 
     /**
-     * What an inferred type rests on, strongest first. A type that rests on several kinds rests on the weakest of them.
+     * The functions code calls on a value, when one component alone declares them all.
      */
-    public enum Evidence {
-        /**
-         * The values that flow into a variable, a parameter or a return across the repository, which all agree:
-         * assignments, the arguments of every call that reaches a function, and what its returns return.
-         */
-        FLOW,
-
-        /**
-         * A framework's documented convention that names a component in a string, as {@code entityNew("User")} does.
-         */
-        FRAMEWORK,
-
-        /**
-         * The functions code calls on a value, when one component alone declares them all.
-         */
-        USAGE
-    }
+    USAGE
+  }
 }

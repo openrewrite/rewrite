@@ -39,29 +39,30 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class TabsAndIndentsStyle implements JsonStyle {
-    public static final TabsAndIndentsStyle DEFAULT = new TabsAndIndentsStyle(false, 2, 2);
+  public static final TabsAndIndentsStyle DEFAULT = new TabsAndIndentsStyle(false, 2, 2);
 
-    Boolean useTabCharacter;
-    Integer tabSize;
-    Integer indentSize;
-    // TODO Decide whether something like continuation indent in JSON makes sense. Currently not used.
-    // Although IntelliJ settings panel does mention this notion.
-    // Integer continuationIndentSize;
+  Boolean useTabCharacter;
+  Integer tabSize;
+  Integer indentSize;
 
-    public String singleIndent() {
-        if (getUseTabCharacter()) {
-            return "\t";
-        } else {
-            StringBuilder sb = new StringBuilder();
-            for (int j = 0; j < getIndentSize(); j++) {
-                sb.append(" ");
-            }
-            return sb.toString();
-        }
+  // TODO Decide whether something like continuation indent in JSON makes sense. Currently not used.
+  // Although IntelliJ settings panel does mention this notion.
+  // Integer continuationIndentSize;
+
+  public String singleIndent() {
+    if (getUseTabCharacter()) {
+      return "\t";
+    } else {
+      StringBuilder sb = new StringBuilder();
+      for (int j = 0; j < getIndentSize(); j++) {
+        sb.append(" ");
+      }
+      return sb.toString();
     }
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(DEFAULT, this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(DEFAULT, this);
+  }
 }

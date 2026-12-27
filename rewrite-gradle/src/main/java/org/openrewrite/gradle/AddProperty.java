@@ -34,113 +34,113 @@ import static java.util.stream.Collectors.toList;
 @EqualsAndHashCode(callSuper = false)
 public class AddProperty extends ScanningRecipe<AddProperty.NeedsProperty> {
 
-    @Option(displayName = "Property name",
-            description = "The name of the property to add.",
-            example = "org.gradle.caching")
-    String key;
+  @Option(displayName = "Property name",
+    description = "The name of the property to add.",
+    example = "org.gradle.caching")
+  String key;
 
-    @Option(example = "true", displayName = "Property value",
-            description = "The value of the property to add.")
-    String value;
+  @Option(example = "true", displayName = "Property value",
+    description = "The value of the property to add.")
+  String value;
 
-    @Option(displayName = "Overwrite if exists",
-            description = "If a property with the same key exists, overwrite.",
-            example = "true")
-    @Nullable
-    Boolean overwrite;
+  @Option(displayName = "Overwrite if exists",
+    description = "If a property with the same key exists, overwrite.",
+    example = "true")
+  @Nullable
+  Boolean overwrite;
 
-    @Option(displayName = "File pattern",
-            description = "A glob expression that can be used to constrain which directories or source files should be searched. " +
-                          "When not set, all source files are searched.",
-            required = false,
-            example = "**/*.properties")
-    @Nullable
-    String filePattern;
+  @Option(displayName = "File pattern",
+    description = "A glob expression that can be used to constrain which directories or source files should be searched. " +
+      "When not set, all source files are searched.",
+    required = false,
+    example = "**/*.properties")
+  @Nullable
+  String filePattern;
 
-    String displayName = "Add Gradle property";
+  String displayName = "Add Gradle property";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s=%s`", key, value);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s=%s`", key, value);
+  }
 
-    String description = "Add a property to the `gradle.properties` file.";
+  String description = "Add a property to the `gradle.properties` file.";
 
-    public static class NeedsProperty {
-        boolean isGradleProject;
-        boolean hasGradleProperties;
-    }
+  public static class NeedsProperty {
+    boolean isGradleProject;
+    boolean hasGradleProperties;
+  }
 
-    @Override
-    public NeedsProperty getInitialValue(ExecutionContext ctx) {
-        return new NeedsProperty();
-    }
+  @Override
+  public NeedsProperty getInitialValue(ExecutionContext ctx) {
+    return new NeedsProperty();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(NeedsProperty acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                if (filePattern != null) {
-                    if (new FindSourceFiles(filePattern).getVisitor().visitNonNull(tree, ctx) != tree &&
-                        sourceFile.getSourcePath().endsWith("gradle.properties")) {
-                        acc.hasGradleProperties = true;
-                    }
-                } else if (sourceFile.getSourcePath().endsWith("gradle.properties")) {
-                    acc.hasGradleProperties = true;
-                }
-
-                if (IsBuildGradle.matches(sourceFile.getSourcePath())) {
-                    acc.isGradleProject = true;
-                }
-
-                return tree;
-            }
-        };
-    }
-
-    @Override
-    public Collection<? extends SourceFile> generate(NeedsProperty acc, ExecutionContext ctx) {
-        if (acc.isGradleProject && !acc.hasGradleProperties) {
-            return PropertiesParser.builder().build()
-                    .parseInputs(singletonList(Parser.Input.fromString(Paths.get("gradle.properties"),
-                            key + "=" + value)), null, ctx)
-                    .collect(toList());
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(NeedsProperty acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        if (filePattern != null) {
+          if (new FindSourceFiles(filePattern).getVisitor().visitNonNull(tree, ctx) != tree &&
+            sourceFile.getSourcePath().endsWith("gradle.properties")) {
+            acc.hasGradleProperties = true;
+          }
+        } else if (sourceFile.getSourcePath().endsWith("gradle.properties")) {
+          acc.hasGradleProperties = true;
         }
-        return emptyList();
-    }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(NeedsProperty acc) {
-        return Preconditions.check(acc.isGradleProject && acc.hasGradleProperties, new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                if (filePattern != null) {
-                    if (new FindSourceFiles(filePattern).getVisitor().visitNonNull(sourceFile, ctx) != sourceFile &&
-                        sourceFile.getSourcePath().endsWith("gradle.properties")) {
-                        Tree t = !Boolean.TRUE.equals(overwrite) ?
-                                sourceFile :
-                                new ChangePropertyValue(key, value, null, false, null)
-                                        .getVisitor().visitNonNull(sourceFile, ctx);
-                        return org.openrewrite.properties.AddProperty.builder()
-                                .property(key).value(value).build()
-                                .getVisitor()
-                                .visitNonNull(t, ctx);
-                    }
-                } else if (sourceFile.getSourcePath().endsWith("gradle.properties")) {
-                    Tree t = !Boolean.TRUE.equals(overwrite) ?
-                            sourceFile :
-                            new ChangePropertyValue(key, value, null, false, null)
-                                    .getVisitor().visitNonNull(sourceFile, ctx);
-                    return org.openrewrite.properties.AddProperty.builder()
-                            .property(key).value(value).build()
-                            .getVisitor()
-                            .visitNonNull(t, ctx);
-                }
-                return sourceFile;
-            }
-        });
+        if (IsBuildGradle.matches(sourceFile.getSourcePath())) {
+          acc.isGradleProject = true;
+        }
+
+        return tree;
+      }
+    };
+  }
+
+  @Override
+  public Collection<? extends SourceFile> generate(NeedsProperty acc, ExecutionContext ctx) {
+    if (acc.isGradleProject && !acc.hasGradleProperties) {
+      return PropertiesParser.builder().build()
+        .parseInputs(singletonList(Parser.Input.fromString(Paths.get("gradle.properties"),
+          key + "=" + value)), null, ctx)
+        .collect(toList());
     }
+    return emptyList();
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(NeedsProperty acc) {
+    return Preconditions.check(acc.isGradleProject && acc.hasGradleProperties, new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        if (filePattern != null) {
+          if (new FindSourceFiles(filePattern).getVisitor().visitNonNull(sourceFile, ctx) != sourceFile &&
+            sourceFile.getSourcePath().endsWith("gradle.properties")) {
+            Tree t = !Boolean.TRUE.equals(overwrite) ?
+              sourceFile :
+              new ChangePropertyValue(key, value, null, false, null)
+                .getVisitor().visitNonNull(sourceFile, ctx);
+            return org.openrewrite.properties.AddProperty.builder()
+              .property(key).value(value).build()
+              .getVisitor()
+              .visitNonNull(t, ctx);
+          }
+        } else if (sourceFile.getSourcePath().endsWith("gradle.properties")) {
+          Tree t = !Boolean.TRUE.equals(overwrite) ?
+            sourceFile :
+            new ChangePropertyValue(key, value, null, false, null)
+              .getVisitor().visitNonNull(sourceFile, ctx);
+          return org.openrewrite.properties.AddProperty.builder()
+            .property(key).value(value).build()
+            .getVisitor()
+            .visitNonNull(t, ctx);
+        }
+        return sourceFile;
+      }
+    });
+  }
 }

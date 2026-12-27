@@ -34,194 +34,194 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class NormalizeTabsOrSpacesTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void mixedToTabs() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          kotlin(
-            """
-              class Test {
-                  fun test() {
-                      var n = 1
-                  }
+  @DocumentExample
+  @Test
+  void mixedToTabs() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      kotlin(
+        """
+          class Test {
+              fun test() {
+                  var n = 1
               }
-              """,
-            """
-              class Test {
-              	fun test() {
-              		var n = 1
-              	}
+          }
+          """,
+        """
+          class Test {
+          	fun test() {
+          		var n = 1
+          	}
+          }
+          """
+      )
+    );
+  }
+
+  private static Consumer<RecipeSpec> tabsAndIndents() {
+    return tabsAndIndents(style -> style);
+  }
+
+  private static Consumer<RecipeSpec> tabsAndIndents(UnaryOperator<org.openrewrite.kotlin.style.TabsAndIndentsStyle> with) {
+    return spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(with.apply(org.openrewrite.kotlin.style.IntelliJ.tabsAndIndents()))))
+      .parser(KotlinParser.builder().styles(singletonList(
+        new NamedStyles(
+          Tree.randomId(), "test", "test", "test", emptySet(),
+          singletonList(with.apply(org.openrewrite.kotlin.style.IntelliJ.tabsAndIndents()))
+        )
+      )));
+  }
+
+  @Test
+  void mixedToSpaces() {
+    rewriteRun(
+      tabsAndIndents(),
+      kotlin(
+        """
+          class Test {
+              fun test() {
+          		val n = 1
               }
-              """
-          )
-        );
-    }
-
-    private static Consumer<RecipeSpec> tabsAndIndents() {
-        return tabsAndIndents(style -> style);
-    }
-
-    private static Consumer<RecipeSpec> tabsAndIndents(UnaryOperator<org.openrewrite.kotlin.style.TabsAndIndentsStyle> with) {
-        return spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(with.apply(org.openrewrite.kotlin.style.IntelliJ.tabsAndIndents()))))
-          .parser(KotlinParser.builder().styles(singletonList(
-            new NamedStyles(
-              Tree.randomId(), "test", "test", "test", emptySet(),
-              singletonList(with.apply(org.openrewrite.kotlin.style.IntelliJ.tabsAndIndents()))
-            )
-          )));
-    }
-
-    @Test
-    void mixedToSpaces() {
-        rewriteRun(
-          tabsAndIndents(),
-          kotlin(
-            """
-              class Test {
-                  fun test() {
-              		val n = 1
-                  }
+          }
+          """,
+        """
+          class Test {
+              fun test() {
+                  val n = 1
               }
-              """,
-            """
-              class Test {
-                  fun test() {
-                      val n = 1
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tabsReplacedWithSpaces() {
-        rewriteRun(
-          tabsAndIndents(),
-          kotlin(
-            """
-              class Test {
-              	var a = 1
-              	var b = 2
-              	var c = 3
-              	var d = 4
+  @Test
+  void tabsReplacedWithSpaces() {
+    rewriteRun(
+      tabsAndIndents(),
+      kotlin(
+        """
+          class Test {
+          	var a = 1
+          	var b = 2
+          	var c = 3
+          	var d = 4
 
-              	/*
-              	 *
-              	 *
-              	 *
-              	 *
-              	 */
+          	/*
+          	 *
+          	 *
+          	 *
+          	 *
+          	 */
 
-              	/**
-              	 *
-              	 *
-              	 *
-              	 *
-              	 */
-              	fun test() {
-              	}
-              }
-              """,
-            """
-              class Test {
-                  var a = 1
-                  var b = 2
-                  var c = 3
-                  var d = 4
+          	/**
+          	 *
+          	 *
+          	 *
+          	 *
+          	 */
+          	fun test() {
+          	}
+          }
+          """,
+        """
+          class Test {
+              var a = 1
+              var b = 2
+              var c = 3
+              var d = 4
 
-                  /*
-                   *
-                   *
-                   *
-                   *
-                   */
-
-                  /**
-                   *
-                   *
-                   *
-                   *
-                   */
-                  fun test() {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/929")
-    @Test
-    void doNotReplaceSpacesBeforeAsterisks() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          kotlin(
-            """
-              /**
+              /*
+               *
+               *
+               *
                *
                */
-              class Test {
-              	/*
-              	 * Preserve `*`'s on
-              	 * each new line.
-              	 */
-              	class Inner {
-              	}
-              }
-              """
-          )
-        );
-    }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/928")
-    @Test
-    void normalizeJavaDocSuffix() {
-        rewriteRun(
-          tabsAndIndents(),
-          kotlin(
-            """
-              class Test {
-              	/** Test
-              	 */
-              	class Inner {
-              	}
+              /**
+               *
+               *
+               *
+               *
+               */
+              fun test() {
               }
-              """,
-            """
-              class Test {
-                  /** Test
-                   */
-                  class Inner {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1237")
-    @Test
-    void normalizeLastWhitespace() {
-        rewriteRun(
-          tabsAndIndents(style -> style.withUseTabCharacter(true)),
-          kotlin(
-            """
-              class Test {
-              	fun test() {
-              		var n = 1
-               }
+  @Issue("https://github.com/openrewrite/rewrite/issues/929")
+  @Test
+  void doNotReplaceSpacesBeforeAsterisks() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      kotlin(
+        """
+          /**
+           *
+           */
+          class Test {
+          	/*
+          	 * Preserve `*`'s on
+          	 * each new line.
+          	 */
+          	class Inner {
+          	}
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/928")
+  @Test
+  void normalizeJavaDocSuffix() {
+    rewriteRun(
+      tabsAndIndents(),
+      kotlin(
+        """
+          class Test {
+          	/** Test
+          	 */
+          	class Inner {
+          	}
+          }
+          """,
+        """
+          class Test {
+              /** Test
+               */
+              class Inner {
               }
-              """,
-            """
-              class Test {
-              	fun test() {
-              		var n = 1
-              	}
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1237")
+  @Test
+  void normalizeLastWhitespace() {
+    rewriteRun(
+      tabsAndIndents(style -> style.withUseTabCharacter(true)),
+      kotlin(
+        """
+          class Test {
+          	fun test() {
+          		var n = 1
+           }
+          }
+          """,
+        """
+          class Test {
+          	fun test() {
+          		var n = 1
+          	}
+          }
+          """
+      )
+    );
+  }
 }

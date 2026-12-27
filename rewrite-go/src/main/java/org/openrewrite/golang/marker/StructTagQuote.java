@@ -34,33 +34,33 @@ import java.util.UUID;
 @Value
 @With
 public class StructTagQuote implements Marker, RpcCodec<StructTagQuote> {
-    UUID id;
-    String quote;
+  UUID id;
+  String quote;
 
-    /**
-     * What an interpreted string spells, and the literal as written, which is printed
-     * for as long as the annotations still spell that value.
-     */
-    @Nullable
-    String value;
+  /**
+   * What an interpreted string spells, and the literal as written, which is printed
+   * for as long as the annotations still spell that value.
+   */
+  @Nullable
+  String value;
 
-    @Nullable
-    String valueSource;
+  @Nullable
+  String valueSource;
 
-    @Override
-    public void rpcSend(StructTagQuote after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, StructTagQuote::getQuote);
-        q.getAndSend(after, StructTagQuote::getValue);
-        q.getAndSend(after, StructTagQuote::getValueSource);
-    }
+  @Override
+  public void rpcSend(StructTagQuote after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, StructTagQuote::getQuote);
+    q.getAndSend(after, StructTagQuote::getValue);
+    q.getAndSend(after, StructTagQuote::getValueSource);
+  }
 
-    @Override
-    public StructTagQuote rpcReceive(StructTagQuote before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withQuote(q.receive(before.getQuote()))
-                .withValue(q.receive(before.getValue()))
-                .withValueSource(q.receive(before.getValueSource()));
-    }
+  @Override
+  public StructTagQuote rpcReceive(StructTagQuote before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withQuote(q.receive(before.getQuote()))
+      .withValue(q.receive(before.getValue()))
+      .withValueSource(q.receive(before.getValueSource()));
+  }
 }

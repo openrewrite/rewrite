@@ -22,36 +22,36 @@ import org.openrewrite.ExecutionContext;
 import java.nio.charset.Charset;
 
 public class ParsingExecutionContextView extends DelegatingExecutionContext {
-    private static final String PARSING_LISTENER = "org.openrewrite.core.parsingListener";
+  private static final String PARSING_LISTENER = "org.openrewrite.core.parsingListener";
 
-    private static final String CHARSET = "org.openrewrite.parser.charset";
+  private static final String CHARSET = "org.openrewrite.parser.charset";
 
-    public ParsingExecutionContextView(ExecutionContext delegate) {
-        super(delegate);
+  public ParsingExecutionContextView(ExecutionContext delegate) {
+    super(delegate);
+  }
+
+  public static ParsingExecutionContextView view(ExecutionContext ctx) {
+    if (ctx instanceof ParsingExecutionContextView) {
+      return (ParsingExecutionContextView) ctx;
     }
+    return new ParsingExecutionContextView(ctx);
+  }
 
-    public static ParsingExecutionContextView view(ExecutionContext ctx) {
-        if (ctx instanceof ParsingExecutionContextView) {
-            return (ParsingExecutionContextView) ctx;
-        }
-        return new ParsingExecutionContextView(ctx);
-    }
+  public ParsingExecutionContextView setParsingListener(ParsingEventListener listener) {
+    putMessage(PARSING_LISTENER, listener);
+    return this;
+  }
 
-    public ParsingExecutionContextView setParsingListener(ParsingEventListener listener) {
-        putMessage(PARSING_LISTENER, listener);
-        return this;
-    }
+  public ParsingEventListener getParsingListener() {
+    return getMessage(PARSING_LISTENER, ParsingEventListener.NOOP);
+  }
 
-    public ParsingEventListener getParsingListener() {
-        return getMessage(PARSING_LISTENER, ParsingEventListener.NOOP);
-    }
+  public ParsingExecutionContextView setCharset(@Nullable Charset charset) {
+    putMessage(CHARSET, charset);
+    return this;
+  }
 
-    public ParsingExecutionContextView setCharset(@Nullable Charset charset) {
-        putMessage(CHARSET, charset);
-        return this;
-    }
-
-    public @Nullable Charset getCharset() {
-        return getMessage(CHARSET);
-    }
+  public @Nullable Charset getCharset() {
+    return getMessage(CHARSET);
+  }
 }

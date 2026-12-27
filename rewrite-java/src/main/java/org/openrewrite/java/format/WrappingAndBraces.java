@@ -30,37 +30,37 @@ import java.util.Set;
 import static java.util.Objects.requireNonNull;
 
 public class WrappingAndBraces extends Recipe {
-    @Getter
-    final String displayName = "Wrapping and braces";
+  @Getter
+  final String displayName = "Wrapping and braces";
 
-    @Getter
-    final String description = "Format line wraps and braces in Java code.";
+  @Getter
+  final String description = "Format line wraps and braces in Java code.";
 
-    @Getter
-    final Set<String> tags = new LinkedHashSet<>(Arrays.asList("RSPEC-S121", "RSPEC-S2681", "RSPEC-S3972", "RSPEC-S3973"));
+  @Getter
+  final Set<String> tags = new LinkedHashSet<>(Arrays.asList("RSPEC-S121", "RSPEC-S2681", "RSPEC-S3972", "RSPEC-S3973"));
 
-    @Getter
-    final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(10);
+  @Getter
+  final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(10);
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new WrappingAndBracesCompilationUnitStyle();
+  }
+
+  private static class WrappingAndBracesCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new WrappingAndBracesCompilationUnitStyle();
+    public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
+        return new WrappingAndBracesVisitor<>(cu, null).visit(cu, ctx);
+      }
+      return (J) tree;
     }
+  }
 
-    private static class WrappingAndBracesCompilationUnitStyle extends JavaIsoVisitor<ExecutionContext> {
-        @Override
-        public J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
-                return new WrappingAndBracesVisitor<>(cu, null).visit(cu, ctx);
-            }
-            return (J) tree;
-        }
-    }
-
-    public static <J2 extends J> J2 formatWrappingAndBraces(J j, Cursor cursor) {
-        JavaSourceFile sourceFile = cursor.firstEnclosingOrThrow(JavaSourceFile.class);
-        //noinspection unchecked
-        return (J2) new WrappingAndBracesVisitor<>(sourceFile, null).visitNonNull(j, 0, cursor);
-    }
+  public static <J2 extends J> J2 formatWrappingAndBraces(J j, Cursor cursor) {
+    JavaSourceFile sourceFile = cursor.firstEnclosingOrThrow(JavaSourceFile.class);
+    //noinspection unchecked
+    return (J2) new WrappingAndBracesVisitor<>(sourceFile, null).visitNonNull(j, 0, cursor);
+  }
 }

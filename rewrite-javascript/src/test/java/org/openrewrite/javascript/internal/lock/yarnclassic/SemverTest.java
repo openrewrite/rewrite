@@ -24,20 +24,20 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Calls of src/util/semver.js from the actual Yarn 1.22.22 bundle, loaded with generate/yarn-bundle.js.
  */
 class SemverTest {
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "1.2.3-beta.0|^1.0.0|false|true",
-            "2.0.0-beta.0|^1.0.0|false|false",
-            "2.0.0-beta.0|>=1.0.0|false|true",
-            "2.0.0-beta.0|<2.0.0|false|false",
-            "2.0.0-beta.0|<2.0.0-rc.0|false|true",
-            "0.0.0-beta.0|*|false|true",
-            "1.0.0|no range|false|false",
-            "v1.2.3|^1.0.0|false|true",
-            "01.2.3|^1.0.0|true|true",
-            "1.2.3|^6.0.0 OR ^1.0.0|false|true"
-    })
-    void satisfiesWithPrereleases(String version, String range, boolean loose, boolean expected) {
-        assertThat(Semver.satisfiesWithPrereleases(version, range.replace("OR", "||"), loose)).isEqualTo(expected);
-    }
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', value = {
+    "1.2.3-beta.0|^1.0.0|false|true",
+    "2.0.0-beta.0|^1.0.0|false|false",
+    "2.0.0-beta.0|>=1.0.0|false|true",
+    "2.0.0-beta.0|<2.0.0|false|false",
+    "2.0.0-beta.0|<2.0.0-rc.0|false|true",
+    "0.0.0-beta.0|*|false|true",
+    "1.0.0|no range|false|false",
+    "v1.2.3|^1.0.0|false|true",
+    "01.2.3|^1.0.0|true|true",
+    "1.2.3|^6.0.0 OR ^1.0.0|false|true"
+  })
+  void satisfiesWithPrereleases(String version, String range, boolean loose, boolean expected) {
+    assertThat(Semver.satisfiesWithPrereleases(version, range.replace("OR", "||"), loose)).isEqualTo(expected);
+  }
 }

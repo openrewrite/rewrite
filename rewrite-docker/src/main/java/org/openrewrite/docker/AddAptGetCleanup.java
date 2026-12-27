@@ -41,50 +41,50 @@ import java.util.regex.Pattern;
 @EqualsAndHashCode(callSuper = false)
 public class AddAptGetCleanup extends Recipe {
 
-    private static final String DEFAULT_CLEANUP = " && rm -rf /var/lib/apt/lists/*";
+  private static final String DEFAULT_CLEANUP = " && rm -rf /var/lib/apt/lists/*";
 
-    // Pattern to match apt-get install commands
-    private static final Pattern APT_GET_INSTALL = Pattern.compile("\\bapt-get\\s+(-[a-zA-Z]+\\s+)*install\\b");
+  // Pattern to match apt-get install commands
+  private static final Pattern APT_GET_INSTALL = Pattern.compile("\\bapt-get\\s+(-[a-zA-Z]+\\s+)*install\\b");
 
-    // Pattern to check if cleanup is already present
-    private static final Pattern CLEANUP_PATTERN = Pattern.compile("rm\\s+(-[a-zA-Z]+\\s+)*/var/lib/apt/lists");
+  // Pattern to check if cleanup is already present
+  private static final Pattern CLEANUP_PATTERN = Pattern.compile("rm\\s+(-[a-zA-Z]+\\s+)*/var/lib/apt/lists");
 
-    @Option(displayName = "Cleanup command",
-            description = "The cleanup command to append. Defaults to ' && rm -rf /var/lib/apt/lists/*'.",
-            example = " && apt-get clean && rm -rf /var/lib/apt/lists/*",
-            required = false)
-    @Nullable
-    String cleanupCommand;
+  @Option(displayName = "Cleanup command",
+    description = "The cleanup command to append. Defaults to ' && rm -rf /var/lib/apt/lists/*'.",
+    example = " && apt-get clean && rm -rf /var/lib/apt/lists/*",
+    required = false)
+  @Nullable
+  String cleanupCommand;
 
-    @Override
-    public String getDisplayName() {
-        return "Add apt-get cleanup";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Add apt-get cleanup";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Adds cleanup commands to apt-get RUN instructions to reduce Docker image size. " +
-                "By default, adds 'rm -rf /var/lib/apt/lists/*' to remove cached package lists.";
-    }
+  @Override
+  public String getDescription() {
+    return "Adds cleanup commands to apt-get RUN instructions to reduce Docker image size. " +
+      "By default, adds 'rm -rf /var/lib/apt/lists/*' to remove cached package lists.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        String cleanup = cleanupCommand != null ? cleanupCommand : DEFAULT_CLEANUP;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    String cleanup = cleanupCommand != null ? cleanupCommand : DEFAULT_CLEANUP;
 
-        return new DockerIsoVisitor<ExecutionContext>() {
-            @Override
-            public Docker.Run visitRun(Docker.Run run, ExecutionContext ctx) {
-                Docker.Run r = super.visitRun(run, ctx);
-                if (r.getCommand() instanceof Docker.ShellForm) {
-                    Docker.ShellForm shellForm = (Docker.ShellForm) r.getCommand();
-                    String commandText = shellForm.getArgument().getText();
-                    if (APT_GET_INSTALL.matcher(commandText).find() && !CLEANUP_PATTERN.matcher(commandText).find()) {
-                        return r.withCommand(shellForm.withArgument(shellForm.getArgument().withText(commandText + cleanup)));
-                    }
-                }
-                return r;
+    return new DockerIsoVisitor<ExecutionContext>() {
+      @Override
+      public Docker.Run visitRun(Docker.Run run, ExecutionContext ctx) {
+        Docker.Run r = super.visitRun(run, ctx);
+        if (r.getCommand() instanceof Docker.ShellForm) {
+          Docker.ShellForm shellForm = (Docker.ShellForm) r.getCommand();
+          String commandText = shellForm.getArgument().getText();
+          if (APT_GET_INSTALL.matcher(commandText).find() && !CLEANUP_PATTERN.matcher(commandText).find()) {
+            return r.withCommand(shellForm.withArgument(shellForm.getArgument().withText(commandText + cleanup)));
+          }
+        }
+        return r;
 
-            }
-        };
-    }
+      }
+    };
+  }
 }

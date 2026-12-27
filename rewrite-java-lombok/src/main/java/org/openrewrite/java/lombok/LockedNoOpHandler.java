@@ -22,7 +22,7 @@ import lombok.javac.JavacAnnotationHandler;
 import lombok.javac.JavacNode;
 
 public class LockedNoOpHandler extends JavacAnnotationHandler<Locked> {
-    @Override
-    public void handle(AnnotationValues<Locked> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<Locked> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+  }
 }

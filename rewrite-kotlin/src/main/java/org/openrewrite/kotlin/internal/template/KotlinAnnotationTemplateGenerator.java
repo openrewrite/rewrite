@@ -25,39 +25,39 @@ import java.util.Set;
 
 public class KotlinAnnotationTemplateGenerator extends AnnotationTemplateGenerator {
 
-    public KotlinAnnotationTemplateGenerator(Set<String> imports) {
-        super(imports);
-    }
+  public KotlinAnnotationTemplateGenerator(Set<String> imports) {
+    super(imports);
+  }
 
-    @Override
-    protected void addDummyClass(Cursor cursor, StringBuilder after) {
-        if (cursor.getParentOrThrow().getValue() instanceof JavaSourceFile) {
-            after.insert(0, "class `$Clazz` {}");
-        }
+  @Override
+  protected void addDummyClass(Cursor cursor, StringBuilder after) {
+    if (cursor.getParentOrThrow().getValue() instanceof JavaSourceFile) {
+      after.insert(0, "class `$Clazz` {}");
     }
+  }
 
-    @Override
-    protected void addDummyAnnotationType(StringBuilder after) {
-        after.append("\nannotation class `$Placeholder` {}");
-    }
+  @Override
+  protected void addDummyAnnotationType(StringBuilder after) {
+    after.append("\nannotation class `$Placeholder` {}");
+  }
 
-    @Override
-    protected void addDummyMethod(StringBuilder after) {
-        after.insert(0, " fun `$method`() {};");
-    }
+  @Override
+  protected void addDummyMethod(StringBuilder after) {
+    after.insert(0, " fun `$method`() {};");
+  }
 
-    @Override
-    protected void addDummyVariable(StringBuilder after) {
-        after.insert(0, " val `$variable`: Int = 0;");
-    }
+  @Override
+  protected void addDummyVariable(StringBuilder after) {
+    after.insert(0, " val `$variable`: Int = 0;");
+  }
 
-    @Override
-    protected String variable(J.VariableDeclarations variable, Cursor cursor) {
-        if (variable.getTypeExpression() == null) {
-            return variable.getVariables().get(0).getSimpleName();
-        }
-        return "val " + variable.getVariables().get(0).getSimpleName() + ": " +
-               variable.getTypeExpression().withPrefix(Space.EMPTY).printTrimmed(cursor);
+  @Override
+  protected String variable(J.VariableDeclarations variable, Cursor cursor) {
+    if (variable.getTypeExpression() == null) {
+      return variable.getVariables().get(0).getSimpleName();
     }
+    return "val " + variable.getVariables().get(0).getSimpleName() + ": " +
+      variable.getTypeExpression().withPrefix(Space.EMPTY).printTrimmed(cursor);
+  }
 
 }

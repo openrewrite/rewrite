@@ -32,75 +32,75 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class RubyCommentServiceTest implements RewriteTest {
 
-    @Test
-    void addComment() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                  return (J.MethodInvocation) Comments.of(getCursor()).comment(" TODO");
-              }
-          })),
-          ruby(
-            """
-              puts 'hi'
-              """,
-            """
-              # TODO
-              puts 'hi'
-              """
-          )
-        );
-    }
+  @Test
+  void addComment() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          return (J.MethodInvocation) Comments.of(getCursor()).comment(" TODO");
+        }
+      })),
+      ruby(
+        """
+          puts 'hi'
+          """,
+        """
+          # TODO
+          puts 'hi'
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeComment() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                  return (J.MethodInvocation) Comments.of(getCursor()).removeComment(" TODO");
-              }
-          })),
-          ruby(
-            """
-              puts 'first'
-              # TODO
-              puts 'hi'
-              """,
-            """
-              puts 'first'
-              puts 'hi'
-              """
-          )
-        );
-    }
+  @Test
+  void removeComment() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          return (J.MethodInvocation) Comments.of(getCursor()).removeComment(" TODO");
+        }
+      })),
+      ruby(
+        """
+          puts 'first'
+          # TODO
+          puts 'hi'
+          """,
+        """
+          puts 'first'
+          puts 'hi'
+          """
+      )
+    );
+  }
 
-    @Test
-    void replaceBlockCommentBody() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                  return (J.MethodInvocation) Comments.of(getCursor()).replaceComment("docs", "notes");
-              }
-          })),
-          ruby(
-            """
-              puts 'first'
-              =begin rdoc
-              docs
-              =end
-              puts 'hi'
-              """,
-            """
-              puts 'first'
-              =begin rdoc
-              notes
-              =end
-              puts 'hi'
-              """
-          )
-        );
-    }
+  @Test
+  void replaceBlockCommentBody() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          return (J.MethodInvocation) Comments.of(getCursor()).replaceComment("docs", "notes");
+        }
+      })),
+      ruby(
+        """
+          puts 'first'
+          =begin rdoc
+          docs
+          =end
+          puts 'hi'
+          """,
+        """
+          puts 'first'
+          =begin rdoc
+          notes
+          =end
+          puts 'hi'
+          """
+      )
+    );
+  }
 }

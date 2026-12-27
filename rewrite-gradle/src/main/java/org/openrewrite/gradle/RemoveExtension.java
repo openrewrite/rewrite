@@ -28,26 +28,26 @@ import static org.openrewrite.Preconditions.or;
 @EqualsAndHashCode(callSuper = false)
 public class RemoveExtension extends Recipe {
 
-    String displayName = "Remove build extension by name";
+  String displayName = "Remove build extension by name";
 
-    String description = "Remove a Gradle build extension from `settings.gradle(.kts)` or `build.gradle(.kts)` files.";
+  String description = "Remove a Gradle build extension from `settings.gradle(.kts)` or `build.gradle(.kts)` files.";
 
-    @Option(displayName = "Method name",
-            description = "The name of the build extension to remove, e.g., `buildCache`.",
-            example = "buildCache")
-    String methodName;
+  @Option(displayName = "Method name",
+    description = "The name of the build extension to remove, e.g., `buildCache`.",
+    example = "buildCache")
+  String methodName;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(or(new IsBuildGradle<>(), new IsSettingsGradle<>()), new JavaIsoVisitor<ExecutionContext>() {
-                    @Override
-                    public J.@Nullable MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                        if (methodName.equals(method.getSimpleName())) {
-                            return null;
-                        }
-                        return super.visitMethodInvocation(method, ctx);
-                    }
-                }
-        );
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(or(new IsBuildGradle<>(), new IsSettingsGradle<>()), new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.@Nullable MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        if (methodName.equals(method.getSimpleName())) {
+          return null;
+        }
+        return super.visitMethodInvocation(method, ctx);
+      }
     }
+    );
+  }
 }

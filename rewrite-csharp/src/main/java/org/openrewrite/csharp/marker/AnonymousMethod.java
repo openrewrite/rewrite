@@ -27,15 +27,15 @@ import java.util.UUID;
 @Value
 @With
 public class AnonymousMethod implements Marker, RpcCodec<AnonymousMethod> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(AnonymousMethod after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(AnonymousMethod after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public AnonymousMethod rpcReceive(AnonymousMethod before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public AnonymousMethod rpcReceive(AnonymousMethod before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

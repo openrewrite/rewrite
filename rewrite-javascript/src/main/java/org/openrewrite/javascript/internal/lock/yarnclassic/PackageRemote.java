@@ -24,50 +24,50 @@ import org.openrewrite.javascript.internal.lock.Ssri;
  */
 final class PackageRemote {
 
-    /**
-     * {@code tarball}, {@code git}, {@code copy}, {@code link} or {@code workspace}: the fetcher yarn picks.
-     */
-    @Nullable
-    String type;
+  /**
+   * {@code tarball}, {@code git}, {@code copy}, {@code link} or {@code workspace}: the fetcher yarn picks.
+   */
+  @Nullable
+  String type;
 
-    @Nullable
-    Object registry;
+  @Nullable
+  Object registry;
 
-    @Nullable
-    String reference;
+  @Nullable
+  String reference;
 
-    @Nullable
-    String resolved;
+  @Nullable
+  String resolved;
 
-    @Nullable
-    String hash;
+  @Nullable
+  String hash;
 
-    /**
-     * The integrity as yarn holds it: the lock's string for a reused entry, an {@link Ssri.Integrity} for a fresh
-     * one.
-     */
-    @Nullable
-    Object integrity;
+  /**
+   * The integrity as yarn holds it: the lock's string for a reused entry, an {@link Ssri.Integrity} for a fresh
+   * one.
+   */
+  @Nullable
+  Object integrity;
 
-    @Nullable
-    Object packageName;
+  @Nullable
+  Object packageName;
 
-    /**
-     * A workspace's: the registry's tarball of the same version, which a {@code --focus} install fetches.
-     */
-    @Nullable
-    PackageRemote registryRemote;
+  /**
+   * A workspace's: the registry's tarball of the same version, which a {@code --focus} install fetches.
+   */
+  @Nullable
+  PackageRemote registryRemote;
 
-    PackageRemote copy() {
-        PackageRemote copy = new PackageRemote();
-        copy.type = type;
-        copy.registry = registry;
-        copy.reference = reference;
-        copy.resolved = resolved;
-        copy.hash = hash;
-        copy.integrity = integrity;
-        copy.packageName = packageName;
-        copy.registryRemote = registryRemote;
-        return copy;
-    }
+  PackageRemote copy() {
+    PackageRemote copy = new PackageRemote();
+    copy.type = type;
+    copy.registry = registry;
+    copy.reference = reference;
+    copy.resolved = resolved;
+    copy.hash = hash;
+    copy.integrity = integrity;
+    copy.packageName = packageName;
+    copy.registryRemote = registryRemote;
+    return copy;
+  }
 }

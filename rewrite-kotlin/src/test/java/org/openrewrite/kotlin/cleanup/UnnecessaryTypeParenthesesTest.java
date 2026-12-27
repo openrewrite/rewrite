@@ -24,83 +24,83 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class UnnecessaryTypeParenthesesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new UnnecessaryTypeParentheses());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new UnnecessaryTypeParentheses());
+  }
 
-    @DocumentExample
-    @Test
-    void variableDeclarations() {
-        rewriteRun(
-          kotlin(
-            """
-              val x : (Int) = 42
-              val y : (((Int))) = 42
-              """,
-            """
-              val x : Int = 42
-              val y : Int = 42
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void variableDeclarations() {
+    rewriteRun(
+      kotlin(
+        """
+          val x : (Int) = 42
+          val y : (((Int))) = 42
+          """,
+        """
+          val x : Int = 42
+          val y : Int = 42
+          """
+      )
+    );
+  }
 
-    @Test
-    void lambdaParentheses() {
-        rewriteRun(
-          kotlin(
-            """
-              val sum : (Int, Int) -> (Int) = { a, b -> a + b }
-              val double : ((Int)) -> ((Int)) = { a -> a * 2 }
-              """,
-            """
-              val sum : (Int, Int) -> Int = { a, b -> a + b }
-              val double : (Int) -> Int = { a -> a * 2 }
-              """
-          )
-        );
-    }
+  @Test
+  void lambdaParentheses() {
+    rewriteRun(
+      kotlin(
+        """
+          val sum : (Int, Int) -> (Int) = { a, b -> a + b }
+          val double : ((Int)) -> ((Int)) = { a -> a * 2 }
+          """,
+        """
+          val sum : (Int, Int) -> Int = { a, b -> a + b }
+          val double : (Int) -> Int = { a -> a * 2 }
+          """
+      )
+    );
+  }
 
-    @Test
-    void methodDeclarationArgsTypeInParentheses() {
-        rewriteRun(
-          kotlin(
-            """
-              @Suppress("UNUSED_PARAMETER")
-              fun <T> method(
-                  arg1: (String),
-                  arg2: (String.(isGenericParam: Boolean) -> T),
-                  arg3: ((current: Pair<T, MutableList<T>>) -> T)
-              ): Int {
-                  return 42
-              }
-                            """,
-            """
-              @Suppress("UNUSED_PARAMETER")
-              fun <T> method(
-                  arg1: String,
-                  arg2: String.(isGenericParam: Boolean) -> T,
-                  arg3: (current: Pair<T, MutableList<T>>) -> T
-              ): Int {
-                  return 42
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void methodDeclarationArgsTypeInParentheses() {
+    rewriteRun(
+      kotlin(
+        """
+          @Suppress("UNUSED_PARAMETER")
+          fun <T> method(
+              arg1: (String),
+              arg2: (String.(isGenericParam: Boolean) -> T),
+              arg3: ((current: Pair<T, MutableList<T>>) -> T)
+          ): Int {
+              return 42
+          }
+                        """,
+        """
+          @Suppress("UNUSED_PARAMETER")
+          fun <T> method(
+              arg1: String,
+              arg2: String.(isGenericParam: Boolean) -> T,
+              arg3: (current: Pair<T, MutableList<T>>) -> T
+          ): Int {
+              return 42
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void withKeyword() {
-        rewriteRun(
-          kotlin(
-            """
-              val v: (suspend (param: (Int)) -> Unit) = { }
-              """,
-            """
-              val v: suspend (param: Int) -> Unit = { }
-              """
-          )
-        );
-    }
+  @Test
+  void withKeyword() {
+    rewriteRun(
+      kotlin(
+        """
+          val v: (suspend (param: (Int)) -> Unit) = { }
+          """,
+        """
+          val v: suspend (param: Int) -> Unit = { }
+          """
+      )
+    );
+  }
 }

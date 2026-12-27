@@ -33,54 +33,54 @@ import static org.openrewrite.test.SourceSpecs.dir;
 
 @CheckReturnValue
 public class Assertions {
-    static {
-        HashMapJavaTypeCache.useForParsers();
-    }
+  static {
+    HashMapJavaTypeCache.useForParsers();
+  }
 
 
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    private static GroovyParser.Builder groovyParser = GroovyParser.builder()
-            .classpath(JavaParser.runtimeClasspath())
-            .logCompilationWarningsAndErrors(true);
+  private static GroovyParser.Builder groovyParser = GroovyParser.builder()
+    .classpath(JavaParser.runtimeClasspath())
+    .logCompilationWarningsAndErrors(true);
 
-    public static SourceSpecs groovy(@Language("groovy") @Nullable String before) {
-        return groovy(before, s -> {
-        });
-    }
+  public static SourceSpecs groovy(@Language("groovy") @Nullable String before) {
+    return groovy(before, s -> {
+    });
+  }
 
-    public static SourceSpecs groovy(@Language("groovy") @Nullable String before, Consumer<SourceSpec<G.CompilationUnit>> spec) {
-        SourceSpec<G.CompilationUnit> groovy = new SourceSpec<>(G.CompilationUnit.class, null, groovyParser, before, null);
-        spec.accept(groovy);
-        return groovy;
-    }
+  public static SourceSpecs groovy(@Language("groovy") @Nullable String before, Consumer<SourceSpec<G.CompilationUnit>> spec) {
+    SourceSpec<G.CompilationUnit> groovy = new SourceSpec<>(G.CompilationUnit.class, null, groovyParser, before, null);
+    spec.accept(groovy);
+    return groovy;
+  }
 
-    public static SourceSpecs groovy(@Language("groovy") @Nullable String before, @Language("groovy") @Nullable String after) {
-        return groovy(before, after, s -> {
-        });
-    }
+  public static SourceSpecs groovy(@Language("groovy") @Nullable String before, @Language("groovy") @Nullable String after) {
+    return groovy(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs groovy(@Language("groovy") @Nullable String before, @Language("groovy") @Nullable String after,
-                                     Consumer<SourceSpec<G.CompilationUnit>> spec) {
-        SourceSpec<G.CompilationUnit> groovy = new SourceSpec<>(G.CompilationUnit.class, null, groovyParser, before, s -> after);
-        spec.accept(groovy);
-        return groovy;
-    }
+  public static SourceSpecs groovy(@Language("groovy") @Nullable String before, @Language("groovy") @Nullable String after,
+    Consumer<SourceSpec<G.CompilationUnit>> spec) {
+    SourceSpec<G.CompilationUnit> groovy = new SourceSpec<>(G.CompilationUnit.class, null, groovyParser, before, s -> after);
+    spec.accept(groovy);
+    return groovy;
+  }
 
-    public static SourceSpecs srcMainGroovy(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... javaSources) {
-        return dir("src/main/groovy", spec, javaSources);
-    }
+  public static SourceSpecs srcMainGroovy(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... javaSources) {
+    return dir("src/main/groovy", spec, javaSources);
+  }
 
-    public static SourceSpecs srcMainGroovy(SourceSpecs... javaSources) {
-        return srcMainGroovy(spec -> sourceSet(spec, "main"), javaSources);
-    }
+  public static SourceSpecs srcMainGroovy(SourceSpecs... javaSources) {
+    return srcMainGroovy(spec -> sourceSet(spec, "main"), javaSources);
+  }
 
-    public static SourceSpecs srcTestGroovy(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... javaSources) {
-        return dir("src/test/groovy", spec, javaSources);
-    }
+  public static SourceSpecs srcTestGroovy(Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... javaSources) {
+    return dir("src/test/groovy", spec, javaSources);
+  }
 
-    public static SourceSpecs srcTestGroovy(SourceSpecs... javaSources) {
-        return srcTestGroovy(spec -> sourceSet(spec, "test"), javaSources);
-    }
+  public static SourceSpecs srcTestGroovy(SourceSpecs... javaSources) {
+    return srcTestGroovy(spec -> sourceSet(spec, "test"), javaSources);
+  }
 }

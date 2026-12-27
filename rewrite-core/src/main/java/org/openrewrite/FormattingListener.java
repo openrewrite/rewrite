@@ -23,43 +23,43 @@ import org.jspecify.annotations.Nullable;
  */
 @Incubating(since = "8.94.0")
 public abstract class FormattingListener implements AutoCloseable {
-    private static final ThreadLocal<@Nullable FormattingListener> CURRENT = new ThreadLocal<>();
+  private static final ThreadLocal<@Nullable FormattingListener> CURRENT = new ThreadLocal<>();
 
-    // Plain and never cleared, so formatters pay next to nothing until a listener is installed
-    private static boolean everInstalled;
+  // Plain and never cleared, so formatters pay next to nothing until a listener is installed
+  private static boolean everInstalled;
 
-    private @Nullable FormattingListener previous;
+  private @Nullable FormattingListener previous;
 
-    /**
-     * Formatters call this before they auto-format {@code tree}, stopping after {@code stopAfter} when it is not null.
-     */
-    public static void beforeFormat(Tree tree, @Nullable Tree stopAfter, Cursor cursor) {
-        if (everInstalled) {
-            FormattingListener listener = CURRENT.get();
-            if (listener != null) {
-                listener.onFormat(tree, stopAfter, cursor);
-            }
-        }
+  /**
+   * Formatters call this before they auto-format {@code tree}, stopping after {@code stopAfter} when it is not null.
+   */
+  public static void beforeFormat(Tree tree, @Nullable Tree stopAfter, Cursor cursor) {
+    if (everInstalled) {
+      FormattingListener listener = CURRENT.get();
+      if (listener != null) {
+        listener.onFormat(tree, stopAfter, cursor);
+      }
     }
+  }
 
-    protected abstract void onFormat(Tree tree, @Nullable Tree stopAfter, Cursor cursor);
+  protected abstract void onFormat(Tree tree, @Nullable Tree stopAfter, Cursor cursor);
 
-    /**
-     * Listens to formatting on this thread until {@link #close()}.
-     */
-    public FormattingListener install() {
-        previous = CURRENT.get();
-        everInstalled = true;
-        CURRENT.set(this);
-        return this;
+  /**
+   * Listens to formatting on this thread until {@link #close()}.
+   */
+  public FormattingListener install() {
+    previous = CURRENT.get();
+    everInstalled = true;
+    CURRENT.set(this);
+    return this;
+  }
+
+  @Override
+  public void close() {
+    if (previous == null) {
+      CURRENT.remove();
+    } else {
+      CURRENT.set(previous);
     }
-
-    @Override
-    public void close() {
-        if (previous == null) {
-            CURRENT.remove();
-        } else {
-            CURRENT.set(previous);
-        }
-    }
+  }
 }

@@ -29,27 +29,27 @@ import org.openrewrite.marker.Markers;
 @Value
 public class TagComment implements Comment {
 
-    @With
-    String text;
+  @With
+  String text;
 
-    String suffix;
+  String suffix;
 
-    @SuppressWarnings("unchecked")
-    @Override
-    public TagComment withSuffix(String suffix) {
-        return suffix.equals(this.suffix) ? this : new TagComment(text, suffix, markers);
-    }
+  @SuppressWarnings("unchecked")
+  @Override
+  public TagComment withSuffix(String suffix) {
+    return suffix.equals(this.suffix) ? this : new TagComment(text, suffix, markers);
+  }
 
-    @With
-    Markers markers;
+  @With
+  Markers markers;
 
-    @Override
-    public boolean isMultiline() {
-        return true;
-    }
+  @Override
+  public boolean isMultiline() {
+    return true;
+  }
 
-    @Override
-    public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
-        p.append("<!---").append(text).append("--->");
-    }
+  @Override
+  public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
+    p.append("<!---").append(text).append("--->");
+  }
 }

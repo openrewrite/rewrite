@@ -25,101 +25,101 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ChangeStaticFieldToMethodTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangeStaticFieldToMethod(
-          "java.util.Collections",
-          "EMPTY_LIST",
-          "java.nio.charset.StandardCharsets",
-          "UTF_8",
-          "name"
-        ));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangeStaticFieldToMethod(
+      "java.util.Collections",
+      "EMPTY_LIST",
+      "java.nio.charset.StandardCharsets",
+      "UTF_8",
+      "name"
+    ));
+  }
 
-    @Test
-    void migratesQualifiedField() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.Collections
+  @Test
+  void migratesQualifiedField() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.Collections
 
-              class A {
-                  fun test(): Any = Collections.EMPTY_LIST
+          class A {
+              fun test(): Any = Collections.EMPTY_LIST
+          }
+          """,
+        """
+          import java.nio.charset.StandardCharsets
+
+          class A {
+              fun test(): Any = StandardCharsets.UTF_8.name()
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void migratesStaticImportedField() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.Collections.EMPTY_LIST
+
+          class A {
+              fun test(): Any = EMPTY_LIST
+          }
+          """,
+        """
+          import java.nio.charset.StandardCharsets
+
+          class A {
+              fun test(): Any = StandardCharsets.UTF_8.name()
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/moderneinc/customer-requests/issues/2924")
+  @Test
+  void migratesArgumentInGenericMethod() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.Collections
+
+          open class Base
+
+          class A : Base() {
+              private val other = A()
+
+              private fun <T> doGetResponse(clazz: Class<T>): T? {
+                  val result = java.util.Objects.toString(Collections.EMPTY_LIST)
+                  return null
               }
-              """,
-            """
-              import java.nio.charset.StandardCharsets
 
-              class A {
-                  fun test(): Any = StandardCharsets.UTF_8.name()
+              fun `should do the thing`() {
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          import java.nio.charset.StandardCharsets
 
-    @Test
-    void migratesStaticImportedField() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.Collections.EMPTY_LIST
+          open class Base
 
-              class A {
-                  fun test(): Any = EMPTY_LIST
+          class A : Base() {
+              private val other = A()
+
+              private fun <T> doGetResponse(clazz: Class<T>): T? {
+                  val result = java.util.Objects.toString(StandardCharsets.UTF_8.name())
+                  return null
               }
-              """,
-            """
-              import java.nio.charset.StandardCharsets
 
-              class A {
-                  fun test(): Any = StandardCharsets.UTF_8.name()
+              fun `should do the thing`() {
               }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/moderneinc/customer-requests/issues/2924")
-    @Test
-    void migratesArgumentInGenericMethod() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.Collections
-
-              open class Base
-
-              class A : Base() {
-                  private val other = A()
-
-                  private fun <T> doGetResponse(clazz: Class<T>): T? {
-                      val result = java.util.Objects.toString(Collections.EMPTY_LIST)
-                      return null
-                  }
-
-                  fun `should do the thing`() {
-                  }
-              }
-              """,
-            """
-              import java.nio.charset.StandardCharsets
-
-              open class Base
-
-              class A : Base() {
-                  private val other = A()
-
-                  private fun <T> doGetResponse(clazz: Class<T>): T? {
-                      val result = java.util.Objects.toString(StandardCharsets.UTF_8.name())
-                      return null
-                  }
-
-                  fun `should do the thing`() {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

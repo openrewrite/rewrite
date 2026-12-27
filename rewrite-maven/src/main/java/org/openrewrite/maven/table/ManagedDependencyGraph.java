@@ -22,24 +22,24 @@ import org.openrewrite.Recipe;
 
 public class ManagedDependencyGraph extends DataTable<ManagedDependencyGraph.Row> {
 
-    public ManagedDependencyGraph(Recipe recipe) {
-        super(recipe, "Managed dependency graph",
-                "Relationships between POMs and their ancestors that define managed dependencies.");
-    }
+  public ManagedDependencyGraph(Recipe recipe) {
+    super(recipe, "Managed dependency graph",
+      "Relationships between POMs and their ancestors that define managed dependencies.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "From dependency",
-                description = "What depends on the 'to' dependency.")
-        String from;
+  @Value
+  public static class Row {
+    @Column(displayName = "From dependency",
+      description = "What depends on the 'to' dependency.")
+    String from;
 
-        @Column(displayName = "From dependency",
-                description = "A dependency.")
-        String to;
-    }
+    @Column(displayName = "From dependency",
+      description = "A dependency.")
+    String to;
+  }
 
-    public enum Relationship {
-        Parent,
-        ManagedDependency
-    }
+  public enum Relationship {
+    Parent,
+    ManagedDependency
+  }
 }

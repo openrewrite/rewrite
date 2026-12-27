@@ -39,36 +39,36 @@ import static java.util.stream.Collectors.toList;
 @Threads(4)
 public class ParserInputBenchmark {
 
-    @Benchmark
-    public void detectCharset(JavaFiles state, Blackhole bh) {
-        JavaParser.fromJavaVersion().build()
-                .parseInputs(state.getSourceFiles().stream()
-                                .map(Parser.Input::fromFile)
-                                .collect(toList()),
-                        null,
-                        new InMemoryExecutionContext()
-                )
-                .forEach(bh::consume);
-    }
+  @Benchmark
+  public void detectCharset(JavaFiles state, Blackhole bh) {
+    JavaParser.fromJavaVersion().build()
+      .parseInputs(state.getSourceFiles().stream()
+          .map(Parser.Input::fromFile)
+          .collect(toList()),
+        null,
+        new InMemoryExecutionContext()
+      )
+      .forEach(bh::consume);
+  }
 
-    @Benchmark
-    public void knownCharset(JavaFiles state, Blackhole bh) {
-        ParsingExecutionContextView ctx = ParsingExecutionContextView.view(new InMemoryExecutionContext())
-                .setCharset(StandardCharsets.UTF_8);
-        JavaParser.fromJavaVersion().build()
-                .parseInputs(state.getSourceFiles().stream()
-                                .map(Parser.Input::fromFile)
-                                .collect(toList()),
-                        null,
-                        ctx
-                )
-                .forEach(bh::consume);
-    }
+  @Benchmark
+  public void knownCharset(JavaFiles state, Blackhole bh) {
+    ParsingExecutionContextView ctx = ParsingExecutionContextView.view(new InMemoryExecutionContext())
+      .setCharset(StandardCharsets.UTF_8);
+    JavaParser.fromJavaVersion().build()
+      .parseInputs(state.getSourceFiles().stream()
+          .map(Parser.Input::fromFile)
+          .collect(toList()),
+        null,
+        ctx
+      )
+      .forEach(bh::consume);
+  }
 
-    public static void main(String[] args) throws RunnerException {
-        Options opt = new OptionsBuilder()
-                .include(ParserInputBenchmark.class.getSimpleName())
-                .build();
-        new Runner(opt).run();
-    }
+  public static void main(String[] args) throws RunnerException {
+    Options opt = new OptionsBuilder()
+      .include(ParserInputBenchmark.class.getSimpleName())
+      .build();
+    new Runner(opt).run();
+  }
 }

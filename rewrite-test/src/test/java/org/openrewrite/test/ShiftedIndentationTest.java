@@ -22,19 +22,19 @@ import static org.openrewrite.test.ShiftedIndentation.shift;
 
 class ShiftedIndentationTest {
 
-    @Test
-    void indentedLinesThatOpenNothingMoveOneSpaceDeeper() {
-        assertThat(shift("import a.B;\nclass A {\n    void m() {\n        foo();\n    }\n}\n"))
-          .isEqualTo("import a.B;\nclass A {\n    void m() {\n         foo();\n     }\n}\n");
-    }
+  @Test
+  void indentedLinesThatOpenNothingMoveOneSpaceDeeper() {
+    assertThat(shift("import a.B;\nclass A {\n    void m() {\n        foo();\n    }\n}\n"))
+      .isEqualTo("import a.B;\nclass A {\n    void m() {\n         foo();\n     }\n}\n");
+  }
 
-    @Test
-    void blankLinesStayBlank() {
-        assertThat(shift("a {\n\n    b;\n  \n}")).isEqualTo("a {\n\n     b;\n  \n}");
-    }
+  @Test
+  void blankLinesStayBlank() {
+    assertThat(shift("a {\n\n    b;\n  \n}")).isEqualTo("a {\n\n     b;\n  \n}");
+  }
 
-    @Test
-    void tabsCountAsFourColumnsWhenComparingDepth() {
-        assertThat(shift("a {\n\tb {\n        c;\n\t}\n}\n")).isEqualTo("a {\n\tb {\n         c;\n \t}\n}\n");
-    }
+  @Test
+  void tabsCountAsFourColumnsWhenComparingDepth() {
+    assertThat(shift("a {\n\tb {\n        c;\n\t}\n}\n")).isEqualTo("a {\n\tb {\n         c;\n \t}\n}\n");
+  }
 }

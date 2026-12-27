@@ -49,56 +49,56 @@ import static org.openrewrite.Tree.randomId;
  */
 class ReceiveFailureTest {
 
-    @Test
-    void treeThePythonProcessFailsToTake() {
-        PythonRewriteRpc rpc = PythonRewriteRpc.getOrStart();
-        Py.CompilationUnit cu = (Py.CompilationUnit) PythonParser.builder().build()
-          .parse("x = 1\ny = 2\n").collect(toList()).get(0);
+  @Test
+  void treeThePythonProcessFailsToTake() {
+    PythonRewriteRpc rpc = PythonRewriteRpc.getOrStart();
+    Py.CompilationUnit cu = (Py.CompilationUnit) PythonParser.builder().build()
+      .parse("x = 1\ny = 2\n").collect(toList()).get(0);
 
-        // on the last statement, so that the transfer is well under way when it fails
-        List<Statement> statements = new ArrayList<>(cu.getStatements());
-        Statement last = statements.get(statements.size() - 1);
-        statements.set(statements.size() - 1, last.withMarkers(last.getMarkers().add(new Unreceivable(randomId()))));
-        Py.CompilationUnit unreceivable = cu.withStatements(statements);
+    // on the last statement, so that the transfer is well under way when it fails
+    List<Statement> statements = new ArrayList<>(cu.getStatements());
+    Statement last = statements.get(statements.size() - 1);
+    statements.set(statements.size() - 1, last.withMarkers(last.getMarkers().add(new Unreceivable(randomId()))));
+    Py.CompilationUnit unreceivable = cu.withStatements(statements);
 
-        assertThatThrownBy(() -> rpc.print(unreceivable)).hasMessageContaining(Unreceivable.class.getName());
+    assertThatThrownBy(() -> rpc.print(unreceivable)).hasMessageContaining(Unreceivable.class.getName());
 
-        assertThat(rpc.print(cu)).isEqualTo("x = 1\ny = 2\n");
-        assertThat(rpc.print(cu.withStatements(singletonList(cu.getStatements().get(1))))).isEqualTo("\ny = 2\n");
+    assertThat(rpc.print(cu)).isEqualTo("x = 1\ny = 2\n");
+    assertThat(rpc.print(cu.withStatements(singletonList(cu.getStatements().get(1))))).isEqualTo("\ny = 2\n");
+  }
+
+  @Test
+  void treeThisSideFailsToTake() {
+    PythonRewriteRpc rpc = PythonRewriteRpc.getOrStart();
+    Parser.Input input = Parser.Input.fromString(Paths.get("a.py"), "x = 1\n");
+
+    // asked for as a type under which this side has no codec for a Python tree, so it stops reading
+    // part-way through a transfer that the Python process has by then sent in full
+    List<SourceFile> unreceived = rpc.parse(singletonList(input), null, PythonParser.builder().build(),
+      PlainText.class.getName(), new InMemoryExecutionContext()).collect(toList());
+    assertThat(unreceived).singleElement().isInstanceOf(ParseError.class);
+
+    // the next tree shares objects with that one, which this side never recorded the refs of
+    assertThat(PythonParser.builder().build().parse("x = 1\n").collect(toList())).singleElement()
+      .isInstanceOfSatisfying(Py.CompilationUnit.class, cu -> assertThat(cu.printAll()).isEqualTo("x = 1\n"));
+  }
+
+  /**
+   * A marker this side sends by its codec, which the Python process has no codec to read.
+   */
+  @Value
+  @With
+  static class Unreceivable implements Marker, RpcCodec<Unreceivable> {
+    UUID id;
+
+    @Override
+    public void rpcSend(Unreceivable after, RpcSendQueue q) {
+      q.getAndSend(after, Marker::getId);
     }
 
-    @Test
-    void treeThisSideFailsToTake() {
-        PythonRewriteRpc rpc = PythonRewriteRpc.getOrStart();
-        Parser.Input input = Parser.Input.fromString(Paths.get("a.py"), "x = 1\n");
-
-        // asked for as a type under which this side has no codec for a Python tree, so it stops reading
-        // part-way through a transfer that the Python process has by then sent in full
-        List<SourceFile> unreceived = rpc.parse(singletonList(input), null, PythonParser.builder().build(),
-          PlainText.class.getName(), new InMemoryExecutionContext()).collect(toList());
-        assertThat(unreceived).singleElement().isInstanceOf(ParseError.class);
-
-        // the next tree shares objects with that one, which this side never recorded the refs of
-        assertThat(PythonParser.builder().build().parse("x = 1\n").collect(toList())).singleElement()
-          .isInstanceOfSatisfying(Py.CompilationUnit.class, cu -> assertThat(cu.printAll()).isEqualTo("x = 1\n"));
+    @Override
+    public Unreceivable rpcReceive(Unreceivable before, RpcReceiveQueue q) {
+      return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
     }
-
-    /**
-     * A marker this side sends by its codec, which the Python process has no codec to read.
-     */
-    @Value
-    @With
-    static class Unreceivable implements Marker, RpcCodec<Unreceivable> {
-        UUID id;
-
-        @Override
-        public void rpcSend(Unreceivable after, RpcSendQueue q) {
-            q.getAndSend(after, Marker::getId);
-        }
-
-        @Override
-        public Unreceivable rpcReceive(Unreceivable before, RpcReceiveQueue q) {
-            return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-        }
-    }
+  }
 }

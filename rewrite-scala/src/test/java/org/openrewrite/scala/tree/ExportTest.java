@@ -22,155 +22,155 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class ExportTest implements RewriteTest {
 
-    @Test
-    void singleExport() {
-        rewriteRun(
-          scala(
-            """
-            class C(inner: Inner) {
-              export inner.foo
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void singleExport() {
+    rewriteRun(
+      scala(
+        """
+          class C(inner: Inner) {
+            export inner.foo
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void exportExtraSpaceAfterKeyword() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              export  Foo.x
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void exportExtraSpaceAfterKeyword() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            export  Foo.x
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedPathExport() {
-        rewriteRun(
-          scala(
-            """
-            class C(a: A) {
-              export a.b.c
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void nestedPathExport() {
+    rewriteRun(
+      scala(
+        """
+          class C(a: A) {
+            export a.b.c
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcardExportStar() {
-        rewriteRun(
-          scala(
-            """
-            class C(inner: Inner) {
-              export inner.*
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void wildcardExportStar() {
+    rewriteRun(
+      scala(
+        """
+          class C(inner: Inner) {
+            export inner.*
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcardExportUnderscore() {
-        // `_` is the legacy wildcard form still accepted by the compiler;
-        // exports themselves are Scala 3 only.
-        rewriteRun(
-          scala(
-            """
-            class C(inner: Inner) {
-              export inner._
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void wildcardExportUnderscore() {
+    // `_` is the legacy wildcard form still accepted by the compiler;
+    // exports themselves are Scala 3 only.
+    rewriteRun(
+      scala(
+        """
+          class C(inner: Inner) {
+            export inner._
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleExports() {
-        rewriteRun(
-          scala(
-            """
-            class C(a: A, b: B) {
-              export a.foo
-              export b.bar
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void multipleExports() {
+    rewriteRun(
+      scala(
+        """
+          class C(a: A, b: B) {
+            export a.foo
+            export b.bar
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void braceExport() {
-        rewriteRun(
-          scala(
-            """
-            class C(a: A) {
-              export a.{x, y}
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void braceExport() {
+    rewriteRun(
+      scala(
+        """
+          class C(a: A) {
+            export a.{x, y}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void braceExportWithAlias() {
-        rewriteRun(
-          scala(
-            """
-            class C(a: A) {
-              export a.{x as X, y}
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void braceExportWithAlias() {
+    rewriteRun(
+      scala(
+        """
+          class C(a: A) {
+            export a.{x as X, y}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void braceExportWithArrowAlias() {
-        rewriteRun(
-          scala(
-            """
-            class C(a: A) {
-              export a.{x => X}
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void braceExportWithArrowAlias() {
+    rewriteRun(
+      scala(
+        """
+          class C(a: A) {
+            export a.{x => X}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void commaContinuationBraceExport() {
-        rewriteRun(
-          scala(
-            """
-            class C(a: A, b: B) {
-              export a.{x}, b.{y}
-            }
-            """
-          )
-        );
-    }
+  @Test
+  void commaContinuationBraceExport() {
+    rewriteRun(
+      scala(
+        """
+          class C(a: A, b: B) {
+            export a.{x}, b.{y}
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void scala3DocExample() {
-        rewriteRun(
-          scala(
-            """
-            object math:
-              def add(a: Int, b: Int) = a + b
-              def sub(a: Int, b: Int) = a - b
+  @Test
+  void scala3DocExample() {
+    rewriteRun(
+      scala(
+        """
+          object math:
+            def add(a: Int, b: Int) = a + b
+            def sub(a: Int, b: Int) = a - b
 
-            object api:
-              export math.{add, sub}
+          object api:
+            export math.{add, sub}
 
-            @main def run() =
-              println(api.add(1, 2))
-            """
-          )
-        );
-    }
+          @main def run() =
+            println(api.add(1, 2))
+          """
+      )
+    );
+  }
 }

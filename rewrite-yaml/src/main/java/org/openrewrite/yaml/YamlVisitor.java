@@ -30,126 +30,126 @@ import javax.annotation.CheckReturnValue;
 
 public class YamlVisitor<P> extends TreeVisitor<Yaml, P> {
 
-    @Override
-    public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof Yaml.Documents;
-    }
+  @Override
+  public boolean isAcceptable(SourceFile sourceFile, P p) {
+    return sourceFile instanceof Yaml.Documents;
+  }
 
-    @Override
-    public String getLanguage() {
-        return "yaml";
-    }
+  @Override
+  public String getLanguage() {
+    return "yaml";
+  }
 
-    @CheckReturnValue
-    public <Y2 extends Yaml> Y2 maybeAutoFormat(Y2 before, Y2 after, P p) {
-        return maybeAutoFormat(before, after, p, getCursor());
-    }
+  @CheckReturnValue
+  public <Y2 extends Yaml> Y2 maybeAutoFormat(Y2 before, Y2 after, P p) {
+    return maybeAutoFormat(before, after, p, getCursor());
+  }
 
-    @CheckReturnValue
-    public <Y2 extends Yaml> Y2 maybeAutoFormat(Y2 before, Y2 after, P p, Cursor cursor) {
-        return maybeAutoFormat(before, after, null, p, cursor);
-    }
+  @CheckReturnValue
+  public <Y2 extends Yaml> Y2 maybeAutoFormat(Y2 before, Y2 after, P p, Cursor cursor) {
+    return maybeAutoFormat(before, after, null, p, cursor);
+  }
 
-    @SuppressWarnings({"unchecked", "ConstantConditions"})
-    @CheckReturnValue
-    public <Y2 extends Yaml> Y2 maybeAutoFormat(Y2 before, Y2 after, @Nullable Yaml stopAfter, P p, Cursor cursor) {
-        if (before != after) {
-            FormattingListener.beforeFormat(after, stopAfter, cursor);
-            return (Y2) new AutoFormatVisitor<>(stopAfter).visit(after, p, cursor);
-        }
-        return after;
+  @SuppressWarnings({"unchecked", "ConstantConditions"})
+  @CheckReturnValue
+  public <Y2 extends Yaml> Y2 maybeAutoFormat(Y2 before, Y2 after, @Nullable Yaml stopAfter, P p, Cursor cursor) {
+    if (before != after) {
+      FormattingListener.beforeFormat(after, stopAfter, cursor);
+      return (Y2) new AutoFormatVisitor<>(stopAfter).visit(after, p, cursor);
     }
+    return after;
+  }
 
-    @CheckReturnValue
-    public <Y2 extends Yaml> Y2 autoFormat(Y2 y, P p) {
-        return autoFormat(y, p, getCursor());
-    }
+  @CheckReturnValue
+  public <Y2 extends Yaml> Y2 autoFormat(Y2 y, P p) {
+    return autoFormat(y, p, getCursor());
+  }
 
-    @CheckReturnValue
-    public <Y2 extends Yaml> Y2 autoFormat(Y2 y, P p, Cursor cursor) {
-        return autoFormat(y, null, p, cursor);
-    }
+  @CheckReturnValue
+  public <Y2 extends Yaml> Y2 autoFormat(Y2 y, P p, Cursor cursor) {
+    return autoFormat(y, null, p, cursor);
+  }
 
-    @SuppressWarnings({"ConstantConditions", "unchecked"})
-    @CheckReturnValue
-    public <Y2 extends Yaml> Y2 autoFormat(Y2 y, @Nullable Yaml stopAfter, P p, Cursor cursor) {
-        FormattingListener.beforeFormat(y, stopAfter, cursor);
-        return (Y2) new AutoFormatVisitor<>(stopAfter).visit(y, p, cursor);
-    }
+  @SuppressWarnings({"ConstantConditions", "unchecked"})
+  @CheckReturnValue
+  public <Y2 extends Yaml> Y2 autoFormat(Y2 y, @Nullable Yaml stopAfter, P p, Cursor cursor) {
+    FormattingListener.beforeFormat(y, stopAfter, cursor);
+    return (Y2) new AutoFormatVisitor<>(stopAfter).visit(y, p, cursor);
+  }
 
-    public Yaml visitDocuments(Yaml.Documents documents, P p) {
-        return documents.withDocuments(ListUtils.map(documents.getDocuments(), d -> visitAndCast(d, p)))
-                .withMarkers(visitMarkers(documents.getMarkers(), p));
-    }
+  public Yaml visitDocuments(Yaml.Documents documents, P p) {
+    return documents.withDocuments(ListUtils.map(documents.getDocuments(), d -> visitAndCast(d, p)))
+      .withMarkers(visitMarkers(documents.getMarkers(), p));
+  }
 
-    public Yaml visitDocument(Yaml.Document document, P p) {
-        return document
-                .withDirectives(ListUtils.map(document.getDirectives(), d -> visitAndCast(d, p)))
-                .withBlock((Yaml.Block) visit(document.getBlock(), p))
-                .withEnd((Yaml.Document.End) visit(document.getEnd(), p))
-                .withMarkers(visitMarkers(document.getMarkers(), p));
-    }
+  public Yaml visitDocument(Yaml.Document document, P p) {
+    return document
+      .withDirectives(ListUtils.map(document.getDirectives(), d -> visitAndCast(d, p)))
+      .withBlock((Yaml.Block) visit(document.getBlock(), p))
+      .withEnd((Yaml.Document.End) visit(document.getEnd(), p))
+      .withMarkers(visitMarkers(document.getMarkers(), p));
+  }
 
-    public Yaml visitDirective(Yaml.Directive directive, P p) {
-        return directive.withMarkers(visitMarkers(directive.getMarkers(), p));
-    }
+  public Yaml visitDirective(Yaml.Directive directive, P p) {
+    return directive.withMarkers(visitMarkers(directive.getMarkers(), p));
+  }
 
-    public Yaml visitDocumentEnd(Yaml.Document.End end, P p) {
-        return end.withMarkers(visitMarkers(end.getMarkers(), p));
-    }
+  public Yaml visitDocumentEnd(Yaml.Document.End end, P p) {
+    return end.withMarkers(visitMarkers(end.getMarkers(), p));
+  }
 
-    public Yaml visitMapping(Yaml.Mapping mapping, P p) {
-        return mapping
-                .withTag(visitAndCast(mapping.getTag(), p))
-                .withEntries(ListUtils.map(mapping.getEntries(), e -> visitAndCast(e, p)))
-                .withMarkers(visitMarkers(mapping.getMarkers(), p));
-    }
+  public Yaml visitMapping(Yaml.Mapping mapping, P p) {
+    return mapping
+      .withTag(visitAndCast(mapping.getTag(), p))
+      .withEntries(ListUtils.map(mapping.getEntries(), e -> visitAndCast(e, p)))
+      .withMarkers(visitMarkers(mapping.getMarkers(), p));
+  }
 
-    public Yaml visitMappingEntry(Yaml.Mapping.Entry entry, P p) {
-        Yaml.Mapping.Entry e = entry;
-        Yaml visitedKey = (Yaml) visit(e.getKey(), p);
-        if (visitedKey instanceof YamlKey) {
-            e = e.withKey((YamlKey) visitedKey);
-        }
-        e = e.withValue(visitAndCast(e.getValue(), p));
-        return e.withMarkers(visitMarkers(e.getMarkers(), p));
+  public Yaml visitMappingEntry(Yaml.Mapping.Entry entry, P p) {
+    Yaml.Mapping.Entry e = entry;
+    Yaml visitedKey = (Yaml) visit(e.getKey(), p);
+    if (visitedKey instanceof YamlKey) {
+      e = e.withKey((YamlKey) visitedKey);
     }
+    e = e.withValue(visitAndCast(e.getValue(), p));
+    return e.withMarkers(visitMarkers(e.getMarkers(), p));
+  }
 
-    public Yaml visitScalar(Yaml.Scalar scalar, P p) {
-        return scalar
-                .withAnchor(visitAndCast(scalar.getAnchor(), p))
-                .withTag(visitAndCast(scalar.getTag(), p))
-                .withMarkers(visitMarkers(scalar.getMarkers(), p));
-    }
+  public Yaml visitScalar(Yaml.Scalar scalar, P p) {
+    return scalar
+      .withAnchor(visitAndCast(scalar.getAnchor(), p))
+      .withTag(visitAndCast(scalar.getTag(), p))
+      .withMarkers(visitMarkers(scalar.getMarkers(), p));
+  }
 
-    public Yaml visitSequence(Yaml.Sequence sequence, P p) {
-        return sequence
-                .withTag(visitAndCast(sequence.getTag(), p))
-                .withEntries(ListUtils.map(sequence.getEntries(), e -> visitAndCast(e, p)))
-                .withMarkers(visitMarkers(sequence.getMarkers(), p));
-    }
+  public Yaml visitSequence(Yaml.Sequence sequence, P p) {
+    return sequence
+      .withTag(visitAndCast(sequence.getTag(), p))
+      .withEntries(ListUtils.map(sequence.getEntries(), e -> visitAndCast(e, p)))
+      .withMarkers(visitMarkers(sequence.getMarkers(), p));
+  }
 
-    public Yaml visitSequenceEntry(Yaml.Sequence.Entry entry, P p) {
-        return entry.withBlock(visitAndCast(entry.getBlock(), p))
-                .withMarkers(visitMarkers(entry.getMarkers(), p));
-    }
+  public Yaml visitSequenceEntry(Yaml.Sequence.Entry entry, P p) {
+    return entry.withBlock(visitAndCast(entry.getBlock(), p))
+      .withMarkers(visitMarkers(entry.getMarkers(), p));
+  }
 
-    public Yaml visitAnchor(Yaml.Anchor anchor, P p) {
-        return anchor.withMarkers(visitMarkers(anchor.getMarkers(), p));
-    }
+  public Yaml visitAnchor(Yaml.Anchor anchor, P p) {
+    return anchor.withMarkers(visitMarkers(anchor.getMarkers(), p));
+  }
 
-    public Yaml visitAlias(Yaml.Alias alias, P p) {
-        return alias.withAnchor(visitAndCast(alias.getAnchor(), p))
-                .withMarkers(visitMarkers(alias.getMarkers(), p));
-    }
+  public Yaml visitAlias(Yaml.Alias alias, P p) {
+    return alias.withAnchor(visitAndCast(alias.getAnchor(), p))
+      .withMarkers(visitMarkers(alias.getMarkers(), p));
+  }
 
-    public Yaml visitTag(Yaml.Tag tag, P p) {
-        return tag.withMarkers(visitMarkers(tag.getMarkers(), p));
-    }
+  public Yaml visitTag(Yaml.Tag tag, P p) {
+    return tag.withMarkers(visitMarkers(tag.getMarkers(), p));
+  }
 
-    public void removeUnused(@Nullable Cursor cursorParent) {
-        if (getAfterVisit().stream().noneMatch(RemoveUnusedVisitor.class::isInstance)) {
-            doAfterVisit(new RemoveUnusedVisitor<>(cursorParent));
-        }
+  public void removeUnused(@Nullable Cursor cursorParent) {
+    if (getAfterVisit().stream().noneMatch(RemoveUnusedVisitor.class::isInstance)) {
+      doAfterVisit(new RemoveUnusedVisitor<>(cursorParent));
     }
+  }
 }

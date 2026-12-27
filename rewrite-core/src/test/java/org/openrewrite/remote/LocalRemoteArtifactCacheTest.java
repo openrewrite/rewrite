@@ -23,25 +23,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LocalRemoteArtifactCacheTest {
 
-    @Test
-    void hashUriProducesSha256Hex() {
-        String hash = LocalRemoteArtifactCache.hashUri(URI.create("https://example.com/artifact.jar"));
-        assertThat(hash)
-          .hasSize(64)
-          .matches("[0-9a-f]+");
-    }
+  @Test
+  void hashUriProducesSha256Hex() {
+    String hash = LocalRemoteArtifactCache.hashUri(URI.create("https://example.com/artifact.jar"));
+    assertThat(hash)
+      .hasSize(64)
+      .matches("[0-9a-f]+");
+  }
 
-    @Test
-    void hashUriIsDeterministic() {
-        URI uri = URI.create("https://example.com/artifact.jar");
-        assertThat(LocalRemoteArtifactCache.hashUri(uri))
-          .isEqualTo(LocalRemoteArtifactCache.hashUri(uri));
-    }
+  @Test
+  void hashUriIsDeterministic() {
+    URI uri = URI.create("https://example.com/artifact.jar");
+    assertThat(LocalRemoteArtifactCache.hashUri(uri))
+      .isEqualTo(LocalRemoteArtifactCache.hashUri(uri));
+  }
 
-    @Test
-    void hashUriDiffersForDifferentUris() {
-        String hash1 = LocalRemoteArtifactCache.hashUri(URI.create("https://example.com/a.jar"));
-        String hash2 = LocalRemoteArtifactCache.hashUri(URI.create("https://example.com/b.jar"));
-        assertThat(hash1).isNotEqualTo(hash2);
-    }
+  @Test
+  void hashUriDiffersForDifferentUris() {
+    String hash1 = LocalRemoteArtifactCache.hashUri(URI.create("https://example.com/a.jar"));
+    String hash2 = LocalRemoteArtifactCache.hashUri(URI.create("https://example.com/b.jar"));
+    assertThat(hash1).isNotEqualTo(hash2);
+  }
 }

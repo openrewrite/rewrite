@@ -26,60 +26,60 @@ import java.util.List;
  * Contains a list of parsed source file items with their IDs and types.
  */
 class ParseSolutionResponse {
-    private List<Item> items = new ArrayList<>();
-    private long restoreTimeMs;
-    private @Nullable String next;
+  private List<Item> items = new ArrayList<>();
+  private long restoreTimeMs;
+  private @Nullable String next;
 
-    public List<Item> getItems() {
-        return items;
-    }
+  public List<Item> getItems() {
+    return items;
+  }
 
-    public void setItems(List<Item> items) {
-        this.items = items;
-    }
+  public void setItems(List<Item> items) {
+    this.items = items;
+  }
 
-    public long getRestoreTimeMs() {
-        return restoreTimeMs;
-    }
+  public long getRestoreTimeMs() {
+    return restoreTimeMs;
+  }
 
-    public void setRestoreTimeMs(long restoreTimeMs) {
-        this.restoreTimeMs = restoreTimeMs;
-    }
+  public void setRestoreTimeMs(long restoreTimeMs) {
+    this.restoreTimeMs = restoreTimeMs;
+  }
+
+  /**
+   * The parse to ask {@link ParseSolutionNext} for more files of, or null when this response ends it, as every
+   * response of a server that predates streaming does.
+   */
+  public @Nullable String getNext() {
+    return next;
+  }
+
+  public void setNext(@Nullable String next) {
+    this.next = next;
+  }
+
+  /**
+   * A single parsed source file item.
+   */
+  @Value
+  static class Item {
+    /**
+     * The object ID that can be used to retrieve the parsed source file.
+     */
+    String id;
 
     /**
-     * The parse to ask {@link ParseSolutionNext} for more files of, or null when this response ends it, as every
-     * response of a server that predates streaming does.
+     * The fully qualified class name of the source file type.
+     * Example: org.openrewrite.csharp.tree.Cs$CompilationUnit
      */
-    public @Nullable String getNext() {
-        return next;
-    }
-
-    public void setNext(@Nullable String next) {
-        this.next = next;
-    }
+    String sourceFileType;
 
     /**
-     * A single parsed source file item.
+     * The relative source path. Quark items are built from it locally, and it names the
+     * file in the {@link org.openrewrite.tree.ParseError} substituted for an item that
+     * could not be fetched. Null from a C# peer that predates populating it for every item.
      */
-    @Value
-    static class Item {
-        /**
-         * The object ID that can be used to retrieve the parsed source file.
-         */
-        String id;
-
-        /**
-         * The fully qualified class name of the source file type.
-         * Example: org.openrewrite.csharp.tree.Cs$CompilationUnit
-         */
-        String sourceFileType;
-
-        /**
-         * The relative source path. Quark items are built from it locally, and it names the
-         * file in the {@link org.openrewrite.tree.ParseError} substituted for an item that
-         * could not be fetched. Null from a C# peer that predates populating it for every item.
-         */
-        @Nullable
-        String sourcePath;
-    }
+    @Nullable
+    String sourcePath;
+  }
 }

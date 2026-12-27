@@ -28,84 +28,84 @@ import java.util.function.BiFunction;
 
 @Value
 public class Print implements RpcRequest {
-    String treeId;
-    Path sourcePath;
-    String sourceFileType;
+  String treeId;
+  Path sourcePath;
+  String sourceFileType;
 
-    @Nullable
-    MarkerPrinter markerPrinter;
+  @Nullable
+  MarkerPrinter markerPrinter;
 
-    /**
-     * A list of IDs representing the cursor of the tree's parent, whose objects are
-     * stored in the caller's local object cache. Absent when printing a whole source file.
-     */
-    @Nullable
-    List<String> cursor;
+  /**
+   * A list of IDs representing the cursor of the tree's parent, whose objects are
+   * stored in the caller's local object cache. Absent when printing a whole source file.
+   */
+  @Nullable
+  List<String> cursor;
 
-    @RequiredArgsConstructor
-    public static class Handler extends JsonRpcMethod<Print> {
-        private final BiFunction<String, @Nullable String, ?> getObject;
-        private final BiFunction<@Nullable List<String>, @Nullable String, Cursor> getCursor;
+  @RequiredArgsConstructor
+  public static class Handler extends JsonRpcMethod<Print> {
+    private final BiFunction<String, @Nullable String, ?> getObject;
+    private final BiFunction<@Nullable List<String>, @Nullable String, Cursor> getCursor;
 
-        @Override
-        protected Object handle(Print request) throws Exception {
-            Tree tree = (Tree) getObject.apply(request.getTreeId(), request.sourceFileType);
+    @Override
+    protected Object handle(Print request) throws Exception {
+      Tree tree = (Tree) getObject.apply(request.getTreeId(), request.sourceFileType);
 
-            try {
-                // Create an instance of the SourceFile type using Objenesis
-                Class<?> sourceFileClass = Class.forName(request.getSourceFileType());
-                SourceFile dummySourceFile = (SourceFile) new ObjenesisStd().newInstance(sourceFileClass);
+      try {
+        // Create an instance of the SourceFile type using Objenesis
+        Class<?> sourceFileClass = Class.forName(request.getSourceFileType());
+        SourceFile dummySourceFile = (SourceFile) new ObjenesisStd().newInstance(sourceFileClass);
 
-                // Create the appropriate PrintOutputCapture
-                PrintOutputCapture<Integer> outputCapture = request.getMarkerPrinter() != null ?
-                        new PrintOutputCapture<>(0, request.getMarkerPrinter().toPrintOutputCapture()) :
-                        new PrintOutputCapture<>(0);
+        // Create the appropriate PrintOutputCapture
+        PrintOutputCapture<Integer> outputCapture = request.getMarkerPrinter() != null ?
+          new PrintOutputCapture<>(0, request.getMarkerPrinter().toPrintOutputCapture()) :
+          new PrintOutputCapture<>(0);
 
-                // Get the printer from the dummy SourceFile and use it to print the tree
-                Cursor dummyCursor = new Cursor(null, dummySourceFile);
-                TreeVisitor<?, PrintOutputCapture<Integer>> printer = dummySourceFile.printer(dummyCursor);
-                printer.visit(tree, outputCapture, getCursor.apply(request.getCursor(), request.getSourceFileType()));
+        // Get the printer from the dummy SourceFile and use it to print the tree
+        Cursor dummyCursor = new Cursor(null, dummySourceFile);
+        TreeVisitor<?, PrintOutputCapture<Integer>> printer = dummySourceFile.printer(dummyCursor);
+        printer.visit(tree, outputCapture, getCursor.apply(request.getCursor(), request.getSourceFileType()));
 
-                return outputCapture.getOut();
-            } catch (ClassNotFoundException e) {
-                throw new RuntimeException("Unknown source file type: " + request.getSourceFileType(), e);
-            }
-        }
+        return outputCapture.getOut();
+      } catch (ClassNotFoundException e) {
+        throw new RuntimeException("Unknown source file type: " + request.getSourceFileType(), e);
+      }
     }
+  }
 
-    public enum MarkerPrinter {
-        DEFAULT,
-        SEARCH_MARKERS_ONLY,
-        FENCED,
-        SANITIZED,
+  public enum MarkerPrinter {
+    DEFAULT,
+    SEARCH_MARKERS_ONLY,
+    FENCED,
+    SANITIZED,
         ;
 
-        public static MarkerPrinter from(PrintOutputCapture.MarkerPrinter markerPrinter) {
-            if (markerPrinter == PrintOutputCapture.MarkerPrinter.DEFAULT) {
-                return DEFAULT;
-            } else if (markerPrinter == PrintOutputCapture.MarkerPrinter.SEARCH_MARKERS_ONLY) {
-                return SEARCH_MARKERS_ONLY;
-            } else if (markerPrinter == PrintOutputCapture.MarkerPrinter.FENCED) {
-                return FENCED;
-            } else if (markerPrinter == PrintOutputCapture.MarkerPrinter.SANITIZED) {
-                return SANITIZED;
-            }
-            throw new IllegalArgumentException("Unknown marker printer " + markerPrinter);
-        }
-
-        private PrintOutputCapture.MarkerPrinter toPrintOutputCapture() {
-            switch (this) {
-                case DEFAULT:
-                    return PrintOutputCapture.MarkerPrinter.DEFAULT;
-                case SEARCH_MARKERS_ONLY:
-                    return PrintOutputCapture.MarkerPrinter.SEARCH_MARKERS_ONLY;
-                case FENCED:
-                    return PrintOutputCapture.MarkerPrinter.FENCED;
-                case SANITIZED:
-                    return PrintOutputCapture.MarkerPrinter.SANITIZED;
-                default:
-                    throw new IllegalArgumentException("Unknown marker printer: " + this);
-            }
-        }
+    public static MarkerPrinter from(PrintOutputCapture.MarkerPrinter markerPrinter) {
+      if (markerPrinter == PrintOutputCapture.MarkerPrinter.DEFAULT) {
+        return DEFAULT;
+      } else if (markerPrinter == PrintOutputCapture.MarkerPrinter.SEARCH_MARKERS_ONLY) {
+        return SEARCH_MARKERS_ONLY;
+      } else if (markerPrinter == PrintOutputCapture.MarkerPrinter.FENCED) {
+        return FENCED;
+      } else if (markerPrinter == PrintOutputCapture.MarkerPrinter.SANITIZED) {
+        return SANITIZED;
+      }
+      throw new IllegalArgumentException("Unknown marker printer " + markerPrinter);
     }
+
+    private PrintOutputCapture.MarkerPrinter toPrintOutputCapture() {
+      switch(this) {
+        case DEFAULT:
+          return PrintOutputCapture.MarkerPrinter.DEFAULT;
+        case SEARCH_MARKERS_ONLY:
+          return PrintOutputCapture.MarkerPrinter.SEARCH_MARKERS_ONLY;
+        case FENCED:
+          return PrintOutputCapture.MarkerPrinter.FENCED;
+        case SANITIZED:
+          return PrintOutputCapture.MarkerPrinter.SANITIZED;
+        default:
+          throw new IllegalArgumentException("Unknown marker printer: " + this);
+      }
+    }
+  }
 }

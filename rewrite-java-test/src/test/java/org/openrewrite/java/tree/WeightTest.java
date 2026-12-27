@@ -27,30 +27,30 @@ import static org.openrewrite.java.Assertions.java;
 
 class WeightTest implements RewriteTest {
 
-    @Test
-    void weightIncludesJavadocsAndTypes() {
-        rewriteRun(
-          java(
-            """
-              import java.util.List;
+  @Test
+  void weightIncludesJavadocsAndTypes() {
+    rewriteRun(
+      java(
+        """
+          import java.util.List;
 
-              /**
-               * @author Jonathan
-               */
-              class Test {
-                  static boolean hasIndex(List<String> strList, String str) {
-                      strList.indexOf(str);
-                      return strList.indexOf(str) > 0;
-                  }
+          /**
+           * @author Jonathan
+           */
+          class Test {
+              static boolean hasIndex(List<String> strList, String str) {
+                  strList.indexOf(str);
+                  return strList.indexOf(str) > 0;
               }
-              """,
-            spec -> spec.beforeRecipe(cu -> {
-                // in performance sensitive situations, use a bloom filter or other
-                // probabilistic set membership data structure
-                Set<Object> uniqueTypes = newSetFromMap(new IdentityHashMap<>());
-                assertThat(cu.getWeight(uniqueTypes::add)).isGreaterThan(10_000);
-            })
-          )
-        );
-    }
+          }
+          """,
+        spec -> spec.beforeRecipe(cu -> {
+          // in performance sensitive situations, use a bloom filter or other
+          // probabilistic set membership data structure
+          Set<Object> uniqueTypes = newSetFromMap(new IdentityHashMap<>());
+          assertThat(cu.getWeight(uniqueTypes::add)).isGreaterThan(10_000);
+        })
+      )
+    );
+  }
 }

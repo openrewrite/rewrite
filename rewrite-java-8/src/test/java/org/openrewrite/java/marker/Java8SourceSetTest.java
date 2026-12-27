@@ -23,19 +23,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class Java8SourceSetTest {
 
-    @Test
-    void javaStandardLibraryTypesFromRtJar() {
-        JavaSourceSet jss = JavaSourceSet.build("main", emptyList());
-        assertThat(jss.getClasspath())
-          .extracting(JavaType.FullyQualified::getFullyQualifiedName)
-          .contains(
-            "java.lang.Object",
-            "java.util.Map$Entry",
-            "java.util.logging.Logger",
-            "java.sql.Connection",
-            "java.beans.PropertyChangeListener"
-          )
-          .doesNotContain("java.util.HashMap$Node")
-          .allSatisfy(fqn -> assertThat(fqn).startsWith("java."));
-    }
+  @Test
+  void javaStandardLibraryTypesFromRtJar() {
+    JavaSourceSet jss = JavaSourceSet.build("main", emptyList());
+    assertThat(jss.getClasspath())
+      .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+      .contains(
+        "java.lang.Object",
+        "java.util.Map$Entry",
+        "java.util.logging.Logger",
+        "java.sql.Connection",
+        "java.beans.PropertyChangeListener"
+      )
+      .doesNotContain("java.util.HashMap$Node")
+      .allSatisfy(fqn -> assertThat(fqn).startsWith("java."));
+  }
 }

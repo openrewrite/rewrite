@@ -27,33 +27,33 @@ import org.openrewrite.kotlin.KotlinVisitor;
 import java.time.Duration;
 
 public class UnnecessaryTypeParentheses extends Recipe {
-    @Getter
-    final String displayName = "Remove unnecessary parentheses on Kotlin types";
+  @Getter
+  final String displayName = "Remove unnecessary parentheses on Kotlin types";
 
-    @Getter
-    final String description = "In Kotlin, it's possible to add redundant nested parentheses in type definitions. This recipe is designed to remove those unnecessary parentheses.";
+  @Getter
+  final String description = "In Kotlin, it's possible to add redundant nested parentheses in type definitions. This recipe is designed to remove those unnecessary parentheses.";
 
-    @Getter
-    final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(3);
+  @Getter
+  final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(3);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new KotlinVisitor<ExecutionContext>() {
-            @Override
-            public J visitParenthesizedTypeTree(J.ParenthesizedTypeTree parTree, ExecutionContext ctx) {
-                J j = super.visitParenthesizedTypeTree(parTree, ctx);
-                if (!(j instanceof J.ParenthesizedTypeTree)) {
-                    return j;
-                }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new KotlinVisitor<ExecutionContext>() {
+      @Override
+      public J visitParenthesizedTypeTree(J.ParenthesizedTypeTree parTree, ExecutionContext ctx) {
+        J j = super.visitParenthesizedTypeTree(parTree, ctx);
+        if (!(j instanceof J.ParenthesizedTypeTree)) {
+          return j;
+        }
 
-                Space prefix = j.getPrefix();
-                TypeTree tt = (TypeTree) j;
-                while (tt instanceof J.ParenthesizedTypeTree) {
-                    tt = ((J.ParenthesizedTypeTree) tt).getParenthesizedType().getTree();
-                }
+        Space prefix = j.getPrefix();
+        TypeTree tt = (TypeTree) j;
+        while (tt instanceof J.ParenthesizedTypeTree) {
+          tt = ((J.ParenthesizedTypeTree) tt).getParenthesizedType().getTree();
+        }
 
-                return tt.withPrefix(prefix);
-            }
-        };
-    }
+        return tt.withPrefix(prefix);
+      }
+    };
+  }
 }

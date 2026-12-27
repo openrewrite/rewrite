@@ -30,52 +30,52 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EditedFilesTest {
 
-    private static final Path MEMBER = Paths.get("packages/a/package.json");
+  private static final Path MEMBER = Paths.get("packages/a/package.json");
 
-    private static final Request REQUEST = Request.builder()
-      .packageJson("{\"name\":\"root\",\"private\":true}")
-      .lock("lock")
-      .packageJsonPath(Paths.get("package.json"))
-      .manifest(Paths.get("package.json"), "{\"name\":\"root\"}")
-      .manifest(MEMBER, "{\"name\":\"a\"}")
-      .packageManagerFile(Paths.get("pnpm-workspace.yaml"), "packages:\n  - packages/*\n")
-      .packageManagerFile(Paths.get(".yarnrc.yml"), "nodeLinker: pnp\n")
-      .packageManagerFile(Paths.get(".npmrc"), "registry=https://scanned.example/\n")
-      .editedFile(Paths.get("pnpm-workspace.yaml"), "packages:\n  - packages/*\ncatalog:\n  ms: 2.1.3\n")
-      .editedFile(Paths.get(".yarnrc.yml"), "nodeLinker: node-modules\n")
-      .editedFile(Paths.get(".npmrc"), "registry=https://edited.example/\n")
-      .editedFile(Paths.get("bunfig.toml"), "[install]\n")
-      .editedFile(Paths.get(".yarnrc"), "--install.frozen-lockfile false\n")
-      .editedFile(MEMBER, "{\"name\":\"a\",\"dependencies\":{\"ms\":\"catalog:\"}}")
-      .editedFile(Paths.get("package.json"), "{\"ignored\":true}")
-      .projectPaths(new LinkedHashSet<>(Arrays.asList(Paths.get("package.json"), MEMBER, Paths.get("pnpm-lock.yaml"))))
-      .build();
+  private static final Request REQUEST = Request.builder()
+    .packageJson("{\"name\":\"root\",\"private\":true}")
+    .lock("lock")
+    .packageJsonPath(Paths.get("package.json"))
+    .manifest(Paths.get("package.json"), "{\"name\":\"root\"}")
+    .manifest(MEMBER, "{\"name\":\"a\"}")
+    .packageManagerFile(Paths.get("pnpm-workspace.yaml"), "packages:\n  - packages/*\n")
+    .packageManagerFile(Paths.get(".yarnrc.yml"), "nodeLinker: pnp\n")
+    .packageManagerFile(Paths.get(".npmrc"), "registry=https://scanned.example/\n")
+    .editedFile(Paths.get("pnpm-workspace.yaml"), "packages:\n  - packages/*\ncatalog:\n  ms: 2.1.3\n")
+    .editedFile(Paths.get(".yarnrc.yml"), "nodeLinker: node-modules\n")
+    .editedFile(Paths.get(".npmrc"), "registry=https://edited.example/\n")
+    .editedFile(Paths.get("bunfig.toml"), "[install]\n")
+    .editedFile(Paths.get(".yarnrc"), "--install.frozen-lockfile false\n")
+    .editedFile(MEMBER, "{\"name\":\"a\",\"dependencies\":{\"ms\":\"catalog:\"}}")
+    .editedFile(Paths.get("package.json"), "{\"ignored\":true}")
+    .projectPaths(new LinkedHashSet<>(Arrays.asList(Paths.get("package.json"), MEMBER, Paths.get("pnpm-lock.yaml"))))
+    .build();
 
-    @Test
-    void theRequestHoldsTheEditedFilesInPlaceOfTheScannedOnes() {
-        assertThat(REQUEST.getManifests()).containsOnlyKeys(Paths.get("package.json"), MEMBER);
-        assertThat(REQUEST.getManifests().get(MEMBER)).contains("catalog:");
-        assertThat(REQUEST.getManifests().get(Paths.get("package.json"))).isEqualTo("{\"name\":\"root\"}");
-        assertThat(REQUEST.getPackageManagerFiles().get(Paths.get(".npmrc")))
-          .isEqualTo("registry=https://edited.example/\n");
-        assertThat(REQUEST.getPackageManagerFiles()).containsKeys(Paths.get("bunfig.toml"), Paths.get(".yarnrc"));
-        assertThat(REQUEST.getProjectPaths()).contains(Paths.get("bunfig.toml"), Paths.get(".yarnrc.yml"));
-        assertThat(LockDirectory.of(REQUEST).getManifests().get("")).isEqualTo("{\"name\":\"root\",\"private\":true}");
-    }
+  @Test
+  void theRequestHoldsTheEditedFilesInPlaceOfTheScannedOnes() {
+    assertThat(REQUEST.getManifests()).containsOnlyKeys(Paths.get("package.json"), MEMBER);
+    assertThat(REQUEST.getManifests().get(MEMBER)).contains("catalog:");
+    assertThat(REQUEST.getManifests().get(Paths.get("package.json"))).isEqualTo("{\"name\":\"root\"}");
+    assertThat(REQUEST.getPackageManagerFiles().get(Paths.get(".npmrc")))
+      .isEqualTo("registry=https://edited.example/\n");
+    assertThat(REQUEST.getPackageManagerFiles()).containsKeys(Paths.get("bunfig.toml"), Paths.get(".yarnrc"));
+    assertThat(REQUEST.getProjectPaths()).contains(Paths.get("bunfig.toml"), Paths.get(".yarnrc.yml"));
+    assertThat(LockDirectory.of(REQUEST).getManifests().get("")).isEqualTo("{\"name\":\"root\",\"private\":true}");
+  }
 
-    @Test
-    void everyPortReadsTheEditedVersion() {
-        LockDirectory dir = LockDirectory.of(REQUEST);
-        assertThat(PnpmInputs.from(dir, HostRegistries.NONE).getFiles().get("pnpm-workspace.yaml"))
-          .endsWith("catalog:\n  ms: 2.1.3\n");
-        assertThat(YarnBerryInputs.from(dir, HostRegistries.NONE).getConfigFiles()
-          .get(".yarnrc.yml")).isEqualTo("nodeLinker: node-modules\n");
-        assertThat(YarnClassicInputs.from(dir, HostRegistries.NONE).getConfigFiles().get(".yarnrc"))
-          .isEqualTo("--install.frozen-lockfile false\n");
-        assertThat(NpmInputs.from(dir, HostRegistries.NONE).getNpmrc())
-          .isEqualTo("registry=https://edited.example/\n");
-        assertThat(NpmInputs.from(dir, HostRegistries.NONE).getManifests().get("packages/a"))
-          .contains("catalog:");
-        assertThat(BunInputs.from(dir, HostRegistries.NONE).getBunfig()).isEqualTo("[install]\n");
-    }
+  @Test
+  void everyPortReadsTheEditedVersion() {
+    LockDirectory dir = LockDirectory.of(REQUEST);
+    assertThat(PnpmInputs.from(dir, HostRegistries.NONE).getFiles().get("pnpm-workspace.yaml"))
+      .endsWith("catalog:\n  ms: 2.1.3\n");
+    assertThat(YarnBerryInputs.from(dir, HostRegistries.NONE).getConfigFiles()
+      .get(".yarnrc.yml")).isEqualTo("nodeLinker: node-modules\n");
+    assertThat(YarnClassicInputs.from(dir, HostRegistries.NONE).getConfigFiles().get(".yarnrc"))
+      .isEqualTo("--install.frozen-lockfile false\n");
+    assertThat(NpmInputs.from(dir, HostRegistries.NONE).getNpmrc())
+      .isEqualTo("registry=https://edited.example/\n");
+    assertThat(NpmInputs.from(dir, HostRegistries.NONE).getManifests().get("packages/a"))
+      .contains("catalog:");
+    assertThat(BunInputs.from(dir, HostRegistries.NONE).getBunfig()).isEqualTo("[install]\n");
+  }
 }

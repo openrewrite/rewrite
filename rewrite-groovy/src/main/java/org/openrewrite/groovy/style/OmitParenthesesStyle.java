@@ -27,12 +27,12 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class OmitParenthesesStyle implements JavaStyle {
-    public static OmitParenthesesStyle DEFAULT = new OmitParenthesesStyle(true);
+  public static OmitParenthesesStyle DEFAULT = new OmitParenthesesStyle(true);
 
-    Boolean lastArgumentLambda;
+  Boolean lastArgumentLambda;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(DEFAULT, this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(DEFAULT, this);
+  }
 }

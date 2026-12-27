@@ -33,12 +33,12 @@ import java.io.Serializable;
 @AllArgsConstructor(onConstructor_ = {@JsonCreator})
 public class AndroidSdkVersions implements Serializable {
 
-    @Nullable
-    Integer compileSdk;
+  @Nullable
+  Integer compileSdk;
 
-    @Nullable
-    Integer minSdk;
+  @Nullable
+  Integer minSdk;
 
-    @Nullable
-    Integer targetSdk;
+  @Nullable
+  Integer targetSdk;
 }

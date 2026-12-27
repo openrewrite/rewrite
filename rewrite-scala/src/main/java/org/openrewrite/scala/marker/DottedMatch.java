@@ -33,9 +33,9 @@ import java.util.UUID;
 @Value
 @With
 public class DottedMatch implements Marker {
-    UUID id;
+  UUID id;
 
-    public static DottedMatch create() {
-        return new DottedMatch(Tree.randomId());
-    }
+  public static DottedMatch create() {
+    return new DottedMatch(Tree.randomId());
+  }
 }

@@ -38,19 +38,19 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class SemicolonPrefix implements Marker, RpcCodec<SemicolonPrefix> {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    @Override
-    public void rpcSend(SemicolonPrefix after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(SemicolonPrefix after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public SemicolonPrefix rpcReceive(SemicolonPrefix before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withPrefix(q.receive(before.getPrefix(), space -> new CSharpReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public SemicolonPrefix rpcReceive(SemicolonPrefix before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withPrefix(q.receive(before.getPrefix(), space -> new CSharpReceiver().visitSpace(space, q)));
+  }
 }

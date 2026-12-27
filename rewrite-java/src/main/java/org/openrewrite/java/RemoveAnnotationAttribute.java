@@ -32,82 +32,82 @@ import static java.util.Collections.emptyList;
 @EqualsAndHashCode(callSuper = false)
 public class RemoveAnnotationAttribute extends Recipe {
 
-    @Option(displayName = "Annotation Type",
-            description = "The fully qualified name of the annotation.",
-            example = "org.junit.Test")
-    String annotationType;
+  @Option(displayName = "Annotation Type",
+    description = "The fully qualified name of the annotation.",
+    example = "org.junit.Test")
+  String annotationType;
 
-    @Option(displayName = "Attribute name",
-            description = "The name of attribute to remove.",
-            example = "timeout")
-    String attributeName;
+  @Option(displayName = "Attribute name",
+    description = "The name of attribute to remove.",
+    example = "timeout")
+  String attributeName;
 
-    String displayName = "Remove annotation attribute";
+  String displayName = "Remove annotation attribute";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        String shortType = annotationType.substring(annotationType.lastIndexOf('.') + 1);
-        return String.format("`@%s(%s)`", shortType, attributeName);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    String shortType = annotationType.substring(annotationType.lastIndexOf('.') + 1);
+    return String.format("`@%s(%s)`", shortType, attributeName);
+  }
 
-    String description = "Some annotations accept arguments. This recipe removes an existing attribute.";
+  String description = "Some annotations accept arguments. This recipe removes an existing attribute.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new UsesType<>(annotationType, false), new JavaIsoVisitor<ExecutionContext>() {
-            private final AnnotationMatcher annotationMatcher = new AnnotationMatcher(annotationType);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new UsesType<>(annotationType, false), new JavaIsoVisitor<ExecutionContext>() {
+      private final AnnotationMatcher annotationMatcher = new AnnotationMatcher(annotationType);
 
-            @Override
-            public J.Annotation visitAnnotation(J.Annotation annotation, ExecutionContext ctx) {
-                J.Annotation a = super.visitAnnotation(annotation, ctx);
-                if (!annotationMatcher.matches(a)) {
-                    return a;
+      @Override
+      public J.Annotation visitAnnotation(J.Annotation annotation, ExecutionContext ctx) {
+        J.Annotation a = super.visitAnnotation(annotation, ctx);
+        if (!annotationMatcher.matches(a)) {
+          return a;
+        }
+
+        AtomicBoolean didPassFirstAttribute = new AtomicBoolean(false);
+        AtomicBoolean shouldTrimNextPrefix = new AtomicBoolean(false);
+        J.Annotation withoutAttribute = a.withArguments(ListUtils.map(a.getArguments(), arg -> {
+          try {
+            if (arg instanceof J.Assignment) {
+              J.Assignment assignment = (J.Assignment) arg;
+              J.Identifier variable = (J.Identifier) assignment.getVariable();
+              if (attributeName.equals(variable.getSimpleName())) {
+                if (!didPassFirstAttribute.get()) {
+                  shouldTrimNextPrefix.set(true);
                 }
-
-                AtomicBoolean didPassFirstAttribute = new AtomicBoolean(false);
-                AtomicBoolean shouldTrimNextPrefix = new AtomicBoolean(false);
-                J.Annotation withoutAttribute = a.withArguments(ListUtils.map(a.getArguments(), arg -> {
-                    try {
-                        if (arg instanceof J.Assignment) {
-                            J.Assignment assignment = (J.Assignment) arg;
-                            J.Identifier variable = (J.Identifier) assignment.getVariable();
-                            if (attributeName.equals(variable.getSimpleName())) {
-                                if (!didPassFirstAttribute.get()) {
-                                    shouldTrimNextPrefix.set(true);
-                                }
-                                return null;
-                            }
-                        } else if ("value".equals(attributeName)) {
-                            if (!didPassFirstAttribute.get()) {
-                                shouldTrimNextPrefix.set(true);
-                            }
-                            return null;
-                        }
-
-                        if (shouldTrimNextPrefix.get()) {
-                            shouldTrimNextPrefix.set(false);
-                            return arg.withPrefix(arg.getPrefix().withWhitespace(""));
-                        }
-                    } finally {
-                        didPassFirstAttribute.set(true);
-                    }
-
-                    return arg;
-                }));
-                if (a != withoutAttribute) {
-                    List<Expression> kept = withoutAttribute.getArguments() == null ?
-                            emptyList() : withoutAttribute.getArguments();
-                    for (Expression arg : a.getArguments()) {
-                        if (!kept.contains(arg)) {
-                            RemoveImport.namesReferencedBy(arg).forEach(this::maybeRemoveImport);
-                        }
-                    }
-                    if (kept.size() == 1) {
-                        doAfterVisit(SimplifySingleElementAnnotation.modifyOnly(withoutAttribute));
-                    }
-                }
-                return withoutAttribute;
+                return null;
+              }
+            } else if ("value".equals(attributeName)) {
+              if (!didPassFirstAttribute.get()) {
+                shouldTrimNextPrefix.set(true);
+              }
+              return null;
             }
-        });
-    }
+
+            if (shouldTrimNextPrefix.get()) {
+              shouldTrimNextPrefix.set(false);
+              return arg.withPrefix(arg.getPrefix().withWhitespace(""));
+            }
+          } finally {
+            didPassFirstAttribute.set(true);
+          }
+
+          return arg;
+        }));
+        if (a != withoutAttribute) {
+          List<Expression> kept = withoutAttribute.getArguments() == null ?
+            emptyList() : withoutAttribute.getArguments();
+          for (Expression arg : a.getArguments()) {
+            if (!kept.contains(arg)) {
+              RemoveImport.namesReferencedBy(arg).forEach(this::maybeRemoveImport);
+            }
+          }
+          if (kept.size() == 1) {
+            doAfterVisit(SimplifySingleElementAnnotation.modifyOnly(withoutAttribute));
+          }
+        }
+        return withoutAttribute;
+      }
+    });
+  }
 }

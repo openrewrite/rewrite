@@ -30,86 +30,86 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class NormalizeFormatTest implements RewriteTest {
 
-    Recipe removeAnnotation = toRecipe(() -> new JavaIsoVisitor<>() {
-        @Override
-        public J.@Nullable Annotation visitAnnotation(J.Annotation annotation, ExecutionContext ctx) {
-            //noinspection ConstantConditions
-            return null;
-        }
-    });
-
+  Recipe removeAnnotation = toRecipe(() -> new JavaIsoVisitor<>() {
     @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipes(
-          removeAnnotation,
-          new NormalizeFormat(),
-          new RemoveTrailingWhitespace(),
-          new TabsAndIndents()
-        );
+    public J.@Nullable Annotation visitAnnotation(J.Annotation annotation, ExecutionContext ctx) {
+      //noinspection ConstantConditions
+      return null;
     }
+  });
 
-    @DocumentExample
-    @Test
-    void removeAnnotationFromMethod() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  @Deprecated
-                  public void method(Test t) {
-                  }
-              }
-              """,
-            """
-              class Test {
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipes(
+      removeAnnotation,
+      new NormalizeFormat(),
+      new RemoveTrailingWhitespace(),
+      new TabsAndIndents()
+    );
+  }
 
-                  public void method(Test t) {
-                  }
+  @DocumentExample
+  @Test
+  void removeAnnotationFromMethod() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              @Deprecated
+              public void method(Test t) {
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class Test {
 
-    @Test
-    void removeAnnotationFromClass() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  @Deprecated
-                  class A {
-                  }
+              public void method(Test t) {
               }
-              """,
-            """
-              class Test {
+          }
+          """
+      )
+    );
+  }
 
-                  class A {
-                  }
+  @Test
+  void removeAnnotationFromClass() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              @Deprecated
+              class A {
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class Test {
 
-    @Test
-    void removeAnnotationFromVariable() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  @Deprecated
-                  public String s;
+              class A {
               }
-              """,
-            """
-              class Test {
+          }
+          """
+      )
+    );
+  }
 
-                  public String s;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void removeAnnotationFromVariable() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              @Deprecated
+              public String s;
+          }
+          """,
+        """
+          class Test {
+
+              public String s;
+          }
+          """
+      )
+    );
+  }
 }

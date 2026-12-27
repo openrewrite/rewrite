@@ -28,51 +28,51 @@ import java.util.Map;
  */
 final class Js extends EcmaScript {
 
-    /**
-     * {@code JSON.parse} rejecting its input.
-     */
-    static final class SyntaxError extends RuntimeException {
-        SyntaxError(String message) {
-            super(message);
-        }
+  /**
+   * {@code JSON.parse} rejecting its input.
+   */
+  static final class SyntaxError extends RuntimeException {
+    SyntaxError(String message) {
+      super(message);
     }
+  }
 
-    private Js() {
-    }
+  private Js() {
+  }
 
-    /**
-     * {@code value[key]}: the property, or {@link Syml#UNDEFINED} when the value is not an object or lacks it.
-     */
-    static @Nullable Object get(@Nullable Object value, String key) {
-        if (value instanceof Map && ((Map<?, ?>) value).containsKey(key)) {
-            return ((Map<?, ?>) value).get(key);
-        }
-        return Syml.UNDEFINED;
+  /**
+   * {@code value[key]}: the property, or {@link Syml#UNDEFINED} when the value is not an object or lacks it.
+   */
+  static @Nullable Object get(@Nullable Object value, String key) {
+    if (value instanceof Map && ((Map<?, ?>) value).containsKey(key)) {
+      return ((Map<?, ?>) value).get(key);
     }
+    return Syml.UNDEFINED;
+  }
 
-    /**
-     * {@code value[key]} where reading a property of {@code undefined} or {@code null} is V8's TypeError.
-     */
-    static @Nullable Object read(@Nullable Object value, String key) {
-        if (value == null || value == Syml.UNDEFINED) {
-            throw new JsError(JsError.TYPE_ERROR, "Cannot read properties of " +
-                                                  (value == null ? "null" : "undefined") + " (reading '" + key + "')");
-        }
-        return get(value, key);
+  /**
+   * {@code value[key]} where reading a property of {@code undefined} or {@code null} is V8's TypeError.
+   */
+  static @Nullable Object read(@Nullable Object value, String key) {
+    if (value == null || value == Syml.UNDEFINED) {
+      throw new JsError(JsError.TYPE_ERROR, "Cannot read properties of " +
+        (value == null ? "null" : "undefined") + " (reading '" + key + "')");
     }
+    return get(value, key);
+  }
 
-    static boolean isObject(@Nullable Object value) {
-        return value instanceof Map || value instanceof List;
-    }
+  static boolean isObject(@Nullable Object value) {
+    return value instanceof Map || value instanceof List;
+  }
 
-    /**
-     * {@code JSON.parse}, objects with their keys in the order JavaScript gives them and numbers as doubles.
-     */
-    public static @Nullable Object jsonParse(String text) {
-        try {
-            return EcmaScript.jsonParse(text);
-        } catch (JsonSyntaxError e) {
-            throw new SyntaxError(e.getMessage());
-        }
+  /**
+   * {@code JSON.parse}, objects with their keys in the order JavaScript gives them and numbers as doubles.
+   */
+  public static @Nullable Object jsonParse(String text) {
+    try {
+      return EcmaScript.jsonParse(text);
+    } catch (JsonSyntaxError e) {
+      throw new SyntaxError(e.getMessage());
     }
+  }
 }

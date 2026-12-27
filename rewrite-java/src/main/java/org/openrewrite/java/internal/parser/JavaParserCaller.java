@@ -32,48 +32,48 @@ import java.util.stream.Stream;
  * A parser that reads its own type tables calls from a class that is not a parser.
  */
 class JavaParserCaller {
-    private JavaParserCaller() {
+  private JavaParserCaller() {
+  }
+
+  public static Class<?> findCaller() {
+    Class<?> caller;
+    try {
+      // StackWalker is only available in Java 15+, but right now we only use classloader isolated
+      // recipe instances in Java 17 environments, so we can safely use StackWalker there.
+      Class<?> options = Class.forName("java.lang.StackWalker$Option");
+      Object retainOption = options.getDeclaredField("RETAIN_CLASS_REFERENCE").get(null);
+
+      Class<?> walkerClass = Class.forName("java.lang.StackWalker");
+      Method getInstance = walkerClass.getDeclaredMethod("getInstance", options);
+      Object walker = getInstance.invoke(null, retainOption);
+      Method getDeclaringClass = Class.forName("java.lang.StackWalker$StackFrame").getDeclaredMethod("getDeclaringClass");
+      caller = (Class<?>) walkerClass.getMethod("walk", Function.class).invoke(walker, (Function<Stream<Object>, Object>) s -> s
+        .map(f -> {
+          try {
+            return (Class<?>) getDeclaringClass.invoke(f);
+          } catch (IllegalAccessException | InvocationTargetException e) {
+            throw new RuntimeException(e);
+          }
+        })
+        // Drop anything before the parser or builder class, as well as those classes themselves
+        .filter(new Predicate<Class<?>>() {
+          boolean parserOrBuilderFound = false;
+
+          @Override
+          public boolean test(Class<?> c1) {
+            if (Parser.class.isAssignableFrom(c1) || Parser.Builder.class.isAssignableFrom(c1)) {
+              parserOrBuilderFound = true;
+              return false;
+            }
+            return parserOrBuilderFound;
+          }
+        })
+        .findFirst()
+        .orElseThrow(() -> new IllegalStateException("Unable to find caller of JavaParser.dependenciesFromResources(..)")));
+    } catch (ClassNotFoundException | NoSuchFieldException | IllegalAccessException |
+      NoSuchMethodException | InvocationTargetException e) {
+      caller = JavaParser.class;
     }
-
-    public static Class<?> findCaller() {
-        Class<?> caller;
-        try {
-            // StackWalker is only available in Java 15+, but right now we only use classloader isolated
-            // recipe instances in Java 17 environments, so we can safely use StackWalker there.
-            Class<?> options = Class.forName("java.lang.StackWalker$Option");
-            Object retainOption = options.getDeclaredField("RETAIN_CLASS_REFERENCE").get(null);
-
-            Class<?> walkerClass = Class.forName("java.lang.StackWalker");
-            Method getInstance = walkerClass.getDeclaredMethod("getInstance", options);
-            Object walker = getInstance.invoke(null, retainOption);
-            Method getDeclaringClass = Class.forName("java.lang.StackWalker$StackFrame").getDeclaredMethod("getDeclaringClass");
-            caller = (Class<?>) walkerClass.getMethod("walk", Function.class).invoke(walker, (Function<Stream<Object>, Object>) s -> s
-                    .map(f -> {
-                        try {
-                            return (Class<?>) getDeclaringClass.invoke(f);
-                        } catch (IllegalAccessException | InvocationTargetException e) {
-                            throw new RuntimeException(e);
-                        }
-                    })
-                    // Drop anything before the parser or builder class, as well as those classes themselves
-                    .filter(new Predicate<Class<?>>() {
-                        boolean parserOrBuilderFound = false;
-
-                        @Override
-                        public boolean test(Class<?> c1) {
-                            if (Parser.class.isAssignableFrom(c1) || Parser.Builder.class.isAssignableFrom(c1)) {
-                                parserOrBuilderFound = true;
-                                return false;
-                            }
-                            return parserOrBuilderFound;
-                        }
-                    })
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalStateException("Unable to find caller of JavaParser.dependenciesFromResources(..)")));
-        } catch (ClassNotFoundException | NoSuchFieldException | IllegalAccessException |
-                 NoSuchMethodException | InvocationTargetException e) {
-            caller = JavaParser.class;
-        }
-        return caller;
-    }
+    return caller;
+  }
 }

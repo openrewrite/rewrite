@@ -23,37 +23,37 @@ import java.util.function.UnaryOperator;
 
 public interface BuildEnvironment extends Marker {
 
-    static @Nullable BuildEnvironment build(UnaryOperator<String> environment) {
-        if (environment.apply("BITBUCKET_COMMIT") != null) {
-            return BitbucketBuildEnvironment.build(environment);
-        }
-        if (environment.apply("CUSTOM_CI") != null) {
-            return CustomBuildEnvironment.build(environment);
-        }
-        if (environment.apply("BUILD_NUMBER") != null && environment.apply("JOB_NAME") != null) {
-            return JenkinsBuildEnvironment.build(environment);
-        }
-        if (environment.apply("GITLAB_CI") != null) {
-            return GitlabBuildEnvironment.build(environment);
-        }
-        if (environment.apply("CI") != null && environment.apply("GITHUB_ACTION") != null &&
-                environment.apply("GITHUB_RUN_ID") != null) {
-            return GithubActionsBuildEnvironment.build(environment);
-        }
-        if (environment.apply("DRONE") != null) {
-            return DroneBuildEnvironment.build(environment);
-        }
-        if (environment.apply("CIRCLECI") != null) {
-            return CircleCiBuildEnvironment.build(environment);
-        }
-        if (environment.apply("TEAMCITY_VERSION") != null) {
-            return TeamcityBuildEnvironment.build(environment);
-        }
-        if (environment.apply("TRAVIS") != null) {
-            return TravisBuildEnvironment.build(environment);
-        }
-        return null;
+  static @Nullable BuildEnvironment build(UnaryOperator<String> environment) {
+    if (environment.apply("BITBUCKET_COMMIT") != null) {
+      return BitbucketBuildEnvironment.build(environment);
     }
+    if (environment.apply("CUSTOM_CI") != null) {
+      return CustomBuildEnvironment.build(environment);
+    }
+    if (environment.apply("BUILD_NUMBER") != null && environment.apply("JOB_NAME") != null) {
+      return JenkinsBuildEnvironment.build(environment);
+    }
+    if (environment.apply("GITLAB_CI") != null) {
+      return GitlabBuildEnvironment.build(environment);
+    }
+    if (environment.apply("CI") != null && environment.apply("GITHUB_ACTION") != null &&
+      environment.apply("GITHUB_RUN_ID") != null) {
+      return GithubActionsBuildEnvironment.build(environment);
+    }
+    if (environment.apply("DRONE") != null) {
+      return DroneBuildEnvironment.build(environment);
+    }
+    if (environment.apply("CIRCLECI") != null) {
+      return CircleCiBuildEnvironment.build(environment);
+    }
+    if (environment.apply("TEAMCITY_VERSION") != null) {
+      return TeamcityBuildEnvironment.build(environment);
+    }
+    if (environment.apply("TRAVIS") != null) {
+      return TravisBuildEnvironment.build(environment);
+    }
+    return null;
+  }
 
-    GitProvenance buildGitProvenance() throws IncompleteGitConfigException;
+  GitProvenance buildGitProvenance() throws IncompleteGitConfigException;
 }

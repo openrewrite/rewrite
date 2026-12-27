@@ -22,80 +22,80 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class NewClassTest implements RewriteTest {
 
-    @Test
-    void multipleParameters() {
-        rewriteRun(
-          kotlin("class Test ( val a : Int , val b : Int )"),
-          kotlin("val t = Test ( 1 , 2 )")
-        );
-    }
+  @Test
+  void multipleParameters() {
+    rewriteRun(
+      kotlin("class Test ( val a : Int , val b : Int )"),
+      kotlin("val t = Test ( 1 , 2 )")
+    );
+  }
 
-    @Test
-    void anonymousClass() {
-        rewriteRun(
-          kotlin(
-            """
-              open class Test ( val a: Int, val b: Int ) {
-                  open  fun   base() : Boolean {
-                      return false
-                  }
+  @Test
+  void anonymousClass() {
+    rewriteRun(
+      kotlin(
+        """
+          open class Test ( val a: Int, val b: Int ) {
+              open  fun   base() : Boolean {
+                  return false
               }
-              """
-          ),
-          kotlin(
-            """
-              val t = object : Test ( 1 , 2 ) {
-                  override  fun   base ( ) : Boolean {
-                      return true
-                  }
+          }
+          """
+      ),
+      kotlin(
+        """
+          val t = object : Test ( 1 , 2 ) {
+              override  fun   base ( ) : Boolean {
+                  return true
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fullyQualified() {
-        rewriteRun(
-          kotlin(
-            """
-              val type : java . util . ArrayList<String> = java . util . ArrayList<String> ( )
-              """
-          )
-        );
-    }
+  @Test
+  void fullyQualified() {
+    rewriteRun(
+      kotlin(
+        """
+          val type : java . util . ArrayList<String> = java . util . ArrayList<String> ( )
+          """
+      )
+    );
+  }
 
-    @Test
-    void innerClass() {
-        rewriteRun(
-          kotlin(
-            """
-              val type : java . util . AbstractMap . SimpleEntry<String, String> = java . util . AbstractMap . SimpleEntry<String, String> ( "", "" )
-              """
-          )
-        );
-    }
+  @Test
+  void innerClass() {
+    rewriteRun(
+      kotlin(
+        """
+          val type : java . util . AbstractMap . SimpleEntry<String, String> = java . util . AbstractMap . SimpleEntry<String, String> ( "", "" )
+          """
+      )
+    );
+  }
 
-    @Test
-    void conditionalConstructorArg() {
-        rewriteRun(
-          kotlin("class Test ( val a : Int )"),
-          kotlin("val t = Test ( if ( true ) 4 else 2 )")
-        );
-    }
+  @Test
+  void conditionalConstructorArg() {
+    rewriteRun(
+      kotlin("class Test ( val a : Int )"),
+      kotlin("val t = Test ( if ( true ) 4 else 2 )")
+    );
+  }
 
-    @Test
-    void trailingCommaInTypeArgumentList() {
-        rewriteRun(
-          kotlin(
-            """
-              class Box<A, B>
-              val b = Box<
-                  String,
-                  Int,
-              >()
-              """
-          )
-        );
-    }
+  @Test
+  void trailingCommaInTypeArgumentList() {
+    rewriteRun(
+      kotlin(
+        """
+          class Box<A, B>
+          val b = Box<
+              String,
+              Int,
+          >()
+          """
+      )
+    );
+  }
 }

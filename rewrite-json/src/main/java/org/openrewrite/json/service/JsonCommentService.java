@@ -40,69 +40,69 @@ import static java.util.Collections.emptyList;
 @Incubating(since = "8.86.0")
 public class JsonCommentService extends CommentService {
 
-    private static final Pattern NEWLINE = Pattern.compile("\\R");
+  private static final Pattern NEWLINE = Pattern.compile("\\R");
 
-    @Override
-    public List<String> getComments(Cursor cursor) {
-        Object tree = cursor.getValue();
-        if (!(tree instanceof Json)) {
-            return emptyList();
-        }
-        List<String> texts = new ArrayList<>();
-        for (Comment comment : ((Json) tree).getPrefix().getComments()) {
-            texts.add(comment.getText());
-        }
-        return texts;
+  @Override
+  public List<String> getComments(Cursor cursor) {
+    Object tree = cursor.getValue();
+    if (!(tree instanceof Json)) {
+      return emptyList();
     }
-
-    @Override
-    public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement) {
-        return addComment(cursor, text, multiline, placement, null);
+    List<String> texts = new ArrayList<>();
+    for (Comment comment : ((Json) tree).getPrefix().getComments()) {
+      texts.add(comment.getText());
     }
+    return texts;
+  }
 
-    @Override
-    public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement, @Nullable String suffix) {
-        // JSON keeps comments in the prefix, so FIRST_CHILD behaves as BEFORE.
-        Tree tree = cursor.getValue();
-        if (!(tree instanceof Json) || hasEquivalentComment(cursor, text)) {
-            return tree;
-        }
-        Json json = (Json) tree;
-        Space prefix = json.getPrefix();
-        String indent;
-        if (suffix != null) {
-            indent = suffix;
-        } else {
-            indent = prefix.getWhitespace();
-        }
-        String commentText = multiline ? text : NEWLINE.matcher(text).replaceAll(" ");
+  @Override
+  public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement) {
+    return addComment(cursor, text, multiline, placement, null);
+  }
 
-        Comment comment = new Comment(multiline, commentText, indent, Markers.EMPTY);
-        return json.withPrefix(prefix.withComments(ListUtils.concat(prefix.getComments(), comment)));
+  @Override
+  public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement, @Nullable String suffix) {
+    // JSON keeps comments in the prefix, so FIRST_CHILD behaves as BEFORE.
+    Tree tree = cursor.getValue();
+    if (!(tree instanceof Json) || hasEquivalentComment(cursor, text)) {
+      return tree;
     }
-
-    @Override
-    public Tree removeComment(Cursor cursor, String text) {
-        Tree tree = cursor.getValue();
-        if (!(tree instanceof Json) || !hasComment(cursor, text)) {
-            return tree;
-        }
-        Json json = (Json) tree;
-        Space prefix = json.getPrefix();
-        //noinspection DataFlowIssue
-        return json.withPrefix(prefix.withComments(ListUtils.filter(prefix.getComments(), c ->
-                !text.equals(c.getText()))));
+    Json json = (Json) tree;
+    Space prefix = json.getPrefix();
+    String indent;
+    if (suffix != null) {
+      indent = suffix;
+    } else {
+      indent = prefix.getWhitespace();
     }
+    String commentText = multiline ? text : NEWLINE.matcher(text).replaceAll(" ");
 
-    @Override
-    public Tree replaceComment(Cursor cursor, String existingText, String newText) {
-        Tree tree = cursor.getValue();
-        if (!(tree instanceof Json) || existingText.equals(newText) || !hasComment(cursor, existingText)) {
-            return tree;
-        }
-        Json json = (Json) tree;
-        Space prefix = json.getPrefix();
-        return json.withPrefix(prefix.withComments(ListUtils.map(prefix.getComments(), c ->
-                existingText.equals(c.getText()) ? c.withText(newText) : c)));
+    Comment comment = new Comment(multiline, commentText, indent, Markers.EMPTY);
+    return json.withPrefix(prefix.withComments(ListUtils.concat(prefix.getComments(), comment)));
+  }
+
+  @Override
+  public Tree removeComment(Cursor cursor, String text) {
+    Tree tree = cursor.getValue();
+    if (!(tree instanceof Json) || !hasComment(cursor, text)) {
+      return tree;
     }
+    Json json = (Json) tree;
+    Space prefix = json.getPrefix();
+    //noinspection DataFlowIssue
+    return json.withPrefix(prefix.withComments(ListUtils.filter(prefix.getComments(), c ->
+      !text.equals(c.getText()))));
+  }
+
+  @Override
+  public Tree replaceComment(Cursor cursor, String existingText, String newText) {
+    Tree tree = cursor.getValue();
+    if (!(tree instanceof Json) || existingText.equals(newText) || !hasComment(cursor, existingText)) {
+      return tree;
+    }
+    Json json = (Json) tree;
+    Space prefix = json.getPrefix();
+    return json.withPrefix(prefix.withComments(ListUtils.map(prefix.getComments(), c ->
+      existingText.equals(c.getText()) ? c.withText(newText) : c)));
+  }
 }

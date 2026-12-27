@@ -31,32 +31,32 @@ import java.util.function.Supplier;
  */
 public interface TypeMatchingValidationService {
 
-    /**
-     * @param reparse Parses a printed copy of a source file, or returns null when it can't.
-     * @return Copies of {@code before} that spell the code changed in {@code after} differently but mean the same,
+  /**
+   * @param reparse Parses a printed copy of a source file, or returns null when it can't.
+   * @return Copies of {@code before} that spell the code changed in {@code after} differently but mean the same,
      * such as a static import in place of a qualified call.
-     */
-    List<Respelling> respell(SourceFile before, SourceFile after, Function<SourceFile, @Nullable SourceFile> reparse);
+   */
+  List<Respelling> respell(SourceFile before, SourceFile after, Function<SourceFile, @Nullable SourceFile> reparse);
+
+  /**
+   * @return Whether {@code after} changes more of {@code before} than its imports and whitespace.
+   */
+  boolean changesCode(SourceFile before, @Nullable SourceFile after);
+
+  @Value
+  class Respelling {
+    SourceFile sourceFile;
 
     /**
-     * @return Whether {@code after} changes more of {@code before} than its imports and whitespace.
+     * What was respelled, e.g. "`doNothing()` written `Mockito.doNothing()`".
      */
-    boolean changesCode(SourceFile before, @Nullable SourceFile after);
+    String description;
 
-    @Value
-    class Respelling {
-        SourceFile sourceFile;
-
-        /**
-         * What was respelled, e.g. "`doNothing()` written `Mockito.doNothing()`".
-         */
-        String description;
-
-        /**
-         * Each of several respelled places on its own, to tell which of them a recipe misses.
-         */
-        @EqualsAndHashCode.Exclude
-        @ToString.Exclude
-        Supplier<List<Respelling>> eachPlace;
-    }
+    /**
+     * Each of several respelled places on its own, to tell which of them a recipe misses.
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    Supplier<List<Respelling>> eachPlace;
+  }
 }

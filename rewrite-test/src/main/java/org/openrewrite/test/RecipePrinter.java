@@ -29,51 +29,51 @@ import static java.util.stream.Collectors.joining;
 @Incubating(since = "8.12.1")
 public interface RecipePrinter {
 
-    /**
-     * The consumer to print the recipe tree to, for instance {@code () -> System.out::println}.
-     *
-     * @return the consumer
-     */
-    Consumer<CharSequence> consumer();
+  /**
+   * The consumer to print the recipe tree to, for instance {@code () -> System.out::println}.
+   *
+   * @return the consumer
+   */
+  Consumer<CharSequence> consumer();
 
-    /**
-     * Print the recipe tree for a recipe to {@link #consumer()}.
-     *
-     * @param recipe the recipe to print
-     */
-    default void printTree(Recipe recipe) {
-        consumer().accept(printRecipe(recipe.getDescriptor(), ""));
+  /**
+   * Print the recipe tree for a recipe to {@link #consumer()}.
+   *
+   * @param recipe the recipe to print
+   */
+  default void printTree(Recipe recipe) {
+    consumer().accept(printRecipe(recipe.getDescriptor(), ""));
+  }
+
+  /**
+   * Internal method to print a recipe tree. This is used recursively to print the tree. Not intended for external use.
+   *
+   * @param rd     the recipe descriptor
+   * @param prefix the indentation prefix
+   */
+  default CharSequence printRecipe(RecipeDescriptor rd, String prefix) {
+    List<OptionDescriptor> options = rd.getOptions();
+    StringBuilder recipeString = new StringBuilder(prefix);
+    recipeString.append(rd.getName());
+    if (options != null && !options.isEmpty()) {
+      String opts = options.stream()
+        .map(option -> {
+          if (option.getValue() != null) {
+            return String.format("%s=%s", option.getName(), option.getValue());
+          }
+          return null;
+        }).
+        filter(Objects::nonNull)
+        .collect(joining(", "));
+      if (!opts.isEmpty()) {
+        recipeString.append(String.format(": {%s}", opts));
+      }
     }
+    recipeString.append(System.lineSeparator());
 
-    /**
-     * Internal method to print a recipe tree. This is used recursively to print the tree. Not intended for external use.
-     *
-     * @param rd     the recipe descriptor
-     * @param prefix the indentation prefix
-     */
-    default CharSequence printRecipe(RecipeDescriptor rd, String prefix) {
-        List<OptionDescriptor> options = rd.getOptions();
-        StringBuilder recipeString = new StringBuilder(prefix);
-        recipeString.append(rd.getName());
-        if (options != null && !options.isEmpty()) {
-            String opts = options.stream()
-                    .map(option -> {
-                        if (option.getValue() != null) {
-                            return String.format("%s=%s", option.getName(), option.getValue());
-                        }
-                        return null;
-                    }).
-                    filter(Objects::nonNull)
-                    .collect(joining(", "));
-            if (!opts.isEmpty()) {
-                recipeString.append(String.format(": {%s}", opts));
-            }
-        }
-        recipeString.append(System.lineSeparator());
-
-        for (RecipeDescriptor child : rd.getRecipeList()) {
-            recipeString.append(printRecipe(child, prefix + "  "));
-        }
-        return recipeString;
+    for (RecipeDescriptor child : rd.getRecipeList()) {
+      recipeString.append(printRecipe(child, prefix + "  "));
     }
+    return recipeString;
+  }
 }

@@ -28,81 +28,81 @@ import static org.openrewrite.Tree.randomId;
 
 public class InvertCondition extends JavaVisitor<ExecutionContext> {
 
-    @SuppressWarnings("unchecked")
-    public static <J2 extends J> J.ControlParentheses<J2> invert(J.ControlParentheses<J2> controlParentheses, Cursor cursor) {
-        //noinspection ConstantConditions
-        return (J.ControlParentheses<J2>) new InvertCondition()
-                .visit(controlParentheses, new InMemoryExecutionContext(), cursor.getParentOrThrow());
+  @SuppressWarnings("unchecked")
+  public static <J2 extends J> J.ControlParentheses<J2> invert(J.ControlParentheses<J2> controlParentheses, Cursor cursor) {
+    //noinspection ConstantConditions
+    return (J.ControlParentheses<J2>) new InvertCondition()
+      .visit(controlParentheses, new InMemoryExecutionContext(), cursor.getParentOrThrow());
+  }
+
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+    J t;
+    if (tree instanceof Expression && !(tree instanceof J.ControlParentheses) && !(tree instanceof J.Binary)) {
+      Expression expression = (Expression) tree;
+      t = new J.Unary(randomId(), expression.getPrefix(), Markers.EMPTY,
+        JLeftPadded.build(J.Unary.Type.Not), expression.withPrefix(Space.EMPTY), expression.getType());
+    } else {
+      t = super.visit(tree, ctx);
     }
 
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-        J t;
-        if (tree instanceof Expression && !(tree instanceof J.ControlParentheses) && !(tree instanceof J.Binary)) {
-            Expression expression = (Expression) tree;
-            t = new J.Unary(randomId(), expression.getPrefix(), Markers.EMPTY,
-                    JLeftPadded.build(J.Unary.Type.Not), expression.withPrefix(Space.EMPTY), expression.getType());
-        } else {
-            t = super.visit(tree, ctx);
+    return new SimplifyBooleanExpressionVisitor().visit(t, ctx, getCursor().getParentOrThrow());
+  }
+
+  @Override
+  public J visitBinary(J.Binary binary, ExecutionContext ctx) {
+    switch(binary.getOperator()) {
+      case LessThan:
+      case GreaterThan:
+      case LessThanOrEqual:
+      case GreaterThanOrEqual:
+        // Ordered floating-point comparisons are not complementary when either operand is NaN.
+        if (!isKnownIntegral(binary.getLeft().getType()) || !isKnownIntegral(binary.getRight().getType())) {
+          return negate(binary);
         }
-
-        return new SimplifyBooleanExpressionVisitor().visit(t, ctx, getCursor().getParentOrThrow());
+        break;
+    }
+    switch(binary.getOperator()) {
+      case LessThan:
+        return binary.withOperator(J.Binary.Type.GreaterThanOrEqual);
+      case GreaterThan:
+        return binary.withOperator(J.Binary.Type.LessThanOrEqual);
+      case LessThanOrEqual:
+        return binary.withOperator(J.Binary.Type.GreaterThan);
+      case GreaterThanOrEqual:
+        return binary.withOperator(J.Binary.Type.LessThan);
+      case Equal:
+        return binary.withOperator(J.Binary.Type.NotEqual);
+      case NotEqual:
+        return binary.withOperator(J.Binary.Type.Equal);
     }
 
-    @Override
-    public J visitBinary(J.Binary binary, ExecutionContext ctx) {
-        switch (binary.getOperator()) {
-            case LessThan:
-            case GreaterThan:
-            case LessThanOrEqual:
-            case GreaterThanOrEqual:
-                // Ordered floating-point comparisons are not complementary when either operand is NaN.
-                if (!isKnownIntegral(binary.getLeft().getType()) || !isKnownIntegral(binary.getRight().getType())) {
-                    return negate(binary);
-                }
-                break;
-        }
-        switch (binary.getOperator()) {
-            case LessThan:
-                return binary.withOperator(J.Binary.Type.GreaterThanOrEqual);
-            case GreaterThan:
-                return binary.withOperator(J.Binary.Type.LessThanOrEqual);
-            case LessThanOrEqual:
-                return binary.withOperator(J.Binary.Type.GreaterThan);
-            case GreaterThanOrEqual:
-                return binary.withOperator(J.Binary.Type.LessThan);
-            case Equal:
-                return binary.withOperator(J.Binary.Type.NotEqual);
-            case NotEqual:
-                return binary.withOperator(J.Binary.Type.Equal);
-        }
+    return negate(binary);
+  }
 
-        return negate(binary);
-    }
+  private static boolean isKnownIntegral(@Nullable JavaType type) {
+    return type == JavaType.Primitive.Byte || type == JavaType.Primitive.Short ||
+      type == JavaType.Primitive.Int || type == JavaType.Primitive.Long ||
+      type == JavaType.Primitive.Char ||
+      TypeUtils.isOfClassType(type, "java.lang.Byte") ||
+      TypeUtils.isOfClassType(type, "java.lang.Short") ||
+      TypeUtils.isOfClassType(type, "java.lang.Integer") ||
+      TypeUtils.isOfClassType(type, "java.lang.Long") ||
+      TypeUtils.isOfClassType(type, "java.lang.Character");
+  }
 
-    private static boolean isKnownIntegral(@Nullable JavaType type) {
-        return type == JavaType.Primitive.Byte || type == JavaType.Primitive.Short ||
-               type == JavaType.Primitive.Int || type == JavaType.Primitive.Long ||
-               type == JavaType.Primitive.Char ||
-               TypeUtils.isOfClassType(type, "java.lang.Byte") ||
-               TypeUtils.isOfClassType(type, "java.lang.Short") ||
-               TypeUtils.isOfClassType(type, "java.lang.Integer") ||
-               TypeUtils.isOfClassType(type, "java.lang.Long") ||
-               TypeUtils.isOfClassType(type, "java.lang.Character");
-    }
-
-    private static J.Unary negate(J.Binary binary) {
-        return new J.Unary(
-                randomId(),
-                binary.getPrefix(),
-                Markers.EMPTY,
-                JLeftPadded.build(J.Unary.Type.Not),
-                new J.Parentheses<>(
-                        randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        JRightPadded.build(binary.withPrefix(Space.EMPTY))
-                ),
-                binary.getType());
-    }
+  private static J.Unary negate(J.Binary binary) {
+    return new J.Unary(
+      randomId(),
+      binary.getPrefix(),
+      Markers.EMPTY,
+      JLeftPadded.build(J.Unary.Type.Not),
+      new J.Parentheses<>(
+        randomId(),
+        Space.EMPTY,
+        Markers.EMPTY,
+        JRightPadded.build(binary.withPrefix(Space.EMPTY))
+      ),
+      binary.getType());
+  }
 }

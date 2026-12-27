@@ -33,99 +33,99 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class FindMissingTypesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindMissingTypes(false))
-          .parser(JavaParser.fromJavaVersion())
-          .typeValidationOptions(TypeValidation.none());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindMissingTypes(false))
+      .parser(JavaParser.fromJavaVersion())
+      .typeValidationOptions(TypeValidation.none());
+  }
 
-    @Test
-    void kotlinClassReference() {
-        rewriteRun(
-          spec -> spec.parser(
-            KotlinParser.builder().classpathFromResources(new InMemoryExecutionContext(), "jakarta.persistence-api")),
-          kotlin(
-            """
-              package com.some.other
+  @Test
+  void kotlinClassReference() {
+    rewriteRun(
+      spec -> spec.parser(
+        KotlinParser.builder().classpathFromResources(new InMemoryExecutionContext(), "jakarta.persistence-api")),
+      kotlin(
+        """
+          package com.some.other
 
-              class EventPublisher {
-              }
-              """
-          ),
-          kotlin(
-            """
-              package com.some.card
+          class EventPublisher {
+          }
+          """
+      ),
+      kotlin(
+        """
+          package com.some.card
 
-              import com.some.other.EventPublisher
-              import jakarta.persistence.EntityListeners
+          import com.some.other.EventPublisher
+          import jakarta.persistence.EntityListeners
 
-              @EntityListeners(EventPublisher::class)
-              data class Card(
-              )
-              """
+          @EntityListeners(EventPublisher::class)
+          data class Card(
           )
-        );
-    }
+          """
+      )
+    );
+  }
 
-    @Test
-    void invalidKotlinClassReference() {
-        rewriteRun(
-          spec -> spec.parser(
-            KotlinParser.builder().classpathFromResources(new InMemoryExecutionContext(), "jakarta.persistence-api")),
-          kotlin(
-            """
-              package com.some.card
+  @Test
+  void invalidKotlinClassReference() {
+    rewriteRun(
+      spec -> spec.parser(
+        KotlinParser.builder().classpathFromResources(new InMemoryExecutionContext(), "jakarta.persistence-api")),
+      kotlin(
+        """
+          package com.some.card
 
-              import jakarta.persistence.EntityListeners
+          import jakarta.persistence.EntityListeners
 
-              @EntityListeners(EventPublisher::class)
-              data class Card(
-              )
-              """,
-            """
-              package com.some.card
-
-              import jakarta.persistence.EntityListeners
-
-              @EntityListeners(/*~~(MemberReference Parameterized type is missing or malformed)~~>*//*~~(Identifier type is missing or malformed)~~>*/EventPublisher::class)
-              data class Card(
-              )
-              """
+          @EntityListeners(EventPublisher::class)
+          data class Card(
           )
-        );
-    }
+          """,
+        """
+          package com.some.card
 
-    @SuppressWarnings("deprecation")
-    @Test
-    void javaVarargsCalledFromKotlinAndJava() {
-        // Kotlin maps String.format through reflection into the type cache it shares with the Java parser
-        JavaTypeCache cache = new JavaTypeCache();
-        InMemoryExecutionContext ctx = new InMemoryExecutionContext(t -> fail("parse failed", t));
-        KotlinParser.builder().typeCache(cache).build()
-          .parse(ctx, "fun newline(): String = java.lang.String.format(\"%n\")").toList();
-        J.CompilationUnit java = (J.CompilationUnit) JavaParser.fromJavaVersion().typeCache(cache).build()
-          .parse(ctx, "class A { String newline = String.format(\"%n\"); }").findFirst().orElseThrow();
+          import jakarta.persistence.EntityListeners
 
-        assertThat(FindMissingTypes.findMissingTypes(java, false)).isEmpty();
-    }
+          @EntityListeners(/*~~(MemberReference Parameterized type is missing or malformed)~~>*//*~~(Identifier type is missing or malformed)~~>*/EventPublisher::class)
+          data class Card(
+          )
+          """
+      )
+    );
+  }
 
-    @Test
-    void untypedReturnTypeExpression() {
-        K.CompilationUnit cu = (K.CompilationUnit) KotlinParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> fail("parse failed", t)), "fun foo(): String = \"\"")
-          .findFirst().orElseThrow();
-        J withUntypedReturnType = new KotlinIsoVisitor<Integer>() {
-            @Override
-            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
-                J.MethodDeclaration m = super.visitMethodDeclaration(method, p);
-                //noinspection DataFlowIssue
-                return m.withReturnTypeExpression(m.getReturnTypeExpression().withType(JavaType.Unknown.getInstance()));
-            }
-        }.visitNonNull(cu, 0);
+  @SuppressWarnings("deprecation")
+  @Test
+  void javaVarargsCalledFromKotlinAndJava() {
+    // Kotlin maps String.format through reflection into the type cache it shares with the Java parser
+    JavaTypeCache cache = new JavaTypeCache();
+    InMemoryExecutionContext ctx = new InMemoryExecutionContext(t -> fail("parse failed", t));
+    KotlinParser.builder().typeCache(cache).build()
+      .parse(ctx, "fun newline(): String = java.lang.String.format(\"%n\")").toList();
+    J.CompilationUnit java = (J.CompilationUnit) JavaParser.fromJavaVersion().typeCache(cache).build()
+      .parse(ctx, "class A { String newline = String.format(\"%n\"); }").findFirst().orElseThrow();
 
-        assertThat(Assertions.findMissingTypes(withUntypedReturnType))
-          .extracting(FindMissingTypes.MissingTypeResult::getMessage)
-          .containsExactly("Identifier type is missing or malformed");
-    }
+    assertThat(FindMissingTypes.findMissingTypes(java, false)).isEmpty();
+  }
+
+  @Test
+  void untypedReturnTypeExpression() {
+    K.CompilationUnit cu = (K.CompilationUnit) KotlinParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> fail("parse failed", t)), "fun foo(): String = \"\"")
+      .findFirst().orElseThrow();
+    J withUntypedReturnType = new KotlinIsoVisitor<Integer>() {
+      @Override
+      public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
+        J.MethodDeclaration m = super.visitMethodDeclaration(method, p);
+        //noinspection DataFlowIssue
+        return m.withReturnTypeExpression(m.getReturnTypeExpression().withType(JavaType.Unknown.getInstance()));
+      }
+    }.visitNonNull(cu, 0);
+
+    assertThat(Assertions.findMissingTypes(withUntypedReturnType))
+      .extracting(FindMissingTypes.MissingTypeResult::getMessage)
+      .containsExactly("Identifier type is missing or malformed");
+  }
 }

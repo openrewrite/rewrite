@@ -24,57 +24,57 @@ import static org.openrewrite.java.Assertions.java;
 
 class DoesNotUseTypeTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipeFromYaml(
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipeFromYaml(
+      """
+        type: specs.openrewrite.org/v1beta/recipe
+        name: org.acme.RemoveUnusedImportsIfNotUsingString
+        description: Test.
+        preconditions:
+          - org.openrewrite.java.search.DoesNotUseType:
+              fullyQualifiedTypeName: java.lang.String
+              includeImplicit: true
+        recipeList:
+          - org.openrewrite.java.RemoveUnusedImports
+        """,
+      "org.acme.RemoveUnusedImportsIfNotUsingString"
+    );
+  }
+
+  @DocumentExample
+  @Test
+  void importRemovedWhenTypeNotFound() {
+    rewriteRun(
+      java(
+        """
+          import java.lang.StringBuilder;
+
+          class Foo {
+              int bla = 123;
+          }
+          """,
+        """
+          class Foo {
+              int bla = 123;
+          }
           """
-            type: specs.openrewrite.org/v1beta/recipe
-            name: org.acme.RemoveUnusedImportsIfNotUsingString
-            description: Test.
-            preconditions:
-              - org.openrewrite.java.search.DoesNotUseType:
-                  fullyQualifiedTypeName: java.lang.String
-                  includeImplicit: true
-            recipeList:
-              - org.openrewrite.java.RemoveUnusedImports
-            """,
-          "org.acme.RemoveUnusedImportsIfNotUsingString"
-        );
-    }
+      )
+    );
+  }
 
-    @DocumentExample
-    @Test
-    void importRemovedWhenTypeNotFound() {
-        rewriteRun(
-          java(
-            """
-              import java.lang.StringBuilder;
+  @Test
+  void importRetainedWhenTypeInUse() {
+    rewriteRun(
+      java(
+        """
+          import java.lang.StringBuilder;
 
-              class Foo {
-                  int bla = 123;
-              }
-              """,
-            """
-              class Foo {
-                  int bla = 123;
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void importRetainedWhenTypeInUse() {
-        rewriteRun(
-          java(
-            """
-              import java.lang.StringBuilder;
-
-              class Foo {
-                  String bla = "bla";
-              }
-              """
-          )
-        );
-    }
+          class Foo {
+              String bla = "bla";
+          }
+          """
+      )
+    );
+  }
 }

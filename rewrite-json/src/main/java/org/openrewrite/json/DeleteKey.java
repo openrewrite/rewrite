@@ -28,39 +28,39 @@ import java.util.concurrent.atomic.AtomicReference;
 @EqualsAndHashCode(callSuper = false)
 public class DeleteKey extends Recipe {
 
-    @Option(displayName = "Key path",
-            description = "A [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expression to locate a JSON entry.",
-            example = "$.subjects.kind")
-    String keyPath;
+  @Option(displayName = "Key path",
+    description = "A [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expression to locate a JSON entry.",
+    example = "$.subjects.kind")
+  String keyPath;
 
-    String displayName = "Delete key";
+  String displayName = "Delete key";
 
-    String description = "Delete a JSON mapping entry key.";
+  String description = "Delete a JSON mapping entry key.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        JsonPathMatcher matcher = new JsonPathMatcher(keyPath);
-        return new JsonIsoVisitor<ExecutionContext>() {
-            @Override
-            public Json.JsonObject visitObject(Json.JsonObject obj, ExecutionContext ctx) {
-                Json.JsonObject o = super.visitObject(obj, ctx);
-                AtomicReference<Space> copyFirstPrefix = new AtomicReference<>();
-                o = o.withMembers(ListUtils.map(o.getMembers(), (i, e) -> {
-                    if (matcher.matches(new Cursor(getCursor(), e))) {
-                        if (i == 0 && getCursor().getParentOrThrow().getValue() instanceof Json.Array) {
-                            copyFirstPrefix.set(e.getPrefix());
-                        }
-                        return null;
-                    }
-                    return e;
-                }));
-
-                if (!o.getMembers().isEmpty() && copyFirstPrefix.get() != null) {
-                    o = o.withMembers(ListUtils.mapFirst(o.getMembers(), e -> e.withPrefix(copyFirstPrefix.get())));
-                }
-
-                return o;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    JsonPathMatcher matcher = new JsonPathMatcher(keyPath);
+    return new JsonIsoVisitor<ExecutionContext>() {
+      @Override
+      public Json.JsonObject visitObject(Json.JsonObject obj, ExecutionContext ctx) {
+        Json.JsonObject o = super.visitObject(obj, ctx);
+        AtomicReference<Space> copyFirstPrefix = new AtomicReference<>();
+        o = o.withMembers(ListUtils.map(o.getMembers(), (i, e) -> {
+          if (matcher.matches(new Cursor(getCursor(), e))) {
+            if (i == 0 && getCursor().getParentOrThrow().getValue() instanceof Json.Array) {
+              copyFirstPrefix.set(e.getPrefix());
             }
-        };
-    }
+            return null;
+          }
+          return e;
+        }));
+
+        if (!o.getMembers().isEmpty() && copyFirstPrefix.get() != null) {
+          o = o.withMembers(ListUtils.mapFirst(o.getMembers(), e -> e.withPrefix(copyFirstPrefix.get())));
+        }
+
+        return o;
+      }
+    };
+  }
 }

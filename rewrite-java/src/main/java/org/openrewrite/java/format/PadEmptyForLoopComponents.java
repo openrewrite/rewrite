@@ -36,68 +36,68 @@ import static org.openrewrite.Tree.randomId;
 
 public class PadEmptyForLoopComponents extends Recipe {
 
-    @Getter
-    final String displayName = "Pad empty `for` loop components";
+  @Getter
+  final String displayName = "Pad empty `for` loop components";
 
-    @Getter
-    final String description = "Fixes padding on empty `for` loop iterators and initializers to match Checkstyle policies.";
+  @Getter
+  final String description = "Fixes padding on empty `for` loop iterators and initializers to match Checkstyle policies.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof JavaSourceFile) {
-                    SourceFile cu = (SourceFile) requireNonNull(tree);
-                    if (Style.from(EmptyForIteratorPadStyle.class, cu) != null || Style.from(EmptyForInitializerPadStyle.class, cu) != null) {
-                        return cu.withMarkers(cu.getMarkers().add(new SearchResult(randomId(), null)));
-                    }
-                    return (JavaSourceFile) cu;
-                }
-                return (J) tree;
-            }
-        }, new JavaIsoVisitor<ExecutionContext>() {
-            @Nullable
-            EmptyForIteratorPadStyle emptyForIteratorPadStyle;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof JavaSourceFile) {
+          SourceFile cu = (SourceFile) requireNonNull(tree);
+          if (Style.from(EmptyForIteratorPadStyle.class, cu) != null || Style.from(EmptyForInitializerPadStyle.class, cu) != null) {
+            return cu.withMarkers(cu.getMarkers().add(new SearchResult(randomId(), null)));
+          }
+          return (JavaSourceFile) cu;
+        }
+        return (J) tree;
+      }
+    }, new JavaIsoVisitor<ExecutionContext>() {
+      @Nullable
+      EmptyForIteratorPadStyle emptyForIteratorPadStyle;
 
-            @Nullable
-            EmptyForInitializerPadStyle emptyForInitializerPadStyle;
+      @Nullable
+      EmptyForInitializerPadStyle emptyForInitializerPadStyle;
 
-            @Override
-            public J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof JavaSourceFile) {
-                    SourceFile cu = (SourceFile) requireNonNull(tree);
-                    emptyForInitializerPadStyle = Style.from(EmptyForInitializerPadStyle.class, cu);
-                    emptyForIteratorPadStyle = Style.from(EmptyForIteratorPadStyle.class, cu);
-                }
-                return super.visit(tree, ctx);
-            }
+      @Override
+      public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof JavaSourceFile) {
+          SourceFile cu = (SourceFile) requireNonNull(tree);
+          emptyForInitializerPadStyle = Style.from(EmptyForInitializerPadStyle.class, cu);
+          emptyForIteratorPadStyle = Style.from(EmptyForIteratorPadStyle.class, cu);
+        }
+        return super.visit(tree, ctx);
+      }
 
-            @Override
-            public J.ForLoop visitForLoop(J.ForLoop forLoop, ExecutionContext ctx) {
-                J.ForLoop fl = super.visitForLoop(forLoop, ctx);
-                List<Statement> updates = forLoop.getControl().getUpdate();
-                if (emptyForIteratorPadStyle != null && updates.size() == 1 && updates.get(0) instanceof J.Empty) {
-                    Statement update = updates.get(0);
-                    if (emptyForIteratorPadStyle.getSpace() && update.getPrefix().getWhitespace().isEmpty()) {
-                        update = update.withPrefix(update.getPrefix().withWhitespace(" "));
-                    } else if (!emptyForIteratorPadStyle.getSpace() && !update.getPrefix().getWhitespace().isEmpty()) {
-                        update = update.withPrefix(update.getPrefix().withWhitespace(""));
-                    }
-                    fl = fl.withControl(fl.getControl().withUpdate(singletonList(update)));
-                }
+      @Override
+      public J.ForLoop visitForLoop(J.ForLoop forLoop, ExecutionContext ctx) {
+        J.ForLoop fl = super.visitForLoop(forLoop, ctx);
+        List<Statement> updates = forLoop.getControl().getUpdate();
+        if (emptyForIteratorPadStyle != null && updates.size() == 1 && updates.get(0) instanceof J.Empty) {
+          Statement update = updates.get(0);
+          if (emptyForIteratorPadStyle.getSpace() && update.getPrefix().getWhitespace().isEmpty()) {
+            update = update.withPrefix(update.getPrefix().withWhitespace(" "));
+          } else if (!emptyForIteratorPadStyle.getSpace() && !update.getPrefix().getWhitespace().isEmpty()) {
+            update = update.withPrefix(update.getPrefix().withWhitespace(""));
+          }
+          fl = fl.withControl(fl.getControl().withUpdate(singletonList(update)));
+        }
 
-                List<Statement> init = forLoop.getControl().getInit();
-                if (emptyForInitializerPadStyle != null && init.get(0) instanceof J.Empty) {
-                    if (emptyForInitializerPadStyle.getSpace() && init.get(0).getPrefix().getWhitespace().isEmpty()) {
-                        init = ListUtils.mapFirst(init, i -> i.withPrefix(i.getPrefix().withWhitespace(" ")));
-                    } else if (!emptyForInitializerPadStyle.getSpace() && !init.get(0).getPrefix().getWhitespace().isEmpty()) {
-                        init = ListUtils.mapFirst(init, i -> i.withPrefix(i.getPrefix().withWhitespace("")));
-                    }
-                    fl = fl.withControl(fl.getControl().withInit(init));
-                }
-                return fl;
-            }
-        });
-    }
+        List<Statement> init = forLoop.getControl().getInit();
+        if (emptyForInitializerPadStyle != null && init.get(0) instanceof J.Empty) {
+          if (emptyForInitializerPadStyle.getSpace() && init.get(0).getPrefix().getWhitespace().isEmpty()) {
+            init = ListUtils.mapFirst(init, i -> i.withPrefix(i.getPrefix().withWhitespace(" ")));
+          } else if (!emptyForInitializerPadStyle.getSpace() && !init.get(0).getPrefix().getWhitespace().isEmpty()) {
+            init = ListUtils.mapFirst(init, i -> i.withPrefix(i.getPrefix().withWhitespace("")));
+          }
+          fl = fl.withControl(fl.getControl().withInit(init));
+        }
+        return fl;
+      }
+    });
+  }
 }

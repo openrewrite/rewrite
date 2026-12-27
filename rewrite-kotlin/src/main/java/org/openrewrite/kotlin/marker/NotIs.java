@@ -27,9 +27,9 @@ import java.util.UUID;
 @Value
 @With
 public class NotIs implements Marker {
-    UUID id;
+  UUID id;
 
-    public NotIs(UUID id) {
-        this.id = id;
-    }
+  public NotIs(UUID id) {
+    this.id = id;
+  }
 }

@@ -26,35 +26,35 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class ChangePluginVersionTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi());
+  }
 
-    @DocumentExample
-    @Test
-    void change() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePluginVersion("org.openrewrite.rewrite", "5.x", null)),
-          settingsGradle(
-            """
-              pluginManagement {
-                  plugins {
-                      String v = '5.40.0'
-                      id 'org.openrewrite.rewrite' version v
-                  }
+  @DocumentExample
+  @Test
+  void change() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePluginVersion("org.openrewrite.rewrite", "5.x", null)),
+      settingsGradle(
+        """
+          pluginManagement {
+              plugins {
+                  String v = '5.40.0'
+                  id 'org.openrewrite.rewrite' version v
               }
-              """,
-            """
-              pluginManagement {
-                  plugins {
-                      String v = '5.40.0'
-                      id 'org.openrewrite.rewrite' version '5.40.6'
-                  }
+          }
+          """,
+        """
+          pluginManagement {
+              plugins {
+                  String v = '5.40.0'
+                  id 'org.openrewrite.rewrite' version '5.40.6'
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

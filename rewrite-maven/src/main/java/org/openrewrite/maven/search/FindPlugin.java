@@ -29,49 +29,49 @@ import java.util.Set;
 @Value
 public class FindPlugin extends Recipe {
 
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
-            example = "org.openrewrite.maven")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
+    example = "org.openrewrite.maven")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
-            example = "rewrite-maven-plugin")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate 'org.openrewrite.maven:rewrite-maven-plugin:VERSION'.",
+    example = "rewrite-maven-plugin")
+  String artifactId;
 
-    public static Set<Xml.Tag> find(Xml.Document maven, String groupId, String artifactId) {
-        Set<Xml.Tag> ds = new HashSet<>();
-        new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (isPluginTag(groupId, artifactId)) {
-                    ds.add(tag);
-                }
-                return super.visitTag(tag, ctx);
-            }
-        }.visit(maven, new InMemoryExecutionContext());
-        return ds;
-    }
+  public static Set<Xml.Tag> find(Xml.Document maven, String groupId, String artifactId) {
+    Set<Xml.Tag> ds = new HashSet<>();
+    new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if (isPluginTag(groupId, artifactId)) {
+          ds.add(tag);
+        }
+        return super.visitTag(tag, ctx);
+      }
+    }.visit(maven, new InMemoryExecutionContext());
+    return ds;
+  }
 
-    String displayName = "Find Maven plugin";
+  String displayName = "Find Maven plugin";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s`", groupId, artifactId);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s`", groupId, artifactId);
+  }
 
-    String description = "Finds a Maven plugin within a pom.xml.";
+  String description = "Finds a Maven plugin within a pom.xml.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (isPluginTag(groupId, artifactId)) {
-                    return SearchResult.found(tag);
-                }
-                return super.visitTag(tag, ctx);
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if (isPluginTag(groupId, artifactId)) {
+          return SearchResult.found(tag);
+        }
+        return super.visitTag(tag, ctx);
+      }
+    };
+  }
 }

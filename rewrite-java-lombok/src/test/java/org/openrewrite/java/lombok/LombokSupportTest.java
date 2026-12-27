@@ -23,13 +23,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LombokSupportTest {
 
-    @Test
-    void parsersOfOneClassLoaderShareLombokButNotItsProcessor() throws Exception {
-        ClassLoader parserClassLoader = LombokSupportTest.class.getClassLoader();
-        Processor first = LombokSupport.createLombokProcessor(parserClassLoader);
-        Processor second = LombokSupport.createLombokProcessor(parserClassLoader);
+  @Test
+  void parsersOfOneClassLoaderShareLombokButNotItsProcessor() throws Exception {
+    ClassLoader parserClassLoader = LombokSupportTest.class.getClassLoader();
+    Processor first = LombokSupport.createLombokProcessor(parserClassLoader);
+    Processor second = LombokSupport.createLombokProcessor(parserClassLoader);
 
-        assertThat(first).isNotNull().isNotSameAs(second);
-        assertThat(first.getClass()).isSameAs(second.getClass());
-    }
+    assertThat(first).isNotNull().isNotSameAs(second);
+    assertThat(first.getClass()).isSameAs(second.getClass());
+  }
 }

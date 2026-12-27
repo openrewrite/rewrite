@@ -23,34 +23,34 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindDistinctMethodsTest implements RewriteTest {
 
-    @Test
-    void markFirstOccurrenceOfMethod() {
-        rewriteRun(
-          spec -> spec.dataTableAsCsv(MethodCalls.class.getName(),
-            //language=csv
-            """
-              sourceFile,method,className,methodName,argumentTypes
-              Test.java,"System.out.print(""hello"")",java.io.PrintStream,print,java.lang.String
-              """
-          ).recipe(new FindDistinctMethods("java.io.PrintStream print(..)", false)),
-          java(
-            """
-              public class Test {
-                   void test() {
-                       System.out.print("hello");
-                       System.out.print("world");
-                   }
-              }
-              """,
-            """
-              public class Test {
-                   void test() {
-                       /*~~>*/System.out.print("hello");
-                       System.out.print("world");
-                   }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void markFirstOccurrenceOfMethod() {
+    rewriteRun(
+      spec -> spec.dataTableAsCsv(MethodCalls.class.getName(),
+        //language=csv
+        """
+          sourceFile,method,className,methodName,argumentTypes
+          Test.java,"System.out.print(""hello"")",java.io.PrintStream,print,java.lang.String
+          """
+      ).recipe(new FindDistinctMethods("java.io.PrintStream print(..)", false)),
+      java(
+        """
+          public class Test {
+               void test() {
+                   System.out.print("hello");
+                   System.out.print("world");
+               }
+          }
+          """,
+        """
+          public class Test {
+               void test() {
+                   /*~~>*/System.out.print("hello");
+                   System.out.print("world");
+               }
+          }
+          """
+      )
+    );
+  }
 }

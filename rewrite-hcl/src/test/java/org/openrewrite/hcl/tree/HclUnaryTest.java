@@ -22,15 +22,15 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclUnaryTest implements RewriteTest {
 
-    @Test
-    void unary() {
-        rewriteRun(
-          hcl(
-            """
-              a = !true
-              b = -1
-              """
-          )
-        );
-    }
+  @Test
+  void unary() {
+    rewriteRun(
+      hcl(
+        """
+          a = !true
+          b = -1
+          """
+      )
+    );
+  }
 }

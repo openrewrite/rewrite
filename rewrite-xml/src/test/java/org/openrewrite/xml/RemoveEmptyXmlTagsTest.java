@@ -24,85 +24,85 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class RemoveEmptyXmlTagsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveEmptyXmlTags());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveEmptyXmlTags());
+  }
 
-    @DocumentExample
-    @Test
-    void removeEmptyPluginRepositories() {
-        rewriteRun(
-          xml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>sample-app</artifactId>
-                  <version>1.0-SNAPSHOT</version>
-                  <pluginRepositories>
-                  </pluginRepositories>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>sample-app</artifactId>
-                  <version>1.0-SNAPSHOT</version>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void removeEmptyPluginRepositories() {
+    rewriteRun(
+      xml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>sample-app</artifactId>
+              <version>1.0-SNAPSHOT</version>
+              <pluginRepositories>
+              </pluginRepositories>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>sample-app</artifactId>
+              <version>1.0-SNAPSHOT</version>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeNestedEmptyTags() {
-        rewriteRun(
-          xml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>sample-app</artifactId>
-                  <version>1.0-SNAPSHOT</version>
-                  <build>
-                      <pluginManagement>
-                          <plugins>
-                              <plugin/>
-                          </plugins>
-                      </pluginManagement>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>sample-app</artifactId>
-                  <version>1.0-SNAPSHOT</version>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void removeNestedEmptyTags() {
+    rewriteRun(
+      xml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>sample-app</artifactId>
+              <version>1.0-SNAPSHOT</version>
+              <build>
+                  <pluginManagement>
+                      <plugins>
+                          <plugin/>
+                      </plugins>
+                  </pluginManagement>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>sample-app</artifactId>
+              <version>1.0-SNAPSHOT</version>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void retainWhenThereAttributes() {
-        rewriteRun(
-          xml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>sample-app</artifactId>
-                  <version>1.0-SNAPSHOT</version>
-                  <build attr="true">
-                  </build>
-                  <dependencies attr="false" />
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void retainWhenThereAttributes() {
+    rewriteRun(
+      xml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>sample-app</artifactId>
+              <version>1.0-SNAPSHOT</version>
+              <build attr="true">
+              </build>
+              <dependencies attr="false" />
+          </project>
+          """
+      )
+    );
+  }
 }

@@ -35,45 +35,45 @@ import java.util.Map;
 @EqualsAndHashCode(callSuper = false)
 abstract class RpcImportVisitor<P> extends JavaVisitor<P> {
 
-    abstract String visitorName();
+  abstract String visitorName();
 
-    abstract Map<String, Object> options();
+  abstract Map<String, Object> options();
 
-    /**
-     * Whether the Python implementation could change this file. Transcribes its early returns, so
-     * a false answer means the round trip would have handed back the tree it was given.
-     */
-    abstract boolean mightChange(Py.CompilationUnit cu);
+  /**
+   * Whether the Python implementation could change this file. Transcribes its early returns, so
+   * a false answer means the round trip would have handed back the tree it was given.
+   */
+  abstract boolean mightChange(Py.CompilationUnit cu);
 
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p, Cursor parent) {
-        return dispatch(tree, p, parent);
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p, Cursor parent) {
+    return dispatch(tree, p, parent);
+  }
+
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p) {
+    return dispatch(tree, p, null);
+  }
+
+  private @Nullable J dispatch(@Nullable Tree tree, P p, @Nullable Cursor parent) {
+    if (!(tree instanceof SourceFile)) {
+      return (J) tree;
     }
-
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p) {
-        return dispatch(tree, p, null);
+    if (tree instanceof Py.CompilationUnit && !mightChange((Py.CompilationUnit) tree)) {
+      return (J) tree;
     }
-
-    private @Nullable J dispatch(@Nullable Tree tree, P p, @Nullable Cursor parent) {
-        if (!(tree instanceof SourceFile)) {
-            return (J) tree;
-        }
-        if (tree instanceof Py.CompilationUnit && !mightChange((Py.CompilationUnit) tree)) {
-            return (J) tree;
-        }
-        RewriteRpc rpc = PythonRewriteRpc.get();
-        if (rpc == null) {
-            // Without a process-manager handle, the peer whose request is being handled is
-            // the one that implements the import visitors; see RewriteRpc.current().
-            rpc = RewriteRpc.current();
-        }
-        if (rpc == null) {
-            return (J) tree;
-        }
-        // An import visitor never deletes the file, so a null result is an RPC desync rather than
-        // a real deletion; return the file unchanged instead of dropping it from the result set.
-        Tree result = rpc.visit(tree, visitorName(), options(), p, parent);
-        return result != null ? (J) result : (J) tree;
+    RewriteRpc rpc = PythonRewriteRpc.get();
+    if (rpc == null) {
+      // Without a process-manager handle, the peer whose request is being handled is
+      // the one that implements the import visitors; see RewriteRpc.current().
+      rpc = RewriteRpc.current();
     }
+    if (rpc == null) {
+      return (J) tree;
+    }
+    // An import visitor never deletes the file, so a null result is an RPC desync rather than
+    // a real deletion; return the file unchanged instead of dropping it from the result set.
+    Tree result = rpc.visit(tree, visitorName(), options(), p, parent);
+    return result != null ? (J) result : (J) tree;
+  }
 }

@@ -24,122 +24,122 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class FindUnpinnedBaseImagesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindUnpinnedBaseImages());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindUnpinnedBaseImages());
+  }
 
-    @DocumentExample
-    @Test
-    void detectLatestTag() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:latest
-              RUN apt-get update
-              """,
-            """
-              ~~(Uses 'latest' tag)~~>FROM ubuntu:latest
-              RUN apt-get update
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void detectLatestTag() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:latest
+          RUN apt-get update
+          """,
+        """
+          ~~(Uses 'latest' tag)~~>FROM ubuntu:latest
+          RUN apt-get update
+          """
+      )
+    );
+  }
 
-    @Test
-    void detectNoTag() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu
-              RUN apt-get update
-              """,
-            """
-              ~~(Uses implicit 'latest' tag)~~>FROM ubuntu
-              RUN apt-get update
-              """
-          )
-        );
-    }
+  @Test
+  void detectNoTag() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu
+          RUN apt-get update
+          """,
+        """
+          ~~(Uses implicit 'latest' tag)~~>FROM ubuntu
+          RUN apt-get update
+          """
+      )
+    );
+  }
 
-    @Test
-    void pinnedDigestIsOk() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu@sha256:abc123def456
-              RUN apt-get update
-              """
-          )
-        );
-    }
+  @Test
+  void pinnedDigestIsOk() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu@sha256:abc123def456
+          RUN apt-get update
+          """
+      )
+    );
+  }
 
-    @Test
-    void pinnedTagIsOk() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:22.04
-              RUN apt-get update
-              """
-          )
-        );
-    }
+  @Test
+  void pinnedTagIsOk() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:22.04
+          RUN apt-get update
+          """
+      )
+    );
+  }
 
-    @Test
-    void scratchImageIsOk() {
-        rewriteRun(
-          docker(
-            """
-              FROM scratch
-              COPY app /app
-              ENTRYPOINT ["/app"]
-              """
-          )
-        );
-    }
+  @Test
+  void scratchImageIsOk() {
+    rewriteRun(
+      docker(
+        """
+          FROM scratch
+          COPY app /app
+          ENTRYPOINT ["/app"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiStageMarksAllUnpinned() {
-        rewriteRun(
-          docker(
-            """
-              FROM golang AS builder
-              RUN go build -o app .
+  @Test
+  void multiStageMarksAllUnpinned() {
+    rewriteRun(
+      docker(
+        """
+          FROM golang AS builder
+          RUN go build -o app .
 
-              FROM alpine:latest
-              COPY --from=builder /app /app
-              """,
-            """
-              ~~(Uses implicit 'latest' tag)~~>FROM golang AS builder
-              RUN go build -o app .
+          FROM alpine:latest
+          COPY --from=builder /app /app
+          """,
+        """
+          ~~(Uses implicit 'latest' tag)~~>FROM golang AS builder
+          RUN go build -o app .
 
-              ~~(Uses 'latest' tag)~~>FROM alpine:latest
-              COPY --from=builder /app /app
-              """
-          )
-        );
-    }
+          ~~(Uses 'latest' tag)~~>FROM alpine:latest
+          COPY --from=builder /app /app
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiStageWithMixedPinning() {
-        rewriteRun(
-          docker(
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
+  @Test
+  void multiStageWithMixedPinning() {
+    rewriteRun(
+      docker(
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
 
-              FROM alpine
-              COPY --from=builder /app /app
-              """,
-            """
-              FROM golang:1.21 AS builder
-              RUN go build -o app .
+          FROM alpine
+          COPY --from=builder /app /app
+          """,
+        """
+          FROM golang:1.21 AS builder
+          RUN go build -o app .
 
-              ~~(Uses implicit 'latest' tag)~~>FROM alpine
-              COPY --from=builder /app /app
-              """
-          )
-        );
-    }
+          ~~(Uses implicit 'latest' tag)~~>FROM alpine
+          COPY --from=builder /app /app
+          """
+      )
+    );
+  }
 }

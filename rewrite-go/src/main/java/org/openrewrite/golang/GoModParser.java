@@ -78,322 +78,322 @@ import java.util.stream.Stream;
  */
 public class GoModParser implements Parser {
 
-    private static final Pattern MODULE_LINE = Pattern.compile("^\\s*module\\s+(\\S+)\\s*(?://.*)?$");
-    private static final Pattern GO_LINE = Pattern.compile("^\\s*go\\s+(\\S+)\\s*(?://.*)?$");
-    private static final Pattern TOOLCHAIN_LINE = Pattern.compile("^\\s*toolchain\\s+(\\S+)\\s*(?://.*)?$");
+  private static final Pattern MODULE_LINE = Pattern.compile("^\\s*module\\s+(\\S+)\\s*(?://.*)?$");
+  private static final Pattern GO_LINE = Pattern.compile("^\\s*go\\s+(\\S+)\\s*(?://.*)?$");
+  private static final Pattern TOOLCHAIN_LINE = Pattern.compile("^\\s*toolchain\\s+(\\S+)\\s*(?://.*)?$");
 
-    private static final Pattern REQUIRE_SINGLE = Pattern.compile(
-            "^\\s*require\\s+(\\S+)\\s+(\\S+)\\s*(//\\s*indirect)?\\s*(?://.*)?$");
-    private static final Pattern REQUIRE_ENTRY = Pattern.compile(
-            "^\\s*(\\S+)\\s+(\\S+)\\s*(//\\s*indirect)?\\s*(?://.*)?$");
+  private static final Pattern REQUIRE_SINGLE = Pattern.compile(
+    "^\\s*require\\s+(\\S+)\\s+(\\S+)\\s*(//\\s*indirect)?\\s*(?://.*)?$");
+  private static final Pattern REQUIRE_ENTRY = Pattern.compile(
+    "^\\s*(\\S+)\\s+(\\S+)\\s*(//\\s*indirect)?\\s*(?://.*)?$");
 
-    private static final Pattern REPLACE_SINGLE = Pattern.compile(
-            "^\\s*replace\\s+(\\S+)(?:\\s+(\\S+))?\\s+=>\\s+(\\S+)(?:\\s+(\\S+))?\\s*(?://.*)?$");
-    private static final Pattern REPLACE_ENTRY = Pattern.compile(
-            "^\\s*(\\S+)(?:\\s+(\\S+))?\\s+=>\\s+(\\S+)(?:\\s+(\\S+))?\\s*(?://.*)?$");
+  private static final Pattern REPLACE_SINGLE = Pattern.compile(
+    "^\\s*replace\\s+(\\S+)(?:\\s+(\\S+))?\\s+=>\\s+(\\S+)(?:\\s+(\\S+))?\\s*(?://.*)?$");
+  private static final Pattern REPLACE_ENTRY = Pattern.compile(
+    "^\\s*(\\S+)(?:\\s+(\\S+))?\\s+=>\\s+(\\S+)(?:\\s+(\\S+))?\\s*(?://.*)?$");
 
-    private static final Pattern EXCLUDE_SINGLE = Pattern.compile(
-            "^\\s*exclude\\s+(\\S+)\\s+(\\S+)\\s*(?://.*)?$");
-    private static final Pattern EXCLUDE_ENTRY = Pattern.compile(
-            "^\\s*(\\S+)\\s+(\\S+)\\s*(?://.*)?$");
+  private static final Pattern EXCLUDE_SINGLE = Pattern.compile(
+    "^\\s*exclude\\s+(\\S+)\\s+(\\S+)\\s*(?://.*)?$");
+  private static final Pattern EXCLUDE_ENTRY = Pattern.compile(
+    "^\\s*(\\S+)\\s+(\\S+)\\s*(?://.*)?$");
 
-    private static final Pattern RETRACT_SINGLE = Pattern.compile(
-            "^\\s*retract\\s+(\\S+|\\[[^\\]]+\\])\\s*(//.*)?$");
-    private static final Pattern RETRACT_ENTRY = Pattern.compile(
-            "^\\s*(\\S+|\\[[^\\]]+\\])\\s*(//.*)?$");
+  private static final Pattern RETRACT_SINGLE = Pattern.compile(
+    "^\\s*retract\\s+(\\S+|\\[[^\\]]+\\])\\s*(//.*)?$");
+  private static final Pattern RETRACT_ENTRY = Pattern.compile(
+    "^\\s*(\\S+|\\[[^\\]]+\\])\\s*(//.*)?$");
 
-    private static final Pattern GO_SUM_LINE = Pattern.compile(
-            "^\\s*(\\S+)\\s+(\\S+?)(/go\\.mod)?\\s+h1:(\\S+)\\s*$");
+  private static final Pattern GO_SUM_LINE = Pattern.compile(
+    "^\\s*(\\S+)\\s+(\\S+?)(/go\\.mod)?\\s+h1:(\\S+)\\s*$");
+
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
+    // Parse on the Go side (via golang.org/x/mod/modfile) into a lossless GoMod LST.
+    // The Go server attaches the GoResolutionResult marker during parsing.
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    return rpc.parse(sources, relativeTo, this, GoMod.class.getName(), ctx)
+      .map(GoModParser::withSumHashes);
+  }
+
+  /**
+   * Enrich the {@link GoResolutionResult} marker with hashes from a sibling
+   * {@code go.sum}, if one is readable on disk next to the go.mod. The Go-side
+   * parser only sees go.mod content (sources travel as strings over RPC), so
+   * go.sum resolution stays here.
+   */
+  private static SourceFile withSumHashes(SourceFile sf) {
+    if (!(sf instanceof GoMod)) {
+      return sf;
+    }
+    GoMod gm = (GoMod) sf;
+    return gm.getMarkers().findFirst(GoResolutionResult.class)
+      .filter(marker -> marker.getModulePath() != null && !marker.getModulePath().isEmpty())
+      .map(marker -> {
+        List<ResolvedDependency> resolved = parseSumSibling(gm.getSourcePath());
+        if (resolved.isEmpty()) {
+          return sf;
+        }
+        return (SourceFile) gm.withMarkers(
+          gm.getMarkers().setByType(marker.withResolvedDependencies(resolved)));
+      })
+      .orElse(sf);
+  }
+
+  @Override
+  public boolean accept(Path path) {
+    String filename = path.getFileName().toString();
+    return "go.mod".equals(filename);
+  }
+
+  @Override
+  public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+    return prefix.resolve("go.mod");
+  }
+
+  static @Nullable GoResolutionResult parseMarker(PlainText doc) {
+    return parseMarker(doc.getText(), doc.getSourcePath());
+  }
+
+  /**
+   * The {@code sourcePath} names the go.mod on the returned marker and locates the sibling
+   * go.sum whose hashes enrich it; a path that is not on disk contributes none.
+   */
+  static @Nullable GoResolutionResult parseMarker(@Nullable String content, Path sourcePath) {
+    if (content == null || content.isEmpty()) {
+      return null;
+    }
+
+    String modulePath = null;
+    String goVersion = null;
+    String toolchain = null;
+    List<Require> requires = new ArrayList<>();
+    List<Replace> replaces = new ArrayList<>();
+    List<Exclude> excludes = new ArrayList<>();
+    List<Retract> retracts = new ArrayList<>();
+
+    String[] lines = content.split("\\r?\\n", -1);
+    BlockState block = BlockState.NONE;
+
+    for (String rawLine : lines) {
+      String line = stripInlineComment(rawLine);
+      if (line.isEmpty()) {
+        continue;
+      }
+
+      // Close block on trailing ')'
+      if (block != BlockState.NONE && ")".equals(line.trim())) {
+        block = BlockState.NONE;
+        continue;
+      }
+
+      // Inside a block: parse entries without leading keyword
+      if (block != BlockState.NONE) {
+        parseBlockEntry(block, rawLine, line, requires, replaces, excludes, retracts);
+        continue;
+      }
+
+      // Top-level: identify directive.
+      // Retract rationale is preserved by matching RETRACT_SINGLE against rawLine.
+      Matcher m;
+      if ((m = MODULE_LINE.matcher(line)).matches()) {
+        modulePath = m.group(1);
+      } else if ((m = GO_LINE.matcher(line)).matches()) {
+        goVersion = m.group(1);
+      } else if ((m = TOOLCHAIN_LINE.matcher(line)).matches()) {
+        toolchain = m.group(1);
+      } else if (line.trim().startsWith("require") && line.trim().endsWith("(")) {
+        block = BlockState.REQUIRE;
+      } else if (line.trim().startsWith("replace") && line.trim().endsWith("(")) {
+        block = BlockState.REPLACE;
+      } else if (line.trim().startsWith("exclude") && line.trim().endsWith("(")) {
+        block = BlockState.EXCLUDE;
+      } else if (line.trim().startsWith("retract") && line.trim().endsWith("(")) {
+        block = BlockState.RETRACT;
+      } else if ((m = REQUIRE_SINGLE.matcher(line)).matches()) {
+        requires.add(new Require(m.group(1), m.group(2), m.group(3) != null));
+      } else if ((m = REPLACE_SINGLE.matcher(line)).matches()) {
+        String oldPath = m.group(1);
+        String oldVersion = m.group(2);
+        String newPath = m.group(3);
+        String newVersion = m.group(4);
+        replaces.add(new Replace(oldPath, oldVersion, newPath, newVersion));
+      } else if ((m = EXCLUDE_SINGLE.matcher(line)).matches()) {
+        excludes.add(new Exclude(m.group(1), m.group(2)));
+      } else if ((m = RETRACT_SINGLE.matcher(rawLine)).matches()) {
+        String rationale = m.group(2) != null ? trimComment(m.group(2)) : null;
+        retracts.add(new Retract(m.group(1), rationale));
+      }
+    }
+
+    if (modulePath == null) {
+      return null;
+    }
+
+    List<ResolvedDependency> resolved = parseSumSibling(sourcePath);
+
+    return new GoResolutionResult(
+      Tree.randomId(),
+      modulePath,
+      goVersion,
+      toolchain,
+      sourcePath.toString(),
+      requires,
+      replaces,
+      excludes,
+      retracts,
+      resolved,
+      new ArrayList<>(),
+      GoResolutionResult.ResolutionStatus.GO_SUM_ONLY,
+      new ArrayList<>(),
+      null
+    );
+  }
+
+  private static void parseBlockEntry(BlockState block, String rawLine, String line,
+    List<Require> requires, List<Replace> replaces,
+    List<Exclude> excludes, List<Retract> retracts) {
+    Matcher m;
+    switch(block) {
+      case REQUIRE:
+        if ((m = REQUIRE_ENTRY.matcher(line)).matches()) {
+          requires.add(new Require(m.group(1), m.group(2), m.group(3) != null));
+        }
+        break;
+      case REPLACE:
+        if ((m = REPLACE_ENTRY.matcher(line)).matches()) {
+          replaces.add(new Replace(m.group(1), m.group(2), m.group(3), m.group(4)));
+        }
+        break;
+      case EXCLUDE:
+        if ((m = EXCLUDE_ENTRY.matcher(line)).matches()) {
+          excludes.add(new Exclude(m.group(1), m.group(2)));
+        }
+        break;
+      case RETRACT:
+        // Raw line so we can extract rationale from an inline comment preserved there
+        if ((m = RETRACT_ENTRY.matcher(rawLine)).matches()) {
+          String rationale = m.group(2) != null ? trimComment(m.group(2)) : null;
+          retracts.add(new Retract(m.group(1), rationale));
+        }
+        break;
+      case NONE:
+        break;
+    }
+  }
+
+  private static List<ResolvedDependency> parseSumSibling(Path goModPath) {
+    Path sumPath = goModPath.resolveSibling("go.sum");
+    java.io.File sumFile = sumPath.toFile();
+    if (!sumFile.isFile()) {
+      return new ArrayList<>();
+    }
+    try {
+      String content = new String(java.nio.file.Files.readAllBytes(sumPath), java.nio.charset.StandardCharsets.UTF_8);
+      return parseSumContent(content);
+    } catch (java.io.IOException ignored) {
+      // go.sum read failures are non-fatal — return empty list
+      return new ArrayList<>();
+    }
+  }
+
+  /**
+   * Parse go.sum content (string) into the same shape as
+   * {@link #parseSumSibling(Path)}. Mirrors the Go-side
+   * {@code parser.ParseGoSum} for cross-language parity.
+   * <p>
+   * Malformed lines are logged and skipped — go.sum is best-effort
+   * metadata, not authoritative; one bad line shouldn't tank a parse.
+   */
+  public static List<ResolvedDependency> parseSumContent(@Nullable String content) {
+    List<ResolvedDependency> resolved = new ArrayList<>();
+    if (content == null || content.isEmpty()) {
+      return resolved;
+    }
+    // go.sum format: "<module> <version>[/go.mod] h1:<hash>"
+    // Each module version appears on two lines: one for the module zip, one for its go.mod file.
+    java.util.Map<String, String[]> byKey = new java.util.LinkedHashMap<>();
+    String[] lines = content.split("\\r?\\n", -1);
+    for (int i = 0; i < lines.length; i++) {
+      String line = lines[i];
+      if (line.trim().isEmpty()) {
+        continue;
+      }
+      Matcher m = GO_SUM_LINE.matcher(line);
+      if (!m.matches()) {
+        java.util.logging.Logger.getLogger(GoModParser.class.getName())
+          .fine("go.sum line " + (i + 1) + ": skipping malformed entry: " + line);
+        continue;
+      }
+      String module = m.group(1);
+      String version = m.group(2);
+      boolean isGoMod = m.group(3) != null;
+      String hash = m.group(4);
+      String key = module + "@" + version;
+      String[] slot = byKey.computeIfAbsent(key, k -> new String[2]);
+      if (isGoMod) {
+        slot[1] = "h1:" + hash;
+      } else {
+        slot[0] = "h1:" + hash;
+      }
+    }
+    for (java.util.Map.Entry<String, String[]> e : byKey.entrySet()) {
+      String[] parts = e.getKey().split("@", 2);
+      resolved.add(new ResolvedDependency(parts[0], parts[1], e.getValue()[0], e.getValue()[1],
+        false, false, null, null, null, null));
+    }
+    return resolved;
+  }
+
+  /**
+   * Strip {@code // ...} comment but leave {@code // indirect} marker intact for require directives.
+   * The caller is expected to further handle the "// indirect" suffix via pattern matching.
+   */
+  private static String stripInlineComment(String line) {
+    int idx = line.indexOf("//");
+    if (idx < 0) {
+      return line;
+    }
+    // Preserve "// indirect" marker for requires
+    String tail = line.substring(idx).trim();
+    if (tail.startsWith("// indirect")) {
+      return line;
+    }
+    String head = line.substring(0, idx);
+    int end = head.length();
+    while (end > 0 && Character.isWhitespace(head.charAt(end - 1))) {
+      end--;
+    }
+    return head.substring(0, end);
+  }
+
+  private static String trimComment(String comment) {
+    String trimmed = comment.trim();
+    if (trimmed.startsWith("//")) {
+      trimmed = trimmed.substring(2).trim();
+    }
+    return trimmed.isEmpty() ? null : trimmed;
+  }
+
+  private enum BlockState {
+    NONE, REQUIRE, REPLACE, EXCLUDE, RETRACT
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static class Builder extends Parser.Builder {
+    public Builder() {
+      super(GoMod.class);
+    }
 
     @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sources, @Nullable Path relativeTo, ExecutionContext ctx) {
-        // Parse on the Go side (via golang.org/x/mod/modfile) into a lossless GoMod LST.
-        // The Go server attaches the GoResolutionResult marker during parsing.
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        return rpc.parse(sources, relativeTo, this, GoMod.class.getName(), ctx)
-                .map(GoModParser::withSumHashes);
-    }
-
-    /**
-     * Enrich the {@link GoResolutionResult} marker with hashes from a sibling
-     * {@code go.sum}, if one is readable on disk next to the go.mod. The Go-side
-     * parser only sees go.mod content (sources travel as strings over RPC), so
-     * go.sum resolution stays here.
-     */
-    private static SourceFile withSumHashes(SourceFile sf) {
-        if (!(sf instanceof GoMod)) {
-            return sf;
-        }
-        GoMod gm = (GoMod) sf;
-        return gm.getMarkers().findFirst(GoResolutionResult.class)
-                .filter(marker -> marker.getModulePath() != null && !marker.getModulePath().isEmpty())
-                .map(marker -> {
-                    List<ResolvedDependency> resolved = parseSumSibling(gm.getSourcePath());
-                    if (resolved.isEmpty()) {
-                        return sf;
-                    }
-                    return (SourceFile) gm.withMarkers(
-                            gm.getMarkers().setByType(marker.withResolvedDependencies(resolved)));
-                })
-                .orElse(sf);
+    public GoModParser build() {
+      return new GoModParser();
     }
 
     @Override
-    public boolean accept(Path path) {
-        String filename = path.getFileName().toString();
-        return "go.mod".equals(filename);
+    public String getDslName() {
+      return "gomod";
     }
-
-    @Override
-    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-        return prefix.resolve("go.mod");
-    }
-
-    static @Nullable GoResolutionResult parseMarker(PlainText doc) {
-        return parseMarker(doc.getText(), doc.getSourcePath());
-    }
-
-    /**
-     * The {@code sourcePath} names the go.mod on the returned marker and locates the sibling
-     * go.sum whose hashes enrich it; a path that is not on disk contributes none.
-     */
-    static @Nullable GoResolutionResult parseMarker(@Nullable String content, Path sourcePath) {
-        if (content == null || content.isEmpty()) {
-            return null;
-        }
-
-        String modulePath = null;
-        String goVersion = null;
-        String toolchain = null;
-        List<Require> requires = new ArrayList<>();
-        List<Replace> replaces = new ArrayList<>();
-        List<Exclude> excludes = new ArrayList<>();
-        List<Retract> retracts = new ArrayList<>();
-
-        String[] lines = content.split("\\r?\\n", -1);
-        BlockState block = BlockState.NONE;
-
-        for (String rawLine : lines) {
-            String line = stripInlineComment(rawLine);
-            if (line.isEmpty()) {
-                continue;
-            }
-
-            // Close block on trailing ')'
-            if (block != BlockState.NONE && ")".equals(line.trim())) {
-                block = BlockState.NONE;
-                continue;
-            }
-
-            // Inside a block: parse entries without leading keyword
-            if (block != BlockState.NONE) {
-                parseBlockEntry(block, rawLine, line, requires, replaces, excludes, retracts);
-                continue;
-            }
-
-            // Top-level: identify directive.
-            // Retract rationale is preserved by matching RETRACT_SINGLE against rawLine.
-            Matcher m;
-            if ((m = MODULE_LINE.matcher(line)).matches()) {
-                modulePath = m.group(1);
-            } else if ((m = GO_LINE.matcher(line)).matches()) {
-                goVersion = m.group(1);
-            } else if ((m = TOOLCHAIN_LINE.matcher(line)).matches()) {
-                toolchain = m.group(1);
-            } else if (line.trim().startsWith("require") && line.trim().endsWith("(")) {
-                block = BlockState.REQUIRE;
-            } else if (line.trim().startsWith("replace") && line.trim().endsWith("(")) {
-                block = BlockState.REPLACE;
-            } else if (line.trim().startsWith("exclude") && line.trim().endsWith("(")) {
-                block = BlockState.EXCLUDE;
-            } else if (line.trim().startsWith("retract") && line.trim().endsWith("(")) {
-                block = BlockState.RETRACT;
-            } else if ((m = REQUIRE_SINGLE.matcher(line)).matches()) {
-                requires.add(new Require(m.group(1), m.group(2), m.group(3) != null));
-            } else if ((m = REPLACE_SINGLE.matcher(line)).matches()) {
-                String oldPath = m.group(1);
-                String oldVersion = m.group(2);
-                String newPath = m.group(3);
-                String newVersion = m.group(4);
-                replaces.add(new Replace(oldPath, oldVersion, newPath, newVersion));
-            } else if ((m = EXCLUDE_SINGLE.matcher(line)).matches()) {
-                excludes.add(new Exclude(m.group(1), m.group(2)));
-            } else if ((m = RETRACT_SINGLE.matcher(rawLine)).matches()) {
-                String rationale = m.group(2) != null ? trimComment(m.group(2)) : null;
-                retracts.add(new Retract(m.group(1), rationale));
-            }
-        }
-
-        if (modulePath == null) {
-            return null;
-        }
-
-        List<ResolvedDependency> resolved = parseSumSibling(sourcePath);
-
-        return new GoResolutionResult(
-                Tree.randomId(),
-                modulePath,
-                goVersion,
-                toolchain,
-                sourcePath.toString(),
-                requires,
-                replaces,
-                excludes,
-                retracts,
-                resolved,
-                new ArrayList<>(),
-                GoResolutionResult.ResolutionStatus.GO_SUM_ONLY,
-                new ArrayList<>(),
-                null
-        );
-    }
-
-    private static void parseBlockEntry(BlockState block, String rawLine, String line,
-                                        List<Require> requires, List<Replace> replaces,
-                                        List<Exclude> excludes, List<Retract> retracts) {
-        Matcher m;
-        switch (block) {
-            case REQUIRE:
-                if ((m = REQUIRE_ENTRY.matcher(line)).matches()) {
-                    requires.add(new Require(m.group(1), m.group(2), m.group(3) != null));
-                }
-                break;
-            case REPLACE:
-                if ((m = REPLACE_ENTRY.matcher(line)).matches()) {
-                    replaces.add(new Replace(m.group(1), m.group(2), m.group(3), m.group(4)));
-                }
-                break;
-            case EXCLUDE:
-                if ((m = EXCLUDE_ENTRY.matcher(line)).matches()) {
-                    excludes.add(new Exclude(m.group(1), m.group(2)));
-                }
-                break;
-            case RETRACT:
-                // Raw line so we can extract rationale from an inline comment preserved there
-                if ((m = RETRACT_ENTRY.matcher(rawLine)).matches()) {
-                    String rationale = m.group(2) != null ? trimComment(m.group(2)) : null;
-                    retracts.add(new Retract(m.group(1), rationale));
-                }
-                break;
-            case NONE:
-                break;
-        }
-    }
-
-    private static List<ResolvedDependency> parseSumSibling(Path goModPath) {
-        Path sumPath = goModPath.resolveSibling("go.sum");
-        java.io.File sumFile = sumPath.toFile();
-        if (!sumFile.isFile()) {
-            return new ArrayList<>();
-        }
-        try {
-            String content = new String(java.nio.file.Files.readAllBytes(sumPath), java.nio.charset.StandardCharsets.UTF_8);
-            return parseSumContent(content);
-        } catch (java.io.IOException ignored) {
-            // go.sum read failures are non-fatal — return empty list
-            return new ArrayList<>();
-        }
-    }
-
-    /**
-     * Parse go.sum content (string) into the same shape as
-     * {@link #parseSumSibling(Path)}. Mirrors the Go-side
-     * {@code parser.ParseGoSum} for cross-language parity.
-     * <p>
-     * Malformed lines are logged and skipped — go.sum is best-effort
-     * metadata, not authoritative; one bad line shouldn't tank a parse.
-     */
-    public static List<ResolvedDependency> parseSumContent(@Nullable String content) {
-        List<ResolvedDependency> resolved = new ArrayList<>();
-        if (content == null || content.isEmpty()) {
-            return resolved;
-        }
-        // go.sum format: "<module> <version>[/go.mod] h1:<hash>"
-        // Each module version appears on two lines: one for the module zip, one for its go.mod file.
-        java.util.Map<String, String[]> byKey = new java.util.LinkedHashMap<>();
-        String[] lines = content.split("\\r?\\n", -1);
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            if (line.trim().isEmpty()) {
-                continue;
-            }
-            Matcher m = GO_SUM_LINE.matcher(line);
-            if (!m.matches()) {
-                java.util.logging.Logger.getLogger(GoModParser.class.getName())
-                        .fine("go.sum line " + (i + 1) + ": skipping malformed entry: " + line);
-                continue;
-            }
-            String module = m.group(1);
-            String version = m.group(2);
-            boolean isGoMod = m.group(3) != null;
-            String hash = m.group(4);
-            String key = module + "@" + version;
-            String[] slot = byKey.computeIfAbsent(key, k -> new String[2]);
-            if (isGoMod) {
-                slot[1] = "h1:" + hash;
-            } else {
-                slot[0] = "h1:" + hash;
-            }
-        }
-        for (java.util.Map.Entry<String, String[]> e : byKey.entrySet()) {
-            String[] parts = e.getKey().split("@", 2);
-            resolved.add(new ResolvedDependency(parts[0], parts[1], e.getValue()[0], e.getValue()[1],
-                    false, false, null, null, null, null));
-        }
-        return resolved;
-    }
-
-    /**
-     * Strip {@code // ...} comment but leave {@code // indirect} marker intact for require directives.
-     * The caller is expected to further handle the "// indirect" suffix via pattern matching.
-     */
-    private static String stripInlineComment(String line) {
-        int idx = line.indexOf("//");
-        if (idx < 0) {
-            return line;
-        }
-        // Preserve "// indirect" marker for requires
-        String tail = line.substring(idx).trim();
-        if (tail.startsWith("// indirect")) {
-            return line;
-        }
-        String head = line.substring(0, idx);
-        int end = head.length();
-        while (end > 0 && Character.isWhitespace(head.charAt(end - 1))) {
-            end--;
-        }
-        return head.substring(0, end);
-    }
-
-    private static String trimComment(String comment) {
-        String trimmed = comment.trim();
-        if (trimmed.startsWith("//")) {
-            trimmed = trimmed.substring(2).trim();
-        }
-        return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private enum BlockState {
-        NONE, REQUIRE, REPLACE, EXCLUDE, RETRACT
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends Parser.Builder {
-        public Builder() {
-            super(GoMod.class);
-        }
-
-        @Override
-        public GoModParser build() {
-            return new GoModParser();
-        }
-
-        @Override
-        public String getDslName() {
-            return "gomod";
-        }
-    }
+  }
 }

@@ -42,45 +42,45 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Value
 class CollectContext {
 
-    static final String SESSION_KEY = "org.openrewrite.maven.internal.resolution.collectContext";
+  static final String SESSION_KEY = "org.openrewrite.maven.internal.resolution.collectContext";
 
-    RepositorySystem system;
-    Path materializeDir;
-    MavenPomCache pomCache;
-    ReactorWorkspace reactor;
-    EffectiveSettings settings;
-    ExecutionContext ctx;
-    List<MavenRepository> requestRepositories;
-    Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
+  RepositorySystem system;
+  Path materializeDir;
+  MavenPomCache pomCache;
+  ReactorWorkspace reactor;
+  EffectiveSettings settings;
+  ExecutionContext ctx;
+  List<MavenRepository> requestRepositories;
+  Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
 
-    // Shared by collects within the same reactor state. A pom reused from the cache skips PomArtifactDescriptorReader,
-    // so these keep what an earlier collect in the same reactor state recorded.
-    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
-    Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
-    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
+  // Shared by collects within the same reactor state. A pom reused from the cache skips PomArtifactDescriptorReader,
+  // so these keep what an earlier collect in the same reactor state recorded.
+  Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
+  Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
+  Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
 
-    Map<GroupArtifactVersion, DescriptorFailure> descriptorFailures = new ConcurrentHashMap<>();
+  Map<GroupArtifactVersion, DescriptorFailure> descriptorFailures = new ConcurrentHashMap<>();
 
-    /** How many poms this collect read. It is 0 when every pom came from the cache. */
-    AtomicInteger descriptorReads = new AtomicInteger();
+  /** How many poms this collect read. It is 0 when every pom came from the cache. */
+  AtomicInteger descriptorReads = new AtomicInteger();
 
-    static CollectContext from(RepositorySystemSession session) {
-        Object value = session.getConfigProperties().get(SESSION_KEY);
-        if (!(value instanceof CollectContext)) {
-            throw new IllegalStateException("no CollectContext in session config property '" + SESSION_KEY + "'");
-        }
-        return (CollectContext) value;
+  static CollectContext from(RepositorySystemSession session) {
+    Object value = session.getConfigProperties().get(SESSION_KEY);
+    if (!(value instanceof CollectContext)) {
+      throw new IllegalStateException("no CollectContext in session config property '" + SESSION_KEY + "'");
     }
+    return (CollectContext) value;
+  }
 
-    /** A dependency whose pom was missing or had an invalid model. */
-    @Value
-    static class DescriptorFailure {
-        boolean missing;
+  /** A dependency whose pom was missing or had an invalid model. */
+  @Value
+  static class DescriptorFailure {
+    boolean missing;
 
-        /** Whether every repository answered that it does not have the pom, as opposed to failing to answer. */
-        boolean notFound;
+    /** Whether every repository answered that it does not have the pom, as opposed to failing to answer. */
+    boolean notFound;
 
-        String reason;
-        Map<MavenRepository, String> repositoryResponses;
-    }
+    String reason;
+    Map<MavenRepository, String> repositoryResponses;
+  }
 }

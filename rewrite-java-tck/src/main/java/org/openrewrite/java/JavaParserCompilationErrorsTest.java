@@ -30,42 +30,42 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class JavaParserCompilationErrorsTest {
 
-    @Test
-    void addErrorsToTheCollectionInTheExecutionContext() {
-        assertThat(errors(
-          """
-            class A {
-                String compiles = String.valueOf(1);
-                String s = String.join(1);
-            }
-            """
-        )).singleElement().satisfies(error -> {
-            assertThat(error.getSource().getName()).isEqualTo("A.java");
-            assertThat(error.getLineNumber()).isEqualTo(3);
-            assertThat(error.getMessage(Locale.ENGLISH)).contains("int cannot be converted to java.lang.CharSequence");
-        });
-    }
+  @Test
+  void addErrorsToTheCollectionInTheExecutionContext() {
+    assertThat(errors(
+      """
+        class A {
+            String compiles = String.valueOf(1);
+            String s = String.join(1);
+        }
+        """
+    )).singleElement().satisfies(error -> {
+      assertThat(error.getSource().getName()).isEqualTo("A.java");
+      assertThat(error.getLineNumber()).isEqualTo(3);
+      assertThat(error.getMessage(Locale.ENGLISH)).contains("int cannot be converted to java.lang.CharSequence");
+    });
+  }
 
-    @Test
-    void addErrorsOfFlowAnalysis() {
-        assertThat(errors(
-          """
-            class A {
-                void m() {
-                    throw new Exception();
-                }
+  @Test
+  void addErrorsOfFlowAnalysis() {
+    assertThat(errors(
+      """
+        class A {
+            void m() {
+                throw new Exception();
             }
-            """
-        )).singleElement().satisfies(error ->
-          assertThat(error.getMessage(Locale.ENGLISH)).contains("unreported exception java.lang.Exception"));
-    }
+        }
+        """
+    )).singleElement().satisfies(error ->
+      assertThat(error.getMessage(Locale.ENGLISH)).contains("unreported exception java.lang.Exception"));
+  }
 
-    private static List<Diagnostic<? extends JavaFileObject>> errors(String source) {
-        List<Diagnostic<? extends JavaFileObject>> errors = new ArrayList<>();
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.putMessage(JavaParser.COMPILATION_ERRORS, errors);
-        //noinspection ResultOfMethodCallIgnored
-        JavaParser.fromJavaVersion().build().parse(ctx, source).collect(toList());
-        return errors;
-    }
+  private static List<Diagnostic<? extends JavaFileObject>> errors(String source) {
+    List<Diagnostic<? extends JavaFileObject>> errors = new ArrayList<>();
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    ctx.putMessage(JavaParser.COMPILATION_ERRORS, errors);
+    //noinspection ResultOfMethodCallIgnored
+    JavaParser.fromJavaVersion().build().parse(ctx, source).collect(toList());
+    return errors;
+  }
 }

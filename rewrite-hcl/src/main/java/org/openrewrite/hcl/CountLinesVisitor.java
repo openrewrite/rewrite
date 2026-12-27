@@ -22,15 +22,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class CountLinesVisitor extends HclVisitor<AtomicInteger> {
 
-    @Override
-    public Space visitSpace(Space space, Space.Location loc, AtomicInteger count) {
-        if(space.getWhitespace().contains("\n")) {
-            count.incrementAndGet();
-        }
-        return super.visitSpace(space, loc, count);
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, AtomicInteger count) {
+    if (space.getWhitespace().contains("\n")) {
+      count.incrementAndGet();
     }
+    return super.visitSpace(space, loc, count);
+  }
 
-    public static int countLines(Tree tree) {
-        return new CountLinesVisitor().reduce(tree, new AtomicInteger()).get();
-    }
+  public static int countLines(Tree tree) {
+    return new CountLinesVisitor().reduce(tree, new AtomicInteger()).get();
+  }
 }

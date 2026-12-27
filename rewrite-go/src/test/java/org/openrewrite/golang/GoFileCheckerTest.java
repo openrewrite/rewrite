@@ -32,34 +32,34 @@ import static org.openrewrite.Tree.randomId;
 
 class GoFileCheckerTest {
 
-    private static Go.CompilationUnit goCompilationUnit() {
-        return new Go.CompilationUnit(randomId(), Space.EMPTY, Markers.EMPTY, Paths.get("main.go"),
-                null, null, false, null, null, null, emptyList(), Space.EMPTY);
-    }
+  private static Go.CompilationUnit goCompilationUnit() {
+    return new Go.CompilationUnit(randomId(), Space.EMPTY, Markers.EMPTY, Paths.get("main.go"),
+      null, null, false, null, null, null, emptyList(), Space.EMPTY);
+  }
 
-    @Test
-    void marksGoSourceFile() {
-        // given
-        Go.CompilationUnit cu = goCompilationUnit();
+  @Test
+  void marksGoSourceFile() {
+    // given
+    Go.CompilationUnit cu = goCompilationUnit();
 
-        // when
-        Tree result = new GoFileChecker<>().visit(cu, new InMemoryExecutionContext());
+    // when
+    Tree result = new GoFileChecker<>().visit(cu, new InMemoryExecutionContext());
 
-        // then
-        assertThat(result).isNotNull();
-        assertThat(result.getMarkers().findFirst(SearchResult.class)).isPresent();
-    }
+    // then
+    assertThat(result).isNotNull();
+    assertThat(result.getMarkers().findFirst(SearchResult.class)).isPresent();
+  }
 
-    @Test
-    void ignoresNonGoTree() {
-        // given
-        J.Empty notGo = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
+  @Test
+  void ignoresNonGoTree() {
+    // given
+    J.Empty notGo = new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY);
 
-        // when
-        Tree result = new GoFileChecker<>().visit(notGo, new InMemoryExecutionContext());
+    // when
+    Tree result = new GoFileChecker<>().visit(notGo, new InMemoryExecutionContext());
 
-        // then
-        assertThat(result).isSameAs(notGo);
-        assertThat(result.getMarkers().findFirst(SearchResult.class)).isEmpty();
-    }
+    // then
+    assertThat(result).isSameAs(notGo);
+    assertThat(result.getMarkers().findFirst(SearchResult.class)).isEmpty();
+  }
 }

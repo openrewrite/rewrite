@@ -24,107 +24,107 @@ import static org.openrewrite.Tree.randomId;
 
 
 public class IntelliJ extends NamedStyles {
-    private static final IntelliJ INSTANCE = new IntelliJ();
+  private static final IntelliJ INSTANCE = new IntelliJ();
 
-    public IntelliJ() {
-        super(randomId(),
-                "org.openrewrite.python.style.IntelliJ",
-                "IntelliJ IDEA",
-                "IntelliJ IDEA default Python style.",
-                emptySet(),
-                Arrays.asList(
-                        spaces(),
-                        wrappingAndBraces(),
-                        tabsAndIndents(),
-                        blankLines(),
-                        other()
-                )
-        );
-    }
+  public IntelliJ() {
+    super(randomId(),
+      "org.openrewrite.python.style.IntelliJ",
+      "IntelliJ IDEA",
+      "IntelliJ IDEA default Python style.",
+      emptySet(),
+      Arrays.asList(
+        spaces(),
+        wrappingAndBraces(),
+        tabsAndIndents(),
+        blankLines(),
+        other()
+      )
+    );
+  }
 
-    public static IntelliJ defaults() {
-        return INSTANCE;
-    }
+  public static IntelliJ defaults() {
+    return INSTANCE;
+  }
 
-    public static SpacesStyle spaces() {
-        return new SpacesStyle(
-                new SpacesStyle.BeforeParentheses(
-                        false, // methodCall
-                        false, // methodDeclaration
-                        false  // leftBracket
-                ),
-                new SpacesStyle.AroundOperators(
-                        true,  // assignment
-                        true,  // equality
-                        true,  // relational
-                        true,  // bitwise
-                        true,  // additive
-                        true,  // multiplicative
-                        true,  // shift
-                        true,  // power
-                        false, // eqInNamedParameter
-                        false  // eqInKeywordArgument
-                ),
-                new SpacesStyle.Within(
-                        false, // brackets
-                        false, // methodDeclarationParentheses
-                        false, // emptyMethodDeclarationParentheses
-                        false, // methodCallParentheses
-                        false, // emptyMethodCallParentheses
-                        false  // braces
-                ),
-                new SpacesStyle.Other(
-                        false, // beforeComma
-                        true,  // afterComma
-                        false, // beforeForSemicolon
-                        false, // beforeColon
-                        true,  // afterColon
-                        true,  // beforeBackslash
-                        true,  // beforeHash
-                        true   // afterHash
-                )
-        );
-    }
+  public static SpacesStyle spaces() {
+    return new SpacesStyle(
+      new SpacesStyle.BeforeParentheses(
+        false, // methodCall
+        false, // methodDeclaration
+        false  // leftBracket
+      ),
+      new SpacesStyle.AroundOperators(
+        true,  // assignment
+        true,  // equality
+        true,  // relational
+        true,  // bitwise
+        true,  // additive
+        true,  // multiplicative
+        true,  // shift
+        true,  // power
+        false, // eqInNamedParameter
+        false  // eqInKeywordArgument
+      ),
+      new SpacesStyle.Within(
+        false, // brackets
+        false, // methodDeclarationParentheses
+        false, // emptyMethodDeclarationParentheses
+        false, // methodCallParentheses
+        false, // emptyMethodCallParentheses
+        false  // braces
+      ),
+      new SpacesStyle.Other(
+        false, // beforeComma
+        true,  // afterComma
+        false, // beforeForSemicolon
+        false, // beforeColon
+        true,  // afterColon
+        true,  // beforeBackslash
+        true,  // beforeHash
+        true   // afterHash
+      )
+    );
+  }
 
-    public static WrappingAndBracesStyle wrappingAndBraces() {
-        return new WrappingAndBracesStyle();
-    }
+  public static WrappingAndBracesStyle wrappingAndBraces() {
+    return new WrappingAndBracesStyle();
+  }
 
-    public static TabsAndIndentsStyle tabsAndIndents() {
-        return new TabsAndIndentsStyle(
-                false, // useTabCharacter
-                4,     // tabSize
-                4,     // indentSize
-                8,     // continuationIndent
-                false, // keepIndentsOnEmptyLines
-                new TabsAndIndentsStyle.MethodDeclarationParameters(true)
-        );
-    }
+  public static TabsAndIndentsStyle tabsAndIndents() {
+    return new TabsAndIndentsStyle(
+      false, // useTabCharacter
+      4,     // tabSize
+      4,     // indentSize
+      8,     // continuationIndent
+      false, // keepIndentsOnEmptyLines
+      new TabsAndIndentsStyle.MethodDeclarationParameters(true)
+    );
+  }
 
-    public static BlankLinesStyle blankLines() {
-        return new BlankLinesStyle(
-                new BlankLinesStyle.KeepMaximum(
-                        1, // inDeclarations
-                        1  // inCode
-                ),
-                new BlankLinesStyle.Minimum(
-                        1, // afterTopLevelImports
-                        1, // aroundClass
-                        1, // aroundMethod
-                        2, // aroundTopLevelClassesFunctions
-                        0, // afterLocalImports
-                        0  // beforeFirstMethod
-                )
-        );
-    }
+  public static BlankLinesStyle blankLines() {
+    return new BlankLinesStyle(
+      new BlankLinesStyle.KeepMaximum(
+        1, // inDeclarations
+        1  // inCode
+      ),
+      new BlankLinesStyle.Minimum(
+        1, // afterTopLevelImports
+        1, // aroundClass
+        1, // aroundMethod
+        2, // aroundTopLevelClassesFunctions
+        0, // afterLocalImports
+        0  // beforeFirstMethod
+      )
+    );
+  }
 
-    public static OtherStyle other() {
-        return new OtherStyle(
-                new OtherStyle.UseContinuationIndent(
-                        false, // methodCallArguments
-                        true,  // methodDeclarationParameters
-                        false  // collectionsAndComprehensions
-                )
-        );
-    }
+  public static OtherStyle other() {
+    return new OtherStyle(
+      new OtherStyle.UseContinuationIndent(
+        false, // methodCallArguments
+        true,  // methodDeclarationParameters
+        false  // collectionsAndComprehensions
+      )
+    );
+  }
 }

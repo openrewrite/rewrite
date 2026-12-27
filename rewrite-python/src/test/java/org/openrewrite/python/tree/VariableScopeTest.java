@@ -25,71 +25,71 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.python.Assertions.python;
 
 class VariableScopeTest implements RewriteTest {
-    @ParameterizedTest
-    @ValueSource(strings = {"global"})
-    void singleName(String kind) {
-        rewriteRun(
-          python(
-            """
-              def foo():
-                  %s x
-              """.formatted(kind)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"global"})
+  void singleName(String kind) {
+    rewriteRun(
+      python(
+        """
+          def foo():
+              %s x
+          """.formatted(kind)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @Python3Only
-    @ValueSource(strings = {"nonlocal"})
-    void singleNameNonlocal(String kind) {
-        rewriteRun(
-          python(
-            """
-              def foo():
-                  %s x
-              """.formatted(kind)
-          )
-        );
-    }
+  @ParameterizedTest
+  @Python3Only
+  @ValueSource(strings = {"nonlocal"})
+  void singleNameNonlocal(String kind) {
+    rewriteRun(
+      python(
+        """
+          def foo():
+              %s x
+          """.formatted(kind)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"global"})
-    void multipleNames(String kind) {
-        rewriteRun(
-          python(
-            """
-              def foo():
-                  %s x, y, z
-              """.formatted(kind)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"global"})
+  void multipleNames(String kind) {
+    rewriteRun(
+      python(
+        """
+          def foo():
+              %s x, y, z
+          """.formatted(kind)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @Python3Only
-    @ValueSource(strings = {"nonlocal"})
-    void multipleNamesNonlocal(String kind) {
-        rewriteRun(
-          python(
-            """
-              def foo():
-                  %s x, y, z
-              """.formatted(kind)
-          )
-        );
-    }
+  @ParameterizedTest
+  @Python3Only
+  @ValueSource(strings = {"nonlocal"})
+  void multipleNamesNonlocal(String kind) {
+    rewriteRun(
+      python(
+        """
+          def foo():
+              %s x, y, z
+          """.formatted(kind)
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-python/issues/36")
-    @Test
-    void assignment() {
-        rewriteRun(
-          python(
-            """
-              import pygenie
+  @Issue("https://github.com/openrewrite/rewrite-python/issues/36")
+  @Test
+  void assignment() {
+    rewriteRun(
+      python(
+        """
+          import pygenie
 
-              pygenie.conf.DEFAULT_GENIE_URL = "http://genie:8080"
-              """
-          )
-        );
-    }
+          pygenie.conf.DEFAULT_GENIE_URL = "http://genie:8080"
+          """
+      )
+    );
+  }
 }

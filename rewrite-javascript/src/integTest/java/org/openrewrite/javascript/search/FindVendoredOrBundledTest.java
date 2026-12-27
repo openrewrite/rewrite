@@ -39,140 +39,140 @@ import static org.openrewrite.javascript.Assertions.typescript;
 @SuppressWarnings("JSUnusedLocalSymbols")
 class FindVendoredOrBundledTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindVendoredOrBundled());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindVendoredOrBundled());
+  }
 
-    @AfterEach
-    void after() {
-        JavaScriptRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    JavaScriptRewriteRpc.shutdownCurrent();
+  }
 
-    @DocumentExample
-    @Test
-    void vendoredDirectory() {
-        rewriteRun(
-          javascript(
-            "const a = 1;",
-            "/*~~>*/const a = 1;",
-            spec -> spec.path("vendor/jquery.js")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void vendoredDirectory() {
+    rewriteRun(
+      javascript(
+        "const a = 1;",
+        "/*~~>*/const a = 1;",
+        spec -> spec.path("vendor/jquery.js")
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "src/vendor/lib.js",
-      "node_modules/lodash/index.js",
-      "bower_components/angular/angular.js",
-      "dist/index.js",
-      "packages/core/dist/index.mjs",
-      "public/app.bundle.js",
-      "static/vendor.bundle.cjs"
-    })
-    void vendoredOrBundledPath(String path) {
-        rewriteRun(
-          javascript(
-            "const a = 1;",
-            "/*~~>*/const a = 1;",
-            spec -> spec.path(path)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "src/vendor/lib.js",
+    "node_modules/lodash/index.js",
+    "bower_components/angular/angular.js",
+    "dist/index.js",
+    "packages/core/dist/index.mjs",
+    "public/app.bundle.js",
+    "static/vendor.bundle.cjs"
+  })
+  void vendoredOrBundledPath(String path) {
+    rewriteRun(
+      javascript(
+        "const a = 1;",
+        "/*~~>*/const a = 1;",
+        spec -> spec.path(path)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "index.js",
-      "src/index.js",
-      "build/webpack.config.js",
-      "src/vendors.js",
-      "src/distance.js",
-      "src/minify.js",
-      "src/bundle.js"
-    })
-    void ownSourcePath(String path) {
-        rewriteRun(
-          javascript(
-            "const a = 1;",
-            spec -> spec.path(path)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "index.js",
+    "src/index.js",
+    "build/webpack.config.js",
+    "src/vendors.js",
+    "src/distance.js",
+    "src/minify.js",
+    "src/bundle.js"
+  })
+  void ownSourcePath(String path) {
+    rewriteRun(
+      javascript(
+        "const a = 1;",
+        spec -> spec.path(path)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"public/app.min.js", "lib/index.min.mjs"})
-    void minifiedPathParsedAsCompilationUnit(String path) {
-        // given
-        SourceFile cu = JavaScriptParser.builder().build()
-          .parseInputs(List.of(Parser.Input.fromString(Path.of("a.js"), "const a = 1;")), null, new InMemoryExecutionContext())
-          .findFirst()
-          .orElseThrow()
-          .withSourcePath(Path.of(path));
+  @ParameterizedTest
+  @ValueSource(strings = {"public/app.min.js", "lib/index.min.mjs"})
+  void minifiedPathParsedAsCompilationUnit(String path) {
+    // given
+    SourceFile cu = JavaScriptParser.builder().build()
+      .parseInputs(List.of(Parser.Input.fromString(Path.of("a.js"), "const a = 1;")), null, new InMemoryExecutionContext())
+      .findFirst()
+      .orElseThrow()
+      .withSourcePath(Path.of(path));
 
-        // when
-        SourceFile after = (SourceFile) new FindVendoredOrBundled().getVisitor().visit(cu, new InMemoryExecutionContext());
+    // when
+    SourceFile after = (SourceFile) new FindVendoredOrBundled().getVisitor().visit(cu, new InMemoryExecutionContext());
 
-        // then
-        assertThat(after).isNotNull();
-        assertThat(after.getMarkers().findFirst(SearchResult.class)).isPresent();
-    }
+    // then
+    assertThat(after).isNotNull();
+    assertThat(after.getMarkers().findFirst(SearchResult.class)).isPresent();
+  }
 
-    @Test
-    void typeScriptInVendoredDirectory() {
-        rewriteRun(
-          typescript(
-            "const a: number = 1;",
-            "/*~~>*/const a: number = 1;",
-            spec -> spec.path("vendor/lib.ts")
-          )
-        );
-    }
+  @Test
+  void typeScriptInVendoredDirectory() {
+    rewriteRun(
+      typescript(
+        "const a: number = 1;",
+        "/*~~>*/const a: number = 1;",
+        spec -> spec.path("vendor/lib.ts")
+      )
+    );
+  }
 
-    @Test
-    void trailingSourceMappingUrl() {
-        rewriteRun(
-          javascript(
-            """
-              const a = 1;
-              //# sourceMappingURL=index.js.map
-              """,
-            """
-              /*~~>*/const a = 1;
-              //# sourceMappingURL=index.js.map
-              """,
-            spec -> spec.path("lib/index.js")
-          )
-        );
-    }
+  @Test
+  void trailingSourceMappingUrl() {
+    rewriteRun(
+      javascript(
+        """
+          const a = 1;
+          //# sourceMappingURL=index.js.map
+          """,
+        """
+          /*~~>*/const a = 1;
+          //# sourceMappingURL=index.js.map
+          """,
+        spec -> spec.path("lib/index.js")
+      )
+    );
+  }
 
-    @Test
-    void legacyTrailingSourceMappingUrl() {
-        rewriteRun(
-          javascript(
-            """
-              const a = 1;
-              //@ sourceMappingURL=index.js.map
-              """,
-            """
-              /*~~>*/const a = 1;
-              //@ sourceMappingURL=index.js.map
-              """,
-            spec -> spec.path("lib/index.js")
-          )
-        );
-    }
+  @Test
+  void legacyTrailingSourceMappingUrl() {
+    rewriteRun(
+      javascript(
+        """
+          const a = 1;
+          //@ sourceMappingURL=index.js.map
+          """,
+        """
+          /*~~>*/const a = 1;
+          //@ sourceMappingURL=index.js.map
+          """,
+        spec -> spec.path("lib/index.js")
+      )
+    );
+  }
 
-    @Test
-    void sourceMappingUrlNotTrailing() {
-        rewriteRun(
-          javascript(
-            """
-              //# sourceMappingURL=index.js.map
-              const a = 1;
-              """,
-            spec -> spec.path("lib/index.js")
-          )
-        );
-    }
+  @Test
+  void sourceMappingUrlNotTrailing() {
+    rewriteRun(
+      javascript(
+        """
+          //# sourceMappingURL=index.js.map
+          const a = 1;
+          """,
+        spec -> spec.path("lib/index.js")
+      )
+    );
+  }
 }

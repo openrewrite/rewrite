@@ -25,41 +25,41 @@ import org.openrewrite.xml.tree.Xml;
 
 public class IsOwaspSuppressionsFile extends Recipe {
 
-    @Getter
-    final String displayName = "Find OWASP vulnerability suppression XML files";
+  @Getter
+  final String displayName = "Find OWASP vulnerability suppression XML files";
 
-    @Getter
-    final String description = "These files are used to suppress false positives in OWASP [Dependency Check](https://jeremylong.github.io/DependencyCheck).";
+  @Getter
+  final String description = "These files are used to suppress false positives in OWASP [Dependency Check](https://jeremylong.github.io/DependencyCheck).";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new XmlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                Xml.Document doc = super.visitDocument(document, ctx);
-                if (doc.getRoot() == null) {
-                    return doc;
-                }
-                Xml.Tag root = doc.getRoot();
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new XmlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        Xml.Document doc = super.visitDocument(document, ctx);
+        if (doc.getRoot() == null) {
+          return doc;
+        }
+        Xml.Tag root = doc.getRoot();
 
-                if (!"suppressions".equals(root.getName())) {
-                    return doc;
-                }
+        if (!"suppressions".equals(root.getName())) {
+          return doc;
+        }
 
-                // check that root xmlns matches
-                boolean isOwaspSuppressionFile = false;
-                for (Xml.Attribute attribute : root.getAttributes()) {
-                    if ("xmlns".equals(attribute.getKeyAsString())) {
-                        if (attribute.getValueAsString().matches("https://jeremylong.github.io/DependencyCheck/dependency-suppression(.*?).xsd")) {
-                            isOwaspSuppressionFile = true;
-                        }
-                    }
-                }
-                if (isOwaspSuppressionFile) {
-                    return doc.withRoot(SearchResult.found(doc.getRoot()));
-                }
-                return doc;
+        // check that root xmlns matches
+        boolean isOwaspSuppressionFile = false;
+        for (Xml.Attribute attribute : root.getAttributes()) {
+          if ("xmlns".equals(attribute.getKeyAsString())) {
+            if (attribute.getValueAsString().matches("https://jeremylong.github.io/DependencyCheck/dependency-suppression(.*?).xsd")) {
+              isOwaspSuppressionFile = true;
             }
-        };
-    }
+          }
+        }
+        if (isOwaspSuppressionFile) {
+          return doc.withRoot(SearchResult.found(doc.getRoot()));
+        }
+        return doc;
+      }
+    };
+  }
 }

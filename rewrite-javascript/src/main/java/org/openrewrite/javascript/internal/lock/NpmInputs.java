@@ -40,157 +40,157 @@ import java.util.function.Predicate;
  */
 final class NpmInputs implements Port {
 
-    static final NpmInputs PORT = new NpmInputs();
+  static final NpmInputs PORT = new NpmInputs();
 
-    private NpmInputs() {
+  private NpmInputs() {
+  }
+
+  @Override
+  public String lockFile() {
+    return "package-lock.json";
+  }
+
+  @Override
+  public boolean reads(String fileName) {
+    return readsOnlyBesideLock(fileName);
+  }
+
+  @Override
+  public boolean readsOnlyBesideLock(String fileName) {
+    return ".npmrc".equals(fileName);
+  }
+
+  @Override
+  public boolean writesBesideLock(String fileName) {
+    return Shrinkwrap.writesBesideLock(fileName::equals);
+  }
+
+  @Override
+  public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
+    return regenerate(dir, host, client, false);
+  }
+
+  Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client,
+    boolean reconcileNpmPeerDependencies) {
+    Inputs inputs;
+    try {
+      inputs = from(dir, host);
+    } catch (CannotKnow e) {
+      return Result.failure(LockOnlyInstall.cannotKnow(e));
     }
+    NpmLockRegenerator regeneration = new NpmLockRegenerator(inputs,
+      new NpmRegistryPackuments(host.transport(), client, RegistryTransport.environment(host.getSystem(),
+        "https_proxy", "http_proxy", "proxy", "no_proxy", "npm_config_https_proxy", "npm_config_proxy",
+        "npm_config_noproxy", "npm_config_ca", "npm_config_cafile", "npm_config_cert", "npm_config_key",
+        "npm_config_local_address", "npm_config_strict_ssl", "npm_config_offline",
+        "npm_config_fetch_timeout")));
+    return reconcileNpmPeerDependencies ? regeneration.regenerateForUpdate() : regeneration.regenerate();
+  }
 
-    @Override
-    public String lockFile() {
-        return "package-lock.json";
+  /**
+   * As the npm release that built the LST, 11.17.0 where the host recorded none. With the host's registries as
+   * npm's user config, its global and user npmrc; the marker's project npmrc (the repository root's) npm reads only
+   * as the .npmrc where it installs there.
+   *
+   * @throws CannotKnow where the npm that built the LST is a release the engine does not reproduce
+   */
+  static Inputs from(LockDirectory dir, HostInputs host) {
+    return Inputs.builder()
+      .release(NpmReleases.installedAs(host.packageManagerVersion(PackageManager.Npm)))
+      .lock(dir.getLock())
+      .yarnLock(dir.file("yarn.lock"))
+      .npmrc(dir.file(".npmrc"))
+      .userNpmrc(host.userNpmrcWithNetwork(HostInputs.GLOBAL_AND_USER))
+      .paths(dir.getPaths())
+      .directory(dir.getPaths() == null ? null : dir.getPath())
+      .host(host.getHost())
+      .now(host.getNow())
+      .directoryName(dir.name())
+      .manifests(manifests(dir))
+      .runsIn(dir.getRunsIn())
+      .parentTrees(parentTrees(dir))
+      .build();
+  }
+
+  // every package.json the host read, by location from the lock's directory: a link leads to one outside it too
+  private static Map<String, String> manifests(LockDirectory dir) {
+    Map<String, String> manifests = new LinkedHashMap<>();
+    for (Map.Entry<String, String> file : dir.getFiles().entrySet()) {
+      String location = manifestLocation(file.getKey());
+      if (location != null) {
+        manifests.put(location, file.getValue());
+      }
     }
+    manifests.putAll(dir.getManifests());
+    return manifests;
+  }
 
-    @Override
-    public boolean reads(String fileName) {
-        return readsOnlyBesideLock(fileName);
-    }
-
-    @Override
-    public boolean readsOnlyBesideLock(String fileName) {
-        return ".npmrc".equals(fileName);
-    }
-
-    @Override
-    public boolean writesBesideLock(String fileName) {
-        return Shrinkwrap.writesBesideLock(fileName::equals);
-    }
-
-    @Override
-    public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
-        return regenerate(dir, host, client, false);
-    }
-
-    Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client,
-                      boolean reconcileNpmPeerDependencies) {
-        Inputs inputs;
-        try {
-            inputs = from(dir, host);
-        } catch (CannotKnow e) {
-            return Result.failure(LockOnlyInstall.cannotKnow(e));
+  private static Map<String, Map<String, @Nullable String>> parentTrees(LockDirectory dir) {
+    Map<String, Map<String, @Nullable String>> trees = new LinkedHashMap<>();
+    Set<String> withManifest = dir.manifestsAbove(dir.getRunsIn()).keySet();
+    String runsIn = dir.fromRoot(dir.getRunsIn());
+    String[] segments = runsIn.isEmpty() ? new String[0] : runsIn.split("/");
+    for (int depth = 1; depth <= segments.length; depth++) {
+      String parent = dir.aboveRunsIn(depth);
+      String seenFrom = String.join("/", Arrays.asList(segments).subList(segments.length - depth,
+        segments.length));
+      if (!withManifest.contains(seenFrom) && !dir.holds(RootRelativePath.join(parent, "package.json"))) {
+        continue;
+      }
+      Map<String, @Nullable String> tree = new LinkedHashMap<>();
+      Set<String> held = dir.pathsUnder(parent);
+      if (held != null) {
+        for (String path : held) {
+          String location = manifestLocation(path);
+          if (location != null) {
+            tree.put(location, null);
+          }
         }
-        NpmLockRegenerator regeneration = new NpmLockRegenerator(inputs,
-                new NpmRegistryPackuments(host.transport(), client, RegistryTransport.environment(host.getSystem(),
-                        "https_proxy", "http_proxy", "proxy", "no_proxy", "npm_config_https_proxy", "npm_config_proxy",
-                        "npm_config_noproxy", "npm_config_ca", "npm_config_cafile", "npm_config_cert", "npm_config_key",
-                        "npm_config_local_address", "npm_config_strict_ssl", "npm_config_offline",
-                        "npm_config_fetch_timeout")));
-        return reconcileNpmPeerDependencies ? regeneration.regenerateForUpdate() : regeneration.regenerate();
-    }
-
-    /**
-     * As the npm release that built the LST, 11.17.0 where the host recorded none. With the host's registries as
-     * npm's user config, its global and user npmrc; the marker's project npmrc (the repository root's) npm reads only
-     * as the .npmrc where it installs there.
-     *
-     * @throws CannotKnow where the npm that built the LST is a release the engine does not reproduce
-     */
-    static Inputs from(LockDirectory dir, HostInputs host) {
-        return Inputs.builder()
-                .release(NpmReleases.installedAs(host.packageManagerVersion(PackageManager.Npm)))
-                .lock(dir.getLock())
-                .yarnLock(dir.file("yarn.lock"))
-                .npmrc(dir.file(".npmrc"))
-                .userNpmrc(host.userNpmrcWithNetwork(HostInputs.GLOBAL_AND_USER))
-                .paths(dir.getPaths())
-                .directory(dir.getPaths() == null ? null : dir.getPath())
-                .host(host.getHost())
-                .now(host.getNow())
-                .directoryName(dir.name())
-                .manifests(manifests(dir))
-                .runsIn(dir.getRunsIn())
-                .parentTrees(parentTrees(dir))
-                .build();
-    }
-
-    // every package.json the host read, by location from the lock's directory: a link leads to one outside it too
-    private static Map<String, String> manifests(LockDirectory dir) {
-        Map<String, String> manifests = new LinkedHashMap<>();
-        for (Map.Entry<String, String> file : dir.getFiles().entrySet()) {
-            String location = manifestLocation(file.getKey());
-            if (location != null) {
-                manifests.put(location, file.getValue());
-            }
+      }
+      for (Map.Entry<String, String> file : dir.filesUnder(parent).entrySet()) {
+        String location = manifestLocation(file.getKey());
+        if (location != null) {
+          tree.put(location, file.getValue());
         }
-        manifests.putAll(dir.getManifests());
-        return manifests;
+      }
+      tree.putAll(dir.manifestsUnder(parent));
+      trees.put(seenFrom, tree);
     }
+    return trees;
+  }
 
-    private static Map<String, Map<String, @Nullable String>> parentTrees(LockDirectory dir) {
-        Map<String, Map<String, @Nullable String>> trees = new LinkedHashMap<>();
-        Set<String> withManifest = dir.manifestsAbove(dir.getRunsIn()).keySet();
-        String runsIn = dir.fromRoot(dir.getRunsIn());
-        String[] segments = runsIn.isEmpty() ? new String[0] : runsIn.split("/");
-        for (int depth = 1; depth <= segments.length; depth++) {
-            String parent = dir.aboveRunsIn(depth);
-            String seenFrom = String.join("/", Arrays.asList(segments).subList(segments.length - depth,
-                    segments.length));
-            if (!withManifest.contains(seenFrom) && !dir.holds(RootRelativePath.join(parent, "package.json"))) {
-                continue;
-            }
-            Map<String, @Nullable String> tree = new LinkedHashMap<>();
-            Set<String> held = dir.pathsUnder(parent);
-            if (held != null) {
-                for (String path : held) {
-                    String location = manifestLocation(path);
-                    if (location != null) {
-                        tree.put(location, null);
-                    }
-                }
-            }
-            for (Map.Entry<String, String> file : dir.filesUnder(parent).entrySet()) {
-                String location = manifestLocation(file.getKey());
-                if (location != null) {
-                    tree.put(location, file.getValue());
-                }
-            }
-            tree.putAll(dir.manifestsUnder(parent));
-            trees.put(seenFrom, tree);
-        }
-        return trees;
+  private static @Nullable String manifestLocation(String path) {
+    if ("package.json".equals(path)) {
+      return "";
     }
+    return path.endsWith("/package.json") ? path.substring(0, path.length() - "/package.json".length()) : null;
+  }
 
-    private static @Nullable String manifestLocation(String path) {
-        if ("package.json".equals(path)) {
-            return "";
-        }
-        return path.endsWith("/package.json") ? path.substring(0, path.length() - "/package.json".length()) : null;
-    }
+  /**
+   * npm's walk from where it runs; it stops where npm writes a file no regeneration writes (Shrinkwrap's rules): its
+   * lock as an npm-shrinkwrap.json, or the yarn.lock beside a lock the host does not hold.
+   */
+  @Override
+  public ManifestRules manifestRules() {
+    return NpmManifestRules.RULES;
+  }
 
-    /**
-     * npm's walk from where it runs; it stops where npm writes a file no regeneration writes (Shrinkwrap's rules): its
-     * lock as an npm-shrinkwrap.json, or the yarn.lock beside a lock the host does not hold.
-     */
-    @Override
-    public ManifestRules manifestRules() {
-        return NpmManifestRules.RULES;
+  @Override
+  public InstallRoot installRoot(LockDirectory dir) {
+    // the release from(...) installs as; the regeneration reports one the engine does not reproduce
+    NpmRelease release;
+    try {
+      release = NpmReleases.installedAs(dir.packageManagerVersion(PackageManager.Npm));
+    } catch (CannotKnow e) {
+      return InstallRoot.STOPS_HERE;
     }
-
-    @Override
-    public InstallRoot installRoot(LockDirectory dir) {
-        // the release from(...) installs as; the regeneration reports one the engine does not reproduce
-        NpmRelease release;
-        try {
-            release = NpmReleases.installedAs(dir.packageManagerVersion(PackageManager.Npm));
-        } catch (CannotKnow e) {
-            return InstallRoot.STOPS_HERE;
-        }
-        InstallRoot walked = NpmLockRegenerator.installRoot(release, dir.getRunsIn(), dir.getManifests(),
-                parentTrees(dir));
-        String root = dir.aboveRunsIn(walked.getDepth());
-        Predicate<String> holds = name -> dir.holds(RootRelativePath.join(root, name));
-        boolean another = Shrinkwrap.readsShrinkwrap(release, holds) ||
-                          Shrinkwrap.writesBesideLock(holds) && !holds.test("package-lock.json");
-        return walked.isStopped() || !another ? walked :
-                InstallRoot.stops(walked.getDepth(), InstallRoot.Stop.WRITES_ANOTHER_FILE);
-    }
+    InstallRoot walked = NpmLockRegenerator.installRoot(release, dir.getRunsIn(), dir.getManifests(),
+      parentTrees(dir));
+    String root = dir.aboveRunsIn(walked.getDepth());
+    Predicate<String> holds = name -> dir.holds(RootRelativePath.join(root, name));
+    boolean another = Shrinkwrap.readsShrinkwrap(release, holds) ||
+      Shrinkwrap.writesBesideLock(holds) && !holds.test("package-lock.json");
+    return walked.isStopped() || !another ? walked :
+      InstallRoot.stops(walked.getDepth(), InstallRoot.Stop.WRITES_ANOTHER_FILE);
+  }
 }

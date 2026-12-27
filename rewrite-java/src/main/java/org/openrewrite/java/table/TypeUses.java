@@ -23,24 +23,24 @@ import org.openrewrite.Recipe;
 
 @JsonIgnoreType
 public class TypeUses extends DataTable<TypeUses.Row> {
-    public TypeUses(Recipe recipe) {
-        super(recipe,
-                "Type uses",
-                "The source code of matching type uses.");
-    }
+  public TypeUses(Recipe recipe) {
+    super(recipe,
+      "Type uses",
+      "The source code of matching type uses.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source file",
-                description = "The source file that the method call occurred in.")
-        String sourceFile;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source file",
+      description = "The source file that the method call occurred in.")
+    String sourceFile;
 
-        @Column(displayName = "Source",
-                description = "The source code of the type use.")
-        String code;
+    @Column(displayName = "Source",
+      description = "The source code of the type use.")
+    String code;
 
-        @Column(displayName = "Concrete type",
-                description = "The concrete type in use, which may be a subtype of a searched type.")
-        String concreteType;
-    }
+    @Column(displayName = "Concrete type",
+      description = "The concrete type in use, which may be a subtype of a searched type.")
+    String concreteType;
+  }
 }

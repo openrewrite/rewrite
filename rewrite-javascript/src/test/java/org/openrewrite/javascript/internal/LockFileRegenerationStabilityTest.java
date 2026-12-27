@@ -29,66 +29,66 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class LockFileRegenerationStabilityTest {
-    @Test
-    void retriesNpmNormalizationWithTheSameProjectInputs() {
-        Request request = Request.builder().packageJson("edited").lock("before")
-          .packageJsonPath(Paths.get("package.json"))
-          .manifest(Paths.get("apps/a/package.json"), "member")
-          .packageManagerFile(Paths.get(".npmrc"), "config")
-          .editedFile(Paths.get("extra.json"), "created").build();
-        List<String> inputs = new ArrayList<>();
-        Result result = LockFileRegeneration.stabilize(request, next -> {
-            assertThat(next.getPackageJson()).isEqualTo(request.getPackageJson());
-            assertThat(next.getManifests()).isEqualTo(request.getManifests());
-            assertThat(next.getPackageManagerFiles()).isEqualTo(request.getPackageManagerFiles());
-            assertThat(next.getPackageJsonPath()).isEqualTo(request.getPackageJsonPath());
-            inputs.add(next.getLock());
-            return "before".equals(next.getLock()) ? rewrites("first") : Result.success("stable");
-        });
-        assertThat(inputs).containsExactly("before", "first");
-        assertThat(result.getLockFileContent()).isEqualTo("stable");
-    }
+  @Test
+  void retriesNpmNormalizationWithTheSameProjectInputs() {
+    Request request = Request.builder().packageJson("edited").lock("before")
+      .packageJsonPath(Paths.get("package.json"))
+      .manifest(Paths.get("apps/a/package.json"), "member")
+      .packageManagerFile(Paths.get(".npmrc"), "config")
+      .editedFile(Paths.get("extra.json"), "created").build();
+    List<String> inputs = new ArrayList<>();
+    Result result = LockFileRegeneration.stabilize(request, next -> {
+      assertThat(next.getPackageJson()).isEqualTo(request.getPackageJson());
+      assertThat(next.getManifests()).isEqualTo(request.getManifests());
+      assertThat(next.getPackageManagerFiles()).isEqualTo(request.getPackageManagerFiles());
+      assertThat(next.getPackageJsonPath()).isEqualTo(request.getPackageJsonPath());
+      inputs.add(next.getLock());
+      return "before".equals(next.getLock()) ? rewrites("first") : Result.success("stable");
+    });
+    assertThat(inputs).containsExactly("before", "first");
+    assertThat(result.getLockFileContent()).isEqualTo("stable");
+  }
 
-    @Test
-    void neverRetriesPeerRejections() {
-        Failure rejection = new Failure(Kind.SECOND_INSTALL, Reason.PEER_CONFLICT, "typescript", "ERESOLVE", "first");
-        List<String> inputs = new ArrayList<>();
-        Result result = LockFileRegeneration.stabilize(request(), next -> {
-            inputs.add(next.getLock());
-            return Result.failure(rejection);
-        });
-        assertThat(inputs).hasSize(1);
-        assertThat(result.getFailure()).isSameAs(rejection);
-    }
+  @Test
+  void neverRetriesPeerRejections() {
+    Failure rejection = new Failure(Kind.SECOND_INSTALL, Reason.PEER_CONFLICT, "typescript", "ERESOLVE", "first");
+    List<String> inputs = new ArrayList<>();
+    Result result = LockFileRegeneration.stabilize(request(), next -> {
+      inputs.add(next.getLock());
+      return Result.failure(rejection);
+    });
+    assertThat(inputs).hasSize(1);
+    assertThat(result.getFailure()).isSameAs(rejection);
+  }
 
-    @Test
-    void stopsOnCyclesAndRetainsTheFailure() {
-        List<String> inputs = new ArrayList<>();
-        Result result = LockFileRegeneration.stabilize(request(), next -> {
-            inputs.add(next.getLock());
-            return rewrites("before".equals(next.getLock()) ? "other" : "before");
-        });
-        assertThat(inputs).containsExactly("before", "other");
-        assertThat(result.getFailure()).isNotNull();
-    }
+  @Test
+  void stopsOnCyclesAndRetainsTheFailure() {
+    List<String> inputs = new ArrayList<>();
+    Result result = LockFileRegeneration.stabilize(request(), next -> {
+      inputs.add(next.getLock());
+      return rewrites("before".equals(next.getLock()) ? "other" : "before");
+    });
+    assertThat(inputs).containsExactly("before", "other");
+    assertThat(result.getFailure()).isNotNull();
+  }
 
-    @Test
-    void boundsNonConvergentInstalls() {
-        List<String> inputs = new ArrayList<>();
-        Result result = LockFileRegeneration.stabilize(request(), next -> {
-            inputs.add(next.getLock());
-            return rewrites("lock" + inputs.size());
-        });
-        assertThat(inputs).hasSize(4);
-        assertThat(result.getFailure()).isNotNull();
-    }
+  @Test
+  void boundsNonConvergentInstalls() {
+    List<String> inputs = new ArrayList<>();
+    Result result = LockFileRegeneration.stabilize(request(), next -> {
+      inputs.add(next.getLock());
+      return rewrites("lock" + inputs.size());
+    });
+    assertThat(inputs).hasSize(4);
+    assertThat(result.getFailure()).isNotNull();
+  }
 
-    private static Request request() {
-        return Request.builder().packageJson("edited").lock("before").build();
-    }
+  private static Request request() {
+    return Request.builder().packageJson("edited").lock("before").build();
+  }
 
-    private static Result rewrites(String written) {
-        return Result.failure(new Failure(Kind.SECOND_INSTALL, Reason.RESOLUTION_REQUIRED, null,
-          "a second npm install would rewrite it", written));
-    }
+  private static Result rewrites(String written) {
+    return Result.failure(new Failure(Kind.SECOND_INSTALL, Reason.RESOLUTION_REQUIRED, null,
+      "a second npm install would rewrite it", written));
+  }
 }

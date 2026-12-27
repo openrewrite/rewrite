@@ -26,8 +26,8 @@ import org.openrewrite.rpc.request.RpcRequest;
  */
 @Value
 public class Dependency implements RpcRequest {
-    String modulePath;
+  String modulePath;
 
-    @Nullable
-    String version;
+  @Nullable
+  String version;
 }

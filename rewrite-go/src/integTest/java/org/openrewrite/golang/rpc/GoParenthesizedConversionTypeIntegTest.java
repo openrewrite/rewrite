@@ -41,103 +41,103 @@ import static org.openrewrite.golang.Assertions.go;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class GoParenthesizedConversionTypeIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log"))
-                .traceRpcMessages());
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log"))
+      .traceRpcMessages());
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Override
-    public void defaults(org.openrewrite.test.RecipeSpec spec) {
-        spec.typeValidationOptions(TypeValidation.builder()
-                .build());
-    }
+  @Override
+  public void defaults(org.openrewrite.test.RecipeSpec spec) {
+    spec.typeValidationOptions(TypeValidation.builder()
+      .build());
+  }
 
-    /**
-     * {@code getTypesInUse()} walks the whole tree, which is the step of the LST
-     * write path {@code mod build} takes.
-     */
-    @Test
-    void typesInUseWalksAPointerConversion() {
-        rewriteRun(
-                go(
-                        """
-                                package main
+  /**
+   * {@code getTypesInUse()} walks the whole tree, which is the step of the LST
+   * write path {@code mod build} takes.
+   */
+  @Test
+  void typesInUseWalksAPointerConversion() {
+    rewriteRun(
+      go(
+        """
+          package main
 
-                                func main() {
-                                	p := (*int)(nil)
-                                	println(p == nil)
-                                }
-                                """,
-                        spec -> spec.afterRecipe(cu ->
-                                assertThat(((Go.CompilationUnit) cu).getTypesInUse().getTypesInUse()).isNotNull())
-                )
-        );
-    }
+          func main() {
+          	p := (*int)(nil)
+          	println(p == nil)
+          }
+          """,
+        spec -> spec.afterRecipe(cu ->
+          assertThat(((Go.CompilationUnit) cu).getTypesInUse().getTypesInUse()).isNotNull())
+      )
+    );
+  }
 
-    @Test
-    void typesInUseWalksAnInterfaceSatisfactionAssertion() {
-        rewriteRun(
-                go(
-                        """
-                                package main
+  @Test
+  void typesInUseWalksAnInterfaceSatisfactionAssertion() {
+    rewriteRun(
+      go(
+        """
+          package main
 
-                                type Iface interface {
-                                	M()
-                                }
+          type Iface interface {
+          	M()
+          }
 
-                                type T struct{}
+          type T struct{}
 
-                                func (t *T) M() {
-                                }
+          func (t *T) M() {
+          }
 
-                                var _ Iface = (*T)(nil)
-                                """,
-                        spec -> spec.afterRecipe(cu ->
-                                assertThat(((Go.CompilationUnit) cu).getTypesInUse().getTypesInUse()).isNotNull())
-                )
-        );
-    }
+          var _ Iface = (*T)(nil)
+          """,
+        spec -> spec.afterRecipe(cu ->
+          assertThat(((Go.CompilationUnit) cu).getTypesInUse().getTypesInUse()).isNotNull())
+      )
+    );
+  }
 
-    @Test
-    void aParenthesizedConversionTypeIsATypeTree() {
-        rewriteRun(
-                go(
-                        """
-                                package main
+  @Test
+  void aParenthesizedConversionTypeIsATypeTree() {
+    rewriteRun(
+      go(
+        """
+          package main
 
-                                func main() {
-                                	_ = (*int)(nil)
-                                }
-                                """,
-                        spec -> spec.afterRecipe(cu -> {
-                            J.TypeCast[] found = new J.TypeCast[1];
-                            new org.openrewrite.java.JavaIsoVisitor<Integer>() {
-                                @Override
-                                public J.TypeCast visitTypeCast(J.TypeCast typeCast, Integer p) {
-                                    found[0] = typeCast;
-                                    return super.visitTypeCast(typeCast, p);
-                                }
-                            }.visit(cu, 0);
+          func main() {
+          	_ = (*int)(nil)
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          J.TypeCast[] found = new J.TypeCast[1];
+          new org.openrewrite.java.JavaIsoVisitor<Integer>() {
+            @Override
+            public J.TypeCast visitTypeCast(J.TypeCast typeCast, Integer p) {
+              found[0] = typeCast;
+              return super.visitTypeCast(typeCast, p);
+            }
+          }.visit(cu, 0);
 
-                            assertThat(found[0]).as("no conversion in the tree").isNotNull();
-                            TypeTree clazz = found[0].getClazz().getTree();
-                            assertThat(clazz).isInstanceOf(J.ParenthesizedTypeTree.class);
-                            assertThat(((J.ParenthesizedTypeTree) clazz).getParenthesizedType().getTree())
-                                    .isInstanceOf(Go.PointerType.class);
-                        })
-                )
-        );
-    }
+          assertThat(found[0]).as("no conversion in the tree").isNotNull();
+          TypeTree clazz = found[0].getClazz().getTree();
+          assertThat(clazz).isInstanceOf(J.ParenthesizedTypeTree.class);
+          assertThat(((J.ParenthesizedTypeTree) clazz).getParenthesizedType().getTree())
+            .isInstanceOf(Go.PointerType.class);
+        })
+      )
+    );
+  }
 }

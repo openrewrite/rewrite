@@ -22,9 +22,9 @@ import java.lang.annotation.RetentionPolicy;
  * Because I did something that I'm not proud of.
  */
 @Retention(
-        /* you're not going to be able to deny your contribution */
-        RetentionPolicy.RUNTIME
+  /* you're not going to be able to deny your contribution */
+  RetentionPolicy.RUNTIME
 )
 public @interface SelfLoathing {
-    String name();
+  String name();
 }

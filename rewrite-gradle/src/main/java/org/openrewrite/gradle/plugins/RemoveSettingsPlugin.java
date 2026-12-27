@@ -23,18 +23,18 @@ import org.openrewrite.gradle.IsSettingsGradle;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RemoveSettingsPlugin extends Recipe {
-    @Option(displayName = "Plugin id",
-            description = "The plugin id to remove.",
-            example = "com.jfrog.bintray"
-    )
-    String pluginId;
+  @Option(displayName = "Plugin id",
+    description = "The plugin id to remove.",
+    example = "com.jfrog.bintray"
+  )
+  String pluginId;
 
-    String displayName = "Remove Gradle settings plugin";
+  String displayName = "Remove Gradle settings plugin";
 
-    String description = "Remove plugin from Gradle settings file `plugins` block by id, along with the `plugins` block it leaves empty.";
+  String description = "Remove plugin from Gradle settings file `plugins` block by id, along with the `plugins` block it leaves empty.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsSettingsGradle<>(), new RemovePluginVisitor(pluginId));
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new IsSettingsGradle<>(), new RemovePluginVisitor(pluginId));
+  }
 }

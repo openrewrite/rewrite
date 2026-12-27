@@ -24,36 +24,36 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class RemoveByteOrderMarkTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveByteOrderMark());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveByteOrderMark());
+  }
 
-    @DocumentExample
-    @Test
-    void removeBom() {
-        rewriteRun(
-          text(
-            "\uFEFFHello World",
-            "Hello World"
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void removeBom() {
+    rewriteRun(
+      text(
+        "\uFEFFHello World",
+        "Hello World"
+      )
+    );
+  }
 
-    @Test
-    void noBomUnchanged() {
-        rewriteRun(
-          text("Hello World")
-        );
-    }
+  @Test
+  void noBomUnchanged() {
+    rewriteRun(
+      text("Hello World")
+    );
+  }
 
-    @Test
-    void multipleLinesWithBom() {
-        rewriteRun(
-          text(
-            "\uFEFFLine 1\nLine 2\nLine 3\n",
-            "Line 1\nLine 2\nLine 3\n"
-          )
-        );
-    }
+  @Test
+  void multipleLinesWithBom() {
+    rewriteRun(
+      text(
+        "\uFEFFLine 1\nLine 2\nLine 3\n",
+        "Line 1\nLine 2\nLine 3\n"
+      )
+    );
+  }
 }

@@ -32,122 +32,122 @@ import static java.util.Collections.singletonList;
 @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
 @Value
 public class Plugin {
-    // default value as per https://maven.apache.org/xsd/maven-4.0.0.xsd
-    public static final String PLUGIN_DEFAULT_GROUPID = "org.apache.maven.plugins";
+  // default value as per https://maven.apache.org/xsd/maven-4.0.0.xsd
+  public static final String PLUGIN_DEFAULT_GROUPID = "org.apache.maven.plugins";
+
+  @Nullable
+  String groupId;
+  String artifactId;
+
+  @Nullable
+  String version;
+
+  @Nullable
+  String extensions;
+
+  @Nullable
+  String inherited;
+
+  @Nullable
+  JsonNode configuration;
+
+  List<Dependency> dependencies;
+  List<Execution> executions;
+
+  public String getGroupId() {
+    return groupId == null ? PLUGIN_DEFAULT_GROUPID : groupId;
+  }
+
+  @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+  @Value
+  public static class Execution {
 
     @Nullable
-    String groupId;
-    String artifactId;
+    String id;
 
     @Nullable
-    String version;
+    List<String> goals;
 
     @Nullable
-    String extensions;
+    String phase;
 
     @Nullable
     String inherited;
 
     @Nullable
     JsonNode configuration;
+  }
 
-    List<Dependency> dependencies;
-    List<Execution> executions;
-
-    public String getGroupId() {
-        return groupId == null ? PLUGIN_DEFAULT_GROUPID : groupId;
+  public @Nullable String getConfigurationStringValue(String path) {
+    if (configuration == null) {
+      return null;
     }
 
-    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @Value
-    public static class Execution {
+    JsonNode current = configuration;
+    if (!path.isEmpty()) {
+      String[] elements = path.split("\\.");
+      for (String element : elements) {
+        current = current.findPath(element);
+      }
+    }
+    if (current.isMissingNode() || !current.isValueNode()) {
+      return null;
+    }
+    return MavenXmlMapper.readMapper().convertValue(current, String.class);
+  }
 
-        @Nullable
-        String id;
-
-        @Nullable
-        List<String> goals;
-
-        @Nullable
-        String phase;
-
-        @Nullable
-        String inherited;
-
-        @Nullable
-        JsonNode configuration;
+  public <T> @Nullable T getConfiguration(String path, Class<T> configClass) {
+    if (configuration == null) {
+      return null;
     }
 
-    public @Nullable String getConfigurationStringValue(String path) {
-        if (configuration == null) {
-            return null;
-        }
-
-        JsonNode current = configuration;
-        if (!path.isEmpty()) {
-            String[] elements = path.split("\\.");
-            for (String element : elements) {
-                current = current.findPath(element);
-            }
-        }
-        if (current.isMissingNode() || !current.isValueNode()) {
-            return null;
-        }
-        return MavenXmlMapper.readMapper().convertValue(current, String.class);
+    JsonNode current = configuration;
+    if (!path.isEmpty()) {
+      String[] elements = path.split("\\.");
+      for (String element : elements) {
+        current = current.findPath(element);
+      }
+    }
+    if (current.isMissingNode()) {
+      return null;
     }
 
-    public <T> @Nullable T getConfiguration(String path, Class<T> configClass) {
-        if (configuration == null) {
-            return null;
-        }
+    try {
+      //Note, attempting to use convertValue to an POJO resulted in issues with wrapped lists. Working around this
+      //by converting the Jnode to a string and then into the POJO. This does work as expected.
+      return MavenXmlMapper.readMapper().readValue(MavenXmlMapper.writeMapper().writeValueAsString(current), configClass);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("Error while converting the configuration class [" + configClass.getCanonicalName() + "]. " + e.getMessage());
+    }
+  }
 
-        JsonNode current = configuration;
-        if (!path.isEmpty()) {
-            String[] elements = path.split("\\.");
-            for (String element : elements) {
-                current = current.findPath(element);
-            }
-        }
-        if (current.isMissingNode()) {
-            return null;
-        }
-
-        try {
-            //Note, attempting to use convertValue to an POJO resulted in issues with wrapped lists. Working around this
-            //by converting the Jnode to a string and then into the POJO. This does work as expected.
-            return MavenXmlMapper.readMapper().readValue(MavenXmlMapper.writeMapper().writeValueAsString(current), configClass);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Error while converting the configuration class [" + configClass.getCanonicalName() + "]. " + e.getMessage());
-        }
+  public <T> List<T> getConfigurationList(String path, Class<T> elementClass) {
+    if (configuration == null) {
+      return emptyList();
     }
 
-    public <T> List<T> getConfigurationList(String path, Class<T> elementClass) {
-        if (configuration == null) {
-            return emptyList();
-        }
-
-        JsonNode current = configuration;
-        if (!path.isEmpty()) {
-            String[] elements = path.split("\\.");
-            for (String element : elements) {
-                current = current.findPath(element);
-            }
-        }
-        if (current.isMissingNode()) {
-            return emptyList();
-        }
-
-        if (current.isObject() && current.size() == 1) {
-            //It is very common in XML to have a nested wrapper around a list of values. This is just a convenience to
-            //drill down into the nested element when only a single element exists.
-            current = current.iterator().next();
-        }
-        if (current.isValueNode()) {
-            return singletonList(MavenXmlMapper.readMapper().convertValue(current, new TypeReference<T>() {}));
-        }
-        if (!current.isArray()) {
-            return emptyList();
-        }
-        return MavenXmlMapper.readMapper().convertValue(current, new TypeReference<List<T>>() {});
+    JsonNode current = configuration;
+    if (!path.isEmpty()) {
+      String[] elements = path.split("\\.");
+      for (String element : elements) {
+        current = current.findPath(element);
+      }
     }
+    if (current.isMissingNode()) {
+      return emptyList();
+    }
+
+    if (current.isObject() && current.size() == 1) {
+      //It is very common in XML to have a nested wrapper around a list of values. This is just a convenience to
+      //drill down into the nested element when only a single element exists.
+      current = current.iterator().next();
+    }
+    if (current.isValueNode()) {
+      return singletonList(MavenXmlMapper.readMapper().convertValue(current, new TypeReference<T>() {}));
+    }
+    if (!current.isArray()) {
+      return emptyList();
+    }
+    return MavenXmlMapper.readMapper().convertValue(current, new TypeReference<List<T>>() {});
+  }
 }

@@ -24,125 +24,125 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 @SuppressWarnings({"KotlinConstantConditions", "ConstantConditionIf"})
 class AssignmentOperationTest implements RewriteTest {
 
-    @Test
-    void minusEqual() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                var n = 0
-                n -= 5
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void minusEqual() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            var n = 0
+            n -= 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void plusEqual() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                var n = 0
-                n += 5
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void plusEqual() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            var n = 0
+            n += 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void timesEqual() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                var n = 0
-                n *= 5
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void timesEqual() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            var n = 0
+            n *= 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void divideEqual() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                var n = 0
-                n /= 5
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void divideEqual() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            var n = 0
+            n /= 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void conditionalAssignment() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                var n = 84
-                n /= if (true) 42 else 21
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void conditionalAssignment() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+            var n = 84
+            n /= if (true) 42 else 21
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/268")
-    @Test
-    void augmentedAssign() {
-        rewriteRun(
-          kotlin(
-            """
-              operator fun <T> MutableCollection<T>.divAssign(elements: Collection<T>) {
-                  this.retainAll(elements)
-              }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/268")
+  @Test
+  void augmentedAssign() {
+    rewriteRun(
+      kotlin(
+        """
+          operator fun <T> MutableCollection<T>.divAssign(elements: Collection<T>) {
+              this.retainAll(elements)
+          }
 
-              fun names(): Set<String> {
-                  val result = HashSet<String>()
-                  result += "x"
-                  result -= "x"
-                  result /= setOf("x")
-                  return result
-              }
-              """
-          )
-        );
-    }
+          fun names(): Set<String> {
+              val result = HashSet<String>()
+              result += "x"
+              result -= "x"
+              result /= setOf("x")
+              return result
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/305")
-    @Test
-    void augmentedAssignmentAnnotation() {
-        rewriteRun(
-          kotlin(
-            """
-             fun foo(l: MutableList<String>) {
-                 @Suppress
-                 l += "x"
-             }
-             """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/305")
+  @Test
+  void augmentedAssignmentAnnotation() {
+    rewriteRun(
+      kotlin(
+        """
+          fun foo(l: MutableList<String>) {
+              @Suppress
+              l += "x"
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/555")
-    @Test
-    void modEqual() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( n1: Int, n2: Int ) {
-                  var copy = n1
-                  copy %= n2
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/555")
+  @Test
+  void modEqual() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( n1: Int, n2: Int ) {
+              var copy = n1
+              copy %= n2
+          }
+          """
+      )
+    );
+  }
 }

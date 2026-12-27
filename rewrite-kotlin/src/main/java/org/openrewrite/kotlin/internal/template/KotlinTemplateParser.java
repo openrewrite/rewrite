@@ -23,25 +23,25 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 public class KotlinTemplateParser extends JavaTemplateParser {
-    public KotlinTemplateParser(boolean contextSensitive, KotlinParser.Builder parser, Consumer<String> onAfterVariableSubstitution, Consumer<String> onBeforeParseTemplate, Set<String> imports) {
-        super(
-                parser,
-                onAfterVariableSubstitution,
-                onBeforeParseTemplate,
-                imports,
-                contextSensitive,
-                new KotlinBlockStatementTemplateGenerator(imports, contextSensitive),
-                new KotlinAnnotationTemplateGenerator(imports)
-        );
-    }
+  public KotlinTemplateParser(boolean contextSensitive, KotlinParser.Builder parser, Consumer<String> onAfterVariableSubstitution, Consumer<String> onBeforeParseTemplate, Set<String> imports) {
+    super(
+      parser,
+      onAfterVariableSubstitution,
+      onBeforeParseTemplate,
+      imports,
+      contextSensitive,
+      new KotlinBlockStatementTemplateGenerator(imports, contextSensitive),
+      new KotlinAnnotationTemplateGenerator(imports)
+    );
+  }
 
-    @Override
-    protected String parameterStub() {
-        return "abstract class Template { abstract fun template(#{}) }";
-    }
+  @Override
+  protected String parameterStub() {
+    return "abstract class Template { abstract fun template(#{}) }";
+  }
 
-    @Override
-    protected String typeParametersStub() {
-        return "class Template<#{}>";
-    }
+  @Override
+  protected String typeParametersStub() {
+    return "class Template<#{}>";
+  }
 }

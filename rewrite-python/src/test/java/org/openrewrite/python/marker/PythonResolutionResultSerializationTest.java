@@ -37,53 +37,53 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PythonResolutionResultSerializationTest {
 
-    /**
-     * Mirrors the mapper configuration that serializes LSTs and recipe edits.
-     */
-    private static ObjectMapper mapper() {
-        ObjectMapper m = JsonMapper.builder()
-                .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
-                .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
-                .disable(MapperFeature.REQUIRE_TYPE_ID_FOR_SUBTYPES)
-                .build();
-        m.registerModule(new ParameterNamesModule());
-        m.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-        m.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
-        m.setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        m.setVisibility(m.getSerializationConfig().getDefaultVisibilityChecker()
-                .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
-                .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
-                .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
-                .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
-        return m;
-    }
+  /**
+   * Mirrors the mapper configuration that serializes LSTs and recipe edits.
+   */
+  private static ObjectMapper mapper() {
+    ObjectMapper m = JsonMapper.builder()
+      .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
+      .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
+      .disable(MapperFeature.REQUIRE_TYPE_ID_FOR_SUBTYPES)
+      .build();
+    m.registerModule(new ParameterNamesModule());
+    m.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    m.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+    m.setSerializationInclusion(JsonInclude.Include.NON_NULL);
+    m.setVisibility(m.getSerializationConfig().getDefaultVisibilityChecker()
+      .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
+      .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
+    return m;
+  }
 
-    /**
-     * Linked the way {@code PythonResolutionLinker} does it: instances shared, lists filled in place.
-     */
-    private static ResolvedDependency cyclicGraph() {
-        ResolvedDependency a = new ResolvedDependency("a", "1.0.0", null, new ArrayList<>());
-        ResolvedDependency b = new ResolvedDependency("b", "1.0.0", null, new ArrayList<>());
-        a.getDependencies().add(b);
-        b.getDependencies().add(a);
-        return a;
-    }
+  /**
+   * Linked the way {@code PythonResolutionLinker} does it: instances shared, lists filled in place.
+   */
+  private static ResolvedDependency cyclicGraph() {
+    ResolvedDependency a = new ResolvedDependency("a", "1.0.0", null, new ArrayList<>());
+    ResolvedDependency b = new ResolvedDependency("b", "1.0.0", null, new ArrayList<>());
+    a.getDependencies().add(b);
+    b.getDependencies().add(a);
+    return a;
+  }
 
-    @Test
-    void roundTripCyclicGraph() throws Exception {
-        ObjectMapper mapper = mapper();
-        ResolvedDependency read = mapper.readValue(mapper.writeValueAsString(cyclicGraph()), ResolvedDependency.class);
+  @Test
+  void roundTripCyclicGraph() throws Exception {
+    ObjectMapper mapper = mapper();
+    ResolvedDependency read = mapper.readValue(mapper.writeValueAsString(cyclicGraph()), ResolvedDependency.class);
 
-        assertThat(read.getDependencies().get(0).getDependencies().get(0))
-                .as("the back-reference closing the cycle must resolve to the same instance")
-                .isSameAs(read);
-    }
+    assertThat(read.getDependencies().get(0).getDependencies().get(0))
+      .as("the back-reference closing the cycle must resolve to the same instance")
+      .isSameAs(read);
+  }
 
-    @Test
-    void equalsAndHashCodeTerminateOnCyclicGraph() {
-        ResolvedDependency a = cyclicGraph();
+  @Test
+  void equalsAndHashCodeTerminateOnCyclicGraph() {
+    ResolvedDependency a = cyclicGraph();
 
-        assertThat(a.hashCode()).isEqualTo(a.hashCode());
-        assertThat(a).isEqualTo(cyclicGraph());
-    }
+    assertThat(a.hashCode()).isEqualTo(a.hashCode());
+    assertThat(a).isEqualTo(cyclicGraph());
+  }
 }

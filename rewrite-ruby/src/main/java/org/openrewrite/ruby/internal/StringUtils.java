@@ -17,49 +17,49 @@ package org.openrewrite.ruby.internal;
 
 public final class StringUtils {
 
-    private StringUtils() {
-    }
+  private StringUtils() {
+  }
 
-    public static String endSymbol(String beginDelimiter) {
-        if (":".equals(beginDelimiter)) {
-            return "";
-        } else if (beginDelimiter.startsWith(":")) {
-            return endDelimiter(beginDelimiter.substring(1));
-        }
-        return endDelimiter(beginDelimiter);
+  public static String endSymbol(String beginDelimiter) {
+    if (":".equals(beginDelimiter)) {
+      return "";
+    } else if (beginDelimiter.startsWith(":")) {
+      return endDelimiter(beginDelimiter.substring(1));
     }
+    return endDelimiter(beginDelimiter);
+  }
 
-    public static String endDelimiter(String beginDelimiter) {
-        if (beginDelimiter.startsWith("%")) {
-            char t = beginDelimiter.charAt(1);
-            if (t == 'q' || t == 'Q' || t == 's' || t == 'i' || t == 'I' ||
-                t == 'w' || t == 'W' || t == 'r' || t == 'x') {
-                return matchBeginDelimiter(beginDelimiter.charAt(2), beginDelimiter.substring(2));
-            }
-            // for the %[foo bar baz] case
-            return matchBeginDelimiter(beginDelimiter.charAt(1), beginDelimiter.substring(1));
-        }
-        if ("?".equals(beginDelimiter)) {
-            return ""; // the character literal case and the bare symbol case
-        }
-        if (beginDelimiter.length() == 1) {
-            return matchBeginDelimiter(beginDelimiter.charAt(0), beginDelimiter);
-        }
-        return beginDelimiter;
+  public static String endDelimiter(String beginDelimiter) {
+    if (beginDelimiter.startsWith("%")) {
+      char t = beginDelimiter.charAt(1);
+      if (t == 'q' || t == 'Q' || t == 's' || t == 'i' || t == 'I' ||
+        t == 'w' || t == 'W' || t == 'r' || t == 'x') {
+        return matchBeginDelimiter(beginDelimiter.charAt(2), beginDelimiter.substring(2));
+      }
+      // for the %[foo bar baz] case
+      return matchBeginDelimiter(beginDelimiter.charAt(1), beginDelimiter.substring(1));
     }
+    if ("?".equals(beginDelimiter)) {
+      return ""; // the character literal case and the bare symbol case
+    }
+    if (beginDelimiter.length() == 1) {
+      return matchBeginDelimiter(beginDelimiter.charAt(0), beginDelimiter);
+    }
+    return beginDelimiter;
+  }
 
-    private static String matchBeginDelimiter(char c, String orElse) {
-        switch (c) {
-            case '[':
-                return "]";
-            case '(':
-                return ")";
-            case '{':
-                return "}";
-            case '<':
-                return ">";
-            default:
-                return orElse;
-        }
+  private static String matchBeginDelimiter(char c, String orElse) {
+    switch(c) {
+      case '[':
+        return "]";
+      case '(':
+        return ")";
+      case '{':
+        return "}";
+      case '<':
+        return ">";
+      default:
+        return orElse;
     }
+  }
 }

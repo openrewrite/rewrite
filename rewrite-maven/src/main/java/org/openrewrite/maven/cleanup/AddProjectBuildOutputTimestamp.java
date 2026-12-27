@@ -30,37 +30,37 @@ import static java.util.Collections.singletonList;
 @EqualsAndHashCode(callSuper = false)
 public class AddProjectBuildOutputTimestamp extends Recipe {
 
-    // DOS/ZIP timestamps have 2-second resolution, so this is the first representable instant after the 1980 epoch
-    private static final String EARLIEST_ZIP_COMPATIBLE_TIMESTAMP = "1980-01-01T00:00:02Z";
+  // DOS/ZIP timestamps have 2-second resolution, so this is the first representable instant after the 1980 epoch
+  private static final String EARLIEST_ZIP_COMPATIBLE_TIMESTAMP = "1980-01-01T00:00:02Z";
 
-    @Option(displayName = "Timestamp",
-            description = "ISO 8601 timestamp, integer seconds since the epoch, or property reference such as " +
-                          "`${git.commit.author.time}`. Defaults to `1980-01-01T00:00:02Z`, the earliest value " +
-                          "accepted by Maven's ZIP-producing toolchain.",
-            example = "2024-01-01T00:00:00Z",
-            required = false)
-    @Nullable
-    String timestamp;
+  @Option(displayName = "Timestamp",
+    description = "ISO 8601 timestamp, integer seconds since the epoch, or property reference such as " +
+      "`${git.commit.author.time}`. Defaults to `1980-01-01T00:00:02Z`, the earliest value " +
+      "accepted by Maven's ZIP-producing toolchain.",
+    example = "2024-01-01T00:00:00Z",
+    required = false)
+  @Nullable
+  String timestamp;
 
-    @Override
-    public String getDisplayName() {
-        return "Add `project.build.outputTimestamp` for reproducible builds";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Add `project.build.outputTimestamp` for reproducible builds";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Adds the `project.build.outputTimestamp` property, which Maven uses to make build outputs " +
-               "reproducible by stamping archive entries with a fixed timestamp instead of the current time. " +
-               "An existing value is preserved. " +
-               "See [Configuring for Reproducible Builds](https://maven.apache.org/guides/mini/guide-reproducible-builds.html).";
-    }
+  @Override
+  public String getDescription() {
+    return "Adds the `project.build.outputTimestamp` property, which Maven uses to make build outputs " +
+      "reproducible by stamping archive entries with a fixed timestamp instead of the current time. " +
+      "An existing value is preserved. " +
+      "See [Configuring for Reproducible Builds](https://maven.apache.org/guides/mini/guide-reproducible-builds.html).";
+  }
 
-    @Override
-    public List<Recipe> getRecipeList() {
-        return singletonList(new AddProperty(
-                "project.build.outputTimestamp",
-                timestamp == null ? EARLIEST_ZIP_COMPATIBLE_TIMESTAMP : timestamp,
-                true,
-                false));
-    }
+  @Override
+  public List<Recipe> getRecipeList() {
+    return singletonList(new AddProperty(
+      "project.build.outputTimestamp",
+      timestamp == null ? EARLIEST_ZIP_COMPATIBLE_TIMESTAMP : timestamp,
+      true,
+      false));
+  }
 }

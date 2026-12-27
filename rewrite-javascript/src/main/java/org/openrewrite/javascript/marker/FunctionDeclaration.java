@@ -33,19 +33,19 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class FunctionDeclaration implements Marker, RpcCodec<FunctionDeclaration> {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    @Override
-    public void rpcSend(FunctionDeclaration after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(FunctionDeclaration after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public FunctionDeclaration rpcReceive(FunctionDeclaration before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withPrefix(q.receive(before.getPrefix(), space -> new JavaReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public FunctionDeclaration rpcReceive(FunctionDeclaration before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withPrefix(q.receive(before.getPrefix(), space -> new JavaReceiver().visitSpace(space, q)));
+  }
 }

@@ -30,6 +30,6 @@ import java.util.UUID;
 @Value
 @With
 public class VarKeyword implements Marker {
-    UUID id;
-    String keyword;
+  UUID id;
+  String keyword;
 }

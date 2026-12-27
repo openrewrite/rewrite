@@ -45,65 +45,65 @@ import static org.openrewrite.PathUtils.separatorsToUnix;
 @EqualsAndHashCode(callSuper = false)
 public class EffectiveMavenRepositories extends Recipe {
 
-    String displayName = "List effective Maven repositories";
+  String displayName = "List effective Maven repositories";
 
-    String description = "Lists the Maven repositories that would be used for dependency resolution, in order of precedence. " +
-               "This includes Maven repositories defined in the Maven settings file (and those contributed by active profiles) as " +
-               "determined when the LST was produced.";
+  String description = "Lists the Maven repositories that would be used for dependency resolution, in order of precedence. " +
+    "This includes Maven repositories defined in the Maven settings file (and those contributed by active profiles) as " +
+    "determined when the LST was produced.";
 
-    @Option(displayName = "Use markers",
-            description = "Whether to add markers for each effective Maven repository to the POM. Default `false`.",
-            required = false)
-    @Nullable
-    Boolean useMarkers;
+  @Option(displayName = "Use markers",
+    description = "Whether to add markers for each effective Maven repository to the POM. Default `false`.",
+    required = false)
+  @Nullable
+  Boolean useMarkers;
 
-    transient EffectiveMavenRepositoriesTable table = new EffectiveMavenRepositoriesTable(this);
+  transient EffectiveMavenRepositoriesTable table = new EffectiveMavenRepositoriesTable(this);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                MavenResolutionResult mrr = getResolutionResult();
-                MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
-                MavenSettings settings = mctx.effectiveSettings(mrr);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        MavenResolutionResult mrr = getResolutionResult();
+        MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
+        MavenSettings settings = mctx.effectiveSettings(mrr);
 
-                StringJoiner repositories = new StringJoiner("\n");
-                if (settings == null) {
-                    for (MavenRepository repository : mrr.getPom().getRepositories()) {
-                        repositories.add(UriPasswords.redact(repository.getUri()));
-                        table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
-                                separatorsToUnix(document.getSourcePath().toString()),
-                                UriPasswords.redact(repository.getUri())));
-                    }
-                    repositories.add(MavenRepository.MAVEN_CENTRAL.getUri());
-                    table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
-                            separatorsToUnix(document.getSourcePath().toString()),
-                            MavenRepository.MAVEN_CENTRAL.getUri()));
-                } else {
-                    Collection<MavenRepositoryMirror> mirrors = mctx.getMirrors(settings);
-                    List<MavenRepository> effectiveRepositories = Stream.concat(
-                                    settings.getActiveRepositories(settings.getActiveProfiles() == null ? emptyList() : settings.getActiveProfiles().getActiveProfiles())
-                                            .stream()
-                                            .map(rawRepo -> MavenRepository.builder().uri(rawRepo.getUrl()).build()),
-                                    Stream.concat(mrr.getPom().getRepositories().stream(), Stream.of(MavenRepository.MAVEN_CENTRAL)))
-                            .map(repository -> MavenRepositoryMirror.apply(mirrors, repository))
-                            .collect(toList());
+        StringJoiner repositories = new StringJoiner("\n");
+        if (settings == null) {
+          for (MavenRepository repository : mrr.getPom().getRepositories()) {
+            repositories.add(UriPasswords.redact(repository.getUri()));
+            table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
+              separatorsToUnix(document.getSourcePath().toString()),
+              UriPasswords.redact(repository.getUri())));
+          }
+          repositories.add(MavenRepository.MAVEN_CENTRAL.getUri());
+          table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
+            separatorsToUnix(document.getSourcePath().toString()),
+            MavenRepository.MAVEN_CENTRAL.getUri()));
+        } else {
+          Collection<MavenRepositoryMirror> mirrors = mctx.getMirrors(settings);
+          List<MavenRepository> effectiveRepositories = Stream.concat(
+            settings.getActiveRepositories(settings.getActiveProfiles() == null ? emptyList() : settings.getActiveProfiles().getActiveProfiles())
+              .stream()
+              .map(rawRepo -> MavenRepository.builder().uri(rawRepo.getUrl()).build()),
+            Stream.concat(mrr.getPom().getRepositories().stream(), Stream.of(MavenRepository.MAVEN_CENTRAL)))
+            .map(repository -> MavenRepositoryMirror.apply(mirrors, repository))
+            .collect(toList());
 
-                    for (MavenRepository repository : effectiveRepositories) {
-                        repositories.add(UriPasswords.redact(repository.getUri()));
-                        table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
-                                separatorsToUnix(document.getSourcePath().toString()),
-                                UriPasswords.redact(repository.getUri())));
-                    }
-                }
+          for (MavenRepository repository : effectiveRepositories) {
+            repositories.add(UriPasswords.redact(repository.getUri()));
+            table.insertRow(ctx, new EffectiveMavenRepositoriesTable.Row(
+              separatorsToUnix(document.getSourcePath().toString()),
+              UriPasswords.redact(repository.getUri())));
+          }
+        }
 
-                if (Boolean.TRUE.equals(useMarkers)) {
-                    return SearchResult.found(document, repositories.toString());
-                }
+        if (Boolean.TRUE.equals(useMarkers)) {
+          return SearchResult.found(document, repositories.toString());
+        }
 
-                return document;
-            }
-        };
-    }
+        return document;
+      }
+    };
+  }
 }

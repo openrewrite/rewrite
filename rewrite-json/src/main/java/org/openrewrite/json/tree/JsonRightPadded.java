@@ -41,77 +41,77 @@ import static java.util.stream.Collectors.toMap;
 @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
 @Data
 public class JsonRightPadded<T extends Json> {
-    @With
-    T element;
+  @With
+  T element;
 
-    @With
-    Space after;
+  @With
+  Space after;
 
-    @With
-    Markers markers;
+  @With
+  Markers markers;
 
-    public JsonRightPadded<T> map(UnaryOperator<T> map) {
-        return withElement(map.apply(element));
+  public JsonRightPadded<T> map(UnaryOperator<T> map) {
+    return withElement(map.apply(element));
+  }
+
+  public static <T extends Json> List<T> getElements(List<JsonRightPadded<T>> ls) {
+    List<T> list = new ArrayList<>();
+    for (JsonRightPadded<T> l : ls) {
+      T elem = l.getElement();
+      list.add(elem);
     }
+    return list;
+  }
 
-    public static <T extends Json> List<T> getElements(List<JsonRightPadded<T>> ls) {
-        List<T> list = new ArrayList<>();
-        for (JsonRightPadded<T> l : ls) {
-            T elem = l.getElement();
-            list.add(elem);
+  public static <J2 extends Json> List<JsonRightPadded<J2>> withElements(List<JsonRightPadded<J2>> before, List<J2> elements) {
+    // a cheaper check for the most common case when there are no changes
+    boolean hasSizeChanged = elements.size() != before.size();
+    if (!hasSizeChanged) {
+      boolean hasChanges = false;
+      for (int i = 0; i < before.size(); i++) {
+        if (before.get(i).getElement() != elements.get(i)) {
+          hasChanges = true;
+          break;
         }
-        return list;
+      }
+      if (!hasChanges) {
+        return before;
+      }
     }
 
-    public static <J2 extends Json> List<JsonRightPadded<J2>> withElements(List<JsonRightPadded<J2>> before, List<J2> elements) {
-        // a cheaper check for the most common case when there are no changes
-        boolean hasSizeChanged = elements.size() != before.size();
-        if (!hasSizeChanged) {
-            boolean hasChanges = false;
-            for (int i = 0; i < before.size(); i++) {
-                if (before.get(i).getElement() != elements.get(i)) {
-                    hasChanges = true;
-                    break;
-                }
-            }
-            if (!hasChanges) {
-                return before;
-            }
+    List<JsonRightPadded<J2>> after = new ArrayList<>(elements.size());
+    Map<UUID, JsonRightPadded<J2>> beforeById = before.stream().collect(toMap(j -> j.getElement().getId(), Function.identity()));
+
+    int counter = 0;
+    String paddingAfterLastElement = "\n";
+    if (!before.isEmpty()) {
+      JsonRightPadded<J2> previousFinalElement = before.get(before.size() - 1);
+      paddingAfterLastElement = previousFinalElement.getAfter().getWhitespace();
+    }
+    for (J2 t : elements) {
+      counter++;
+      if (beforeById.get(t.getId()) != null) {
+        JsonRightPadded<J2> found = beforeById.get(t.getId());
+        if (counter == before.size() && hasSizeChanged) {
+          paddingAfterLastElement = found.getAfter().getWhitespace();
+          found = found.withAfter(Space.EMPTY);
         }
-
-        List<JsonRightPadded<J2>> after = new ArrayList<>(elements.size());
-        Map<UUID, JsonRightPadded<J2>> beforeById = before.stream().collect(toMap(j -> j.getElement().getId(), Function.identity()));
-
-        int counter = 0;
-        String paddingAfterLastElement = "\n";
-        if (!before.isEmpty()) {
-            JsonRightPadded<J2> previousFinalElement = before.get(before.size() - 1);
-            paddingAfterLastElement = previousFinalElement.getAfter().getWhitespace();
-        }
-        for (J2 t : elements) {
-            counter++;
-            if (beforeById.get(t.getId()) != null) {
-                JsonRightPadded<J2> found = beforeById.get(t.getId());
-                if (counter == before.size() && hasSizeChanged) {
-                    paddingAfterLastElement = found.getAfter().getWhitespace();
-                    found = found.withAfter(Space.EMPTY);
-                }
-                after.add(found.withElement(t));
-            } else {
-                Space space = counter == elements.size() ? Space.build(paddingAfterLastElement, emptyList()) : Space.EMPTY;
-                after.add(new JsonRightPadded<>(t, space, Markers.EMPTY));
-            }
-        }
-
-        return after;
+        after.add(found.withElement(t));
+      } else {
+        Space space = counter == elements.size() ? Space.build(paddingAfterLastElement, emptyList()) : Space.EMPTY;
+        after.add(new JsonRightPadded<>(t, space, Markers.EMPTY));
+      }
     }
 
-    public static <T extends Json> JsonRightPadded<T> build(T element) {
-        return new JsonRightPadded<>(element, Space.EMPTY, Markers.EMPTY);
-    }
+    return after;
+  }
 
-    @Override
-    public String toString() {
-        return "JsonRightPadded(element=" + element.getClass().getSimpleName() + ", after=" + after + ')';
-    }
+  public static <T extends Json> JsonRightPadded<T> build(T element) {
+    return new JsonRightPadded<>(element, Space.EMPTY, Markers.EMPTY);
+  }
+
+  @Override
+  public String toString() {
+    return "JsonRightPadded(element=" + element.getClass().getSimpleName() + ", after=" + after + ')';
+  }
 }

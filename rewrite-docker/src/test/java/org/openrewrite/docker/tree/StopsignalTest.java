@@ -23,19 +23,19 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class StopsignalTest implements RewriteTest {
 
-    @Test
-    void stopsignalInstruction() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              STOPSIGNAL SIGTERM
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var stopsignal = (Docker.Stopsignal) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(((Docker.Literal) stopsignal.getSignal().getContents().getFirst()).getText()).isEqualTo("SIGTERM");
-            })
-          )
-        );
-    }
+  @Test
+  void stopsignalInstruction() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          STOPSIGNAL SIGTERM
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var stopsignal = (Docker.Stopsignal) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(((Docker.Literal) stopsignal.getSignal().getContents().getFirst()).getText()).isEqualTo("SIGTERM");
+        })
+      )
+    );
+  }
 }

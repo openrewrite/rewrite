@@ -51,44 +51,44 @@ import java.util.Map;
  */
 @RequiredArgsConstructor
 public class CachingMavenRecipeBundleResolver implements RecipeBundleResolver {
-    private final ExecutionContext ctx;
-    private final MavenArtifactDownloader downloader;
-    private final RecipeClassLoaderFactory classLoaderFactory;
-    private final Map<String, MavenRecipeBundleResolver> resolverCache = new HashMap<>();
+  private final ExecutionContext ctx;
+  private final MavenArtifactDownloader downloader;
+  private final RecipeClassLoaderFactory classLoaderFactory;
+  private final Map<String, MavenRecipeBundleResolver> resolverCache = new HashMap<>();
 
-    @Override
-    public String getEcosystem() {
-        return "maven";
-    }
+  @Override
+  public String getEcosystem() {
+    return "maven";
+  }
 
-    @Override
-    public RecipeBundleReader resolve(RecipeBundle bundle) {
-        return resolverFor(bundle).resolve(bundle);
-    }
+  @Override
+  public RecipeBundleReader resolve(RecipeBundle bundle) {
+    return resolverFor(bundle).resolve(bundle);
+  }
 
-    private String resolverKey(RecipeBundle bundle) {
-        return String.format("%s:%s:%s", bundle.getTeam(), bundle.getPackageEcosystem(), bundle.getPackageName());
-    }
+  private String resolverKey(RecipeBundle bundle) {
+    return String.format("%s:%s:%s", bundle.getTeam(), bundle.getPackageEcosystem(), bundle.getPackageName());
+  }
 
-    public synchronized RecipeBundleResolver resolverFor(RecipeBundle bundle) {
-        // Deduplicate by package coordinate only. A version comparison here used to evict
-        // the cached entry whenever a caller passed a fresh RecipeBundle still on the
-        // requested version (e.g., "0.5.9-SNAPSHOT") while the cached entry had been
-        // mutated to the dated snapshot ("0.5.9-20260512.123000") by the first resolve.
-        // That eviction destructively closed the prior reader's classloader -- which was
-        // still in use by Recipe instances cached upstream. We accept that a second
-        // resolve with a different version returns the first resolver's reader; callers
-        // that need version pinning resolve into separate resolverKey()s (different
-        // packageNames) already.
-        return resolverCache.computeIfAbsent(resolverKey(bundle),
-                k -> new MavenRecipeBundleResolver(ctx, downloader, classLoaderFactory));
-    }
+  public synchronized RecipeBundleResolver resolverFor(RecipeBundle bundle) {
+    // Deduplicate by package coordinate only. A version comparison here used to evict
+    // the cached entry whenever a caller passed a fresh RecipeBundle still on the
+    // requested version (e.g., "0.5.9-SNAPSHOT") while the cached entry had been
+    // mutated to the dated snapshot ("0.5.9-20260512.123000") by the first resolve.
+    // That eviction destructively closed the prior reader's classloader -- which was
+    // still in use by Recipe instances cached upstream. We accept that a second
+    // resolve with a different version returns the first resolver's reader; callers
+    // that need version pinning resolve into separate resolverKey()s (different
+    // packageNames) already.
+    return resolverCache.computeIfAbsent(resolverKey(bundle),
+      k -> new MavenRecipeBundleResolver(ctx, downloader, classLoaderFactory));
+  }
 
-    @Override
-    public void close() {
-        // Intentionally a no-op. Cached resolvers own readers/classloaders that may be
-        // retained externally and must outlive this resolver. See the class-level javadoc.
-        // Consumers responsible for deterministic cleanup must close their retained
-        // RecipeBundleReader instances directly.
-    }
+  @Override
+  public void close() {
+    // Intentionally a no-op. Cached resolvers own readers/classloaders that may be
+    // retained externally and must outlive this resolver. See the class-level javadoc.
+    // Consumers responsible for deterministic cleanup must close their retained
+    // RecipeBundleReader instances directly.
+  }
 }

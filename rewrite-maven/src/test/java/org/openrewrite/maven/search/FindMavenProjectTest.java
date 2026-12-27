@@ -25,49 +25,49 @@ import static org.openrewrite.xml.Assertions.xml;
 
 class FindMavenProjectTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindMavenProject());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindMavenProject());
+  }
 
-    @DocumentExample
-    @Test
-    void isMavenProject() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>1.0.0</version>
-              </project>
-              """,
-            """
-              <!--~~>--><project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>1.0.0</version>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void isMavenProject() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>1.0.0</version>
+          </project>
+          """,
+        """
+          <!--~~>--><project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>1.0.0</version>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void isNotMavenProject() {
-        rewriteRun(
-          xml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>org.openrewrite</groupId>
-                  <artifactId>rewrite-maven</artifactId>
-                  <version>1.0.0</version>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void isNotMavenProject() {
+    rewriteRun(
+      xml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.openrewrite</groupId>
+              <artifactId>rewrite-maven</artifactId>
+              <version>1.0.0</version>
+          </project>
+          """
+      )
+    );
+  }
 }

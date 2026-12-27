@@ -30,62 +30,62 @@ import java.util.List;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ChangeKey extends Recipe {
-    @Option(displayName = "Old key path",
-            description = "A TOML path expression to locate a key.",
-            example = "package.name")
-    String oldKeyPath;
+  @Option(displayName = "Old key path",
+    description = "A TOML path expression to locate a key.",
+    example = "package.name")
+  String oldKeyPath;
 
-    @Option(displayName = "New key",
-            description = "The new name for the key.",
-            example = "project-name")
-    String newKey;
+  @Option(displayName = "New key",
+    description = "The new name for the key.",
+    example = "project-name")
+  String newKey;
 
-    String displayName = "Change TOML key";
+  String displayName = "Change TOML key";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`", oldKeyPath, newKey);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s` to `%s`", oldKeyPath, newKey);
+  }
 
-    String description = "Change a TOML key, while leaving the value intact.";
+  String description = "Change a TOML key, while leaving the value intact.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TomlPathMatcher matcher = new TomlPathMatcher(oldKeyPath);
-        return new TomlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Toml.KeyValue visitKeyValue(Toml.KeyValue keyValue, ExecutionContext ctx) {
-                Toml.KeyValue kv = super.visitKeyValue(keyValue, ctx);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TomlPathMatcher matcher = new TomlPathMatcher(oldKeyPath);
+    return new TomlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Toml.KeyValue visitKeyValue(Toml.KeyValue keyValue, ExecutionContext ctx) {
+        Toml.KeyValue kv = super.visitKeyValue(keyValue, ctx);
 
-                if (matcher.matches(getCursor()) && kv.getKey() instanceof Toml.Identifier) {
-                    String newKeyName = newKey;
-                    if (newKeyName.startsWith("\"") && newKeyName.endsWith("\"")) {
-                        newKeyName = TomlString.decodeBasic(newKeyName.substring(1, newKeyName.length() - 1), false);
-                    } else if (newKeyName.startsWith("'") && newKeyName.endsWith("'")) {
-                        newKeyName = newKeyName.substring(1, newKeyName.length() - 1);
-                    }
+        if (matcher.matches(getCursor()) && kv.getKey() instanceof Toml.Identifier) {
+          String newKeyName = newKey;
+          if (newKeyName.startsWith("\"") && newKeyName.endsWith("\"")) {
+            newKeyName = TomlString.decodeBasic(newKeyName.substring(1, newKeyName.length() - 1), false);
+          } else if (newKeyName.startsWith("'") && newKeyName.endsWith("'")) {
+            newKeyName = newKeyName.substring(1, newKeyName.length() - 1);
+          }
 
-                    String formattedKey = newKeyName.matches("^[A-Za-z0-9_-]+$") ? newKeyName :
-                            "\"" + TomlString.quoteBasic(newKeyName) + "\"";
-                    Toml.Identifier key = (Toml.Identifier) kv.getKey();
-                    List<int[]> parts = TomlKeyParts.ranges(key.getSource());
-                    if (parts.size() == 1) {
-                        return kv.withKey(key.withName(newKeyName).withSource(formattedKey));
-                    }
-                    // Rename the last part of a dotted key, so `package.name` stays in `package`
-                    String source = key.getSource();
-                    int[] last = parts.get(parts.size() - 1);
-                    StringBuilder name = new StringBuilder();
-                    for (int i = 0; i < parts.size() - 1; i++) {
-                        name.append(source, parts.get(i)[0], parts.get(i)[1]).append('.');
-                    }
-                    return kv.withKey(key
-                            .withName(name.append(formattedKey).toString())
-                            .withSource(source.substring(0, last[0]) + formattedKey + source.substring(last[1])));
-                }
+          String formattedKey = newKeyName.matches("^[A-Za-z0-9_-]+$") ? newKeyName :
+            "\"" + TomlString.quoteBasic(newKeyName) + "\"";
+          Toml.Identifier key = (Toml.Identifier) kv.getKey();
+          List<int[]> parts = TomlKeyParts.ranges(key.getSource());
+          if (parts.size() == 1) {
+            return kv.withKey(key.withName(newKeyName).withSource(formattedKey));
+          }
+          // Rename the last part of a dotted key, so `package.name` stays in `package`
+          String source = key.getSource();
+          int[] last = parts.get(parts.size() - 1);
+          StringBuilder name = new StringBuilder();
+          for (int i = 0; i < parts.size() - 1; i++) {
+            name.append(source, parts.get(i)[0], parts.get(i)[1]).append('.');
+          }
+          return kv.withKey(key
+            .withName(name.append(formattedKey).toString())
+            .withSource(source.substring(0, last[0]) + formattedKey + source.substring(last[1])));
+        }
 
-                return kv;
-            }
-        };
-    }
+        return kv;
+      }
+    };
+  }
 }

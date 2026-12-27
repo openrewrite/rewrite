@@ -26,25 +26,25 @@ import java.util.Comparator;
 @Data
 @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
 public class HclCoordinates implements Coordinates {
-    Hcl tree;
-    Space.Location spaceLocation;
-    Mode mode;
+  Hcl tree;
+  Space.Location spaceLocation;
+  Mode mode;
 
-    @Nullable
-    Comparator<? extends Hcl> comparator;
+  @Nullable
+  Comparator<? extends Hcl> comparator;
 
-    public boolean isReplacement() {
-        return Mode.REPLACEMENT == mode;
-    }
+  public boolean isReplacement() {
+    return Mode.REPLACEMENT == mode;
+  }
 
-    public enum Mode {
-        AFTER,
-        BEFORE,
-        REPLACEMENT
-    }
+  public enum Mode {
+    AFTER,
+    BEFORE,
+    REPLACEMENT
+  }
 
-    public <H extends Hcl> @Nullable Comparator<H> getComparator() {
-        //noinspection unchecked
-        return (Comparator<H>) comparator;
-    }
+  public <H extends Hcl> @Nullable Comparator<H> getComparator() {
+    //noinspection unchecked
+    return (Comparator<H>) comparator;
+  }
 }

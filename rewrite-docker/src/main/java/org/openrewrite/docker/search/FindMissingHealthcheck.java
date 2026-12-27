@@ -32,43 +32,43 @@ import org.openrewrite.marker.SearchResult;
 @EqualsAndHashCode(callSuper = false)
 public class FindMissingHealthcheck extends Recipe {
 
-    @Override
-    public String getDisplayName() {
-        return "Find missing `HEALTHCHECK`";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Find missing `HEALTHCHECK`";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Finds Dockerfiles where the final stage is missing a `HEALTHCHECK` instruction (CIS Docker Benchmark 4.6). " +
-                "Health checks help container orchestrators determine if a container is healthy and ready to receive traffic.";
-    }
+  @Override
+  public String getDescription() {
+    return "Finds Dockerfiles where the final stage is missing a `HEALTHCHECK` instruction (CIS Docker Benchmark 4.6). " +
+      "Health checks help container orchestrators determine if a container is healthy and ready to receive traffic.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new DockerIsoVisitor<ExecutionContext>() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new DockerIsoVisitor<ExecutionContext>() {
 
-            @Override
-            public Docker.File visitFile(Docker.File file, ExecutionContext ctx) {
-                Docker.File f = super.visitFile(file, ctx);
+      @Override
+      public Docker.File visitFile(Docker.File file, ExecutionContext ctx) {
+        Docker.File f = super.visitFile(file, ctx);
 
-                if (f.getStages().isEmpty()) {
-                    return f;
-                }
+        if (f.getStages().isEmpty()) {
+          return f;
+        }
 
-                // Check final stage for missing HEALTHCHECK
-                Docker.Stage finalStage = f.getStages().get(f.getStages().size() - 1);
+        // Check final stage for missing HEALTHCHECK
+        Docker.Stage finalStage = f.getStages().get(f.getStages().size() - 1);
 
-                boolean hasHealthcheck = finalStage.getInstructions().stream()
-                        .anyMatch(inst -> inst instanceof Docker.Healthcheck);
+        boolean hasHealthcheck = finalStage.getInstructions().stream()
+          .anyMatch(inst -> inst instanceof Docker.Healthcheck);
 
-                if (!hasHealthcheck) {
-                    // Mark the FROM instruction of the final stage
-                    return f.withStages(ListUtils.mapLast(f.getStages(), stage ->
-                            stage.withFrom(SearchResult.found(stage.getFrom(), "Missing HEALTHCHECK instruction"))));
-                }
+        if (!hasHealthcheck) {
+          // Mark the FROM instruction of the final stage
+          return f.withStages(ListUtils.mapLast(f.getStages(), stage ->
+            stage.withFrom(SearchResult.found(stage.getFrom(), "Missing HEALTHCHECK instruction"))));
+        }
 
-                return f;
-            }
-        };
-    }
+        return f;
+      }
+    };
+  }
 }

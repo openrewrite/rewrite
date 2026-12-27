@@ -46,178 +46,178 @@ import static org.openrewrite.python.Assertions.python;
 @DisabledIfEnvironmentVariable(named = "CI", matches = "true", disabledReason = "No remote client/server available")
 class PythonParserTest implements RewriteTest {
 
-    @Test
-    void parseString() {
-        rewriteRun(
-          python(
-            """
-              import sys
-              print(sys.path)
-              """,
-            spec -> spec.afterRecipe(cu -> SoftAssertions.assertSoftly(softly -> {
-                  softly.assertThat(cu).isInstanceOf(Py.CompilationUnit.class);
-                  softly.assertThat(cu.getMarkers().getMarkers()).isEmpty();
-              })
-            )
-          )
-        );
-    }
+  @Test
+  void parseString() {
+    rewriteRun(
+      python(
+        """
+          import sys
+          print(sys.path)
+          """,
+        spec -> spec.afterRecipe(cu -> SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(cu).isInstanceOf(Py.CompilationUnit.class);
+            softly.assertThat(cu.getMarkers().getMarkers()).isEmpty();
+          })
+        )
+      )
+    );
+  }
 
-    @Test
-    void parseAndPrint() {
-        rewriteRun(
-          python(
-            """
-              import sys # comment
-              print(sys.path)
-              """,
-            spec -> spec.afterRecipe(cu -> SoftAssertions.assertSoftly(softly -> {
-                  softly.assertThat(cu).isInstanceOf(Py.CompilationUnit.class);
-                  softly.assertThat(cu.getMarkers().getMarkers()).isEmpty();
-                  softly.assertThat(((SourceFile) new TreeVisitor<J, Integer>() {
-                      @Override
-                      public J preVisit(J tree, Integer integer) {
-                          return tree.withId(Tree.randomId());
-                      }
-                  }.visitNonNull(cu, 0)).printAll()).isEqualTo("import sys # comment\nprint(sys.path)");
-              })
-            )
-          )
-        );
-    }
+  @Test
+  void parseAndPrint() {
+    rewriteRun(
+      python(
+        """
+          import sys # comment
+          print(sys.path)
+          """,
+        spec -> spec.afterRecipe(cu -> SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(cu).isInstanceOf(Py.CompilationUnit.class);
+            softly.assertThat(cu.getMarkers().getMarkers()).isEmpty();
+            softly.assertThat(((SourceFile) new TreeVisitor<J, Integer>() {
+              @Override
+              public J preVisit(J tree, Integer integer) {
+                return tree.withId(Tree.randomId());
+              }
+            }.visitNonNull(cu, 0)).printAll()).isEqualTo("import sys # comment\nprint(sys.path)");
+          })
+        )
+      )
+    );
+  }
 
-    @Test
-    void unicodeEscapes() {
-        rewriteRun(
-          python(
-            """
-              s = "\\uD83D\\uDE00"
-              print(s)
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                var s = (J.Assignment) cu.getStatements().get(0);
-                var str = (J.Literal) s.getAssignment();
-                assertThat(str.getUnicodeEscapes()).satisfiesExactly(
-                  esc -> assertThat(esc.getCodePoint()).isEqualTo("D83D"),
-                  esc -> assertThat(esc.getCodePoint()).isEqualTo("DE00")
-                );
-            })
-          )
-        );
-    }
+  @Test
+  void unicodeEscapes() {
+    rewriteRun(
+      python(
+        """
+          s = "\\uD83D\\uDE00"
+          print(s)
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          var s = (J.Assignment) cu.getStatements().get(0);
+          var str = (J.Literal) s.getAssignment();
+          assertThat(str.getUnicodeEscapes()).satisfiesExactly(
+            esc -> assertThat(esc.getCodePoint()).isEqualTo("D83D"),
+            esc -> assertThat(esc.getCodePoint()).isEqualTo("DE00")
+          );
+        })
+      )
+    );
+  }
 
-    @Test
-    void parseStringWithParser() {
-        SourceFile sf = PythonParser.builder().build()
-          .parse(
-            //language=python
-            """
-              import sys
-              print(sys.path)
-              """)
-          .findFirst()
-          .get();
-        SoftAssertions.assertSoftly(softly -> {
-            softly.assertThat(sf).isInstanceOf(Py.CompilationUnit.class);
-            softly.assertThat(sf.getMarkers().getMarkers()).isEmpty();
-        });
-    }
+  @Test
+  void parseStringWithParser() {
+    SourceFile sf = PythonParser.builder().build()
+      .parse(
+        //language=python
+        """
+          import sys
+          print(sys.path)
+          """)
+      .findFirst()
+      .get();
+    SoftAssertions.assertSoftly(softly -> {
+      softly.assertThat(sf).isInstanceOf(Py.CompilationUnit.class);
+      softly.assertThat(sf.getMarkers().getMarkers()).isEmpty();
+    });
+  }
 
-    @Test
-    void parsePython2WithLanguageLevel() {
-        SourceFile sf = PythonParser.builder().languageLevel(PythonParser.PythonLanguageLevel.PYTHON_2_7).build()
-          .parse("print \"hello\"\n")
-          .findFirst()
-          .get();
-        SoftAssertions.assertSoftly(softly -> {
-            softly.assertThat(sf).isInstanceOf(Py.CompilationUnit.class);
-            softly.assertThat(sf.getMarkers().getMarkers()).isEmpty();
-        });
-    }
+  @Test
+  void parsePython2WithLanguageLevel() {
+    SourceFile sf = PythonParser.builder().languageLevel(PythonParser.PythonLanguageLevel.PYTHON_2_7).build()
+      .parse("print \"hello\"\n")
+      .findFirst()
+      .get();
+    SoftAssertions.assertSoftly(softly -> {
+      softly.assertThat(sf).isInstanceOf(Py.CompilationUnit.class);
+      softly.assertThat(sf.getMarkers().getMarkers()).isEmpty();
+    });
+  }
 
-    @Test
-    void parsePython2ComprehensiveRoundTrip() {
-        String source =
-          "import os\n" +
-          "from os.path import join, dirname\n" +
-          "\n" +
-          "\n" +
-          "def greet(name, greeting=\"hello\"):\n" +
-          "    if name:\n" +
-          "        print greeting, name\n" +
-          "    else:\n" +
-          "        print >> sys.stderr, \"missing name\"\n" +
-          "    return greeting + name\n" +
-          "\n" +
-          "\n" +
-          "class Worker(Base):\n" +
-          "    def run(self, items):\n" +
-          "        results = []\n" +
-          "        for item in items:\n" +
-          "            try:\n" +
-          "                results.append(self.process(item))\n" +
-          "            except ValueError, e:\n" +
-          "                self.log(e)\n" +
-          "        return results\n";
+  @Test
+  void parsePython2ComprehensiveRoundTrip() {
+    String source =
+      "import os\n" +
+        "from os.path import join, dirname\n" +
+        "\n" +
+        "\n" +
+        "def greet(name, greeting=\"hello\"):\n" +
+        "    if name:\n" +
+        "        print greeting, name\n" +
+        "    else:\n" +
+        "        print >> sys.stderr, \"missing name\"\n" +
+        "    return greeting + name\n" +
+        "\n" +
+        "\n" +
+        "class Worker(Base):\n" +
+        "    def run(self, items):\n" +
+        "        results = []\n" +
+        "        for item in items:\n" +
+        "            try:\n" +
+        "                results.append(self.process(item))\n" +
+        "            except ValueError, e:\n" +
+        "                self.log(e)\n" +
+        "        return results\n";
 
-        SourceFile sf = PythonParser.builder().languageLevel(PythonParser.PythonLanguageLevel.PYTHON_2_7).build()
-          .parse(source)
-          .findFirst()
-          .get();
+    SourceFile sf = PythonParser.builder().languageLevel(PythonParser.PythonLanguageLevel.PYTHON_2_7).build()
+      .parse(source)
+      .findFirst()
+      .get();
 
-        SoftAssertions.assertSoftly(softly -> {
-            softly.assertThat(sf).isInstanceOf(Py.CompilationUnit.class);
-            softly.assertThat(sf.getMarkers().getMarkers()).isEmpty();
-            softly.assertThat(sf.printAll()).isEqualTo(source);
-        });
-    }
+    SoftAssertions.assertSoftly(softly -> {
+      softly.assertThat(sf).isInstanceOf(Py.CompilationUnit.class);
+      softly.assertThat(sf.getMarkers().getMarkers()).isEmpty();
+      softly.assertThat(sf.printAll()).isEqualTo(source);
+    });
+  }
 
-    @Test
-    void intLiteralTypeNamesTheBoxItsValueArrivesIn() {
-        SourceFile sf = PythonParser.builder().build()
-          .parse(
-            //language=python
-            """
-              a = 2147483647
-              b = 2147483648
-              c = 9223372036854775808
-              """)
-          .findFirst()
-          .orElseThrow();
+  @Test
+  void intLiteralTypeNamesTheBoxItsValueArrivesIn() {
+    SourceFile sf = PythonParser.builder().build()
+      .parse(
+        //language=python
+        """
+          a = 2147483647
+          b = 2147483648
+          c = 9223372036854775808
+          """)
+      .findFirst()
+      .orElseThrow();
 
-        Map<String, String> actual = new LinkedHashMap<>();
-        new JavaIsoVisitor<Integer>() {
-            @Override
-            public J.Literal visitLiteral(J.Literal literal, Integer p) {
-                actual.put(literal.getValueSource(),
-                  requireNonNull(literal.getValue()).getClass().getSimpleName() + "/" + literal.getType().name());
-                return literal;
-            }
-        }.visit(sf, 0);
+    Map<String, String> actual = new LinkedHashMap<>();
+    new JavaIsoVisitor<Integer>() {
+      @Override
+      public J.Literal visitLiteral(J.Literal literal, Integer p) {
+        actual.put(literal.getValueSource(),
+          requireNonNull(literal.getValue()).getClass().getSimpleName() + "/" + literal.getType().name());
+        return literal;
+      }
+    }.visit(sf, 0);
 
-        assertThat(actual).containsExactly(
-          entry("2147483647", "Integer/Int"),
-          entry("2147483648", "Long/Long"),
-          // None is the enum's "no type": no member names a BigInteger.
-          entry("9223372036854775808", "BigInteger/None")
-        );
-    }
+    assertThat(actual).containsExactly(
+      entry("2147483647", "Integer/Int"),
+      entry("2147483648", "Long/Long"),
+      // None is the enum's "no type": no member names a BigInteger.
+      entry("9223372036854775808", "BigInteger/None")
+    );
+  }
 
-    @Test
-    void crlfFileOnDiskPrintsBackIdentically(@TempDir Path tempDir) throws IOException {
-        // A file input reaches the RPC server as a path it reads itself, which
-        // the source text of the tests above never exercises.
-        String source = "import sys\r\n\r\n\r\ndef greet(name):\r\n    # a comment\r\n    print(name)\r\n";
-        Path file = tempDir.resolve("crlf.py");
-        Files.write(file, source.getBytes(UTF_8));
+  @Test
+  void crlfFileOnDiskPrintsBackIdentically(@TempDir Path tempDir) throws IOException {
+    // A file input reaches the RPC server as a path it reads itself, which
+    // the source text of the tests above never exercises.
+    String source = "import sys\r\n\r\n\r\ndef greet(name):\r\n    # a comment\r\n    print(name)\r\n";
+    Path file = tempDir.resolve("crlf.py");
+    Files.write(file, source.getBytes(UTF_8));
 
-        SourceFile sf = PythonParser.builder().build()
-          .parseInputs(singletonList(Parser.Input.fromFile(file)), tempDir,
-            new InMemoryExecutionContext(Throwable::printStackTrace))
-          .findFirst()
-          .orElseThrow();
+    SourceFile sf = PythonParser.builder().build()
+      .parseInputs(singletonList(Parser.Input.fromFile(file)), tempDir,
+        new InMemoryExecutionContext(Throwable::printStackTrace))
+      .findFirst()
+      .orElseThrow();
 
-        assertThat(sf).isInstanceOf(Py.CompilationUnit.class);
-        assertThat(sf.printAll()).isEqualTo(source);
-    }
+    assertThat(sf).isInstanceOf(Py.CompilationUnit.class);
+    assertThat(sf.printAll()).isEqualTo(source);
+  }
 }

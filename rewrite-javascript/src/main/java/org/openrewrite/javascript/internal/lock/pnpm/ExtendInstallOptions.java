@@ -28,97 +28,97 @@ import java.util.function.Consumer;
  */
 final class ExtendInstallOptions {
 
-    private ExtendInstallOptions() {
-    }
+  private ExtendInstallOptions() {
+  }
+
+  /**
+   * The InstallOptions installDeps and recursive.ts give the install: the config and what they set over it.
+   */
+  @Value
+  static class InstallOptions {
+    PnpmOptions config;
 
     /**
-     * The InstallOptions installDeps and recursive.ts give the install: the config and what they set over it.
+     * The overrides of the project installed, which its packageConfigs may replace.
      */
-    @Value
-    static class InstallOptions {
-        PnpmOptions config;
-
-        /**
-         * The overrides of the project installed, which its packageConfigs may replace.
-         */
-        Map<String, String> overrides;
-
-        /**
-         * Every project of the workspace, which {@code workspace:} specs resolve to; null outside a workspace.
-         */
-        @Nullable
-        List<Verification.Project> allProjects;
-
-        boolean pruneLockfileImporters;
-
-        /**
-         * The npm resolver of the store controller installDeps creates.
-         */
-        NpmResolver storeController;
-
-        /**
-         * setupPolicyHandlers' handleResolutionPolicyViolations; null when no policy has a handler.
-         */
-        @Nullable
-        Consumer<List<ResolveDependencies.PolicyViolation>> handleResolutionPolicyViolations;
-    }
+    Map<String, String> overrides;
 
     /**
-     * ProcessedInstallOptions: the options with the overrides parsed and the readPackage hook made of them.
+     * Every project of the workspace, which {@code workspace:} specs resolve to; null outside a workspace.
      */
-    @Value
-    static class StrictInstallOptions {
-        InstallOptions opts;
+    @Nullable
+    List<Verification.Project> allProjects;
 
-        List<ParseOverrides.VersionOverride> parsedOverrides;
-
-        @Nullable
-        ReadPackageHook readPackageHook;
-
-        PnpmOptions getConfig() {
-            return opts.getConfig();
-        }
-    }
+    boolean pruneLockfileImporters;
 
     /**
-     * Where relative local paths in {@code overrides} start: a pinned lockfileDir, else the workspace root.
+     * The npm resolver of the store controller installDeps creates.
      */
-    static String overridesRootDir(PnpmOptions config, String lockfileDir) {
-        return config.getLockfileDir(lockfileDir) == null ? Main.WORKSPACE_DIR : lockfileDir;
-    }
+    NpmResolver storeController;
 
-    static StrictInstallOptions extendOptions(InstallOptions opts, String lockfileDir) {
-        PnpmOptions config = opts.getConfig();
-        List<ParseOverrides.VersionOverride> parsedOverrides;
-        try {
-            parsedOverrides = ParseOverrides.parseOverrides(opts.getOverrides(), config.getCatalogs(),
-                    config.getRelease());
-        } catch (PnpmError e) {
-            // before 9.6.0 createVersionsOverrider's tryParseOverrides
-            // (PnpmRelease#failsAnOverrideSelectorAsParseOverridesDoes)
-            if (config.getRelease().failsAnOverrideSelectorAsParseOverridesDoes()) {
-                throw e;
-            }
-            throw new PnpmError("INVALID_OVERRIDES_SELECTOR", e.getMessage() + " in pnpm.overrides");
-        }
-        ReadPackageHook readPackageHook = ReadPackageHook.createReadPackageHook(
-                config.isTrue("ignoreCompatibilityDb"), lockfileDir, overridesRootDir(config, lockfileDir),
-                parsedOverrides, config.getCatalogs(), config.get("ignoredOptionalDependencies"),
-                config.get("packageExtensions"), config.getRelease());
-        if (config.getRelease().patchesPeerDependenciesByTheRules()) {
-            readPackageHook = PeerDependencyPatcher.appendTo(readPackageHook, config.getPeerDependencyRules(),
-                    config.getRelease());
-        }
-        if (Js.truthy(config.get("virtualStoreOnly")) && !Js.truthy(config.get("enableModulesDir")) &&
-            !Js.truthy(config.get("enableGlobalVirtualStore"))) {
-            throw new PnpmError("CONFIG_CONFLICT_VIRTUAL_STORE_ONLY_WITH_NO_MODULES_DIR", "Cannot use " +
-                    "virtualStoreOnly when enableModulesDir is false (the standard virtual store requires " +
-                    "node_modules/.pnpm)");
-        }
-        if (!config.isTrue("useLockfile")) {
-            throw new PnpmError("CONFIG_CONFLICT_LOCKFILE_ONLY_WITH_NO_LOCKFILE", "Cannot generate a " +
-                    LockfileReader.WANTED_LOCKFILE + " because lockfile is set to false");
-        }
-        return new StrictInstallOptions(opts, parsedOverrides, readPackageHook);
+    /**
+     * setupPolicyHandlers' handleResolutionPolicyViolations; null when no policy has a handler.
+     */
+    @Nullable
+    Consumer<List<ResolveDependencies.PolicyViolation>> handleResolutionPolicyViolations;
+  }
+
+  /**
+   * ProcessedInstallOptions: the options with the overrides parsed and the readPackage hook made of them.
+   */
+  @Value
+  static class StrictInstallOptions {
+    InstallOptions opts;
+
+    List<ParseOverrides.VersionOverride> parsedOverrides;
+
+    @Nullable
+    ReadPackageHook readPackageHook;
+
+    PnpmOptions getConfig() {
+      return opts.getConfig();
     }
+  }
+
+  /**
+   * Where relative local paths in {@code overrides} start: a pinned lockfileDir, else the workspace root.
+   */
+  static String overridesRootDir(PnpmOptions config, String lockfileDir) {
+    return config.getLockfileDir(lockfileDir) == null ? Main.WORKSPACE_DIR : lockfileDir;
+  }
+
+  static StrictInstallOptions extendOptions(InstallOptions opts, String lockfileDir) {
+    PnpmOptions config = opts.getConfig();
+    List<ParseOverrides.VersionOverride> parsedOverrides;
+    try {
+      parsedOverrides = ParseOverrides.parseOverrides(opts.getOverrides(), config.getCatalogs(),
+        config.getRelease());
+    } catch (PnpmError e) {
+      // before 9.6.0 createVersionsOverrider's tryParseOverrides
+      // (PnpmRelease#failsAnOverrideSelectorAsParseOverridesDoes)
+      if (config.getRelease().failsAnOverrideSelectorAsParseOverridesDoes()) {
+        throw e;
+      }
+      throw new PnpmError("INVALID_OVERRIDES_SELECTOR", e.getMessage() + " in pnpm.overrides");
+    }
+    ReadPackageHook readPackageHook = ReadPackageHook.createReadPackageHook(
+      config.isTrue("ignoreCompatibilityDb"), lockfileDir, overridesRootDir(config, lockfileDir),
+      parsedOverrides, config.getCatalogs(), config.get("ignoredOptionalDependencies"),
+      config.get("packageExtensions"), config.getRelease());
+    if (config.getRelease().patchesPeerDependenciesByTheRules()) {
+      readPackageHook = PeerDependencyPatcher.appendTo(readPackageHook, config.getPeerDependencyRules(),
+        config.getRelease());
+    }
+    if (Js.truthy(config.get("virtualStoreOnly")) && !Js.truthy(config.get("enableModulesDir")) &&
+      !Js.truthy(config.get("enableGlobalVirtualStore"))) {
+      throw new PnpmError("CONFIG_CONFLICT_VIRTUAL_STORE_ONLY_WITH_NO_MODULES_DIR", "Cannot use " +
+        "virtualStoreOnly when enableModulesDir is false (the standard virtual store requires " +
+        "node_modules/.pnpm)");
+    }
+    if (!config.isTrue("useLockfile")) {
+      throw new PnpmError("CONFIG_CONFLICT_LOCKFILE_ONLY_WITH_NO_LOCKFILE", "Cannot generate a " +
+        LockfileReader.WANTED_LOCKFILE + " because lockfile is set to false");
+    }
+    return new StrictInstallOptions(opts, parsedOverrides, readPackageHook);
+  }
 }

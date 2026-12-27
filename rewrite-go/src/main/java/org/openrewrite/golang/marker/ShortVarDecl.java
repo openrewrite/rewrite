@@ -27,15 +27,15 @@ import java.util.UUID;
 @Value
 @With
 public class ShortVarDecl implements Marker, RpcCodec<ShortVarDecl> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(ShortVarDecl after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(ShortVarDecl after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public ShortVarDecl rpcReceive(ShortVarDecl before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public ShortVarDecl rpcReceive(ShortVarDecl before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

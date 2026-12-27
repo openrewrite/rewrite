@@ -31,9 +31,9 @@ import java.util.UUID;
 @Value
 @With
 public class AmpersandIntersection implements Marker {
-    UUID id;
+  UUID id;
 
-    public static AmpersandIntersection create() {
-        return new AmpersandIntersection(Tree.randomId());
-    }
+  public static AmpersandIntersection create() {
+    return new AmpersandIntersection(Tree.randomId());
+  }
 }

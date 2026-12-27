@@ -27,136 +27,136 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class RemoveInvalidParentRelativePathTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveInvalidParentRelativePath());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveInvalidParentRelativePath());
+  }
 
-    private static SourceSpecs parent() {
-        return pomXml(
-          """
-            <project>
-                <groupId>com.example</groupId>
-                <artifactId>parent</artifactId>
-                <version>1.0.0</version>
-                <packaging>pom</packaging>
-            </project>
-            """
-        );
-    }
+  private static SourceSpecs parent() {
+    return pomXml(
+      """
+        <project>
+            <groupId>com.example</groupId>
+            <artifactId>parent</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+        </project>
+        """
+    );
+  }
 
-    @DocumentExample
-    @Test
-    void replacesCoordinatesWithEmptyRelativePath() {
-        rewriteRun(
-          parent(),
-          pomXml(
-            """
-              <project>
-                  <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                      <relativePath>com.example:parent:1.0.0</relativePath>
-                  </parent>
-                  <artifactId>child</artifactId>
-              </project>
-              """,
-            """
-              <project>
-                  <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                      <relativePath/>
-                  </parent>
-                  <artifactId>child</artifactId>
-              </project>
-              """,
-            spec -> spec.path("child/pom.xml")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"C:\\parent\\pom.xml", "parent?", "&lt;parent&gt;", "&quot;../pom.xml&quot;"})
-    void replacesOtherReservedCharacters(String relativePath) {
-        rewriteRun(
-          parent(),
-          pomXml(
-            """
-              <project>
-                  <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                      <relativePath>%s</relativePath>
-                  </parent>
-                  <artifactId>child</artifactId>
-              </project>
-              """.formatted(relativePath),
-            """
-              <project>
-                  <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                      <relativePath/>
-                  </parent>
-                  <artifactId>child</artifactId>
-              </project>
-              """,
-            spec -> spec.path("child/pom.xml")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"<relativePath>../pom.xml</relativePath>", "<relativePath>..\\parent</relativePath>", "<relativePath/>"})
-    void keepsValidRelativePath(String relativePath) {
-        rewriteRun(
-          parent(),
-          pomXml(
-            """
-              <project>
-                  <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                      %s
-                  </parent>
-                  <artifactId>child</artifactId>
-              </project>
-              """.formatted(relativePath),
-            spec -> spec.path("child/pom.xml")
-          )
-        );
-    }
-
-    @Test
-    void keepsRelativePathOutsideParent() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
+  @DocumentExample
+  @Test
+  void replacesCoordinatesWithEmptyRelativePath() {
+    rewriteRun(
+      parent(),
+      pomXml(
+        """
+          <project>
+              <parent>
                   <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
+                  <artifactId>parent</artifactId>
                   <version>1.0.0</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>com.example</groupId>
-                              <artifactId>example-maven-plugin</artifactId>
-                              <version>1.0.0</version>
-                              <configuration>
-                                  <relativePath>com.example:parent:1.0.0</relativePath>
-                              </configuration>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
+                  <relativePath>com.example:parent:1.0.0</relativePath>
+              </parent>
+              <artifactId>child</artifactId>
+          </project>
+          """,
+        """
+          <project>
+              <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <relativePath/>
+              </parent>
+              <artifactId>child</artifactId>
+          </project>
+          """,
+        spec -> spec.path("child/pom.xml")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"C:\\parent\\pom.xml", "parent?", "&lt;parent&gt;", "&quot;../pom.xml&quot;"})
+  void replacesOtherReservedCharacters(String relativePath) {
+    rewriteRun(
+      parent(),
+      pomXml(
+        """
+          <project>
+              <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <relativePath>%s</relativePath>
+              </parent>
+              <artifactId>child</artifactId>
+          </project>
+          """.formatted(relativePath),
+        """
+          <project>
+              <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <relativePath/>
+              </parent>
+              <artifactId>child</artifactId>
+          </project>
+          """,
+        spec -> spec.path("child/pom.xml")
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"<relativePath>../pom.xml</relativePath>", "<relativePath>..\\parent</relativePath>", "<relativePath/>"})
+  void keepsValidRelativePath(String relativePath) {
+    rewriteRun(
+      parent(),
+      pomXml(
+        """
+          <project>
+              <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  %s
+              </parent>
+              <artifactId>child</artifactId>
+          </project>
+          """.formatted(relativePath),
+        spec -> spec.path("child/pom.xml")
+      )
+    );
+  }
+
+  @Test
+  void keepsRelativePathOutsideParent() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>com.example</groupId>
+                          <artifactId>example-maven-plugin</artifactId>
+                          <version>1.0.0</version>
+                          <configuration>
+                              <relativePath>com.example:parent:1.0.0</relativePath>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 }

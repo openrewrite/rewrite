@@ -22,15 +22,15 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 public class ScalaTemplateParser extends JavaTemplateParser {
-    public ScalaTemplateParser(boolean contextSensitive, ScalaParser.Builder parser, Consumer<String> onAfterVariableSubstitution, Consumer<String> onBeforeParseTemplate, Set<String> imports) {
-        super(
-                parser,
-                onAfterVariableSubstitution,
-                onBeforeParseTemplate,
-                imports,
-                contextSensitive,
-                new ScalaBlockStatementTemplateGenerator(imports, contextSensitive),
-                new ScalaAnnotationTemplateGenerator(imports)
-        );
-    }
+  public ScalaTemplateParser(boolean contextSensitive, ScalaParser.Builder parser, Consumer<String> onAfterVariableSubstitution, Consumer<String> onBeforeParseTemplate, Set<String> imports) {
+    super(
+      parser,
+      onAfterVariableSubstitution,
+      onBeforeParseTemplate,
+      imports,
+      contextSensitive,
+      new ScalaBlockStatementTemplateGenerator(imports, contextSensitive),
+      new ScalaAnnotationTemplateGenerator(imports)
+    );
+  }
 }

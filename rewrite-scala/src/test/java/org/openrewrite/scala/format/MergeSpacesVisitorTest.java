@@ -30,49 +30,49 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MergeSpacesVisitorTest {
 
-    @Test
-    void javaMergeVisitorIgnoresExpressionStatementContext() {
-        J.Parentheses<?> parens = parentheses("(true && false)");
-        S.ExpressionStatement expressionStatement = new S.ExpressionStatement(Tree.randomId(), parens);
+  @Test
+  void javaMergeVisitorIgnoresExpressionStatementContext() {
+    J.Parentheses<?> parens = parentheses("(true && false)");
+    S.ExpressionStatement expressionStatement = new S.ExpressionStatement(Tree.randomId(), parens);
 
-        J merged = new org.openrewrite.java.format.MergeSpacesVisitor(emptyList()).visit(parens, expressionStatement);
+    J merged = new org.openrewrite.java.format.MergeSpacesVisitor(emptyList()).visit(parens, expressionStatement);
 
-        assertThat(merged).isSameAs(parens);
-    }
+    assertThat(merged).isSameAs(parens);
+  }
 
-    @Test
-    void mergesSpacesInsideParenthesizedExpressionStatements() {
-        J.Parentheses<?> originalParens = parentheses("(true  &&  false)");
-        J.Parentheses<?> formattedParens = parentheses("(true && false)");
+  @Test
+  void mergesSpacesInsideParenthesizedExpressionStatements() {
+    J.Parentheses<?> originalParens = parentheses("(true  &&  false)");
+    J.Parentheses<?> formattedParens = parentheses("(true && false)");
 
-        S.ExpressionStatement original = new S.ExpressionStatement(Tree.randomId(), originalParens);
-        S.ExpressionStatement formatted = new S.ExpressionStatement(Tree.randomId(), formattedParens);
+    S.ExpressionStatement original = new S.ExpressionStatement(Tree.randomId(), originalParens);
+    S.ExpressionStatement formatted = new S.ExpressionStatement(Tree.randomId(), formattedParens);
 
-        S.ExpressionStatement merged = (S.ExpressionStatement) new MergeSpacesVisitor(emptyList()).visit(original, formatted);
+    S.ExpressionStatement merged = (S.ExpressionStatement) new MergeSpacesVisitor(emptyList()).visit(original, formatted);
 
-        assertThat(merged.printTrimmed(new ScalaPrinter<>())).isEqualTo("(true && false)");
-    }
+    assertThat(merged.printTrimmed(new ScalaPrinter<>())).isEqualTo("(true && false)");
+  }
 
-    private static J.Parentheses<?> parentheses(String expression) {
-        S.CompilationUnit cu = ScalaParser.builder().build()
-          .parse("""
-            object Test {
-              def method() = {
-                %s
-              }
-            }
-            """.formatted(expression))
-          .map(S.CompilationUnit.class::cast)
-          .findFirst()
-          .orElseThrow();
+  private static J.Parentheses<?> parentheses(String expression) {
+    S.CompilationUnit cu = ScalaParser.builder().build()
+      .parse("""
+        object Test {
+          def method() = {
+            %s
+          }
+        }
+        """.formatted(expression))
+      .map(S.CompilationUnit.class::cast)
+      .findFirst()
+      .orElseThrow();
 
-        return new ScalaIsoVisitor<AtomicReference<J.Parentheses<?>>>() {
-            @Override
-            public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens,
-                                                                    AtomicReference<J.Parentheses<?>> found) {
-                found.set(parens);
-                return super.visitParentheses(parens, found);
-            }
-        }.reduce(cu, new AtomicReference<>()).get();
-    }
+    return new ScalaIsoVisitor<AtomicReference<J.Parentheses<?>>>() {
+      @Override
+      public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens,
+        AtomicReference<J.Parentheses<?>> found) {
+        found.set(parens);
+        return super.visitParentheses(parens, found);
+      }
+    }.reduce(cu, new AtomicReference<>()).get();
+  }
 }

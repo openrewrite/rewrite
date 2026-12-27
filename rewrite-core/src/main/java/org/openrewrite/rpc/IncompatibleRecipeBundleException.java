@@ -31,44 +31,44 @@ import java.io.IOException;
  */
 @Getter
 public class IncompatibleRecipeBundleException extends RuntimeException {
-    /**
-     * The JSON-RPC error code of a refusal, outside the range JSON-RPC reserves (-32768 to -32000).
-     * Its data is a JSON string holding this exception's four fields.
-     */
-    private static final int CODE = 1001;
+  /**
+   * The JSON-RPC error code of a refusal, outside the range JSON-RPC reserves (-32768 to -32000).
+   * Its data is a JSON string holding this exception's four fields.
+   */
+  private static final int CODE = 1001;
 
-    private static final ObjectMapper mapper = ObjectMappers.propertyBasedMapper(null);
+  private static final ObjectMapper mapper = ObjectMappers.propertyBasedMapper(null);
 
-    private final String packageName;
-    private final String packageVersion;
-    private final String requiredRange;
-    private final String hostVersion;
+  private final String packageName;
+  private final String packageVersion;
+  private final String requiredRange;
+  private final String hostVersion;
 
-    private IncompatibleRecipeBundleException(String message, JsonNode data) {
-        super(message);
-        this.packageName = data.path("packageName").asText();
-        this.packageVersion = data.path("packageVersion").asText();
-        this.requiredRange = data.path("requiredRange").asText();
-        this.hostVersion = data.path("hostVersion").asText();
-    }
+  private IncompatibleRecipeBundleException(String message, JsonNode data) {
+    super(message);
+    this.packageName = data.path("packageName").asText();
+    this.packageVersion = data.path("packageVersion").asText();
+    this.requiredRange = data.path("requiredRange").asText();
+    this.hostVersion = data.path("hostVersion").asText();
+  }
 
-    /**
-     * The refusal a failed request carries, or null when it failed for another reason.
-     */
-    static @Nullable IncompatibleRecipeBundleException from(Throwable failure) {
-        for (Throwable t = failure; t != null; t = t.getCause()) {
-            if (t instanceof JsonRpcException) {
-                JsonRpcError.Detail detail = ((JsonRpcException) t).getError().getError();
-                if (detail.getCode() != CODE || detail.getData() == null) {
-                    return null;
-                }
-                try {
-                    return new IncompatibleRecipeBundleException(detail.getMessage(), mapper.readTree(detail.getData()));
-                } catch (IOException e) {
-                    return null;
-                }
-            }
+  /**
+   * The refusal a failed request carries, or null when it failed for another reason.
+   */
+  static @Nullable IncompatibleRecipeBundleException from(Throwable failure) {
+    for (Throwable t = failure; t != null; t = t.getCause()) {
+      if (t instanceof JsonRpcException) {
+        JsonRpcError.Detail detail = ((JsonRpcException) t).getError().getError();
+        if (detail.getCode() != CODE || detail.getData() == null) {
+          return null;
         }
-        return null;
+        try {
+          return new IncompatibleRecipeBundleException(detail.getMessage(), mapper.readTree(detail.getData()));
+        } catch (IOException e) {
+          return null;
+        }
+      }
     }
+    return null;
+  }
 }

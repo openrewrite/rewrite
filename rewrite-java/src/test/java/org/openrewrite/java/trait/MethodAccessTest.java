@@ -29,37 +29,37 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings("ALL")
 class MethodAccessTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(markMethodAccesses(new MethodAccess.Matcher(new MethodMatcher("java.util.List add(..)", true))));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(markMethodAccesses(new MethodAccess.Matcher(new MethodMatcher("java.util.List add(..)", true))));
+  }
 
-    @DocumentExample
-    @Test
-    void methodAccesses() {
-        rewriteRun(
-          java(
-            """
-              import java.util.List;
-              class Test {
-                 void test(List<String> names) {
-                   names.add("Alice");
-                 }
-              }
-              """,
-            """
-              import java.util.List;
-              class Test {
-                 void test(List<String> names) {
-                   /*~~>*/names.add("Alice");
-                 }
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void methodAccesses() {
+    rewriteRun(
+      java(
+        """
+          import java.util.List;
+          class Test {
+             void test(List<String> names) {
+               names.add("Alice");
+             }
+          }
+          """,
+        """
+          import java.util.List;
+          class Test {
+             void test(List<String> names) {
+               /*~~>*/names.add("Alice");
+             }
+          }
+          """
+      )
+    );
+  }
 
-    Recipe markMethodAccesses(MethodAccess.Matcher matcher) {
-        return toRecipe(() -> matcher.asVisitor(ma -> SearchResult.found(ma.getTree())));
-    }
+  Recipe markMethodAccesses(MethodAccess.Matcher matcher) {
+    return toRecipe(() -> matcher.asVisitor(ma -> SearchResult.found(ma.getTree())));
+  }
 }

@@ -22,9 +22,9 @@ import org.openrewrite.remote.RemoteResource;
 
 class GradleWrapperTest {
 
-    @Test
-    void listGradleWrappers() {
-        RemoteResource resource = GradleWrapper.create(null, null, new InMemoryExecutionContext())
-                .gradlew();
-    }
+  @Test
+  void listGradleWrappers() {
+    RemoteResource resource = GradleWrapper.create(null, null, new InMemoryExecutionContext())
+      .gradlew();
+  }
 }

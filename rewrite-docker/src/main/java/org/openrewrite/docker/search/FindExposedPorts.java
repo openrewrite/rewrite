@@ -35,86 +35,86 @@ import java.util.List;
 @EqualsAndHashCode(callSuper = false)
 public class FindExposedPorts extends Recipe {
 
-    transient ExposedPorts exposedPorts = new ExposedPorts(this);
+  transient ExposedPorts exposedPorts = new ExposedPorts(this);
 
-    @Option(displayName = "Port pattern",
-            description = "A glob pattern to filter ports. For example, '80*' to find ports starting with 80. " +
-                    "If not specified, all `EXPOSE` instructions are matched.",
-            example = "80*",
-            required = false)
-    @Nullable
-    String portPattern;
+  @Option(displayName = "Port pattern",
+    description = "A glob pattern to filter ports. For example, '80*' to find ports starting with 80. " +
+      "If not specified, all `EXPOSE` instructions are matched.",
+    example = "80*",
+    required = false)
+  @Nullable
+  String portPattern;
 
-    @Override
-    public String getDisplayName() {
-        return "Find exposed ports";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Find exposed ports";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Find all `EXPOSE` instructions in Dockerfiles and report the exposed ports.";
-    }
+  @Override
+  public String getDescription() {
+    return "Find all `EXPOSE` instructions in Dockerfiles and report the exposed ports.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new DockerIsoVisitor<ExecutionContext>() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new DockerIsoVisitor<ExecutionContext>() {
 
-            @Override
-            public Docker.Expose visitExpose(Docker.Expose expose, ExecutionContext ctx) {
-                Docker.Expose e = super.visitExpose(expose, ctx);
+      @Override
+      public Docker.Expose visitExpose(Docker.Expose expose, ExecutionContext ctx) {
+        Docker.Expose e = super.visitExpose(expose, ctx);
 
-                String sourceFile = getCursor().firstEnclosingOrThrow(Docker.File.class)
-                        .getSourcePath().toString();
+        String sourceFile = getCursor().firstEnclosingOrThrow(Docker.File.class)
+          .getSourcePath().toString();
 
-                // Get the stage name if available
-                String stageName = null;
-                Docker.Stage stage = getCursor().firstEnclosing(Docker.Stage.class);
-                if (stage != null && stage.getFrom().getAs() != null) {
-                    stageName = stage.getFrom().getAs().getName().getText();
-                }
+        // Get the stage name if available
+        String stageName = null;
+        Docker.Stage stage = getCursor().firstEnclosing(Docker.Stage.class);
+        if (stage != null && stage.getFrom().getAs() != null) {
+          stageName = stage.getFrom().getAs().getName().getText();
+        }
 
-                List<String> matchedPorts = new ArrayList<>();
+        List<String> matchedPorts = new ArrayList<>();
 
-                for (Docker.Port port : e.getPorts()) {
-                    String portSpec = port.getText();
+        for (Docker.Port port : e.getPorts()) {
+          String portSpec = port.getText();
 
-                    // Check if port matches pattern
-                    if (portPattern != null && !StringUtils.matchesGlob(portSpec, portPattern)) {
-                        continue;
-                    }
+          // Check if port matches pattern
+          if (portPattern != null && !StringUtils.matchesGlob(portSpec, portPattern)) {
+            continue;
+          }
 
-                    matchedPorts.add(portSpec);
+          matchedPorts.add(portSpec);
 
-                    // Get port number(s) as string for the data table
-                    String portNumber;
-                    if (port.isVariable()) {
-                        portNumber = portSpec; // Contains variable, use raw text
-                    } else if (port.isRange()) {
-                        portNumber = port.getStart() + "-" + port.getEnd();
-                    } else {
-                        portNumber = String.valueOf(port.getStart());
-                    }
+          // Get port number(s) as string for the data table
+          String portNumber;
+          if (port.isVariable()) {
+            portNumber = portSpec; // Contains variable, use raw text
+          } else if (port.isRange()) {
+            portNumber = port.getStart() + "-" + port.getEnd();
+          } else {
+            portNumber = String.valueOf(port.getStart());
+          }
 
-                    // Only report protocol if explicitly specified in the port text
-                    String protocol = null;
-                    if (portSpec.contains("/")) {
-                        protocol = port.getProtocol() == Docker.Port.Protocol.UDP ? "udp" : "tcp";
-                    }
+          // Only report protocol if explicitly specified in the port text
+          String protocol = null;
+          if (portSpec.contains("/")) {
+            protocol = port.getProtocol() == Docker.Port.Protocol.UDP ? "udp" : "tcp";
+          }
 
-                    exposedPorts.insertRow(ctx, new ExposedPorts.Row(
-                            sourceFile,
-                            stageName,
-                            portNumber,
-                            protocol
-                    ));
-                }
+          exposedPorts.insertRow(ctx, new ExposedPorts.Row(
+            sourceFile,
+            stageName,
+            portNumber,
+            protocol
+          ));
+        }
 
-                if (!matchedPorts.isEmpty()) {
-                    return SearchResult.found(e, String.join(", ", matchedPorts));
-                }
+        if (!matchedPorts.isEmpty()) {
+          return SearchResult.found(e, String.join(", ", matchedPorts));
+        }
 
-                return e;
-            }
-        };
-    }
+        return e;
+      }
+    };
+  }
 }

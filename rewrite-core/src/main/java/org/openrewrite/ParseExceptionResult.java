@@ -32,54 +32,54 @@ import static org.openrewrite.Tree.randomId;
 @Value
 @With
 public class ParseExceptionResult implements Marker, RpcCodec<ParseExceptionResult> {
-    UUID id;
-    String parserType;
-    String exceptionType;
-    String message;
+  UUID id;
+  String parserType;
+  String exceptionType;
+  String message;
 
-    /**
-     * The type of tree element that was being parsed when the failure occurred.
-     */
-    @Nullable
-    String treeType;
+  /**
+   * The type of tree element that was being parsed when the failure occurred.
+   */
+  @Nullable
+  String treeType;
 
-    public static ParseExceptionResult build(Class<? extends Parser> parserClass,
-                                             Throwable t,
-                                             @Nullable String message) {
-        String simpleName = t.getClass().getSimpleName();
-        return new ParseExceptionResult(
-                randomId(),
-                parserClass.getSimpleName(),
-                !StringUtils.isBlank(simpleName) ? simpleName : t.getClass().getName(),
-                (message != null ? message : "") + ExceptionUtils.sanitizeStackTrace(t, parserClass),
-                null
-        );
-    }
+  public static ParseExceptionResult build(Class<? extends Parser> parserClass,
+    Throwable t,
+    @Nullable String message) {
+    String simpleName = t.getClass().getSimpleName();
+    return new ParseExceptionResult(
+      randomId(),
+      parserClass.getSimpleName(),
+      !StringUtils.isBlank(simpleName) ? simpleName : t.getClass().getName(),
+      (message != null ? message : "") + ExceptionUtils.sanitizeStackTrace(t, parserClass),
+      null
+    );
+  }
 
-    public static ParseExceptionResult build(Parser parser, Throwable t, @Nullable String message) {
-        return build(parser.getClass(), t, message);
-    }
+  public static ParseExceptionResult build(Parser parser, Throwable t, @Nullable String message) {
+    return build(parser.getClass(), t, message);
+  }
 
-    public static ParseExceptionResult build(Parser parser, Throwable t) {
-        return build(parser.getClass(), t, null);
-    }
+  public static ParseExceptionResult build(Parser parser, Throwable t) {
+    return build(parser.getClass(), t, null);
+  }
 
-    @Override
-    public void rpcSend(ParseExceptionResult after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, ParseExceptionResult::getParserType);
-        q.getAndSend(after, ParseExceptionResult::getExceptionType);
-        q.getAndSend(after, ParseExceptionResult::getMessage);
-        q.getAndSend(after, ParseExceptionResult::getTreeType);
-    }
+  @Override
+  public void rpcSend(ParseExceptionResult after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, ParseExceptionResult::getParserType);
+    q.getAndSend(after, ParseExceptionResult::getExceptionType);
+    q.getAndSend(after, ParseExceptionResult::getMessage);
+    q.getAndSend(after, ParseExceptionResult::getTreeType);
+  }
 
-    @Override
-    public ParseExceptionResult rpcReceive(ParseExceptionResult before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withParserType(q.receiveAndGet(before.getParserType(), String::valueOf))
-                .withExceptionType(q.receiveAndGet(before.getExceptionType(), String::valueOf))
-                .withMessage(q.receiveAndGet(before.getMessage(), String::valueOf))
-                .withTreeType(q.receiveAndGet(before.getTreeType(), String::valueOf));
-    }
+  @Override
+  public ParseExceptionResult rpcReceive(ParseExceptionResult before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withParserType(q.receiveAndGet(before.getParserType(), String::valueOf))
+      .withExceptionType(q.receiveAndGet(before.getExceptionType(), String::valueOf))
+      .withMessage(q.receiveAndGet(before.getMessage(), String::valueOf))
+      .withTreeType(q.receiveAndGet(before.getTreeType(), String::valueOf));
+  }
 }

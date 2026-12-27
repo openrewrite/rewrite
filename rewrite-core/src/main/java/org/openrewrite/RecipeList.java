@@ -26,34 +26,34 @@ import static java.util.Collections.emptyList;
 @Incubating(since = "8.31.0")
 @RequiredArgsConstructor
 public class RecipeList {
-    private final String parentRecipeName;
-    private int recipeIndex = 1;
+  private final String parentRecipeName;
+  private int recipeIndex = 1;
 
-    private List<Recipe> recipes;
+  private List<Recipe> recipes;
 
-    public RecipeList recipe(Recipe.Builder recipe) {
-        return addRecipe(recipe.build(parentRecipeName + "$" + recipeIndex++));
+  public RecipeList recipe(Recipe.Builder recipe) {
+    return addRecipe(recipe.build(parentRecipeName + "$" + recipeIndex++));
+  }
+
+  public RecipeList recipe(@NlsRewrite.DisplayName @Language("markdown") String displayName,
+    @NlsRewrite.Description @Language("markdown") String description,
+    TreeVisitor<? extends Tree, ExecutionContext> visitor) {
+    return recipe(Recipe.builder(displayName, description).visitor(visitor));
+  }
+
+  public RecipeList recipe(Recipe recipe) {
+    return addRecipe(recipe);
+  }
+
+  public List<Recipe> getRecipes() {
+    return recipes == null ? emptyList() : recipes;
+  }
+
+  private RecipeList addRecipe(Recipe recipe) {
+    if (recipes == null) {
+      recipes = new ArrayList<>();
     }
-
-    public RecipeList recipe(@NlsRewrite.DisplayName @Language("markdown") String displayName,
-                             @NlsRewrite.Description @Language("markdown") String description,
-                             TreeVisitor<? extends Tree, ExecutionContext> visitor) {
-        return recipe(Recipe.builder(displayName, description).visitor(visitor));
-    }
-
-    public RecipeList recipe(Recipe recipe) {
-        return addRecipe(recipe);
-    }
-
-    public List<Recipe> getRecipes() {
-        return recipes == null ? emptyList() : recipes;
-    }
-
-    private RecipeList addRecipe(Recipe recipe) {
-        if (recipes == null) {
-            recipes = new ArrayList<>();
-        }
-        recipes.add(recipe);
-        return this;
-    }
+    recipes.add(recipe);
+    return this;
+  }
 }

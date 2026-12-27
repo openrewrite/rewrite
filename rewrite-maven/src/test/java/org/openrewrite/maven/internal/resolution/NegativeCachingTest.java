@@ -42,92 +42,92 @@ import static org.openrewrite.maven.internal.resolution.SyntheticHarness.rootPom
  * probe.
  */
 class NegativeCachingTest {
-    private static final String G = "org.example";
-    private static final String MISSING_POM = pomPath(G, "missing", "1.0", "1.0");
+  private static final String G = "org.example";
+  private static final String MISSING_POM = pomPath(G, "missing", "1.0", "1.0");
 
-    @Test
-    void deterministicNotFoundIsNegativelyCached() {
-        try (MockMavenRepo repo = new MockMavenRepo()) {
-            // Resolution is memoized per context, so cross-resolution cache semantics
-            // are observed with a fresh context sharing the pom cache — the recipe-loop-adjacent shape.
-            InMemoryMavenPomCache cache = new InMemoryMavenPomCache();
-            Consumer<MavenExecutionContextView> customize = ctx -> {
-                ctx.setRepositories(List.of(repo.repo("mock")));
-                ctx.setPomCache(cache);
-            };
-            String pom = rootPom(dependencies(G + ":missing:1.0"));
+  @Test
+  void deterministicNotFoundIsNegativelyCached() {
+    try (MockMavenRepo repo = new MockMavenRepo()) {
+      // Resolution is memoized per context, so cross-resolution cache semantics
+      // are observed with a fresh context sharing the pom cache — the recipe-loop-adjacent shape.
+      InMemoryMavenPomCache cache = new InMemoryMavenPomCache();
+      Consumer<MavenExecutionContextView> customize = ctx -> {
+        ctx.setRepositories(List.of(repo.repo("mock")));
+        ctx.setPomCache(cache);
+      };
+      String pom = rootPom(dependencies(G + ":missing:1.0"));
 
-            SyntheticHarness.Resolution first = new SyntheticHarness.Session(customize).resolve(pom);
-            // Like Maven, the dependency whose POM is missing stays in the graph without transitive dependencies
-            assertThat(first.failed()).isFalse();
-            assertThat(first.errored()).isFalse();
-            // One pom GET for the whole resolution: the descriptor is read once and the
-            // deterministic 404 is negatively cached; there is no pom-less-jar HEAD probe
-            assertThat(repo.requests()).containsExactly("GET " + MISSING_POM);
+      SyntheticHarness.Resolution first = new SyntheticHarness.Session(customize).resolve(pom);
+      // Like Maven, the dependency whose POM is missing stays in the graph without transitive dependencies
+      assertThat(first.failed()).isFalse();
+      assertThat(first.errored()).isFalse();
+      // One pom GET for the whole resolution: the descriptor is read once and the
+      // deterministic 404 is negatively cached; there is no pom-less-jar HEAD probe
+      assertThat(repo.requests()).containsExactly("GET " + MISSING_POM);
 
-            SyntheticHarness.Resolution second = new SyntheticHarness.Session(customize).resolve(pom);
-            assertThat(second.failed()).isFalse();
-            assertThat(repo.requests()).hasSize(1); // zero new requests
-            assertThat(second.errors()).isEmpty();
-        }
+      SyntheticHarness.Resolution second = new SyntheticHarness.Session(customize).resolve(pom);
+      assertThat(second.failed()).isFalse();
+      assertThat(repo.requests()).hasSize(1); // zero new requests
+      assertThat(second.errors()).isEmpty();
     }
+  }
 
-    @ParameterizedTest
-    @ValueSource(ints = {408, 425, 429, 500, 503})
-    void retryableStatusesAreNotCached(int status) {
-        try (MockMavenRepo repo = new MockMavenRepo()) {
-            repo.serve(MISSING_POM, request -> new MockResponse().setResponseCode(status));
-            InMemoryMavenPomCache cache = new InMemoryMavenPomCache();
-            Consumer<MavenExecutionContextView> customize = ctx -> {
-                ctx.setRepositories(List.of(repo.repo("mock")));
-                ctx.setPomCache(cache);
-            };
-            String pom = rootPom(dependencies(G + ":missing:1.0"));
+  @ParameterizedTest
+  @ValueSource(ints = {408, 425, 429, 500, 503})
+  void retryableStatusesAreNotCached(int status) {
+    try (MockMavenRepo repo = new MockMavenRepo()) {
+      repo.serve(MISSING_POM, request -> new MockResponse().setResponseCode(status));
+      InMemoryMavenPomCache cache = new InMemoryMavenPomCache();
+      Consumer<MavenExecutionContextView> customize = ctx -> {
+        ctx.setRepositories(List.of(repo.repo("mock")));
+        ctx.setPomCache(cache);
+      };
+      String pom = rootPom(dependencies(G + ":missing:1.0"));
 
-            SyntheticHarness.Resolution first = new SyntheticHarness.Session(customize).resolve(pom);
-            assertThat(first.failed()).isFalse();
-            assertThat(first.errored()).isTrue();
-            assertThat(repo.requests()).containsExactly("GET " + MISSING_POM);
+      SyntheticHarness.Resolution first = new SyntheticHarness.Session(customize).resolve(pom);
+      assertThat(first.failed()).isFalse();
+      assertThat(first.errored()).isTrue();
+      assertThat(repo.requests()).containsExactly("GET " + MISSING_POM);
 
-            // Nothing cached: the transfer error is never negatively cached, so a fresh context
-            // sharing the pom cache re-requests
-            new SyntheticHarness.Session(customize).resolve(pom);
-            assertThat(repo.requests()).hasSize(2);
-        }
+      // Nothing cached: the transfer error is never negatively cached, so a fresh context
+      // sharing the pom cache re-requests
+      new SyntheticHarness.Session(customize).resolve(pom);
+      assertThat(repo.requests()).hasSize(2);
     }
+  }
 
-    @Test
-    void deadEndpointsDoNotBlockALiveRepository() {
-        int deadPort = closedPort();
-        MavenRepository deadOne = MavenRepository.builder()
-          .id("dead-one").uri("http://localhost:" + deadPort + "/repo-one").build();
-        // Same host:port under a different id and path
-        MavenRepository deadTwo = MavenRepository.builder()
-          .id("dead-two").uri("http://localhost:" + deadPort + "/repo-two").build();
+  @Test
+  void deadEndpointsDoNotBlockALiveRepository() {
+    int deadPort = closedPort();
+    MavenRepository deadOne = MavenRepository.builder()
+      .id("dead-one").uri("http://localhost:" + deadPort + "/repo-one").build();
+    // Same host:port under a different id and path
+    MavenRepository deadTwo = MavenRepository.builder()
+      .id("dead-two").uri("http://localhost:" + deadPort + "/repo-two").build();
 
-        try (MockMavenRepo live = new MockMavenRepo()) {
-            live.serve(pomPath(G, "a", "1.0", "1.0"), pomXml(G, "a", "1.0"));
-            live.serve(pomPath(G, "b", "1.0", "1.0"), pomXml(G, "b", "1.0"));
+    try (MockMavenRepo live = new MockMavenRepo()) {
+      live.serve(pomPath(G, "a", "1.0", "1.0"), pomXml(G, "a", "1.0"));
+      live.serve(pomPath(G, "b", "1.0", "1.0"), pomXml(G, "b", "1.0"));
 
-            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
-              rootPom(dependencies(G + ":a:1.0", G + ":b:1.0")),
-              ctx -> ctx.setRepositories(List.of(deadOne, deadTwo, live.repo("live"))));
+      SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+        rootPom(dependencies(G + ":a:1.0", G + ":b:1.0")),
+        ctx -> ctx.setRepositories(List.of(deadOne, deadTwo, live.repo("live"))));
 
-            assertThat(resolution.failed()).isFalse();
-            assertThat(resolution.errors()).isEmpty();
-            assertThat(live.artifactRequests()).contains(
-              "GET " + pomPath(G, "a", "1.0", "1.0"),
-              "GET " + pomPath(G, "b", "1.0", "1.0"));
-            assertThat(resolution.canonical().getJson().at("/scopes/Compile/0/gav").asText()).isEqualTo(G + ":a:1.0");
-            assertThat(resolution.canonical().getJson().at("/scopes/Compile/1/gav").asText()).isEqualTo(G + ":b:1.0");
-        }
+      assertThat(resolution.failed()).isFalse();
+      assertThat(resolution.errors()).isEmpty();
+      assertThat(live.artifactRequests()).contains(
+        "GET " + pomPath(G, "a", "1.0", "1.0"),
+        "GET " + pomPath(G, "b", "1.0", "1.0"));
+      assertThat(resolution.canonical().getJson().at("/scopes/Compile/0/gav").asText()).isEqualTo(G + ":a:1.0");
+      assertThat(resolution.canonical().getJson().at("/scopes/Compile/1/gav").asText()).isEqualTo(G + ":b:1.0");
     }
+  }
 
-    private static int closedPort() {
-        try (ServerSocket socket = new ServerSocket(0)) {
-            return socket.getLocalPort();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  private static int closedPort() {
+    try (ServerSocket socket = new ServerSocket(0)) {
+      return socket.getLocalPort();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 }

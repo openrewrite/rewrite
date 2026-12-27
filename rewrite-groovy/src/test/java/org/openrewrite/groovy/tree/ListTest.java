@@ -23,48 +23,48 @@ import static org.openrewrite.groovy.Assertions.groovy;
 @SuppressWarnings("GroovyUnusedAssignment")
 class ListTest implements RewriteTest {
 
-    @Test
-    void emptyListLiteral() {
-        rewriteRun(
-          groovy(
-            """
-              def a = []
-              def b = [   ]
-              """
-          )
-        );
-    }
+  @Test
+  void emptyListLiteral() {
+    rewriteRun(
+      groovy(
+        """
+          def a = []
+          def b = [   ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyListLiteralWithParentheses() {
-        rewriteRun(
-          groovy(
-            """
-              def y = ([])
-              """
-          )
-        );
-    }
+  @Test
+  void emptyListLiteralWithParentheses() {
+    rewriteRun(
+      groovy(
+        """
+          def y = ([])
+          """
+      )
+    );
+  }
 
-    @Test
-    void listLiteral() {
-        rewriteRun(
-          groovy(
-            """
-              def numbers = [1, 2, 3]
-              """
-          )
-        );
-    }
+  @Test
+  void listLiteral() {
+    rewriteRun(
+      groovy(
+        """
+          def numbers = [1, 2, 3]
+          """
+      )
+    );
+  }
 
-    @Test
-    void listLiteralTrailingComma() {
-        rewriteRun(
-          groovy(
-            """
-              def a = [ "foo" /* "foo" suffix */ , /* "]" prefix */ ]
-              """
-          )
-        );
-    }
+  @Test
+  void listLiteralTrailingComma() {
+    rewriteRun(
+      groovy(
+        """
+          def a = [ "foo" /* "foo" suffix */ , /* "]" prefix */ ]
+          """
+      )
+    );
+  }
 }

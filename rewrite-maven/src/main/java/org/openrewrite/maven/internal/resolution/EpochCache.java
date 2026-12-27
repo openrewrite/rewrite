@@ -25,25 +25,25 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 final class EpochCache<K, V> {
 
-    private final Cache<K, V> cache;
-    private int epoch;
+  private final Cache<K, V> cache;
+  private int epoch;
 
-    synchronized Cache<K, V> at(int currentEpoch) {
-        if (currentEpoch > epoch) {
-            cache.invalidateAll();
-            epoch = currentEpoch;
-        }
-        return cache;
+  synchronized Cache<K, V> at(int currentEpoch) {
+    if (currentEpoch > epoch) {
+      cache.invalidateAll();
+      epoch = currentEpoch;
     }
+    return cache;
+  }
 
-    /** Adds a value built at {@code entryEpoch}, unless the epoch has moved on since the build started. */
-    synchronized void put(int entryEpoch, K key, V value) {
-        if (entryEpoch >= epoch) {
-            cache.put(key, value);
-        }
+  /** Adds a value built at {@code entryEpoch}, unless the epoch has moved on since the build started. */
+  synchronized void put(int entryEpoch, K key, V value) {
+    if (entryEpoch >= epoch) {
+      cache.put(key, value);
     }
+  }
 
-    Cache<K, V> current() {
-        return cache;
-    }
+  Cache<K, V> current() {
+    return cache;
+  }
 }

@@ -26,58 +26,58 @@ import org.openrewrite.xml.tree.Xml;
 @EqualsAndHashCode(callSuper = false)
 public class AddOrUpdateChildTag extends Recipe {
 
-    @Option(displayName = "Parent XPath",
-            description = "XPath identifying the parent to which a child tag must be added",
-            example = "/project//plugin//configuration")
-    @Language("xpath")
-    String parentXPath;
+  @Option(displayName = "Parent XPath",
+    description = "XPath identifying the parent to which a child tag must be added",
+    example = "/project//plugin//configuration")
+  @Language("xpath")
+  String parentXPath;
 
-    @Option(displayName = "New child tag",
-            description = "The XML of the new child to add or update on the parent tag.",
-            example = "<skip>true</skip>")
-    @Language("xml")
-    String newChildTag;
+  @Option(displayName = "New child tag",
+    description = "The XML of the new child to add or update on the parent tag.",
+    example = "<skip>true</skip>")
+  @Language("xml")
+  String newChildTag;
 
-    @Option(displayName = "Replace existing child",
-            description = "Set to `false` to not replace the child tag if it already exists. Defaults to true.",
-            required = false)
-    @Nullable
-    Boolean replaceExisting;
+  @Option(displayName = "Replace existing child",
+    description = "Set to `false` to not replace the child tag if it already exists. Defaults to true.",
+    required = false)
+  @Nullable
+  Boolean replaceExisting;
 
-    String displayName = "Add or update child tag";
+  String displayName = "Add or update child tag";
 
-    String description = "Adds or updates a child element below the parent(s) matching the provided `parentXPath` expression. " +
-               "If a child with the same name already exists, it will be replaced by default. Otherwise, a new child will be added. " +
-               "This ensures idempotent behaviour.";
+  String description = "Adds or updates a child element below the parent(s) matching the provided `parentXPath` expression. " +
+    "If a child with the same name already exists, it will be replaced by default. Otherwise, a new child will be added. " +
+    "This ensures idempotent behaviour.";
 
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate()
-                .and(Validated.notBlank("parentXPath", parentXPath))
-                .and(Validated.notBlank("newChildTag", newChildTag));
-        try {
-            Xml unused = Xml.Tag.build(newChildTag);
-        } catch (Exception e) {
-            validated = validated.and(Validated.invalid("newChildTag", newChildTag, "Invalid XML for child tag", e));
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate()
+      .and(Validated.notBlank("parentXPath", parentXPath))
+      .and(Validated.notBlank("newChildTag", newChildTag));
+    try {
+      Xml unused = Xml.Tag.build(newChildTag);
+    } catch (Exception e) {
+      validated = validated.and(Validated.invalid("newChildTag", newChildTag, "Invalid XML for child tag", e));
+    }
+    return validated;
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new XmlVisitor<ExecutionContext>() {
+      private final XPathMatcher xPathMatcher = new XPathMatcher(parentXPath);
+
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        if (xPathMatcher.matches(getCursor())) {
+          Xml.Tag newChild = Xml.Tag.build(newChildTag);
+          if (replaceExisting == null || replaceExisting || !tag.getChild(newChild.getName()).isPresent()) {
+            return AddOrUpdateChild.addOrUpdateChild(tag, newChild, getCursor().getParentOrThrow());
+          }
         }
-        return validated;
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new XmlVisitor<ExecutionContext>() {
-            private final XPathMatcher xPathMatcher = new XPathMatcher(parentXPath);
-
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (xPathMatcher.matches(getCursor())) {
-                    Xml.Tag newChild = Xml.Tag.build(newChildTag);
-                    if (replaceExisting == null || replaceExisting || !tag.getChild(newChild.getName()).isPresent()) {
-                        return AddOrUpdateChild.addOrUpdateChild(tag, newChild, getCursor().getParentOrThrow());
-                    }
-                }
-                return super.visitTag(tag, ctx);
-            }
-        };
-    }
+        return super.visitTag(tag, ctx);
+      }
+    };
+  }
 }

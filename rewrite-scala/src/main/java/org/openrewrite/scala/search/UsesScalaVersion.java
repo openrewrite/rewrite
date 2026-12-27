@@ -34,78 +34,78 @@ import java.util.regex.Pattern;
  * version never match.
  */
 public class UsesScalaVersion<P> extends ScalaIsoVisitor<P> {
-    private static final Pattern BOUND_PATTERN = Pattern.compile("(\\d+)(?:\\.(\\d+))?");
+  private static final Pattern BOUND_PATTERN = Pattern.compile("(\\d+)(?:\\.(\\d+))?");
 
-    private final int minMajor;
-    private final int minMinor;
-    private final int maxMajor;
-    private final int maxMinor;
+  private final int minMajor;
+  private final int minMinor;
+  private final int maxMajor;
+  private final int maxMinor;
 
-    public UsesScalaVersion(String minVersion) {
-        this(minVersion, null);
+  public UsesScalaVersion(String minVersion) {
+    this(minVersion, null);
+  }
+
+  public UsesScalaVersion(String minVersion, @Nullable String maxVersion) {
+    int[] min = parseBound(minVersion);
+    this.minMajor = min[0];
+    this.minMinor = min[1];
+    if (maxVersion == null) {
+      this.maxMajor = Integer.MAX_VALUE;
+      this.maxMinor = -1;
+    } else {
+      int[] max = parseBound(maxVersion);
+      this.maxMajor = max[0];
+      this.maxMinor = max[1];
     }
+  }
 
-    public UsesScalaVersion(String minVersion, @Nullable String maxVersion) {
-        int[] min = parseBound(minVersion);
-        this.minMajor = min[0];
-        this.minMinor = min[1];
-        if (maxVersion == null) {
-            this.maxMajor = Integer.MAX_VALUE;
-            this.maxMinor = -1;
-        } else {
-            int[] max = parseBound(maxVersion);
-            this.maxMajor = max[0];
-            this.maxMinor = max[1];
-        }
+  private static int[] parseBound(String bound) {
+    Matcher matcher = BOUND_PATTERN.matcher(bound.trim());
+    if (!matcher.matches()) {
+      throw new IllegalArgumentException("Expected a Scala version bound of the form major[.minor] but got '" + bound + "'");
     }
+    try {
+      return new int[]{
+        Integer.parseInt(matcher.group(1)),
+        matcher.group(2) == null ? -1 : Integer.parseInt(matcher.group(2))
+      };
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException("Scala version bound '" + bound + "' is out of range", e);
+    }
+  }
 
-    private static int[] parseBound(String bound) {
-        Matcher matcher = BOUND_PATTERN.matcher(bound.trim());
-        if (!matcher.matches()) {
-            throw new IllegalArgumentException("Expected a Scala version bound of the form major[.minor] but got '" + bound + "'");
-        }
-        try {
-            return new int[]{
-                    Integer.parseInt(matcher.group(1)),
-                    matcher.group(2) == null ? -1 : Integer.parseInt(matcher.group(2))
-            };
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Scala version bound '" + bound + "' is out of range", e);
-        }
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p) {
+    if (tree instanceof S.CompilationUnit) {
+      S.CompilationUnit cu = (S.CompilationUnit) tree;
+      Optional<ScalaVersion> version = cu.getMarkers().findFirst(ScalaVersion.class);
+      if (version.isPresent() && matches(version.get())) {
+        return SearchResult.found(cu);
+      }
     }
+    return (J) tree;
+  }
 
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p) {
-        if (tree instanceof S.CompilationUnit) {
-            S.CompilationUnit cu = (S.CompilationUnit) tree;
-            Optional<ScalaVersion> version = cu.getMarkers().findFirst(ScalaVersion.class);
-            if (version.isPresent() && matches(version.get())) {
-                return SearchResult.found(cu);
-            }
-        }
-        return (J) tree;
+  private boolean matches(ScalaVersion version) {
+    int major = version.getMajorVersion();
+    int minor = version.getMinorVersion();
+    if (major < 0) {
+      return false;
     }
+    return atLeast(major, minor) && atMost(major, minor);
+  }
 
-    private boolean matches(ScalaVersion version) {
-        int major = version.getMajorVersion();
-        int minor = version.getMinorVersion();
-        if (major < 0) {
-            return false;
-        }
-        return atLeast(major, minor) && atMost(major, minor);
+  private boolean atLeast(int major, int minor) {
+    if (major != minMajor) {
+      return major > minMajor;
     }
+    return minMinor < 0 || minor >= minMinor;
+  }
 
-    private boolean atLeast(int major, int minor) {
-        if (major != minMajor) {
-            return major > minMajor;
-        }
-        return minMinor < 0 || minor >= minMinor;
+  private boolean atMost(int major, int minor) {
+    if (major != maxMajor) {
+      return major < maxMajor;
     }
-
-    private boolean atMost(int major, int minor) {
-        if (major != maxMajor) {
-            return major < maxMajor;
-        }
-        return maxMinor < 0 || (minor >= 0 && minor <= maxMinor);
-    }
+    return maxMinor < 0 || (minor >= 0 && minor <= maxMinor);
+  }
 }

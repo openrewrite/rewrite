@@ -23,104 +23,104 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.xml.Assertions.xml;
 
 class LineBreaksTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new LineBreaks());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new LineBreaks());
+  }
 
-    @DocumentExample
-    @SuppressWarnings("CheckTagEmptyBody")
-    @Test
-    void tags() {
-        rewriteRun(
-          xml(
-            """
-              <project>
-                <dependencies><dependency></dependency><dependency/>
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <dependencies>
-              <dependency></dependency>
-              <dependency/>
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @SuppressWarnings("CheckTagEmptyBody")
+  @Test
+  void tags() {
+    rewriteRun(
+      xml(
+        """
+          <project>
+            <dependencies><dependency></dependency><dependency/>
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <dependencies>
+          <dependency></dependency>
+          <dependency/>
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("CheckTagEmptyBody")
-    @Test
-    void comments() {
-        rewriteRun(
-          xml(
-            """
-              <project>
-                <dependencies><!--comment-->
-                </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                <dependencies>
-              <!--comment-->
-                </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+  @SuppressWarnings("CheckTagEmptyBody")
+  @Test
+  void comments() {
+    rewriteRun(
+      xml(
+        """
+          <project>
+            <dependencies><!--comment-->
+            </dependencies>
+          </project>
+          """,
+        """
+          <project>
+            <dependencies>
+          <!--comment-->
+            </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingCommentsStayOnSameLine() {
-        rewriteRun(
-          xml(
-            """
-              <project>
-                <excludes>
-                  <exclude>a</exclude> <!--comment-->
-                  <exclude>b</exclude><!--comment-->
-                </excludes>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void trailingCommentsStayOnSameLine() {
+    rewriteRun(
+      xml(
+        """
+          <project>
+            <excludes>
+              <exclude>a</exclude> <!--comment-->
+              <exclude>b</exclude><!--comment-->
+            </excludes>
+          </project>
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("CheckTagEmptyBody")
-    @Test
-    void docTypeDecl() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE beans PUBLIC "-//SPRING//DTD BEAN 2.0//EN" "https://www.springframework.org/dtd/spring-beans-2.0.dtd"><beans/>
-              """,
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <!DOCTYPE beans PUBLIC "-//SPRING//DTD BEAN 2.0//EN" "https://www.springframework.org/dtd/spring-beans-2.0.dtd">
-              <beans/>
-              """
-          )
-        );
-    }
+  @SuppressWarnings("CheckTagEmptyBody")
+  @Test
+  void docTypeDecl() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE beans PUBLIC "-//SPRING//DTD BEAN 2.0//EN" "https://www.springframework.org/dtd/spring-beans-2.0.dtd"><beans/>
+          """,
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE beans PUBLIC "-//SPRING//DTD BEAN 2.0//EN" "https://www.springframework.org/dtd/spring-beans-2.0.dtd">
+          <beans/>
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("CheckTagEmptyBody")
-    @Test
-    void prolog() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?><?xml-stylesheet href="mystyle.css" type="text/css"?><beans/>
-              """,
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <?xml-stylesheet href="mystyle.css" type="text/css"?>
-              <beans/>
-              """
-          )
-        );
-    }
+  @SuppressWarnings("CheckTagEmptyBody")
+  @Test
+  void prolog() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?><?xml-stylesheet href="mystyle.css" type="text/css"?><beans/>
+          """,
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <?xml-stylesheet href="mystyle.css" type="text/css"?>
+          <beans/>
+          """
+      )
+    );
+  }
 }

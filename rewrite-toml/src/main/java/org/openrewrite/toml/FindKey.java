@@ -27,31 +27,31 @@ import org.openrewrite.toml.tree.Toml;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindKey extends Recipe {
-    @Option(displayName = "Key path",
-            description = "A TOML path expression to locate keys, including the names of tables. Wildcards are supported.",
-            example = "**.name")
-    String keyPath;
+  @Option(displayName = "Key path",
+    description = "A TOML path expression to locate keys, including the names of tables. Wildcards are supported.",
+    example = "**.name")
+  String keyPath;
 
-    String displayName = "Find TOML keys";
+  String displayName = "Find TOML keys";
 
-    String description = "Find TOML keys matching a path expression.";
+  String description = "Find TOML keys matching a path expression.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TomlPathMatcher matcher = new TomlPathMatcher(keyPath);
-        return new TomlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Toml.KeyValue visitKeyValue(Toml.KeyValue keyValue, ExecutionContext ctx) {
-                Toml.KeyValue kv = super.visitKeyValue(keyValue, ctx);
-                return matcher.matches(getCursor()) ? SearchResult.found(kv) : kv;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TomlPathMatcher matcher = new TomlPathMatcher(keyPath);
+    return new TomlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Toml.KeyValue visitKeyValue(Toml.KeyValue keyValue, ExecutionContext ctx) {
+        Toml.KeyValue kv = super.visitKeyValue(keyValue, ctx);
+        return matcher.matches(getCursor()) ? SearchResult.found(kv) : kv;
+      }
 
-            @Override
-            public Toml.Table visitTable(Toml.Table table, ExecutionContext ctx) {
-                Toml.Table t = super.visitTable(table, ctx);
-                // a [table] or [[table]] header is a key too, one holding a table
-                return t.getName() != null && matcher.matches(getCursor()) ? SearchResult.found(t) : t;
-            }
-        };
-    }
+      @Override
+      public Toml.Table visitTable(Toml.Table table, ExecutionContext ctx) {
+        Toml.Table t = super.visitTable(table, ctx);
+        // a [table] or [[table]] header is a key too, one holding a table
+        return t.getName() != null && matcher.matches(getCursor()) ? SearchResult.found(t) : t;
+      }
+    };
+  }
 }

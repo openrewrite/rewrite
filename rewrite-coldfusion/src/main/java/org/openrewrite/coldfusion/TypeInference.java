@@ -35,29 +35,29 @@ import org.openrewrite.coldfusion.tree.Cf;
  */
 public interface TypeInference {
 
-    /**
-     * Makes the inference for one parse, from what the parser knows of the repository's types.
-     */
-    interface Factory {
-        TypeInference create(TypeContext context);
-    }
+  /**
+   * Makes the inference for one parse, from what the parser knows of the repository's types.
+   */
+  interface Factory {
+    TypeInference create(TypeContext context);
+  }
 
-    /**
-     * Learns what a file says. The parser drops the tree afterward, so an inference keeps what it learns, not the tree.
-     */
-    void collect(Cf.CompilationUnit typed);
+  /**
+   * Learns what a file says. The parser drops the tree afterward, so an inference keeps what it learns, not the tree.
+   */
+  void collect(Cf.CompilationUnit typed);
 
-    /**
-     * Infers what the files say together. It is the one step that may give the repository's functions types, with
-     * {@link TypeContext#setReturnType} and {@link TypeContext#setParameterType}, since every tree shares them. The
-     * parser types the files with them before {@link #attribute} sees them, and marks nothing it types that way.
-     */
-    void solve();
+  /**
+   * Infers what the files say together. It is the one step that may give the repository's functions types, with
+   * {@link TypeContext#setReturnType} and {@link TypeContext#setParameterType}, since every tree shares them. The
+   * parser types the files with them before {@link #attribute} sees them, and marks nothing it types that way.
+   */
+  void solve();
 
-    /**
-     * The tree with the types the inference found, and an {@link InferredType} on every tree whose type rests on the
-     * inference, including what the parser typed through the signatures {@link #solve} gave. The tree itself when no
-     * type rests on the inference.
-     */
-    Cf.CompilationUnit attribute(Cf.CompilationUnit typed);
+  /**
+   * The tree with the types the inference found, and an {@link InferredType} on every tree whose type rests on the
+   * inference, including what the parser typed through the signatures {@link #solve} gave. The tree itself when no
+   * type rests on the inference.
+   */
+  Cf.CompilationUnit attribute(Cf.CompilationUnit typed);
 }

@@ -28,48 +28,48 @@ import org.openrewrite.text.PlainText;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindKotlinSources extends Recipe {
-    transient KotlinSourceFile kotlinSourceFile = new KotlinSourceFile(this);
+  transient KotlinSourceFile kotlinSourceFile = new KotlinSourceFile(this);
 
-    @Option(displayName = "Find Kotlin compilation units",
-            description = "Limit the search results to Kotlin CompilationUnits.",
-            required = false)
-    @Nullable
-    Boolean markCompilationUnits;
+  @Option(displayName = "Find Kotlin compilation units",
+    description = "Limit the search results to Kotlin CompilationUnits.",
+    required = false)
+  @Nullable
+  Boolean markCompilationUnits;
 
-    String displayName = "Find Kotlin sources and collect data metrics";
+  String displayName = "Find Kotlin sources and collect data metrics";
 
-    String description = "Use data table to collect source files types and counts of files with extensions `.kt`.";
+  String description = "Use data table to collect source files types and counts of files with extensions `.kt`.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    if (Boolean.TRUE.equals(markCompilationUnits) && !(tree instanceof K.CompilationUnit)) {
-                        return tree;
-                    }
-                    SourceFile sourceFile = (SourceFile) tree;
-                    if (sourceFile.getSourcePath().toString().endsWith(".kt")) {
-                        KotlinSourceFile.SourceFileType sourceFileType = getSourceFileType(sourceFile);
-                        kotlinSourceFile.insertRow(ctx, new KotlinSourceFile.Row(sourceFile.getSourcePath().toString(), sourceFileType));
-                        return SearchResult.found(sourceFile);
-                    }
-                }
-                return tree;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          if (Boolean.TRUE.equals(markCompilationUnits) && !(tree instanceof K.CompilationUnit)) {
+            return tree;
+          }
+          SourceFile sourceFile = (SourceFile) tree;
+          if (sourceFile.getSourcePath().toString().endsWith(".kt")) {
+            KotlinSourceFile.SourceFileType sourceFileType = getSourceFileType(sourceFile);
+            kotlinSourceFile.insertRow(ctx, new KotlinSourceFile.Row(sourceFile.getSourcePath().toString(), sourceFileType));
+            return SearchResult.found(sourceFile);
+          }
+        }
+        return tree;
+      }
 
-            private KotlinSourceFile.@Nullable SourceFileType getSourceFileType(SourceFile sourceFile) {
-                KotlinSourceFile.SourceFileType sourceFileType = null;
-                if (sourceFile instanceof K.CompilationUnit) {
-                    sourceFileType = KotlinSourceFile.SourceFileType.Kotlin;
-                } else if (sourceFile instanceof Quark) {
-                    sourceFileType = KotlinSourceFile.SourceFileType.Quark;
-                } else if (sourceFile instanceof PlainText) {
-                    sourceFileType = KotlinSourceFile.SourceFileType.PlainText;
-                }
-                return sourceFileType;
-            }
-        };
-    }
+      private KotlinSourceFile.@Nullable SourceFileType getSourceFileType(SourceFile sourceFile) {
+        KotlinSourceFile.SourceFileType sourceFileType = null;
+        if (sourceFile instanceof K.CompilationUnit) {
+          sourceFileType = KotlinSourceFile.SourceFileType.Kotlin;
+        } else if (sourceFile instanceof Quark) {
+          sourceFileType = KotlinSourceFile.SourceFileType.Quark;
+        } else if (sourceFile instanceof PlainText) {
+          sourceFileType = KotlinSourceFile.SourceFileType.PlainText;
+        }
+        return sourceFileType;
+      }
+    };
+  }
 }

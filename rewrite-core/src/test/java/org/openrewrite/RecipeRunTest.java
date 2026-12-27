@@ -30,114 +30,114 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.test.SourceSpecs.text;
 
 class RecipeRunTest implements RewriteTest {
-    @DocumentExample
-    @ExpectedToFail("https://github.com/openrewrite/rewrite/pull/7098")
-    @Test
-    void multipleRecipeInstancesProduceSeparateScopedDataTables() {
-        rewriteRun(
-          recipeSpec -> recipeSpec.recipes(
-              new Find("hello", null, null, null, null, null, null, null),
-              new Find("world", null, null, null, null, null, null, null)
-            )
-            .afterRecipe(recipeRun -> {
-                DataTableStore store = recipeRun.getDataTableStore();
+  @DocumentExample
+  @ExpectedToFail("https://github.com/openrewrite/rewrite/pull/7098")
+  @Test
+  void multipleRecipeInstancesProduceSeparateScopedDataTables() {
+    rewriteRun(
+      recipeSpec -> recipeSpec.recipes(
+        new Find("hello", null, null, null, null, null, null, null),
+        new Find("world", null, null, null, null, null, null, null)
+      )
+      .afterRecipe(recipeRun -> {
+        DataTableStore store = recipeRun.getDataTableStore();
 
-                // Each Find instance gets its own scoped data table bucket
-                long textMatchTables = store.getDataTables().stream()
-                        .filter(dt -> dt.getName().equals(TextMatches.class.getName()))
-                        .count();
-                assertThat(textMatchTables).isGreaterThanOrEqualTo(2);
-            }),
-          text(
-            """
-              hello
-              """,
-            """
-              ~~>hello
-              """,
-            spec -> spec.path("file1.txt")
-          ),
-          text(
-            """
-              world
-              """,
-            """
-              ~~>world
-              """,
-            spec -> spec.path("file2.txt")
-          )
-        );
+        // Each Find instance gets its own scoped data table bucket
+        long textMatchTables = store.getDataTables().stream()
+          .filter(dt -> dt.getName().equals(TextMatches.class.getName()))
+          .count();
+        assertThat(textMatchTables).isGreaterThanOrEqualTo(2);
+      }),
+      text(
+        """
+          hello
+          """,
+        """
+          ~~>hello
+          """,
+        spec -> spec.path("file1.txt")
+      ),
+      text(
+        """
+          world
+          """,
+        """
+          ~~>world
+          """,
+        spec -> spec.path("file2.txt")
+      )
+    );
+  }
+
+  @Test
+  void dataTableWithMultilineValue() {
+    rewriteRun(
+      recipeSpec -> recipeSpec.recipes(new FindParseFailures(null, null, null, null))
+        .afterRecipe(recipeRun -> {
+          DataTableStore store = recipeRun.getDataTableStore();
+          DataTable<?> parseFailuresDt = store.getDataTables().stream()
+            .filter(dt -> dt.getName().equals(ParseFailures.class.getName()))
+            .findFirst().orElseThrow();
+
+          // Verify the row has multiline content
+          List<?> rows;
+          try (Stream<?> stream = store.getRows(parseFailuresDt.getName(), parseFailuresDt.getGroup())) {
+            rows = stream.toList();
+          }
+          assertThat(rows).hasSize(1);
+        }),
+      text(
+        """
+          hello
+          """,
+        """
+          ~~(multiline
+          message)~~>hello
+          """,
+        spec -> spec.markers(new ParseExceptionResult(
+          Tree.randomId(), "parserType", "exceptionType", "multiline\nmessage", null))
+      )
+    );
+  }
+
+  @Test
+  void delegateRecipeWithOnComplete() {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    rewriteRun(recipeSpec -> recipeSpec.recipe(new DelegatingRecipe()).executionContext(ctx)
+      .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build()));
+    assertThat(ctx.<String>getMessage("org.openrewrite.recipe.oncomplete")).isEqualTo("with delegate recipe.");
+  }
+
+  public static class DelegatingRecipe extends Recipe implements Recipe.DelegatingRecipe {
+
+    @Override
+    public String getDisplayName() {
+      return "Test delegate recipe";
     }
 
-    @Test
-    void dataTableWithMultilineValue() {
-        rewriteRun(
-          recipeSpec -> recipeSpec.recipes(new FindParseFailures(null, null, null, null))
-            .afterRecipe(recipeRun -> {
-                DataTableStore store = recipeRun.getDataTableStore();
-                DataTable<?> parseFailuresDt = store.getDataTables().stream()
-                        .filter(dt -> dt.getName().equals(ParseFailures.class.getName()))
-                        .findFirst().orElseThrow();
-
-                // Verify the row has multiline content
-                List<?> rows;
-                try (Stream<?> stream = store.getRows(parseFailuresDt.getName(), parseFailuresDt.getGroup())) {
-                    rows = stream.toList();
-                }
-                assertThat(rows).hasSize(1);
-            }),
-          text(
-            """
-              hello
-              """,
-            """
-              ~~(multiline
-              message)~~>hello
-              """,
-            spec -> spec.markers(new ParseExceptionResult(
-              Tree.randomId(), "parserType", "exceptionType", "multiline\nmessage", null))
-          )
-        );
+    @Override
+    public String getDescription() {
+      return "Test onComplete with delegate recipe.";
     }
 
-    @Test
-    void delegateRecipeWithOnComplete() {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        rewriteRun(recipeSpec -> recipeSpec.recipe(new DelegatingRecipe()).executionContext(ctx)
-          .recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build()));
-        assertThat(ctx.<String>getMessage("org.openrewrite.recipe.oncomplete")).isEqualTo("with delegate recipe.");
-    }
-
-    public static class DelegatingRecipe extends Recipe implements Recipe.DelegatingRecipe {
-
+    @Override
+    public Recipe getDelegate() {
+      return new Recipe() {
         @Override
         public String getDisplayName() {
-            return "Test delegate recipe";
+          return "Actual recipe";
         }
 
         @Override
         public String getDescription() {
-            return "Test onComplete with delegate recipe.";
+          return "Actual recipe with onComplete.";
         }
 
         @Override
-        public Recipe getDelegate() {
-            return new Recipe() {
-                @Override
-                public String getDisplayName() {
-                    return "Actual recipe";
-                }
-
-                @Override
-                public String getDescription() {
-                    return "Actual recipe with onComplete.";
-                }
-
-                @Override
-                public void onComplete(ExecutionContext ctx) {
-                    ctx.putMessage("org.openrewrite.recipe.oncomplete", "with delegate recipe.");
-                }
-            };
+        public void onComplete(ExecutionContext ctx) {
+          ctx.putMessage("org.openrewrite.recipe.oncomplete", "with delegate recipe.");
         }
+      };
     }
+  }
 }

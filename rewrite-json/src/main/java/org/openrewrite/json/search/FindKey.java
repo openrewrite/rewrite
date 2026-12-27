@@ -33,41 +33,41 @@ import java.util.Set;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindKey extends Recipe {
-    @Option(displayName = "Key path",
-            description = "A JsonPath expression used to find matching keys.",
-            example = "$.subjects.kind")
-    String key;
+  @Option(displayName = "Key path",
+    description = "A JsonPath expression used to find matching keys.",
+    example = "$.subjects.kind")
+  String key;
 
-    String displayName = "Find JSON object members";
+  String displayName = "Find JSON object members";
 
-    String description = "Find JSON object members by JsonPath expression.";
+  String description = "Find JSON object members by JsonPath expression.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        JsonPathMatcher matcher = new JsonPathMatcher(key);
-        return new JsonIsoVisitor<ExecutionContext>() {
-            @Override
-            public Json.Member visitMember(Json.Member member, ExecutionContext ctx) {
-                Json.Member m = super.visitMember(member, ctx);
-                if (matcher.matches(getCursor())) {
-                    return m.withKey(SearchResult.found(m.getKey()));
-                }
-                return m;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    JsonPathMatcher matcher = new JsonPathMatcher(key);
+    return new JsonIsoVisitor<ExecutionContext>() {
+      @Override
+      public Json.Member visitMember(Json.Member member, ExecutionContext ctx) {
+        Json.Member m = super.visitMember(member, ctx);
+        if (matcher.matches(getCursor())) {
+          return m.withKey(SearchResult.found(m.getKey()));
+        }
+        return m;
+      }
+    };
+  }
 
-    public static Set<JsonKey> find(Json j, String key) {
-        JsonPathMatcher matcher = new JsonPathMatcher(key);
-        return new JsonIsoVisitor<Set<JsonKey>>() {
-            @Override
-            public Json.Member visitMember(Json.Member member, Set<JsonKey> ks) {
-                Json.Member m = super.visitMember(member, ks);
-                if (matcher.matches(getCursor())) {
-                    ks.add(m.getKey());
-                }
-                return m;
-            }
-        }.reduce(j, new HashSet<>());
-    }
+  public static Set<JsonKey> find(Json j, String key) {
+    JsonPathMatcher matcher = new JsonPathMatcher(key);
+    return new JsonIsoVisitor<Set<JsonKey>>() {
+      @Override
+      public Json.Member visitMember(Json.Member member, Set<JsonKey> ks) {
+        Json.Member m = super.visitMember(member, ks);
+        if (matcher.matches(getCursor())) {
+          ks.add(m.getKey());
+        }
+        return m;
+      }
+    }.reduce(j, new HashSet<>());
+  }
 }

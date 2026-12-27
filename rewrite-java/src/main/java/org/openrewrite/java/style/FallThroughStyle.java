@@ -23,13 +23,13 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class FallThroughStyle implements Style {
-    /**
-     * Control whether the last case group should be checked.
-     */
-    Boolean checkLastCaseGroup;
+  /**
+   * Control whether the last case group should be checked.
+   */
+  Boolean checkLastCaseGroup;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.fallThrough(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.fallThrough(), this);
+  }
 }

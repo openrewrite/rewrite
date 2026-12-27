@@ -23,30 +23,30 @@ import org.openrewrite.json.style.WrappingAndBracesStyle;
 import org.openrewrite.style.GeneralFormatStyle;
 
 public class WrappingAndBraces extends Recipe {
-    private final WrappingAndBracesStyle wrappingAndBracesStyle;
-    private final TabsAndIndentsStyle tabsAndIndentsStyle;
-    private final GeneralFormatStyle generalFormatStyle;
+  private final WrappingAndBracesStyle wrappingAndBracesStyle;
+  private final TabsAndIndentsStyle tabsAndIndentsStyle;
+  private final GeneralFormatStyle generalFormatStyle;
 
-    public WrappingAndBraces() {
-        this.wrappingAndBracesStyle = WrappingAndBracesStyle.DEFAULT;
-        this.tabsAndIndentsStyle = TabsAndIndentsStyle.DEFAULT;
-        this.generalFormatStyle = GeneralFormatStyle.DEFAULT;
-    }
+  public WrappingAndBraces() {
+    this.wrappingAndBracesStyle = WrappingAndBracesStyle.DEFAULT;
+    this.tabsAndIndentsStyle = TabsAndIndentsStyle.DEFAULT;
+    this.generalFormatStyle = GeneralFormatStyle.DEFAULT;
+  }
 
-    public WrappingAndBraces(WrappingAndBracesStyle wrappingAndBracesStyle, TabsAndIndentsStyle tabsAndIndentsStyle, GeneralFormatStyle generalFormatStyle) {
-        this.wrappingAndBracesStyle = wrappingAndBracesStyle;
-        this.tabsAndIndentsStyle = tabsAndIndentsStyle;
-        this.generalFormatStyle = generalFormatStyle;
-    }
+  public WrappingAndBraces(WrappingAndBracesStyle wrappingAndBracesStyle, TabsAndIndentsStyle tabsAndIndentsStyle, GeneralFormatStyle generalFormatStyle) {
+    this.wrappingAndBracesStyle = wrappingAndBracesStyle;
+    this.tabsAndIndentsStyle = tabsAndIndentsStyle;
+    this.generalFormatStyle = generalFormatStyle;
+  }
 
-    @Getter
-    final String displayName = "JSON new lines";
+  @Getter
+  final String displayName = "JSON new lines";
 
-    @Getter
-    final String description = "Split members into separate lines in JSON.";
+  @Getter
+  final String description = "Split members into separate lines in JSON.";
 
-    @Override
-    public WrappingAndBracesVisitor<ExecutionContext> getVisitor() {
-        return new WrappingAndBracesVisitor<>(wrappingAndBracesStyle, tabsAndIndentsStyle, generalFormatStyle, null);
-    }
+  @Override
+  public WrappingAndBracesVisitor<ExecutionContext> getVisitor() {
+    return new WrappingAndBracesVisitor<>(wrappingAndBracesStyle, tabsAndIndentsStyle, generalFormatStyle, null);
+  }
 }

@@ -25,36 +25,36 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class DependencyResolutions extends DataTable<DependencyResolutions.Row> {
 
-    public DependencyResolutions(Recipe recipe) {
-        super(recipe,
-                "Dependency resolutions",
-                "Latencies of individual dependency resolution requests and their outcomes.");
-    }
+  public DependencyResolutions(Recipe recipe) {
+    super(recipe,
+      "Dependency resolutions",
+      "Latencies of individual dependency resolution requests and their outcomes.");
+  }
 
-    @Value
-    public static class Row {
-        @Option(example = "groupId", displayName = "Group",
-                description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.")
-        String groupId;
+  @Value
+  public static class Row {
+    @Option(example = "groupId", displayName = "Group",
+      description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`.")
+    String groupId;
 
-        @Column(displayName = "Artifact",
-                description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.")
-        String artifactId;
+    @Column(displayName = "Artifact",
+      description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`.")
+    String artifactId;
 
-        @Column(displayName = "Version",
-                description = "The resolved version.")
-        String version;
+    @Column(displayName = "Version",
+      description = "The resolved version.")
+    String version;
 
-        @Column(displayName = "Repository URI",
-                description = "The artifact repository that this dependency attempted to resolve from.")
-        String repositoryUri;
+    @Column(displayName = "Repository URI",
+      description = "The artifact repository that this dependency attempted to resolve from.")
+    String repositoryUri;
 
-        @Column(displayName = "HTTP status",
-                description = "The HTTP status code of the response.")
-        Integer httpStatus;
+    @Column(displayName = "HTTP status",
+      description = "The HTTP status code of the response.")
+    Integer httpStatus;
 
-        @Column(displayName = "Latency (ms)",
-                description = "The time in milliseconds that it took to resolve this dependency.")
-        Long latencyMillis;
-    }
+    @Column(displayName = "Latency (ms)",
+      description = "The time in milliseconds that it took to resolve this dependency.")
+    Long latencyMillis;
+  }
 }

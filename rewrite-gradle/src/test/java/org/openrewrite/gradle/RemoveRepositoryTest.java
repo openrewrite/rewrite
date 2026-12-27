@@ -25,156 +25,156 @@ import static org.openrewrite.gradle.Assertions.buildGradleKts;
 
 class RemoveRepositoryTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveRepository("jcenter"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveRepository("jcenter"));
+  }
 
-    @DocumentExample
-    @Test
-    void removeJcenter() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
+  @DocumentExample
+  @Test
+  void removeJcenter() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+          }
 
+          repositories {
+              jcenter()
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeJcenterKotlin() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins {
+              java
+          }
+
+          repositories {
+              jcenter()
+          }
+          """,
+        """
+          plugins {
+              java
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepRemainingRepositories() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+              mavenCentral()
+              jcenter()
+          }
+          """,
+        """
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepRemainingRepositoriesKotlin() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          repositories {
+              jcenter()
+              mavenCentral()
+          }
+          """,
+        """
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeEmptiedNestedRepositories() {
+    rewriteRun(
+      buildGradle(
+        """
+          buildscript {
               repositories {
                   jcenter()
               }
-              """,
-            """
-              plugins {
-                  id 'java'
+              dependencies {
+                  classpath 'com.example:plugin:1.0'
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeJcenterKotlin() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  java
-              }
-
+          }
+          allprojects {
+              group = 'com.example'
               repositories {
                   jcenter()
               }
-              """,
-            """
-              plugins {
-                  java
+          }
+          """,
+        """
+          buildscript {
+              dependencies {
+                  classpath 'com.example:plugin:1.0'
               }
-              """
-          )
-        );
-    }
+          }
+          allprojects {
+              group = 'com.example'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepRemainingRepositories() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-                  mavenCentral()
-                  jcenter()
-              }
-              """,
-            """
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void keepRepositoriesHoldingOnlyComments() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+              jcenter()
+              // mavenLocal()
+          }
+          """,
+        """
+          repositories {
+              // mavenLocal()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepRemainingRepositoriesKotlin() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              repositories {
-                  jcenter()
-                  mavenCentral()
-              }
-              """,
-            """
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeEmptiedNestedRepositories() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  repositories {
-                      jcenter()
-                  }
-                  dependencies {
-                      classpath 'com.example:plugin:1.0'
-                  }
-              }
-              allprojects {
-                  group = 'com.example'
-                  repositories {
-                      jcenter()
-                  }
-              }
-              """,
-            """
-              buildscript {
-                  dependencies {
-                      classpath 'com.example:plugin:1.0'
-                  }
-              }
-              allprojects {
-                  group = 'com.example'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepRepositoriesHoldingOnlyComments() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-                  jcenter()
-                  // mavenLocal()
-              }
-              """,
-            """
-              repositories {
-                  // mavenLocal()
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepAlreadyEmptyRepositories() {
-        rewriteRun(
-          buildGradle(
-            """
-              repositories {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void keepAlreadyEmptyRepositories() {
+    rewriteRun(
+      buildGradle(
+        """
+          repositories {
+          }
+          """
+      )
+    );
+  }
 }

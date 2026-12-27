@@ -27,67 +27,67 @@ import java.util.Map;
  */
 final class ExecResolver implements Resolver {
 
-    private static final String PROTOCOL = "exec:";
+  private static final String PROTOCOL = "exec:";
 
-    @Override
-    public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        return descriptor.range.startsWith(PROTOCOL);
-    }
+  @Override
+  public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    return descriptor.range.startsWith(PROTOCOL);
+  }
 
-    @Override
-    public boolean supportsLocator(Locator locator, ResolveOptions opts) {
-        return locator.reference.startsWith(PROTOCOL);
-    }
+  @Override
+  public boolean supportsLocator(Locator locator, ResolveOptions opts) {
+    return locator.reference.startsWith(PROTOCOL);
+  }
 
-    @Override
-    public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
-        return false;
-    }
+  @Override
+  public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
+    return false;
+  }
 
-    @Override
-    public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
-        if (opts.getProject().configuration.getRelease().limitsExecToWorkspaces() &&
-            opts.getProject().tryWorkspaceByLocator(fromLocator) == null) {
-            throw new ReportError(ReportError.INVALID_MANIFEST, StructUtils.stringifyLocator(fromLocator) + " lists " +
-                                                                StructUtils.stringifyDescriptor(descriptor) + " as " +
-                                                                "dependency, but only workspaces can depend on exec: " +
-                                                                "packages.");
-        }
-        return StructUtils.bindDescriptor(descriptor,
-                Collections.singletonMap("locator", StructUtils.stringifyLocator(fromLocator)));
+  @Override
+  public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
+    if (opts.getProject().configuration.getRelease().limitsExecToWorkspaces() &&
+      opts.getProject().tryWorkspaceByLocator(fromLocator) == null) {
+      throw new ReportError(ReportError.INVALID_MANIFEST, StructUtils.stringifyLocator(fromLocator) + " lists " +
+        StructUtils.stringifyDescriptor(descriptor) + " as " +
+        "dependency, but only workspaces can depend on exec: " +
+        "packages.");
     }
+    return StructUtils.bindDescriptor(descriptor,
+      Collections.singletonMap("locator", StructUtils.stringifyLocator(fromLocator)));
+  }
 
-    @Override
-    public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
-        return Collections.emptyMap();
-    }
+  @Override
+  public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
+    return Collections.emptyMap();
+  }
 
-    /**
-     * {@code getCandidates} up to the generator: execUtils' parseSpec (the same as fileUtils') and loadGeneratorFile's
-     * bindings; the generator's hash needs the file Yarn runs.
-     */
-    @Override
-    public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
-                                       ResolveOptions opts) {
-        FileUtils.Spec spec = FileUtils.parseSpec(descriptor.range);
-        if (spec.getParentLocator() == null) {
-            throw new JsError(JsError.ERROR, "Assertion failed: The descriptor should have been bound");
-        }
-        StructUtils.parseFileStyleRange(StructUtils.makeRange(PROTOCOL, spec.getPath(), spec.getPath(),
-                Collections.singletonMap("locator", StructUtils.stringifyLocator(spec.getParentLocator()))), PROTOCOL);
-        throw new CannotKnow("what the generator of " + StructUtils.stringifyDescriptor(descriptor) + " makes " +
-                             "(Yarn runs it on every install)");
+  /**
+   * {@code getCandidates} up to the generator: execUtils' parseSpec (the same as fileUtils') and loadGeneratorFile's
+   * bindings; the generator's hash needs the file Yarn runs.
+   */
+  @Override
+  public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
+    ResolveOptions opts) {
+    FileUtils.Spec spec = FileUtils.parseSpec(descriptor.range);
+    if (spec.getParentLocator() == null) {
+      throw new JsError(JsError.ERROR, "Assertion failed: The descriptor should have been bound");
     }
+    StructUtils.parseFileStyleRange(StructUtils.makeRange(PROTOCOL, spec.getPath(), spec.getPath(),
+      Collections.singletonMap("locator", StructUtils.stringifyLocator(spec.getParentLocator()))), PROTOCOL);
+    throw new CannotKnow("what the generator of " + StructUtils.stringifyDescriptor(descriptor) + " makes " +
+      "(Yarn runs it on every install)");
+  }
 
-    @Override
-    public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
-                                    List<Locator> locators, ResolveOptions opts) {
-        return LinkResolver.only(getCandidates(descriptor, dependencies, opts).get(0), locators);
-    }
+  @Override
+  public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
+    List<Locator> locators, ResolveOptions opts) {
+    return LinkResolver.only(getCandidates(descriptor, dependencies, opts).get(0), locators);
+  }
 
-    @Override
-    public Package resolve(Locator locator, ResolveOptions opts) {
-        throw new CannotKnow("what the generator of " + StructUtils.stringifyLocator(locator) + " makes (Yarn " +
-                             "runs it on every install)");
-    }
+  @Override
+  public Package resolve(Locator locator, ResolveOptions opts) {
+    throw new CannotKnow("what the generator of " + StructUtils.stringifyLocator(locator) + " makes (Yarn " +
+      "runs it on every install)");
+  }
 }

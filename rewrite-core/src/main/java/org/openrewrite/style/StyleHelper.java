@@ -33,153 +33,153 @@ import static java.util.stream.Collectors.joining;
 
 public class StyleHelper {
 
-    private static final Set<Class<?>> primitiveWrapperClasses = new HashSet<>();
+  private static final Set<Class<?>> primitiveWrapperClasses = new HashSet<>();
 
-    static {
-        primitiveWrapperClasses.add(Double.class);
-        primitiveWrapperClasses.add(Float.class);
-        primitiveWrapperClasses.add(Long.class);
-        primitiveWrapperClasses.add(Integer.class);
-        primitiveWrapperClasses.add(Short.class);
-        primitiveWrapperClasses.add(Character.class);
-        primitiveWrapperClasses.add(Byte.class);
-        primitiveWrapperClasses.add(Boolean.class);
+  static {
+    primitiveWrapperClasses.add(Double.class);
+    primitiveWrapperClasses.add(Float.class);
+    primitiveWrapperClasses.add(Long.class);
+    primitiveWrapperClasses.add(Integer.class);
+    primitiveWrapperClasses.add(Short.class);
+    primitiveWrapperClasses.add(Character.class);
+    primitiveWrapperClasses.add(Byte.class);
+    primitiveWrapperClasses.add(Boolean.class);
+  }
+
+  private static boolean isPrimitiveOrWrapper(Object value) {
+    Class<?> type = value.getClass();
+    return type.isPrimitive() || primitiveWrapperClasses.contains(type);
+  }
+
+  private static boolean isEnum(Object value) {
+    Class<?> type = value.getClass();
+    return type.isEnum();
+  }
+
+  @lombok.Value
+  private static class FieldAccessor {
+    Method getter;
+    Method wither;
+  }
+
+  private static final ClassValue<List<FieldAccessor>> FIELD_ACCESSORS = new ClassValue<List<FieldAccessor>>() {
+    @Override
+    protected List<FieldAccessor> computeValue(Class<?> styleClass) {
+      List<FieldAccessor> accessors = new ArrayList<>();
+      for (Field f : styleClass.getDeclaredFields()) {
+        if ((f.getModifiers() & Modifier.STATIC) != 0) {
+          continue;
+        }
+        try {
+          Method wither = styleClass.getMethod("with" + StringUtils.capitalize(f.getName()), f.getType());
+          Method getter = styleClass.getMethod("get" + StringUtils.capitalize(f.getName()));
+          accessors.add(new FieldAccessor(getter, wither));
+        } catch (NoSuchMethodException ignored) {
+        }
+      }
+      return accessors;
     }
+  };
 
-    private static boolean isPrimitiveOrWrapper(Object value) {
-        Class<?> type = value.getClass();
-        return type.isPrimitive() || primitiveWrapperClasses.contains(type);
-    }
-
-    private static boolean isEnum(Object value) {
-        Class<?> type = value.getClass();
-        return type.isEnum();
-    }
-
-    @lombok.Value
-    private static class FieldAccessor {
-        Method getter;
-        Method wither;
-    }
-
-    private static final ClassValue<List<FieldAccessor>> FIELD_ACCESSORS = new ClassValue<List<FieldAccessor>>() {
-        @Override
-        protected List<FieldAccessor> computeValue(Class<?> styleClass) {
-            List<FieldAccessor> accessors = new ArrayList<>();
-            for (Field f : styleClass.getDeclaredFields()) {
-                if ((f.getModifiers() & Modifier.STATIC) != 0) {
-                    continue;
-                }
-                try {
-                    Method wither = styleClass.getMethod("with" + StringUtils.capitalize(f.getName()), f.getType());
-                    Method getter = styleClass.getMethod("get" + StringUtils.capitalize(f.getName()));
-                    accessors.add(new FieldAccessor(getter, wither));
-                } catch (NoSuchMethodException ignored) {
-                }
+  /**
+   * Copies all non-null properties from right into left, recursively. Assumes use of @With from project lombok.
+   *
+   * @param left  left object, target of merged properties
+   * @param right right object, source of merged properties
+   * @param <T>   Type of left and right
+   * @return left object with merged properties from right
+   */
+  public static <T> T merge(T left, T right) {
+    Class<?> styleClass = left.getClass();
+    for (FieldAccessor accessor : FIELD_ACCESSORS.get(styleClass)) {
+      try {
+        Object rightValue = accessor.getGetter().invoke(right);
+        if (rightValue != null) {
+          if (!isPrimitiveOrWrapper(rightValue) && !isEnum(rightValue)) {
+            Object leftValue = accessor.getGetter().invoke(left);
+            if (leftValue instanceof Collection) {
+              if (!((Collection<?>) leftValue).isEmpty()) {
+                rightValue = merge(leftValue, rightValue);
+              }
+            } else {
+              rightValue = merge(leftValue, rightValue);
             }
-            return accessors;
+          }
+          //noinspection unchecked
+          left = (T) accessor.getWither().invoke(left, rightValue);
         }
-    };
-
-    /**
-     * Copies all non-null properties from right into left, recursively. Assumes use of @With from project lombok.
-     *
-     * @param left  left object, target of merged properties
-     * @param right right object, source of merged properties
-     * @param <T>   Type of left and right
-     * @return left object with merged properties from right
-     */
-    public static <T> T merge(T left, T right) {
-        Class<?> styleClass = left.getClass();
-        for (FieldAccessor accessor : FIELD_ACCESSORS.get(styleClass)) {
-            try {
-                Object rightValue = accessor.getGetter().invoke(right);
-                if (rightValue != null) {
-                    if (!isPrimitiveOrWrapper(rightValue) && !isEnum(rightValue)) {
-                        Object leftValue = accessor.getGetter().invoke(left);
-                        if (leftValue instanceof Collection) {
-                            if (!((Collection<?>) leftValue).isEmpty()) {
-                                rightValue = merge(leftValue, rightValue);
-                            }
-                        } else {
-                            rightValue = merge(leftValue, rightValue);
-                        }
-                    }
-                    //noinspection unchecked
-                    left = (T) accessor.getWither().invoke(left, rightValue);
-                }
-            } catch (IllegalAccessException | InvocationTargetException e) {
-                throw new RuntimeException(e);
-            }
-        }
-        return left;
+      } catch (IllegalAccessException | InvocationTargetException e) {
+        throw new RuntimeException(e);
+      }
     }
+    return left;
+  }
 
-    @SuppressWarnings("unused")
-    public static <T extends SourceFile> T addStyleMarker(T t, List<NamedStyles> styles) {
-        if (!styles.isEmpty()) {
-            Set<NamedStyles> newNamedStyles = new HashSet<>(styles);
-            boolean styleAlreadyPresent = false;
-            for (NamedStyles namedStyle : t.getMarkers().findAll(NamedStyles.class)) {
-                styleAlreadyPresent = !newNamedStyles.add(namedStyle) || styleAlreadyPresent;
-            }
-            // As the order or NamedStyles matters, we cannot simply use addIfAbsent.
-            if (!styleAlreadyPresent) {
-                Markers markers = t.getMarkers().removeByType(NamedStyles.class);
-                for (NamedStyles namedStyle : newNamedStyles) {
-                    markers = markers.add(namedStyle);
-                }
-
-                return t.withMarkers(markers);
-            }
+  @SuppressWarnings("unused")
+  public static <T extends SourceFile> T addStyleMarker(T t, List<NamedStyles> styles) {
+    if (!styles.isEmpty()) {
+      Set<NamedStyles> newNamedStyles = new HashSet<>(styles);
+      boolean styleAlreadyPresent = false;
+      for (NamedStyles namedStyle : t.getMarkers().findAll(NamedStyles.class)) {
+        styleAlreadyPresent = !newNamedStyles.add(namedStyle) || styleAlreadyPresent;
+      }
+      // As the order or NamedStyles matters, we cannot simply use addIfAbsent.
+      if (!styleAlreadyPresent) {
+        Markers markers = t.getMarkers().removeByType(NamedStyles.class);
+        for (NamedStyles namedStyle : newNamedStyles) {
+          markers = markers.add(namedStyle);
         }
-        return t;
-    }
 
-    public static <S extends Style> S getStyle(Class<S> styleClass, List<NamedStyles> styles, Supplier<S> defaultStyle) {
-        S style = NamedStyles.merge(styleClass, styles);
-        if (style != null) {
-            return StyleHelper.merge(defaultStyle.get(), style);
-        }
-        return defaultStyle.get();
+        return t.withMarkers(markers);
+      }
     }
+    return t;
+  }
 
-    public static <S extends Style, T extends SourceFile> @Nullable S getStyle(Class<S> styleClass, List<NamedStyles> styles, T sourceFile) {
-        S projectStyle = Style.from(styleClass, sourceFile);
-        S style = NamedStyles.merge(styleClass, styles);
-        if (projectStyle == null) {
-            return style;
-        }
-        if (style != null) {
-            return StyleHelper.merge(projectStyle, style);
-        }
-        return projectStyle;
+  public static <S extends Style> S getStyle(Class<S> styleClass, List<NamedStyles> styles, Supplier<S> defaultStyle) {
+    S style = NamedStyles.merge(styleClass, styles);
+    if (style != null) {
+      return StyleHelper.merge(defaultStyle.get(), style);
     }
+    return defaultStyle.get();
+  }
 
-    public static <S extends Style, T extends SourceFile> S getStyle(Class<S> styleClass, List<NamedStyles> styles, T sourceFile, Supplier<S> defaultStyle) {
-        S projectStyle = Style.from(styleClass, sourceFile, defaultStyle);
-        S style = NamedStyles.merge(styleClass, styles);
-        if (style != null) {
-            return StyleHelper.merge(projectStyle, style);
-        }
-        return projectStyle;
+  public static <S extends Style, T extends SourceFile> @Nullable S getStyle(Class<S> styleClass, List<NamedStyles> styles, T sourceFile) {
+    S projectStyle = Style.from(styleClass, sourceFile);
+    S style = NamedStyles.merge(styleClass, styles);
+    if (projectStyle == null) {
+      return style;
     }
+    if (style != null) {
+      return StyleHelper.merge(projectStyle, style);
+    }
+    return projectStyle;
+  }
 
-    public static <S extends Style> @Nullable S getStyle(Class<S> styleClass, List<NamedStyles> styles) {
-        S style = NamedStyles.merge(styleClass, styles);
-        if (style != null) {
-            //noinspection unchecked
-            return (S) style.applyDefaults();
-        }
-        return null;
+  public static <S extends Style, T extends SourceFile> S getStyle(Class<S> styleClass, List<NamedStyles> styles, T sourceFile, Supplier<S> defaultStyle) {
+    S projectStyle = Style.from(styleClass, sourceFile, defaultStyle);
+    S style = NamedStyles.merge(styleClass, styles);
+    if (style != null) {
+      return StyleHelper.merge(projectStyle, style);
     }
+    return projectStyle;
+  }
 
-    public static NamedStyles fromStyles(Style... styles) {
-        return new NamedStyles(Tree.randomId(),
-                "MergedStyles",
-                "Merged styles",
-                "Merged styles from " + Arrays.stream(styles).map(Object::getClass).map(Class::getSimpleName).collect(joining(", ")),
-                emptySet(),
-                Arrays.asList(styles));
+  public static <S extends Style> @Nullable S getStyle(Class<S> styleClass, List<NamedStyles> styles) {
+    S style = NamedStyles.merge(styleClass, styles);
+    if (style != null) {
+      //noinspection unchecked
+      return (S) style.applyDefaults();
     }
+    return null;
+  }
+
+  public static NamedStyles fromStyles(Style... styles) {
+    return new NamedStyles(Tree.randomId(),
+      "MergedStyles",
+      "Merged styles",
+      "Merged styles from " + Arrays.stream(styles).map(Object::getClass).map(Class::getSimpleName).collect(joining(", ")),
+      emptySet(),
+      Arrays.asList(styles));
+  }
 }

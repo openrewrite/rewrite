@@ -31,46 +31,46 @@ import static org.openrewrite.Tree.randomId;
 @EqualsAndHashCode(callSuper = false)
 public class AddTagAttribute extends Recipe {
 
-    String displayName = "Add new XML attribute for an Element";
+  String displayName = "Add new XML attribute for an Element";
 
-    String description = "Add new XML attribute with value on a specified element.";
+  String description = "Add new XML attribute with value on a specified element.";
 
-    @Option(displayName = "Element name",
-            description = "The name of the element whose attribute's value is to be added. Interpreted as an XPath expression.",
-            example = "//beans/bean")
-    String elementName;
+  @Option(displayName = "Element name",
+    description = "The name of the element whose attribute's value is to be added. Interpreted as an XPath expression.",
+    example = "//beans/bean")
+  String elementName;
 
-    @Option(displayName = "Attribute name",
-            description = "The name of the new attribute.",
-            example = "attribute-name")
-    String attributeName;
+  @Option(displayName = "Attribute name",
+    description = "The name of the new attribute.",
+    example = "attribute-name")
+  String attributeName;
 
-    @Option(displayName = "New value",
-            description = "The new value to be used for key specified by `attributeName`.",
-            example = "value-to-add")
-    String newValue;
+  @Option(displayName = "New value",
+    description = "The new value to be used for key specified by `attributeName`.",
+    example = "value-to-add")
+  String newValue;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new XmlVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-                if (!new XPathMatcher(elementName).matches(getCursor())) {
-                    return t;
-                }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new XmlVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+        if (!new XPathMatcher(elementName).matches(getCursor())) {
+          return t;
+        }
 
-                for (Xml.Attribute attr : t.getAttributes()) {
-                    if (attributeName.equals(attr.getKeyAsString())) {
-                        return t;
-                    }
-                }
+        for (Xml.Attribute attr : t.getAttributes()) {
+          if (attributeName.equals(attr.getKeyAsString())) {
+            return t;
+          }
+        }
 
-                Xml.Ident name = new Xml.Ident(randomId(), "", Markers.EMPTY, attributeName);
-                Xml.Attribute.Value value = new Xml.Attribute.Value(randomId(), "", Markers.EMPTY, Xml.Attribute.Value.Quote.Double, newValue);
-                return t.withAttributes(ListUtils.concat(t.getAttributes(),
-                        new Xml.Attribute(randomId(), " ", Markers.EMPTY, name, "", value)));
-            }
-        };
-    }
+        Xml.Ident name = new Xml.Ident(randomId(), "", Markers.EMPTY, attributeName);
+        Xml.Attribute.Value value = new Xml.Attribute.Value(randomId(), "", Markers.EMPTY, Xml.Attribute.Value.Quote.Double, newValue);
+        return t.withAttributes(ListUtils.concat(t.getAttributes(),
+          new Xml.Attribute(randomId(), " ", Markers.EMPTY, name, "", value)));
+      }
+    };
+  }
 }

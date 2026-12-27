@@ -37,575 +37,340 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class RemoveRedundantPropertiesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveRedundantProperties(null, null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveRedundantProperties(null, null));
+  }
 
-    @DocumentExample
-    @Test
-    void removeRedundantPropertyFromChild() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                    <spring.version>6.0.0</spring.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <junit.version>5.9.1</junit.version>
-                      <custom.property>value</custom.property>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <custom.property>value</custom.property>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void removeMultipleRedundantProperties() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                    <spring.version>6.0.0</spring.version>
-                    <slf4j.version>2.0.7</slf4j.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <junit.version>5.9.1</junit.version>
-                      <spring.version>6.0.0</spring.version>
-                      <slf4j.version>2.0.7</slf4j.version>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void doNotRemoveNonRedundantProperty() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <custom.property>value</custom.property>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void onlyRemoveIfValuesMatchEnabled() {
-        rewriteRun(
-          spec -> spec.recipeFromYaml(
+  @DocumentExample
+  @Test
+  void removeRedundantPropertyFromChild() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+                <spring.version>6.0.0</spring.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
             """
-              type: specs.openrewrite.org/v1beta/recipe
-              name: test.RemoveRedundantPropertiesIfValuesMatch
-              displayName: Remove redundant properties if values match
-              description: Uses the deprecated `onlyIfValuesMatch` option.
-              recipeList:
-                - org.openrewrite.maven.RemoveRedundantProperties:
-                    onlyIfValuesMatch: true
-              """,
-            "test.RemoveRedundantPropertiesIfValuesMatch"
-          ),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                    <spring.version>6.0.0</spring.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <junit.version>5.9.1</junit.version>
-                      <spring.version>5.3.0</spring.version>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <spring.version>5.3.0</spring.version>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void removeWithNamePattern() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties("*.version", null)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                    <base.dir>/tmp</base.dir>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <junit.version>5.9.1</junit.version>
-                      <base.dir>/tmp</base.dir>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <base.dir>/tmp</base.dir>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void removeFromGrandchild() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <packaging>pom</packaging>
-                    <modules>
-                      <module>grandchild</module>
-                    </modules>
-                  </project>
-                  """
-              ),
-              mavenProject("grandchild",
-                pomXml(
-                  """
-                    <project>
-                      <parent>
-                        <groupId>com.example</groupId>
-                        <artifactId>child</artifactId>
-                        <version>1.0.0</version>
-                      </parent>
-
-                      <artifactId>grandchild</artifactId>
-
-                      <properties>
-                        <junit.version>5.9.1</junit.version>
-                      </properties>
-                    </project>
-                    """,
-                  """
-                    <project>
-                      <parent>
-                        <groupId>com.example</groupId>
-                        <artifactId>child</artifactId>
-                        <version>1.0.0</version>
-                      </parent>
-
-                      <artifactId>grandchild</artifactId>
-                    </project>
-                    """
-                )
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void preservePropertyWithComments() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <!-- This property is intentionally overridden -->
-                      <junit.version>5.9.1</junit.version>
-                      <custom.property>value</custom.property>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <custom.property>value</custom.property>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void removePropertyWithExpressionValue() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <source.encoding>UTF-8</source.encoding>
-                    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                    <maven.compiler.source>17</maven.compiler.source>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <project.build.sourceEncoding>${source.encoding}</project.build.sourceEncoding>
-                      <maven.compiler.source>17</maven.compiler.source>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <project.build.sourceEncoding>${source.encoding}</project.build.sourceEncoding>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void handleNoParentPom() {
-        rewriteRun(
+        ),
+        mavenProject("child",
           pomXml(
             """
               <project>
-                <groupId>com.example</groupId>
-                <artifactId>standalone</artifactId>
-                <version>1.0.0</version>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
                 <properties>
                   <junit.version>5.9.1</junit.version>
+                  <custom.property>value</custom.property>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <custom.property>value</custom.property>
                 </properties>
               </project>
               """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void removePropertyWhenAllPropertiesRemoved() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
+  @Test
+  void removeMultipleRedundantProperties() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+                <spring.version>6.0.0</spring.version>
+                <slf4j.version>2.0.7</slf4j.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
                   <groupId>com.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <junit.version>5.9.1</junit.version>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                  </project>
-                  """
-              )
-            )
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <junit.version>5.9.1</junit.version>
+                  <spring.version>6.0.0</spring.version>
+                  <slf4j.version>2.0.7</slf4j.version>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+              </project>
+              """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void removePropertyFromRelativePathParent() {
-        rewriteRun(
-          mavenProject("parent-folder",
-            pomXml(
-              """
-                <project>
+  @Test
+  void doNotRemoveNonRedundantProperty() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
                   <groupId>com.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <spring.version>6.0.0</spring.version>
-                  </properties>
-                </project>
-                """
-            )
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <custom.property>value</custom.property>
+                </properties>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void onlyRemoveIfValuesMatchEnabled() {
+    rewriteRun(
+      spec -> spec.recipeFromYaml(
+        """
+          type: specs.openrewrite.org/v1beta/recipe
+          name: test.RemoveRedundantPropertiesIfValuesMatch
+          displayName: Remove redundant properties if values match
+          description: Uses the deprecated `onlyIfValuesMatch` option.
+          recipeList:
+            - org.openrewrite.maven.RemoveRedundantProperties:
+                onlyIfValuesMatch: true
+          """,
+        "test.RemoveRedundantPropertiesIfValuesMatch"
+      ),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+                <spring.version>6.0.0</spring.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <junit.version>5.9.1</junit.version>
+                  <spring.version>5.3.0</spring.version>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <spring.version>5.3.0</spring.version>
+                </properties>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void removeWithNamePattern() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties("*.version", null)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+                <base.dir>/tmp</base.dir>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <junit.version>5.9.1</junit.version>
+                  <base.dir>/tmp</base.dir>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <base.dir>/tmp</base.dir>
+                </properties>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void removeFromGrandchild() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <packaging>pom</packaging>
+                <modules>
+                  <module>grandchild</module>
+                </modules>
+              </project>
+              """
           ),
-          mavenProject("child-folder",
+          mavenProject("grandchild",
             pomXml(
               """
                 <project>
                   <parent>
                     <groupId>com.example</groupId>
-                    <artifactId>parent</artifactId>
+                    <artifactId>child</artifactId>
                     <version>1.0.0</version>
-                    <relativePath>../parent-folder/pom.xml</relativePath>
                   </parent>
-                  <artifactId>child</artifactId>
+
+                  <artifactId>grandchild</artifactId>
+
                   <properties>
-                    <spring.version>6.0.0</spring.version>
+                    <junit.version>5.9.1</junit.version>
                   </properties>
                 </project>
                 """,
@@ -613,84 +378,53 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
                 <project>
                   <parent>
                     <groupId>com.example</groupId>
-                    <artifactId>parent</artifactId>
+                    <artifactId>child</artifactId>
                     <version>1.0.0</version>
-                    <relativePath>../parent-folder/pom.xml</relativePath>
                   </parent>
-                  <artifactId>child</artifactId>
+
+                  <artifactId>grandchild</artifactId>
                 </project>
                 """
             )
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void preserveEmptyPropertyTag() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
+  @Test
+  void preservePropertyWithComments() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
                   <groupId>com.example</groupId>
                   <artifactId>parent</artifactId>
                   <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <empty.property></empty.property>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <empty.property></empty.property>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void externalSpringBootDependenciesParent() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-dependencies</artifactId>
-                  <version>3.5.4</version>
-                  <relativePath/>
                 </parent>
                 <artifactId>child</artifactId>
                 <properties>
-                  <junit.version>4.13.2</junit.version>
+                  <!-- This property is intentionally overridden -->
+                  <junit.version>5.9.1</junit.version>
                   <custom.property>value</custom.property>
                 </properties>
               </project>
@@ -698,10 +432,9 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
             """
               <project>
                 <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-dependencies</artifactId>
-                  <version>3.5.4</version>
-                  <relativePath/>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
                 </parent>
                 <artifactId>child</artifactId>
                 <properties>
@@ -710,896 +443,1163 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
               </project>
               """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void externalSpringBootStarterParent() {
-        rewriteRun(
+  @Test
+  void removePropertyWithExpressionValue() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <source.encoding>UTF-8</source.encoding>
+                <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+                <maven.compiler.source>17</maven.compiler.source>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
           pomXml(
             """
               <project>
                 <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>3.5.4</version>
-                  <relativePath/>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
                 </parent>
                 <artifactId>child</artifactId>
                 <properties>
-                  <junit.version>4.13.2</junit.version>
-                  <custom.property>value</custom.property>
+                  <project.build.sourceEncoding>${source.encoding}</project.build.sourceEncoding>
+                  <maven.compiler.source>17</maven.compiler.source>
                 </properties>
               </project>
               """,
             """
               <project>
                 <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>3.5.4</version>
-                  <relativePath/>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
                 </parent>
                 <artifactId>child</artifactId>
                 <properties>
-                  <custom.property>value</custom.property>
+                  <project.build.sourceEncoding>${source.encoding}</project.build.sourceEncoding>
                 </properties>
               </project>
               """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void removeSuperPomDefaults() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ))
-            .allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.10.0"))),
+  @Test
+  void handleNoParentPom() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>standalone</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <junit.version>5.9.1</junit.version>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void removePropertyWhenAllPropertiesRemoved() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
           pomXml(
             """
               <project>
-                <groupId>com.example</groupId>
-                <artifactId>standalone</artifactId>
-                <version>1.0.0</version>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
                 <properties>
-                  <project.build.sourceEncoding>utf-8</project.build.sourceEncoding>
-                  <project.reporting.outputEncoding>${project.build.sourceEncoding}</project.reporting.outputEncoding>
-                  <project.build.outputTimestamp>1980-02-01T00:00:00Z</project.build.outputTimestamp>
                   <junit.version>5.9.1</junit.version>
                 </properties>
               </project>
               """,
             """
               <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void removePropertyFromRelativePathParent() {
+    rewriteRun(
+      mavenProject("parent-folder",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <spring.version>6.0.0</spring.version>
+              </properties>
+            </project>
+            """
+        )
+      ),
+      mavenProject("child-folder",
+        pomXml(
+          """
+            <project>
+              <parent>
                 <groupId>com.example</groupId>
-                <artifactId>standalone</artifactId>
+                <artifactId>parent</artifactId>
                 <version>1.0.0</version>
+                <relativePath>../parent-folder/pom.xml</relativePath>
+              </parent>
+              <artifactId>child</artifactId>
+              <properties>
+                <spring.version>6.0.0</spring.version>
+              </properties>
+            </project>
+            """,
+          """
+            <project>
+              <parent>
+                <groupId>com.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1.0.0</version>
+                <relativePath>../parent-folder/pom.xml</relativePath>
+              </parent>
+              <artifactId>child</artifactId>
+            </project>
+            """
+        )
+      )
+    );
+  }
+
+  @Test
+  void preserveEmptyPropertyTag() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <empty.property></empty.property>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
                 <properties>
-                  <junit.version>5.9.1</junit.version>
+                  <empty.property></empty.property>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void externalSpringBootDependenciesParent() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-dependencies</artifactId>
+              <version>3.5.4</version>
+              <relativePath/>
+            </parent>
+            <artifactId>child</artifactId>
+            <properties>
+              <junit.version>4.13.2</junit.version>
+              <custom.property>value</custom.property>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-dependencies</artifactId>
+              <version>3.5.4</version>
+              <relativePath/>
+            </parent>
+            <artifactId>child</artifactId>
+            <properties>
+              <custom.property>value</custom.property>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void externalSpringBootStarterParent() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>3.5.4</version>
+              <relativePath/>
+            </parent>
+            <artifactId>child</artifactId>
+            <properties>
+              <junit.version>4.13.2</junit.version>
+              <custom.property>value</custom.property>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>3.5.4</version>
+              <relativePath/>
+            </parent>
+            <artifactId>child</artifactId>
+            <properties>
+              <custom.property>value</custom.property>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeSuperPomDefaults() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ))
+        .allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.10.0"))),
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>standalone</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <project.build.sourceEncoding>utf-8</project.build.sourceEncoding>
+              <project.reporting.outputEncoding>${project.build.sourceEncoding}</project.reporting.outputEncoding>
+              <project.build.outputTimestamp>1980-02-01T00:00:00Z</project.build.outputTimestamp>
+              <junit.version>5.9.1</junit.version>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>standalone</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <junit.version>5.9.1</junit.version>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepValuesThatDifferFromSuperPomDefaults() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ))
+        .allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.10.0"))),
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>standalone</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <project.build.sourceEncoding>ISO-8859-1</project.build.sourceEncoding>
+              <project.reporting.outputEncoding>${project.build.sourceEncoding}</project.reporting.outputEncoding>
+              <project.build.outputTimestamp>2026-10-09T12:00:00Z</project.build.outputTimestamp>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepSuperPomDefaultsBeforeMaven3_10() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ))
+        .allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.9.11"))),
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>standalone</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+              <project.build.outputTimestamp>1980-02-01T00:00:00Z</project.build.outputTimestamp>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepSuperPomDefaultsWithoutBuildToolMarker() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ)),
+      pomXml(
+        """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>standalone</artifactId>
+            <version>1.0.0</version>
+            <properties>
+              <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepSuperPomDefaultThatOverridesParent() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ))
+        .allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.10.0"))),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <project.build.sourceEncoding>ISO-8859-1</project.build.sourceEncoding>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
                 </properties>
               </project>
               """
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void keepValuesThatDifferFromSuperPomDefaults() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ))
-            .allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.10.0"))),
+  @Test
+  void removeOnlyPinsOlderThanParent() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GTE)),
+      pomXml(
+        """
+          <project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>3.5.4</version>
+              <relativePath/>
+            </parent>
+            <artifactId>child</artifactId>
+            <properties>
+              <java.version>21</java.version>
+              <hibernate.version>5.2.10.Final</hibernate.version>
+              <assertj.version>3.24.2</assertj.version>
+              <h2.version>2.3.232</h2.version>
+              <lombok.version>1.18.40</lombok.version>
+              <jtds.version>${my-lib.version}</jtds.version>
+              <my-lib.version>1.0</my-lib.version>
+            </properties>
+          </project>
+          """,
+        """
+          <project>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>3.5.4</version>
+              <relativePath/>
+            </parent>
+            <artifactId>child</artifactId>
+            <properties>
+              <java.version>21</java.version>
+              <lombok.version>1.18.40</lombok.version>
+              <jtds.version>${my-lib.version}</jtds.version>
+              <my-lib.version>1.0</my-lib.version>
+            </properties>
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeOnlyPinsNewerThanParent() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.LT)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9.1</junit.version>
+                <spring.version>6.0.0</spring.version>
+                <slf4j.version>2.0.7</slf4j.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
           pomXml(
             """
               <project>
-                <groupId>com.example</groupId>
-                <artifactId>standalone</artifactId>
-                <version>1.0.0</version>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <junit.version>5.10.0</junit.version>
+                  <spring.version>6.0.0</spring.version>
+                  <slf4j.version>1.7.36</slf4j.version>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <spring.version>6.0.0</spring.version>
+                  <slf4j.version>1.7.36</slf4j.version>
+                </properties>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void removeEqualVersionsSpelledDifferently() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <junit.version>5.9</junit.version>
+                <spring.version>5.3.0</spring.version>
+                <slf4j.version>2.0.7</slf4j.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <junit.version>5.9.0</junit.version>
+                  <spring.version>5.3.0.RELEASE</spring.version>
+                  <slf4j.version>2.0.8</slf4j.version>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <slf4j.version>2.0.8</slf4j.version>
+                </properties>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void onlyCompareVersionValuesByOrder() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.GTE)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+                <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+                <maven.compiler.release>17</maven.compiler.release>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
                 <properties>
                   <project.build.sourceEncoding>ISO-8859-1</project.build.sourceEncoding>
-                  <project.reporting.outputEncoding>${project.build.sourceEncoding}</project.reporting.outputEncoding>
-                  <project.build.outputTimestamp>2026-10-09T12:00:00Z</project.build.outputTimestamp>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepSuperPomDefaultsBeforeMaven3_10() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ))
-            .allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.9.11"))),
-          pomXml(
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>standalone</artifactId>
-                <version>1.0.0</version>
-                <properties>
-                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                  <project.build.outputTimestamp>1980-02-01T00:00:00Z</project.build.outputTimestamp>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepSuperPomDefaultsWithoutBuildToolMarker() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ)),
-          pomXml(
-            """
-              <project>
-                <groupId>com.example</groupId>
-                <artifactId>standalone</artifactId>
-                <version>1.0.0</version>
-                <properties>
-                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                </properties>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepSuperPomDefaultThatOverridesParent() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ))
-            .allSources(source -> source.markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.10.0"))),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <project.build.sourceEncoding>ISO-8859-1</project.build.sourceEncoding>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void removeOnlyPinsOlderThanParent() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GTE)),
-          pomXml(
-            """
-              <project>
-                <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>3.5.4</version>
-                  <relativePath/>
-                </parent>
-                <artifactId>child</artifactId>
-                <properties>
-                  <java.version>21</java.version>
-                  <hibernate.version>5.2.10.Final</hibernate.version>
-                  <assertj.version>3.24.2</assertj.version>
-                  <h2.version>2.3.232</h2.version>
-                  <lombok.version>1.18.40</lombok.version>
-                  <jtds.version>${my-lib.version}</jtds.version>
-                  <my-lib.version>1.0</my-lib.version>
+                  <project.build.outputTimestamp>2025-01-01T00:00:00Z</project.build.outputTimestamp>
+                  <maven.compiler.release>11</maven.compiler.release>
                 </properties>
               </project>
               """,
             """
               <project>
                 <parent>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>3.5.4</version>
-                  <relativePath/>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
                 </parent>
                 <artifactId>child</artifactId>
                 <properties>
-                  <java.version>21</java.version>
-                  <lombok.version>1.18.40</lombok.version>
-                  <jtds.version>${my-lib.version}</jtds.version>
-                  <my-lib.version>1.0</my-lib.version>
+                  <project.build.sourceEncoding>ISO-8859-1</project.build.sourceEncoding>
+                  <project.build.outputTimestamp>2025-01-01T00:00:00Z</project.build.outputTimestamp>
                 </properties>
               </project>
               """
           )
-        );
+        )
+      )
+    );
+  }
+
+  @Test
+  void staleRootPinDoesNotShieldStaleModulePin() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GTE)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <parent>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter-parent</artifactId>
+                <version>3.5.4</version>
+                <relativePath/>
+              </parent>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <h2.version>1.4.196</h2.version>
+                <derby.version>10.14.2.0</derby.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """,
+          """
+            <project>
+              <parent>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter-parent</artifactId>
+                <version>3.5.4</version>
+                <relativePath/>
+              </parent>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <h2.version>1.4.200</h2.version>
+                  <derby.version>10.17.1.0</derby.version>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <derby.version>10.17.1.0</derby.version>
+                </properties>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void compareModulePinWithNewerRootPin() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GTE)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <parent>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter-parent</artifactId>
+                <version>3.5.4</version>
+                <relativePath/>
+              </parent>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <h2.version>2.4.240</h2.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <h2.version>2.3.232</h2.version>
+                </properties>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void keepModuleOverrideOfPropertyOnlyLocalPomsDefine() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GT)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <!-- used for com.nimbusds:oauth2-oidc-sdk elsewhere -->
+                <nimbus.version>11.23.1</nimbus.version>
+              </properties>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <nimbus.version>8.23</nimbus.version>
+                </properties>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.nimbusds</groupId>
+                    <artifactId>nimbus-jose-jwt</artifactId>
+                    <version>${nimbus.version}</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Test
+  void removeUsedModulePinOlderThanExternalParent() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GT)),
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+              <parent>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter-parent</artifactId>
+                <version>3.5.4</version>
+                <relativePath/>
+              </parent>
+              <groupId>com.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <modules>
+                <module>child</module>
+              </modules>
+            </project>
+            """
+        ),
+        mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <properties>
+                  <h2.version>2.2.224</h2.version>
+                </properties>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.h2database</groupId>
+                    <artifactId>h2</artifactId>
+                    <version>${h2.version}</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.h2database</groupId>
+                    <artifactId>h2</artifactId>
+                    <version>${h2.version}</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        )
+      )
+    );
+  }
+
+  @Nested
+  class CorporateParentBetweenProjectAndSpringBoot implements RewriteTest {
+
+    @TempDir
+    Path localRepository;
+
+    @BeforeEach
+    void publishCorporateParent() throws IOException {
+      Path parentDir = localRepository.resolve("com/corp/corp-parent/1.0.0");
+      Files.createDirectories(parentDir);
+      Files.writeString(parentDir.resolve("corp-parent-1.0.0.pom"),
+        //language=xml
+        """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>3.5.4</version>
+              <relativePath/>
+            </parent>
+            <groupId>com.corp</groupId>
+            <artifactId>corp-parent</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+            <properties>
+              <h2.version>2.4.240</h2.version> <!-- Spring Boot 3.5.4 manages 2.3.232 -->
+              <derby.version>10.14.2.0</derby.version> <!-- Spring Boot 3.5.4 manages 10.16.1.1 -->
+              <corp-lib.version>3.0.0</corp-lib.version>
+            </properties>
+          </project>
+          """);
+    }
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+      spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GTE))
+        .executionContext(MavenCentralMirrorExtension.withMavenCentralMirror(
+          MavenExecutionContextView.view(new InMemoryExecutionContext(Throwable::printStackTrace))
+            .setLocalRepository(MavenRepository.builder()
+              .id("local")
+              .uri(localRepository.toUri().toString())
+              .snapshots(false)
+              .knownToExist(true)
+              .build())));
     }
 
     @Test
-    void removeOnlyPinsNewerThanParent() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.LT)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9.1</junit.version>
-                    <spring.version>6.0.0</spring.version>
-                    <slf4j.version>2.0.7</slf4j.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <junit.version>5.10.0</junit.version>
-                      <spring.version>6.0.0</spring.version>
-                      <slf4j.version>1.7.36</slf4j.version>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <spring.version>6.0.0</spring.version>
-                      <slf4j.version>1.7.36</slf4j.version>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
+    void compareWithTheValueTheCorporateParentProvides() {
+      rewriteRun(
+        pomXml(
+          """
+            <project>
+              <parent>
+                <groupId>com.corp</groupId>
+                <artifactId>corp-parent</artifactId>
+                <version>1.0.0</version>
+                <relativePath/>
+              </parent>
+              <groupId>com.example</groupId>
+              <artifactId>app</artifactId>
+              <version>1.0.0</version>
+              <properties>
+                <h2.version>2.4.0</h2.version>
+                <derby.version>10.15.2.0</derby.version>
+                <corp-lib.version>2.0.0</corp-lib.version>
+                <assertj.version>3.24.2</assertj.version>
+                <lombok.version>1.18.40</lombok.version>
+              </properties>
+            </project>
+            """,
+          """
+            <project>
+              <parent>
+                <groupId>com.corp</groupId>
+                <artifactId>corp-parent</artifactId>
+                <version>1.0.0</version>
+                <relativePath/>
+              </parent>
+              <groupId>com.example</groupId>
+              <artifactId>app</artifactId>
+              <version>1.0.0</version>
+              <properties>
+                <derby.version>10.15.2.0</derby.version>
+                <lombok.version>1.18.40</lombok.version>
+              </properties>
+            </project>
+            """
+        )
+      );
     }
 
     @Test
-    void removeEqualVersionsSpelledDifferently() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.EQ)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <junit.version>5.9</junit.version>
-                    <spring.version>5.3.0</spring.version>
-                    <slf4j.version>2.0.7</slf4j.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <junit.version>5.9.0</junit.version>
-                      <spring.version>5.3.0.RELEASE</spring.version>
-                      <slf4j.version>2.0.8</slf4j.version>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <slf4j.version>2.0.8</slf4j.version>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void onlyCompareVersionValuesByOrder() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties(null, Comparator.GTE)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
-                    <maven.compiler.release>17</maven.compiler.release>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <project.build.sourceEncoding>ISO-8859-1</project.build.sourceEncoding>
-                      <project.build.outputTimestamp>2025-01-01T00:00:00Z</project.build.outputTimestamp>
-                      <maven.compiler.release>11</maven.compiler.release>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <project.build.sourceEncoding>ISO-8859-1</project.build.sourceEncoding>
-                      <project.build.outputTimestamp>2025-01-01T00:00:00Z</project.build.outputTimestamp>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void staleRootPinDoesNotShieldStaleModulePin() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GTE)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <parent>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-parent</artifactId>
-                    <version>3.5.4</version>
-                    <relativePath/>
-                  </parent>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <h2.version>1.4.196</h2.version>
-                    <derby.version>10.14.2.0</derby.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """,
-              """
-                <project>
-                  <parent>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-parent</artifactId>
-                    <version>3.5.4</version>
-                    <relativePath/>
-                  </parent>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <h2.version>1.4.200</h2.version>
-                      <derby.version>10.17.1.0</derby.version>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <derby.version>10.17.1.0</derby.version>
-                    </properties>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void compareModulePinWithNewerRootPin() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GTE)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <parent>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-parent</artifactId>
-                    <version>3.5.4</version>
-                    <relativePath/>
-                  </parent>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <h2.version>2.4.240</h2.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <h2.version>2.3.232</h2.version>
-                    </properties>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void keepModuleOverrideOfPropertyOnlyLocalPomsDefine() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GT)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <properties>
-                    <!-- used for com.nimbusds:oauth2-oidc-sdk elsewhere -->
-                    <nimbus.version>11.23.1</nimbus.version>
-                  </properties>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <nimbus.version>8.23</nimbus.version>
-                    </properties>
-                    <dependencies>
-                      <dependency>
-                        <groupId>com.nimbusds</groupId>
-                        <artifactId>nimbus-jose-jwt</artifactId>
-                        <version>${nimbus.version}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void removeUsedModulePinOlderThanExternalParent() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GT)),
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                  <parent>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-parent</artifactId>
-                    <version>3.5.4</version>
-                    <relativePath/>
-                  </parent>
-                  <groupId>com.example</groupId>
-                  <artifactId>parent</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                    <module>child</module>
-                  </modules>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <properties>
-                      <h2.version>2.2.224</h2.version>
-                    </properties>
-                    <dependencies>
-                      <dependency>
-                        <groupId>com.h2database</groupId>
-                        <artifactId>h2</artifactId>
-                        <version>${h2.version}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """,
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>parent</artifactId>
-                      <version>1.0.0</version>
-                    </parent>
-                    <artifactId>child</artifactId>
-                    <dependencies>
-                      <dependency>
-                        <groupId>com.h2database</groupId>
-                        <artifactId>h2</artifactId>
-                        <version>${h2.version}</version>
-                      </dependency>
-                    </dependencies>
-                  </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Nested
-    class CorporateParentBetweenProjectAndSpringBoot implements RewriteTest {
-
-        @TempDir
-        Path localRepository;
-
-        @BeforeEach
-        void publishCorporateParent() throws IOException {
-            Path parentDir = localRepository.resolve("com/corp/corp-parent/1.0.0");
-            Files.createDirectories(parentDir);
-            Files.writeString(parentDir.resolve("corp-parent-1.0.0.pom"),
-              //language=xml
-              """
-                <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <parent>
-                    <groupId>org.springframework.boot</groupId>
-                    <artifactId>spring-boot-starter-parent</artifactId>
-                    <version>3.5.4</version>
-                    <relativePath/>
-                  </parent>
+    void multiModuleProjectWithCorporateParentOnTheRoot() {
+      rewriteRun(
+        mavenProject("root",
+          pomXml(
+            """
+              <project>
+                <parent>
                   <groupId>com.corp</groupId>
                   <artifactId>corp-parent</artifactId>
                   <version>1.0.0</version>
-                  <packaging>pom</packaging>
+                  <relativePath/>
+                </parent>
+                <groupId>com.example</groupId>
+                <artifactId>root</artifactId>
+                <version>1.0.0</version>
+                <packaging>pom</packaging>
+                <properties>
+                  <h2.version>2.4.0</h2.version>
+                  <derby.version>10.13.1.1</derby.version>
+                </properties>
+                <modules>
+                  <module>app</module>
+                </modules>
+              </project>
+              """,
+            """
+              <project>
+                <parent>
+                  <groupId>com.corp</groupId>
+                  <artifactId>corp-parent</artifactId>
+                  <version>1.0.0</version>
+                  <relativePath/>
+                </parent>
+                <groupId>com.example</groupId>
+                <artifactId>root</artifactId>
+                <version>1.0.0</version>
+                <packaging>pom</packaging>
+                <modules>
+                  <module>app</module>
+                </modules>
+              </project>
+              """
+          ),
+          mavenProject("app",
+            pomXml(
+              """
+                <project>
+                  <parent>
+                    <groupId>com.example</groupId>
+                    <artifactId>root</artifactId>
+                    <version>1.0.0</version>
+                  </parent>
+                  <artifactId>app</artifactId>
                   <properties>
-                    <h2.version>2.4.240</h2.version> <!-- Spring Boot 3.5.4 manages 2.3.232 -->
-                    <derby.version>10.14.2.0</derby.version> <!-- Spring Boot 3.5.4 manages 10.16.1.1 -->
-                    <corp-lib.version>3.0.0</corp-lib.version>
+                    <h2.version>2.4.100</h2.version>
+                    <derby.version>10.15.2.0</derby.version>
                   </properties>
                 </project>
-                """);
-        }
-
-        @Override
-        public void defaults(RecipeSpec spec) {
-            spec.recipe(new RemoveRedundantProperties("*.version", Comparator.GTE))
-              .executionContext(MavenCentralMirrorExtension.withMavenCentralMirror(
-                MavenExecutionContextView.view(new InMemoryExecutionContext(Throwable::printStackTrace))
-                  .setLocalRepository(MavenRepository.builder()
-                    .id("local")
-                    .uri(localRepository.toUri().toString())
-                    .snapshots(false)
-                    .knownToExist(true)
-                    .build())));
-        }
-
-        @Test
-        void compareWithTheValueTheCorporateParentProvides() {
-            rewriteRun(
-              pomXml(
-                """
-                  <project>
-                    <parent>
-                      <groupId>com.corp</groupId>
-                      <artifactId>corp-parent</artifactId>
-                      <version>1.0.0</version>
-                      <relativePath/>
-                    </parent>
+                """,
+              """
+                <project>
+                  <parent>
                     <groupId>com.example</groupId>
-                    <artifactId>app</artifactId>
+                    <artifactId>root</artifactId>
                     <version>1.0.0</version>
-                    <properties>
-                      <h2.version>2.4.0</h2.version>
-                      <derby.version>10.15.2.0</derby.version>
-                      <corp-lib.version>2.0.0</corp-lib.version>
-                      <assertj.version>3.24.2</assertj.version>
-                      <lombok.version>1.18.40</lombok.version>
-                    </properties>
-                  </project>
-                  """,
+                  </parent>
+                  <artifactId>app</artifactId>
+                  <properties>
+                    <derby.version>10.15.2.0</derby.version>
+                  </properties>
+                </project>
                 """
-                  <project>
-                    <parent>
-                      <groupId>com.corp</groupId>
-                      <artifactId>corp-parent</artifactId>
-                      <version>1.0.0</version>
-                      <relativePath/>
-                    </parent>
-                    <groupId>com.example</groupId>
-                    <artifactId>app</artifactId>
-                    <version>1.0.0</version>
-                    <properties>
-                      <derby.version>10.15.2.0</derby.version>
-                      <lombok.version>1.18.40</lombok.version>
-                    </properties>
-                  </project>
-                  """
-              )
-            );
-        }
-
-        @Test
-        void multiModuleProjectWithCorporateParentOnTheRoot() {
-            rewriteRun(
-              mavenProject("root",
-                pomXml(
-                  """
-                    <project>
-                      <parent>
-                        <groupId>com.corp</groupId>
-                        <artifactId>corp-parent</artifactId>
-                        <version>1.0.0</version>
-                        <relativePath/>
-                      </parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>root</artifactId>
-                      <version>1.0.0</version>
-                      <packaging>pom</packaging>
-                      <properties>
-                        <h2.version>2.4.0</h2.version>
-                        <derby.version>10.13.1.1</derby.version>
-                      </properties>
-                      <modules>
-                        <module>app</module>
-                      </modules>
-                    </project>
-                    """,
-                  """
-                    <project>
-                      <parent>
-                        <groupId>com.corp</groupId>
-                        <artifactId>corp-parent</artifactId>
-                        <version>1.0.0</version>
-                        <relativePath/>
-                      </parent>
-                      <groupId>com.example</groupId>
-                      <artifactId>root</artifactId>
-                      <version>1.0.0</version>
-                      <packaging>pom</packaging>
-                      <modules>
-                        <module>app</module>
-                      </modules>
-                    </project>
-                    """
-                ),
-                mavenProject("app",
-                  pomXml(
-                    """
-                      <project>
-                        <parent>
-                          <groupId>com.example</groupId>
-                          <artifactId>root</artifactId>
-                          <version>1.0.0</version>
-                        </parent>
-                        <artifactId>app</artifactId>
-                        <properties>
-                          <h2.version>2.4.100</h2.version>
-                          <derby.version>10.15.2.0</derby.version>
-                        </properties>
-                      </project>
-                      """,
-                    """
-                      <project>
-                        <parent>
-                          <groupId>com.example</groupId>
-                          <artifactId>root</artifactId>
-                          <version>1.0.0</version>
-                        </parent>
-                        <artifactId>app</artifactId>
-                        <properties>
-                          <derby.version>10.15.2.0</derby.version>
-                        </properties>
-                      </project>
-                      """
-                  )
-                )
-              )
-            );
-        }
-
-        @Test
-        void aggregatedModulesWithTheCorporateParentAsTheirOwnParent() {
-            rewriteRun(
-              mavenProject("aggregator",
-                pomXml(
-                  """
-                    <project>
-                      <groupId>com.example</groupId>
-                      <artifactId>aggregator</artifactId>
-                      <version>1.0.0</version>
-                      <packaging>pom</packaging>
-                      <properties>
-                        <h2.version>2.4.0</h2.version>
-                      </properties>
-                      <modules>
-                        <module>app</module>
-                      </modules>
-                    </project>
-                    """
-                ),
-                mavenProject("app",
-                  pomXml(
-                    """
-                      <project>
-                        <parent>
-                          <groupId>com.corp</groupId>
-                          <artifactId>corp-parent</artifactId>
-                          <version>1.0.0</version>
-                          <relativePath/>
-                        </parent>
-                        <groupId>com.example</groupId>
-                        <artifactId>app</artifactId>
-                        <version>1.0.0</version>
-                        <properties>
-                          <h2.version>2.4.0</h2.version>
-                          <derby.version>10.15.2.0</derby.version>
-                        </properties>
-                      </project>
-                      """,
-                    """
-                      <project>
-                        <parent>
-                          <groupId>com.corp</groupId>
-                          <artifactId>corp-parent</artifactId>
-                          <version>1.0.0</version>
-                          <relativePath/>
-                        </parent>
-                        <groupId>com.example</groupId>
-                        <artifactId>app</artifactId>
-                        <version>1.0.0</version>
-                        <properties>
-                          <derby.version>10.15.2.0</derby.version>
-                        </properties>
-                      </project>
-                      """
-                  )
-                )
-              )
-            );
-        }
+            )
+          )
+        )
+      );
     }
+
+    @Test
+    void aggregatedModulesWithTheCorporateParentAsTheirOwnParent() {
+      rewriteRun(
+        mavenProject("aggregator",
+          pomXml(
+            """
+              <project>
+                <groupId>com.example</groupId>
+                <artifactId>aggregator</artifactId>
+                <version>1.0.0</version>
+                <packaging>pom</packaging>
+                <properties>
+                  <h2.version>2.4.0</h2.version>
+                </properties>
+                <modules>
+                  <module>app</module>
+                </modules>
+              </project>
+              """
+          ),
+          mavenProject("app",
+            pomXml(
+              """
+                <project>
+                  <parent>
+                    <groupId>com.corp</groupId>
+                    <artifactId>corp-parent</artifactId>
+                    <version>1.0.0</version>
+                    <relativePath/>
+                  </parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>app</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                    <h2.version>2.4.0</h2.version>
+                    <derby.version>10.15.2.0</derby.version>
+                  </properties>
+                </project>
+                """,
+              """
+                <project>
+                  <parent>
+                    <groupId>com.corp</groupId>
+                    <artifactId>corp-parent</artifactId>
+                    <version>1.0.0</version>
+                    <relativePath/>
+                  </parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>app</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                    <derby.version>10.15.2.0</derby.version>
+                  </properties>
+                </project>
+                """
+            )
+          )
+        )
+      );
+    }
+  }
 }

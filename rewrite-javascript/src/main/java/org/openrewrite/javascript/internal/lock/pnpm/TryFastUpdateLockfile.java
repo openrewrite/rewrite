@@ -24,23 +24,23 @@ import java.util.function.Predicate;
  */
 final class TryFastUpdateLockfile {
 
-    private TryFastUpdateLockfile() {
-    }
+  private TryFastUpdateLockfile() {
+  }
 
-    static boolean tryFastUpdateLockfile(LockfileObject lockfile, Predicate<LockfileObject> update,
-                                         Predicate<LockfileObject> isLockfileUpToDate,
-                                         Consumer<LockfileObject> verifyLockfile) {
-        LockfileObject candidate = lockfile.copy();
-        if (!update.test(candidate)) {
-            return false;
-        }
-        if (!isLockfileUpToDate.test(candidate)) {
-            return false;
-        }
-        verifyLockfile.accept(candidate);
-        lockfile.setImporters(candidate.getImporters());
-        lockfile.setPackages(candidate.getPackages());
-        lockfile.setRest(candidate.getRest());
-        return true;
+  static boolean tryFastUpdateLockfile(LockfileObject lockfile, Predicate<LockfileObject> update,
+    Predicate<LockfileObject> isLockfileUpToDate,
+    Consumer<LockfileObject> verifyLockfile) {
+    LockfileObject candidate = lockfile.copy();
+    if (!update.test(candidate)) {
+      return false;
     }
+    if (!isLockfileUpToDate.test(candidate)) {
+      return false;
+    }
+    verifyLockfile.accept(candidate);
+    lockfile.setImporters(candidate.getImporters());
+    lockfile.setPackages(candidate.getPackages());
+    lockfile.setRest(candidate.getRest());
+    return true;
+  }
 }

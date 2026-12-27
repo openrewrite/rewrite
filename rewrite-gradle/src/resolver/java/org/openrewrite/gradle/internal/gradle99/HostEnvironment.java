@@ -24,54 +24,54 @@ import java.util.Map;
  */
 public final class HostEnvironment {
 
-    private HostEnvironment() {
-    }
+  private HostEnvironment() {
+  }
 
-    public static String getenv(String name) {
-        return null;
-    }
+  public static String getenv(String name) {
+    return null;
+  }
 
-    public static Map<String, String> getenv() {
-        return Collections.emptyMap();
-    }
+  public static Map<String, String> getenv() {
+    return Collections.emptyMap();
+  }
 
-    public static String getProperty(String key) {
-        return gradle(key) ? null : System.getProperty(key);
-    }
+  public static String getProperty(String key) {
+    return gradle(key) ? null : System.getProperty(key);
+  }
 
-    public static String getProperty(String key, String def) {
-        return gradle(key) ? def : System.getProperty(key, def);
-    }
+  public static String getProperty(String key, String def) {
+    return gradle(key) ? def : System.getProperty(key, def);
+  }
 
-    public static boolean getBoolean(String key) {
-        return !gradle(key) && Boolean.getBoolean(key);
-    }
+  public static boolean getBoolean(String key) {
+    return !gradle(key) && Boolean.getBoolean(key);
+  }
 
-    public static Integer getInteger(String key) {
-        return gradle(key) ? null : Integer.getInteger(key);
-    }
+  public static Integer getInteger(String key) {
+    return gradle(key) ? null : Integer.getInteger(key);
+  }
 
-    public static Integer getInteger(String key, int def) {
-        return gradle(key) ? Integer.valueOf(def) : Integer.getInteger(key, def);
-    }
+  public static Integer getInteger(String key, int def) {
+    return gradle(key) ? Integer.valueOf(def) : Integer.getInteger(key, def);
+  }
 
-    public static Integer getInteger(String key, Integer def) {
-        return gradle(key) ? def : Integer.getInteger(key, def);
-    }
+  public static Integer getInteger(String key, Integer def) {
+    return gradle(key) ? def : Integer.getInteger(key, def);
+  }
 
-    public static Long getLong(String key) {
-        return gradle(key) ? null : Long.getLong(key);
-    }
+  public static Long getLong(String key) {
+    return gradle(key) ? null : Long.getLong(key);
+  }
 
-    public static Long getLong(String key, long def) {
-        return gradle(key) ? Long.valueOf(def) : Long.getLong(key, def);
-    }
+  public static Long getLong(String key, long def) {
+    return gradle(key) ? Long.valueOf(def) : Long.getLong(key, def);
+  }
 
-    public static Long getLong(String key, Long def) {
-        return gradle(key) ? def : Long.getLong(key, def);
-    }
+  public static Long getLong(String key, Long def) {
+    return gradle(key) ? def : Long.getLong(key, def);
+  }
 
-    private static boolean gradle(String key) {
-        return key.startsWith("org.gradle.") || key.startsWith("gradle.");
-    }
+  private static boolean gradle(String key) {
+    return key.startsWith("org.gradle.") || key.startsWith("gradle.");
+  }
 }

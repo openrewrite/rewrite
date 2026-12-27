@@ -26,33 +26,33 @@ import static java.util.Objects.requireNonNull;
 
 public class RemoveByteOrderMark extends Recipe {
 
-    @Getter
-    final String displayName = "Remove byte order mark (BOM)";
+  @Getter
+  final String displayName = "Remove byte order mark (BOM)";
 
-    @Getter
-    final String description = "Removes UTF-8 byte order marks from the beginning of files.\n\n" +
-        "The BOM character (U+FEFF) is generally unnecessary in UTF-8 files and can cause issues with some tools.";
+  @Getter
+  final String description = "Removes UTF-8 byte order marks from the beginning of files.\n\n" +
+    "The BOM character (U+FEFF) is generally unnecessary in UTF-8 files and can cause issues with some tools.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                if (sourceFile instanceof Quark || sourceFile instanceof Remote || sourceFile instanceof Binary) {
-                    return sourceFile;
-                }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        if (sourceFile instanceof Quark || sourceFile instanceof Remote || sourceFile instanceof Binary) {
+          return sourceFile;
+        }
 
-                try {
-                    if (sourceFile.isCharsetBomMarked()) {
-                        return sourceFile.withCharsetBomMarked(false);
-                    }
-                } catch (UnsupportedOperationException e) {
-                    // Defensive fallback for any other SourceFile implementations that don't support charset operations
-                }
+        try {
+          if (sourceFile.isCharsetBomMarked()) {
+            return sourceFile.withCharsetBomMarked(false);
+          }
+        } catch (UnsupportedOperationException e) {
+          // Defensive fallback for any other SourceFile implementations that don't support charset operations
+        }
 
-                return sourceFile;
-            }
-        };
-    }
+        return sourceFile;
+      }
+    };
+  }
 }

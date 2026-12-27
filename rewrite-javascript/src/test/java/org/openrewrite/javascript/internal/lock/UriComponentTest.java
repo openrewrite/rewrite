@@ -32,23 +32,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class UriComponentTest {
 
-    static Stream<Call> calls() {
-        return UpstreamCalls.read(EcmaScriptTest.BUILTINS).stream()
-          .filter(call -> call.getFn().endsWith("URIComponent") || "decodeURI".equals(call.getFn()));
-    }
+  static Stream<Call> calls() {
+    return UpstreamCalls.read(EcmaScriptTest.BUILTINS).stream()
+      .filter(call -> call.getFn().endsWith("URIComponent") || "decodeURI".equals(call.getFn()));
+  }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("calls")
-    void answersAsNodeDoes(Call call) {
-        Function<String, String> fn = "encodeURIComponent".equals(call.getFn()) ?
-          UriComponent::encodeURIComponent : "decodeURI".equals(call.getFn()) ? UriComponent::decodeURI :
-          UriComponent::decodeURIComponent;
-        String arg = (String) Objects.requireNonNull(call.arg(0));
-        if (call.getThrew() != null) {
-            assertThatThrownBy(() -> fn.apply(arg)).isInstanceOf(IllegalArgumentException.class)
-              .hasMessage((String) call.getThrew().get("message"));
-            return;
-        }
-        assertThat(fn.apply(arg)).isEqualTo(call.getOut());
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("calls")
+  void answersAsNodeDoes(Call call) {
+    Function<String, String> fn = "encodeURIComponent".equals(call.getFn()) ?
+      UriComponent::encodeURIComponent : "decodeURI".equals(call.getFn()) ? UriComponent::decodeURI :
+      UriComponent::decodeURIComponent;
+    String arg = (String) Objects.requireNonNull(call.arg(0));
+    if (call.getThrew() != null) {
+      assertThatThrownBy(() -> fn.apply(arg)).isInstanceOf(IllegalArgumentException.class)
+        .hasMessage((String) call.getThrew().get("message"));
+      return;
     }
+    assertThat(fn.apply(arg)).isEqualTo(call.getOut());
+  }
 }

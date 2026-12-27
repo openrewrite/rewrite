@@ -31,45 +31,45 @@ import static java.util.Collections.emptyList;
 
 @Value
 public class Generate implements RpcRequest {
-    String id;
+  String id;
 
-    /**
-     * An ID of the p value stored in the caller's local object cache.
-     */
-    String p;
+  /**
+   * An ID of the p value stored in the caller's local object cache.
+   */
+  String p;
 
-    @RequiredArgsConstructor
-    public static class Handler extends JsonRpcMethod<Generate> {
-        private final Map<String, Object> localObjects;
-        private final PreparedRecipeCache preparedRecipes;
-        private final BiFunction<String, @Nullable String, ?> getObject;
+  @RequiredArgsConstructor
+  public static class Handler extends JsonRpcMethod<Generate> {
+    private final Map<String, Object> localObjects;
+    private final PreparedRecipeCache preparedRecipes;
+    private final BiFunction<String, @Nullable String, ?> getObject;
 
-        @Override
-        protected Object handle(Generate request) throws Exception {
-            Recipe recipe = preparedRecipes.getInstantiated().get(request.getId());
+    @Override
+    protected Object handle(Generate request) throws Exception {
+      Recipe recipe = preparedRecipes.getInstantiated().get(request.getId());
 
-            ExecutionContext ctx = Visit.recipeContext((ExecutionContext) getObject.apply(request.getP(), null),
-                    recipe, Visit.Phase.GENERATE, preparedRecipes);
+      ExecutionContext ctx = Visit.recipeContext((ExecutionContext) getObject.apply(request.getP(), null),
+        recipe, Visit.Phase.GENERATE, preparedRecipes);
 
-            if (recipe instanceof ScanningRecipe) {
-                //noinspection unchecked
-                ScanningRecipe<Object> scanningRecipe = (ScanningRecipe<Object>) recipe;
-                Object acc = scanningRecipe.getAccumulator(preparedRecipes.getRecipeCursors().computeIfAbsent(recipe,
-                        r -> new Cursor(null, Cursor.ROOT_VALUE)), ctx);
-                Collection<? extends SourceFile> generated = scanningRecipe.generate(acc, emptyList(), ctx);
+      if (recipe instanceof ScanningRecipe) {
+        //noinspection unchecked
+        ScanningRecipe<Object> scanningRecipe = (ScanningRecipe<Object>) recipe;
+        Object acc = scanningRecipe.getAccumulator(preparedRecipes.getRecipeCursors().computeIfAbsent(recipe,
+          r -> new Cursor(null, Cursor.ROOT_VALUE)), ctx);
+        Collection<? extends SourceFile> generated = scanningRecipe.generate(acc, emptyList(), ctx);
 
-                GenerateResponse response = new GenerateResponse(
-                        new ArrayList<>(generated.size()),
-                        new ArrayList<>(generated.size())
-                );
-                for (SourceFile g : generated) {
-                    localObjects.put(g.getId().toString(), g);
-                    response.getIds().add(g.getId().toString());
-                    response.getSourceFileTypes().add(g.getClass().getName());
-                }
-                return response;
-            }
-            return new GenerateResponse(emptyList(), emptyList());
+        GenerateResponse response = new GenerateResponse(
+          new ArrayList<>(generated.size()),
+          new ArrayList<>(generated.size())
+        );
+        for (SourceFile g : generated) {
+          localObjects.put(g.getId().toString(), g);
+          response.getIds().add(g.getId().toString());
+          response.getSourceFileTypes().add(g.getClass().getName());
         }
+        return response;
+      }
+      return new GenerateResponse(emptyList(), emptyList());
     }
+  }
 }

@@ -31,32 +31,32 @@ import org.openrewrite.style.Style;
  */
 public class ColdFusionAutoFormatService extends AutoFormatService {
 
-    @Override
-    public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
-        return new AutoFormatVisitor<>(stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
+    return new AutoFormatVisitor<>(stopAfter);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> normalizeFormatVisitor(@Nullable Tree stopAfter) {
-        return new NormalizeFormatVisitor<>(stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> normalizeFormatVisitor(@Nullable Tree stopAfter) {
+    return new NormalizeFormatVisitor<>(stopAfter);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> blankLinesVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
-        return new BlankLinesVisitor<>(Style.from(BlankLinesStyle.class, sourceFile, CFFormat::blankLines), stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> blankLinesVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
+    return new BlankLinesVisitor<>(Style.from(BlankLinesStyle.class, sourceFile, CFFormat::blankLines), stopAfter);
+  }
 
-    /**
-     * CFML's spaces, from its own style. The Java spaces style passed here is Java's.
-     */
-    @Override
-    public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, org.openrewrite.java.style.SpacesStyle spacesStyle,
-                                            @Nullable Tree stopAfter) {
-        return new SpacesVisitor<>(Style.from(org.openrewrite.coldfusion.style.SpacesStyle.class, sourceFile, CFFormat::spaces), stopAfter);
-    }
+  /**
+   * CFML's spaces, from its own style. The Java spaces style passed here is Java's.
+   */
+  @Override
+  public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, org.openrewrite.java.style.SpacesStyle spacesStyle,
+    @Nullable Tree stopAfter) {
+    return new SpacesVisitor<>(Style.from(org.openrewrite.coldfusion.style.SpacesStyle.class, sourceFile, CFFormat::spaces), stopAfter);
+  }
 
-    @Override
-    public <P> JavaVisitor<P> tabsAndIndentsVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
-        return new TabsAndIndentsVisitor<>(Style.from(TabsAndIndentsStyle.class, sourceFile, CFFormat::tabsAndIndents), stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> tabsAndIndentsVisitor(SourceFile sourceFile, @Nullable Tree stopAfter) {
+    return new TabsAndIndentsVisitor<>(Style.from(TabsAndIndentsStyle.class, sourceFile, CFFormat::tabsAndIndents), stopAfter);
+  }
 }

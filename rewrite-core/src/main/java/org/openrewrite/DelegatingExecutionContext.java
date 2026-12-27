@@ -24,39 +24,39 @@ import java.util.function.Consumer;
 
 @Getter
 public class DelegatingExecutionContext implements ExecutionContext {
-    private final ExecutionContext delegate;
+  private final ExecutionContext delegate;
 
-    public DelegatingExecutionContext(ExecutionContext delegate) {
-        this.delegate = delegate;
-    }
+  public DelegatingExecutionContext(ExecutionContext delegate) {
+    this.delegate = delegate;
+  }
 
-    @Override
-    public Map<String, @Nullable Object> getMessages() {
-        return delegate.getMessages();
-    }
+  @Override
+  public Map<String, @Nullable Object> getMessages() {
+    return delegate.getMessages();
+  }
 
-    @Override
-    public void putMessage(String key, @Nullable Object value) {
-        delegate.putMessage(key, value);
-    }
+  @Override
+  public void putMessage(String key, @Nullable Object value) {
+    delegate.putMessage(key, value);
+  }
 
-    @Override
-    public <T> @Nullable T getMessage(String key) {
-        return delegate.getMessage(key);
-    }
+  @Override
+  public <T> @Nullable T getMessage(String key) {
+    return delegate.getMessage(key);
+  }
 
-    @Override
-    public <T> @Nullable T pollMessage(String key) {
-        return delegate.pollMessage(key);
-    }
+  @Override
+  public <T> @Nullable T pollMessage(String key) {
+    return delegate.pollMessage(key);
+  }
 
-    @Override
-    public Consumer<Throwable> getOnError() {
-        return delegate.getOnError();
-    }
+  @Override
+  public Consumer<Throwable> getOnError() {
+    return delegate.getOnError();
+  }
 
-    @Override
-    public BiConsumer<Throwable, ExecutionContext> getOnTimeout() {
-        return delegate.getOnTimeout();
-    }
+  @Override
+  public BiConsumer<Throwable, ExecutionContext> getOnTimeout() {
+    return delegate.getOnTimeout();
+  }
 }

@@ -30,5 +30,5 @@ import java.util.UUID;
 @With
 @Deprecated
 public class OmitParentheses implements Marker {
-    UUID id;
+  UUID id;
 }

@@ -25,87 +25,87 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindRepeatableAnnotationsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindRepeatableAnnotations());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindRepeatableAnnotations());
+  }
 
-    @DocumentExample
-    @Test
-    void findRepeatable() {
-        rewriteRun(
-          java(
-            """
-              import org.mapstruct.*;
-              class Test {
-                  @ValueMappings({
-                          @ValueMapping(source = "UNKNOWN", target = MappingConstants.NULL),
-                          @ValueMapping(source = "UNRECOGNIZED", target = MappingConstants.NULL)
-                  })
-                  void test() {
-                  }
+  @DocumentExample
+  @Test
+  void findRepeatable() {
+    rewriteRun(
+      java(
+        """
+          import org.mapstruct.*;
+          class Test {
+              @ValueMappings({
+                      @ValueMapping(source = "UNKNOWN", target = MappingConstants.NULL),
+                      @ValueMapping(source = "UNRECOGNIZED", target = MappingConstants.NULL)
+              })
+              void test() {
               }
-              """,
-            """
-              import org.mapstruct.*;
-              class Test {
-                  @ValueMappings({
-                          /*~~>*/@ValueMapping(source = "UNKNOWN", target = MappingConstants.NULL),
-                          /*~~>*/@ValueMapping(source = "UNRECOGNIZED", target = MappingConstants.NULL)
-                  })
-                  void test() {
-                  }
+          }
+          """,
+        """
+          import org.mapstruct.*;
+          class Test {
+              @ValueMappings({
+                      /*~~>*/@ValueMapping(source = "UNKNOWN", target = MappingConstants.NULL),
+                      /*~~>*/@ValueMapping(source = "UNRECOGNIZED", target = MappingConstants.NULL)
+              })
+              void test() {
               }
-              """
-          ),
-          java(
-            """
-              package org.mapstruct;
+          }
+          """
+      ),
+      java(
+        """
+          package org.mapstruct;
 
-              import java.lang.annotation.ElementType;
-              import java.lang.annotation.Repeatable;
-              import java.lang.annotation.Retention;
-              import java.lang.annotation.RetentionPolicy;
-              import java.lang.annotation.Target;
+          import java.lang.annotation.ElementType;
+          import java.lang.annotation.Repeatable;
+          import java.lang.annotation.Retention;
+          import java.lang.annotation.RetentionPolicy;
+          import java.lang.annotation.Target;
 
-              @Repeatable(ValueMappings.class)
-              @Retention(RetentionPolicy.CLASS)
-              @Target(ElementType.METHOD)
-              public @interface ValueMapping {
-                  String source();
+          @Repeatable(ValueMappings.class)
+          @Retention(RetentionPolicy.CLASS)
+          @Target(ElementType.METHOD)
+          public @interface ValueMapping {
+              String source();
 
-                  String target();
-              }
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              package org.mapstruct;
+              String target();
+          }
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          package org.mapstruct;
 
-              import java.lang.annotation.ElementType;
-              import java.lang.annotation.Retention;
-              import java.lang.annotation.RetentionPolicy;
-              import java.lang.annotation.Target;
+          import java.lang.annotation.ElementType;
+          import java.lang.annotation.Retention;
+          import java.lang.annotation.RetentionPolicy;
+          import java.lang.annotation.Target;
 
-              @Target({ElementType.METHOD})
-              @Retention(RetentionPolicy.CLASS)
-              public @interface ValueMappings {
-                  ValueMapping[] value();
-              }
-              """,
-            SourceSpec::skip
-          ),
-          java(
-            """
-              package org.mapstruct;
+          @Target({ElementType.METHOD})
+          @Retention(RetentionPolicy.CLASS)
+          public @interface ValueMappings {
+              ValueMapping[] value();
+          }
+          """,
+        SourceSpec::skip
+      ),
+      java(
+        """
+          package org.mapstruct;
 
-              public class MappingConstants {
-                  public static final String NULL = "null";
-              }
-              """,
-            SourceSpec::skip
-          )
-        );
-    }
+          public class MappingConstants {
+              public static final String NULL = "null";
+          }
+          """,
+        SourceSpec::skip
+      )
+    );
+  }
 }

@@ -22,38 +22,38 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclQuotedTemplateTest implements RewriteTest {
 
-    @Test
-    void quotedTemplate() {
-        rewriteRun(
-          hcl(
-            """
-              a = "abc${1}"
-              """
-          )
-        );
-    }
+  @Test
+  void quotedTemplate() {
+    rewriteRun(
+      hcl(
+        """
+          a = "abc${1}"
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedQuotedTemplate() {
-        rewriteRun(
-          hcl(
-            """
-              a = "abc${"a${b}"}"
-              """
-          )
-        );
-    }
+  @Test
+  void nestedQuotedTemplate() {
+    rewriteRun(
+      hcl(
+        """
+          a = "abc${"a${b}"}"
+          """
+      )
+    );
+  }
 
-    @Test
-    void spaceInBraces() {
-        rewriteRun(
-          hcl(
-            """
-              foo {
-                default = "${ var.resource_group_name }"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void spaceInBraces() {
+    rewriteRun(
+      hcl(
+        """
+          foo {
+            default = "${ var.resource_group_name }"
+          }
+          """
+      )
+    );
+  }
 }

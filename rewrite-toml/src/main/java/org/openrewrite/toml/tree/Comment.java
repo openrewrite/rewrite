@@ -22,7 +22,7 @@ import org.openrewrite.marker.Markers;
 @Value
 @With
 public class Comment {
-    String text;
-    String suffix;
-    Markers markers;
+  String text;
+  String suffix;
+  Markers markers;
 }

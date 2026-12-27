@@ -20,18 +20,18 @@ import org.openrewrite.internal.lang.NonNull;
 @SuppressWarnings("ALL")
 public class NonNullTest {
 
-    @NonNull
-    private String yourCoolNonNullName = "sally";
+  @NonNull
+  private String yourCoolNonNullName = "sally";
 
-    @NonNull
-    String coolNonNullName = "fred";
+  @NonNull
+  String coolNonNullName = "fred";
 
-    @NonNull
-    protected String aCoolNonNullName;
+  @NonNull
+  protected String aCoolNonNullName;
 
-    protected String myLessCoolNullableName;
+  protected String myLessCoolNullableName;
 
-    @NonNull
-    protected String beCoolNonNullName = "Samuel L Jackson";
+  @NonNull
+  protected String beCoolNonNullName = "Samuel L Jackson";
 
 }

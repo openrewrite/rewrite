@@ -27,151 +27,151 @@ import java.util.regex.Pattern;
  */
 public final class YarnpkgSemverUtils {
 
-    private static final Pattern CLEAN_SEMVER_REGEXP = Pattern.compile("^(?:[\\sv=]*?)((0|[1-9]\\d*)\\.(0|[1-9]\\d*)" +
-            "\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-]" +
-            "[0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?)(?:\\s*)\\z");
+  private static final Pattern CLEAN_SEMVER_REGEXP = Pattern.compile("^(?:[\\sv=]*?)((0|[1-9]\\d*)\\.(0|[1-9]\\d*)" +
+    "\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-]" +
+    "[0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?)(?:\\s*)\\z");
+
+  /**
+   * A range node-semver parses: {@code new semver.Range(raw)}.
+   */
+  @Getter
+  public static final class Range {
+    private final String raw;
 
     /**
-     * A range node-semver parses: {@code new semver.Range(raw)}.
+     * The comparator sets as node-semver formats them: {@code range.range}.
      */
-    @Getter
-    public static final class Range {
-        private final String raw;
+    private final String range;
 
-        /**
-         * The comparator sets as node-semver formats them: {@code range.range}.
-         */
-        private final String range;
-
-        Range(String raw, String range) {
-            this.raw = raw;
-            this.range = range;
-        }
-
-        public boolean test(String version) {
-            try {
-                return NodeSemver.satisfies(version, raw, NodeSemver.Options.DEFAULT);
-            } catch (IllegalArgumentException e) {
-                return false;
-            }
-        }
+    Range(String raw, String range) {
+      this.raw = raw;
+      this.range = range;
     }
 
-    /**
-     * {@code validRange}: null for a range with a {@code :} or one node-semver does not parse.
-     */
-    public static @Nullable Range validRange(String potentialRange) {
-        if (potentialRange.indexOf(':') != -1) {
-            return null;
-        }
-        String range = NodeSemver.validRange(potentialRange, NodeSemver.Options.DEFAULT);
-        return range == null ? null : new Range(potentialRange, range);
-    }
-
-    public static @Nullable String clean(String potentialVersion) {
-        Matcher version = CLEAN_SEMVER_REGEXP.matcher(potentialVersion);
-        return version.find() ? version.group(1) : null;
-    }
-
-    public static boolean valid(String version) {
-        return NodeSemver.valid(version, NodeSemver.Options.DEFAULT) != null;
-    }
-
-    /**
-     * {@code new SemVer(a).compare(b)}.
-     */
-    public static int compare(String a, String b) {
-        try {
-            return NodeSemver.compare(a, b, NodeSemver.Options.DEFAULT);
-        } catch (IllegalArgumentException e) {
-            throw new JsError(JsError.TYPE_ERROR, e.getMessage());
-        }
-    }
-
-    private YarnpkgSemverUtils() {
-    }
-
-    /**
-     * Under includePrerelease, or else with the version's prerelease dropped against each comparator set.
-     */
-    public static boolean satisfiesWithPrereleases(@Nullable String version, String range, boolean loose) {
-        return satisfiesWithPrereleases(version, range, loose, NodeSemver.Release.V7_8_4);
-    }
-
-    /**
-     * {@link #satisfiesWithPrereleases(String, String, boolean)} over the node-semver release {@code semver}, the one
-     * the package manager bundles.
-     */
-    public static boolean satisfiesWithPrereleases(@Nullable String version, String range, boolean loose,
-                                                   NodeSemver.Release semver) {
-        if (version == null || version.isEmpty()) {
-            return false;
-        }
-        NodeSemver.Options options = (loose ? NodeSemver.Options.LOOSE_INCLUDE_PRERELEASE :
-                NodeSemver.Options.INCLUDE_PRERELEASE).release(semver);
-        String formatted;
-        try {
-            formatted = NodeSemver.validRange(range, options);
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
-        String semverVersion = NodeSemver.valid(version, options);
-        if (formatted == null || semverVersion == null) {
-            return false;
-        }
-        if (NodeSemver.satisfies(semverVersion, formatted, options)) {
-            return true;
-        }
-        String release = withoutPrerelease(semverVersion);
-        for (String set : formatted.split("\\|\\|")) {
-            boolean all = true;
-            for (String comparator : set.trim().split(" ")) {
-                if (!comparatorTest(comparator, release, loose)) {
-                    all = false;
-                    break;
-                }
-            }
-            if (all) {
-                return true;
-            }
-        }
+    public boolean test(String version) {
+      try {
+        return NodeSemver.satisfies(version, raw, NodeSemver.Options.DEFAULT);
+      } catch (IllegalArgumentException e) {
         return false;
+      }
     }
+  }
 
-    private static boolean comparatorTest(String comparator, String version, boolean loose) {
-        if (comparator.isEmpty() || "*".equals(comparator)) {
-            return true;
-        }
-        int i = 0;
-        while (i < comparator.length() && "<>=".indexOf(comparator.charAt(i)) >= 0) {
-            i++;
-        }
-        String operator = comparator.substring(0, i);
-        // the comparator's SemVer was made without includePrerelease, so cmp re-parses it from its version string
-        // and the prerelease Yarn cleared is back
-        int cmp = NodeSemver.compare(version, comparator.substring(i),
-                loose ? NodeSemver.Options.LOOSE : NodeSemver.Options.DEFAULT);
-        switch (operator) {
-            case "":
-            case "=":
-                return cmp == 0;
-            case ">":
-                return cmp > 0;
-            case ">=":
-                return cmp >= 0;
-            case "<":
-                return cmp < 0;
-            case "<=":
-                return cmp <= 0;
-            default:
-                throw new IllegalStateException("Unexpected comparator operator (" + operator + ")");
-        }
+  /**
+   * {@code validRange}: null for a range with a {@code :} or one node-semver does not parse.
+   */
+  public static @Nullable Range validRange(String potentialRange) {
+    if (potentialRange.indexOf(':') != -1) {
+      return null;
     }
+    String range = NodeSemver.validRange(potentialRange, NodeSemver.Options.DEFAULT);
+    return range == null ? null : new Range(potentialRange, range);
+  }
 
-    private static String withoutPrerelease(String version) {
-        int build = version.indexOf('+');
-        String core = build == -1 ? version : version.substring(0, build);
-        int pre = core.indexOf('-');
-        return pre == -1 ? core : core.substring(0, pre);
+  public static @Nullable String clean(String potentialVersion) {
+    Matcher version = CLEAN_SEMVER_REGEXP.matcher(potentialVersion);
+    return version.find() ? version.group(1) : null;
+  }
+
+  public static boolean valid(String version) {
+    return NodeSemver.valid(version, NodeSemver.Options.DEFAULT) != null;
+  }
+
+  /**
+   * {@code new SemVer(a).compare(b)}.
+   */
+  public static int compare(String a, String b) {
+    try {
+      return NodeSemver.compare(a, b, NodeSemver.Options.DEFAULT);
+    } catch (IllegalArgumentException e) {
+      throw new JsError(JsError.TYPE_ERROR, e.getMessage());
     }
+  }
+
+  private YarnpkgSemverUtils() {
+  }
+
+  /**
+   * Under includePrerelease, or else with the version's prerelease dropped against each comparator set.
+   */
+  public static boolean satisfiesWithPrereleases(@Nullable String version, String range, boolean loose) {
+    return satisfiesWithPrereleases(version, range, loose, NodeSemver.Release.V7_8_4);
+  }
+
+  /**
+   * {@link #satisfiesWithPrereleases(String, String, boolean)} over the node-semver release {@code semver}, the one
+   * the package manager bundles.
+   */
+  public static boolean satisfiesWithPrereleases(@Nullable String version, String range, boolean loose,
+    NodeSemver.Release semver) {
+    if (version == null || version.isEmpty()) {
+      return false;
+    }
+    NodeSemver.Options options = (loose ? NodeSemver.Options.LOOSE_INCLUDE_PRERELEASE :
+      NodeSemver.Options.INCLUDE_PRERELEASE).release(semver);
+    String formatted;
+    try {
+      formatted = NodeSemver.validRange(range, options);
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+    String semverVersion = NodeSemver.valid(version, options);
+    if (formatted == null || semverVersion == null) {
+      return false;
+    }
+    if (NodeSemver.satisfies(semverVersion, formatted, options)) {
+      return true;
+    }
+    String release = withoutPrerelease(semverVersion);
+    for (String set : formatted.split("\\|\\|")) {
+      boolean all = true;
+      for (String comparator : set.trim().split(" ")) {
+        if (!comparatorTest(comparator, release, loose)) {
+          all = false;
+          break;
+        }
+      }
+      if (all) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean comparatorTest(String comparator, String version, boolean loose) {
+    if (comparator.isEmpty() || "*".equals(comparator)) {
+      return true;
+    }
+    int i = 0;
+    while (i < comparator.length() && "<>=".indexOf(comparator.charAt(i)) >= 0) {
+      i++;
+    }
+    String operator = comparator.substring(0, i);
+    // the comparator's SemVer was made without includePrerelease, so cmp re-parses it from its version string
+    // and the prerelease Yarn cleared is back
+    int cmp = NodeSemver.compare(version, comparator.substring(i),
+      loose ? NodeSemver.Options.LOOSE : NodeSemver.Options.DEFAULT);
+    switch(operator) {
+      case "":
+      case "=":
+        return cmp == 0;
+      case ">":
+        return cmp > 0;
+      case ">=":
+        return cmp >= 0;
+      case "<":
+        return cmp < 0;
+      case "<=":
+        return cmp <= 0;
+      default:
+        throw new IllegalStateException("Unexpected comparator operator (" + operator + ")");
+    }
+  }
+
+  private static String withoutPrerelease(String version) {
+    int build = version.indexOf('+');
+    String core = build == -1 ? version : version.substring(0, build);
+    int pre = core.indexOf('-');
+    return pre == -1 ? core : core.substring(0, pre);
+  }
 }

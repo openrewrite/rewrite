@@ -24,5 +24,5 @@ import java.lang.annotation.*;
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 public @interface DocumentExample {
-    String value() default "";
+  String value() default "";
 }

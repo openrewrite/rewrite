@@ -22,10 +22,10 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class SyntaxTest implements RewriteTest {
 
-    @Test
-    void syntax() {
-        rewriteRun(
-          proto("syntax = 'proto2' ;")
-        );
-    }
+  @Test
+  void syntax() {
+    rewriteRun(
+      proto("syntax = 'proto2' ;")
+    );
+  }
 }

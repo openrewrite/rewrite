@@ -57,72 +57,72 @@ import static org.openrewrite.marketplace.RecipeBundle.runtimeClasspath;
  */
 class CompositeBatchVisitSubclassTest {
 
-    RewriteRpc server;
-    RewriteRpc client;
+  RewriteRpc server;
+  RewriteRpc client;
 
-    /**
-     * A non-final {@link SourceFile} subtype whose runtime class name is not the canonical
-     * type registered with the codec — mirrors a lazily-deserialized LST proxy.
-     */
-    static class LazyXmlDocument extends Xml.Document {
-        LazyXmlDocument(Xml.Document d) {
-            super(d.getId(), d.getSourcePath(), "", d.getMarkers(), null, d.isCharsetBomMarked(),
-                    d.getChecksum(), d.getFileAttributes(), d.getProlog(), d.getRoot(), d.getEof());
-        }
+  /**
+   * A non-final {@link SourceFile} subtype whose runtime class name is not the canonical
+   * type registered with the codec — mirrors a lazily-deserialized LST proxy.
+   */
+  static class LazyXmlDocument extends Xml.Document {
+    LazyXmlDocument(Xml.Document d) {
+      super(d.getId(), d.getSourcePath(), "", d.getMarkers(), null, d.isCharsetBomMarked(),
+        d.getChecksum(), d.getFileAttributes(), d.getProlog(), d.getRoot(), d.getEof());
     }
+  }
 
-    @BeforeEach
-    void before() throws IOException {
-        var serverOut = new PipedOutputStream();
-        var clientOut = new PipedOutputStream();
-        var serverIn = new PipedInputStream(clientOut);
-        var clientIn = new PipedInputStream(serverOut);
+  @BeforeEach
+  void before() throws IOException {
+    var serverOut = new PipedOutputStream();
+    var clientOut = new PipedOutputStream();
+    var serverIn = new PipedInputStream(clientOut);
+    var clientIn = new PipedInputStream(serverOut);
 
-        Environment env = Environment.builder().build();
+    Environment env = Environment.builder().build();
 
-        var serverFormatter = new JsonMessageFormatter(new ParameterNamesModule());
-        var clientFormatter = new JsonMessageFormatter(new ParameterNamesModule());
+    var serverFormatter = new JsonMessageFormatter(new ParameterNamesModule());
+    var clientFormatter = new JsonMessageFormatter(new ParameterNamesModule());
 
-        client = new RewriteRpc(new JsonRpc(new HeaderDelimitedMessageHandler(clientFormatter, clientIn, clientOut), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
-          .batchSize(1);
-        server = new RewriteRpc(new JsonRpc(new HeaderDelimitedMessageHandler(serverFormatter, serverIn, serverOut), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
-          .batchSize(1);
-    }
+    client = new RewriteRpc(new JsonRpc(new HeaderDelimitedMessageHandler(clientFormatter, clientIn, clientOut), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
+      .batchSize(1);
+    server = new RewriteRpc(new JsonRpc(new HeaderDelimitedMessageHandler(serverFormatter, serverIn, serverOut), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
+      .batchSize(1);
+  }
 
-    @AfterEach
-    void after() {
-        client.shutdown();
-        server.shutdown();
-    }
+  @AfterEach
+  void after() {
+    client.shutdown();
+    server.shutdown();
+  }
 
-    @Test
-    void allBatchedRecipesRunWhenSourceIsCanonicalTypeSubclass() {
-        Xml.Document parsed = (Xml.Document) XmlParser.builder().build()
-          .parse("<root attr=\"oldA\">\n    <child>oldV</child>\n</root>\n")
-          .findFirst()
-          .orElseThrow();
-        // Hand the scheduler a subclass instance, so getClass().getName() != canonical type.
-        Xml.Document subclass = new LazyXmlDocument(parsed);
+  @Test
+  void allBatchedRecipesRunWhenSourceIsCanonicalTypeSubclass() {
+    Xml.Document parsed = (Xml.Document) XmlParser.builder().build()
+      .parse("<root attr=\"oldA\">\n    <child>oldV</child>\n</root>\n")
+      .findFirst()
+      .orElseThrow();
+    // Hand the scheduler a subclass instance, so getClass().getName() != canonical type.
+    Xml.Document subclass = new LazyXmlDocument(parsed);
 
-        // Two consecutive same-RPC recipes that edit different parts of the document.
-        Recipe changeChild = client.prepareRecipe("org.openrewrite.xml.ChangeTagValue",
-          Map.of("elementName", "/root/child", "oldValue", "oldV", "newValue", "newV"));
-        Recipe changeAttr = client.prepareRecipe("org.openrewrite.xml.ChangeTagAttribute",
-          Map.of("elementName", "root", "attributeName", "attr", "oldValue", "oldA", "newValue", "newA"));
+    // Two consecutive same-RPC recipes that edit different parts of the document.
+    Recipe changeChild = client.prepareRecipe("org.openrewrite.xml.ChangeTagValue",
+      Map.of("elementName", "/root/child", "oldValue", "oldV", "newValue", "newV"));
+    Recipe changeAttr = client.prepareRecipe("org.openrewrite.xml.ChangeTagAttribute",
+      Map.of("elementName", "root", "attributeName", "attr", "oldValue", "oldA", "newValue", "newA"));
 
-        var ctx = new InMemoryExecutionContext(t -> {
-            throw new IllegalStateException(t);
-        });
-        RecipeRun run = new RecipeScheduler().scheduleRun(
-          new CompositeRecipe(List.of(changeChild, changeAttr)),
-          new InMemoryLargeSourceSet(List.of(subclass)), ctx, 2, 1);
+    var ctx = new InMemoryExecutionContext(t -> {
+      throw new IllegalStateException(t);
+    });
+    RecipeRun run = new RecipeScheduler().scheduleRun(
+      new CompositeRecipe(List.of(changeChild, changeAttr)),
+      new InMemoryLargeSourceSet(List.of(subclass)), ctx, 2, 1);
 
-        SourceFile after = run.getChangeset().getAllResults().get(0).getAfter();
-        String printed = after.printAll();
+    SourceFile after = run.getChangeset().getAllResults().get(0).getAfter();
+    String printed = after.printAll();
 
-        // The trailing recipe always ran (even with the bug).
-        assertThat(printed).as("trailing batched recipe").contains("attr=\"newA\"");
-        // The non-trailing recipe must also run — this is what the bug skipped.
-        assertThat(printed).as("non-trailing batched recipe").contains("<child>newV</child>");
-    }
+    // The trailing recipe always ran (even with the bug).
+    assertThat(printed).as("trailing batched recipe").contains("attr=\"newA\"");
+    // The non-trailing recipe must also run — this is what the bug skipped.
+    assertThat(printed).as("non-trailing batched recipe").contains("<child>newV</child>");
+  }
 }

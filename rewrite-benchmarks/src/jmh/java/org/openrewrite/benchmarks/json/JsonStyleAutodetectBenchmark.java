@@ -27,27 +27,27 @@ import java.util.concurrent.TimeUnit;
 @OutputTimeUnit(TimeUnit.MILLISECONDS)
 @State(Scope.Benchmark)
 public class JsonStyleAutodetectBenchmark {
-    private SourceFile document;
+  private SourceFile document;
 
-    @Setup
-    public void setup() {
-        StringBuilder json = new StringBuilder("[\n");
-        for (int i = 0; i < 2400; i++) {
-            if (i > 0) {
-                json.append(",\n");
-            }
-            json.append("  {\n    \"item\": ").append(i)
-                .append(",\n    \"nested\": {\n      \"active\": true,\n      \"count\": 2\n    }\n  }");
-        }
-        json.append("\n]\n");
-        document = JsonParser.builder().build().parse(json.toString()).findFirst().orElseThrow();
-        if (!(document instanceof Json.Document)) {
-            throw new IllegalStateException("Could not parse the benchmark document");
-        }
+  @Setup
+  public void setup() {
+    StringBuilder json = new StringBuilder("[\n");
+    for (int i = 0; i < 2400; i++) {
+      if (i > 0) {
+        json.append(",\n");
+      }
+      json.append("  {\n    \"item\": ").append(i)
+        .append(",\n    \"nested\": {\n      \"active\": true,\n      \"count\": 2\n    }\n  }");
     }
+    json.append("\n]\n");
+    document = JsonParser.builder().build().parse(json.toString()).findFirst().orElseThrow();
+    if (!(document instanceof Json.Document)) {
+      throw new IllegalStateException("Could not parse the benchmark document");
+    }
+  }
 
-    @Benchmark
-    public Autodetect detectStyle() {
-        return Autodetect.detector().sample(document).build();
-    }
+  @Benchmark
+  public Autodetect detectStyle() {
+    return Autodetect.detector().sample(document).build();
+  }
 }

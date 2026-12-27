@@ -22,17 +22,17 @@ import static org.openrewrite.java.Assertions.java;
 
 class FieldAccessTest implements RewriteTest {
 
-    @Test
-    void fieldAccess() {
-        rewriteRun(
-          java(
-            """
-              public class B {
-                  public B field = new B();
-                  B b = new B() . field . field;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fieldAccess() {
+    rewriteRun(
+      java(
+        """
+          public class B {
+              public B field = new B();
+              B b = new B() . field . field;
+          }
+          """
+      )
+    );
+  }
 }

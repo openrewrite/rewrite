@@ -33,108 +33,109 @@ import java.util.Set;
  */
 final class TryComposeFastUpdates {
 
-    private TryComposeFastUpdates() {
-    }
+  private TryComposeFastUpdates() {
+  }
 
-    /**
-     * {@code GraphEdits}: what the handlers severed, and whether an edge moved into or out of the optional ones.
-     */
-    @Getter
-    @Setter
-    static final class GraphEdits {
-        private final Set<String> dropped = new LinkedHashSet<>();
-        private boolean optionalFlagsAreStale;
-    }
+  /**
+   * {@code GraphEdits}: what the handlers severed, and whether an edge moved into or out of the optional ones.
+   */
+  @Getter
+  @Setter
+  static final class GraphEdits {
+    private final Set<String> dropped = new LinkedHashSet<>();
+    private boolean optionalFlagsAreStale;
+  }
 
-    @Value
-    @Builder
-    static class Drift {
-        boolean importers;
-        boolean ignoredOptionalDependencies;
-        boolean patchedDependencies;
-        boolean settings;
-        boolean catalogs;
-        boolean overrides;
-    }
+  @Value
+  @Builder
+  static class Drift {
+    boolean importers;
+    boolean ignoredOptionalDependencies;
+    boolean patchedDependencies;
+    boolean settings;
+    boolean catalogs;
+    boolean overrides;
+  }
 
-    @Value
-    @Builder
-    static class Options {
-        Drift drift;
-        TryFastUpdateImporters.FastImportersUpdateOptions importers;
-        @Nullable List<@Nullable Object> ignoredOptionalDependencies;
-        TryFastUpdatePatchedDependencies.Options patchedDependencies;
-        TryFastUpdateSettings.Options settings;
-        Map<String, @Nullable Map<String, @Nullable Object>> catalogs;
-        Map<String, String> configuredOverrides;
-        TryFastUpdateOverrides.@Nullable Options rewrite;
-        PnpmRelease release;
-    }
+  @Value
+  @Builder
+  static class Options {
+    Drift drift;
+    TryFastUpdateImporters.FastImportersUpdateOptions importers;
+    @Nullable
+    List<@Nullable Object> ignoredOptionalDependencies;
+    TryFastUpdatePatchedDependencies.Options patchedDependencies;
+    TryFastUpdateSettings.Options settings;
+    Map<String, @Nullable Map<String, @Nullable Object>> catalogs;
+    Map<String, String> configuredOverrides;
+    TryFastUpdateOverrides.@Nullable Options rewrite;
+    PnpmRelease release;
+  }
 
-    static boolean tryComposeFastUpdates(LockfileObject candidate, Options opts) {
-        PnpmRelease release = opts.getRelease();
-        GraphEdits edits = new GraphEdits();
-        if (opts.getDrift().isImporters() &&
-            !TryFastUpdateImporters.tryFastUpdateImporters(candidate, opts.getImporters(), edits)) {
-            return false;
-        }
-        if (opts.getDrift().isIgnoredOptionalDependencies() &&
-            !TryFastUpdateIgnoredOptionalDependencies.tryFastUpdateIgnoredOptionalDependencies(candidate,
-                    opts.getIgnoredOptionalDependencies(), edits, release)) {
-            return false;
-        }
-        if (!finishGraphEdits(candidate, edits, release)) {
-            return false;
-        }
-        if (opts.getDrift().isPatchedDependencies() &&
-            !TryFastUpdatePatchedDependencies.tryFastUpdatePatchedDependencies(candidate,
-                    opts.getPatchedDependencies(), release)) {
-            return false;
-        }
-        if (opts.getDrift().isSettings() &&
-            !TryFastUpdateSettings.tryFastUpdateSettings(candidate, opts.getSettings())) {
-            return false;
-        }
-        if (opts.getDrift().isCatalogs() && !applyCatalogsUpdate(candidate, opts)) {
-            return false;
-        }
-        if (opts.getDrift().isOverrides() &&
-            !TryFastUpdateOverrides.tryFastUpdateOverrides(candidate, opts.getRewrite())) {
-            return false;
-        }
-        return opts.getPatchedDependencies().getPatchedDependencies() == null ||
-               TryFastUpdatePatchedDependencies.everyConfiguredPatchIsApplied(candidate,
-                       opts.getPatchedDependencies(), release);
+  static boolean tryComposeFastUpdates(LockfileObject candidate, Options opts) {
+    PnpmRelease release = opts.getRelease();
+    GraphEdits edits = new GraphEdits();
+    if (opts.getDrift().isImporters() &&
+      !TryFastUpdateImporters.tryFastUpdateImporters(candidate, opts.getImporters(), edits)) {
+      return false;
     }
+    if (opts.getDrift().isIgnoredOptionalDependencies() &&
+      !TryFastUpdateIgnoredOptionalDependencies.tryFastUpdateIgnoredOptionalDependencies(candidate,
+        opts.getIgnoredOptionalDependencies(), edits, release)) {
+      return false;
+    }
+    if (!finishGraphEdits(candidate, edits, release)) {
+      return false;
+    }
+    if (opts.getDrift().isPatchedDependencies() &&
+      !TryFastUpdatePatchedDependencies.tryFastUpdatePatchedDependencies(candidate,
+        opts.getPatchedDependencies(), release)) {
+      return false;
+    }
+    if (opts.getDrift().isSettings() &&
+      !TryFastUpdateSettings.tryFastUpdateSettings(candidate, opts.getSettings())) {
+      return false;
+    }
+    if (opts.getDrift().isCatalogs() && !applyCatalogsUpdate(candidate, opts)) {
+      return false;
+    }
+    if (opts.getDrift().isOverrides() &&
+      !TryFastUpdateOverrides.tryFastUpdateOverrides(candidate, opts.getRewrite())) {
+      return false;
+    }
+    return opts.getPatchedDependencies().getPatchedDependencies() == null ||
+      TryFastUpdatePatchedDependencies.everyConfiguredPatchIsApplied(candidate,
+        opts.getPatchedDependencies(), release);
+  }
 
-    // the range-only rewrite first, so the entries it settles never reach the resolver
-    private static boolean applyCatalogsUpdate(LockfileObject candidate, Options opts) {
-        boolean rewroteRanges = TryFastUpdateCatalogs.tryFastUpdateCatalogs(candidate, opts.getCatalogs(),
-                opts.getConfiguredOverrides(), opts.getRelease());
-        TryFastUpdateCatalogVersions.CatalogVersionRewrite rewrite =
-                TryFastUpdateCatalogVersions.tryFastUpdateCatalogVersions(candidate, opts.getCatalogs(),
-                        opts.getRewrite());
-        if (rewrite == TryFastUpdateCatalogVersions.CatalogVersionRewrite.APPLIED) {
-            return true;
-        }
-        return rewrite == TryFastUpdateCatalogVersions.CatalogVersionRewrite.NOTHING_TO_MOVE && rewroteRanges;
+  // the range-only rewrite first, so the entries it settles never reach the resolver
+  private static boolean applyCatalogsUpdate(LockfileObject candidate, Options opts) {
+    boolean rewroteRanges = TryFastUpdateCatalogs.tryFastUpdateCatalogs(candidate, opts.getCatalogs(),
+      opts.getConfiguredOverrides(), opts.getRelease());
+    TryFastUpdateCatalogVersions.CatalogVersionRewrite rewrite =
+      TryFastUpdateCatalogVersions.tryFastUpdateCatalogVersions(candidate, opts.getCatalogs(),
+        opts.getRewrite());
+    if (rewrite == TryFastUpdateCatalogVersions.CatalogVersionRewrite.APPLIED) {
+      return true;
     }
+    return rewrite == TryFastUpdateCatalogVersions.CatalogVersionRewrite.NOTHING_TO_MOVE && rewroteRanges;
+  }
 
-    // the prune, which recomputes each package's optional flag, then the peer suffix check over the survivors
-    private static boolean finishGraphEdits(LockfileObject candidate, GraphEdits edits, PnpmRelease release) {
-        Set<String> affected = edits.getDropped().isEmpty() ? edits.getDropped() :
-                DroppedEdges.includeDroppedSubtrees(candidate, edits.getDropped(), release);
-        if (!edits.getDropped().isEmpty() || edits.isOptionalFlagsAreStale()) {
-            UpdateLockfile.pruneSharedLockfile(candidate, null);
-        }
-        if (!edits.getDropped().isEmpty()) {
-            if (!DroppedEdges.peerSuffixesAreIndependentOf(candidate, edits.getDropped()) ||
-                !DroppedEdges.peerContextsAreIndependentOf(candidate, affected, release) &&
-                release.resolvesThePeerContextsAFastUpdateChanges()) {
-                return false;
-            }
-            TryFastUpdateCatalogs.pruneUnreferencedCatalogEntries(candidate, release);
-        }
-        return true;
+  // the prune, which recomputes each package's optional flag, then the peer suffix check over the survivors
+  private static boolean finishGraphEdits(LockfileObject candidate, GraphEdits edits, PnpmRelease release) {
+    Set<String> affected = edits.getDropped().isEmpty() ? edits.getDropped() :
+      DroppedEdges.includeDroppedSubtrees(candidate, edits.getDropped(), release);
+    if (!edits.getDropped().isEmpty() || edits.isOptionalFlagsAreStale()) {
+      UpdateLockfile.pruneSharedLockfile(candidate, null);
     }
+    if (!edits.getDropped().isEmpty()) {
+      if (!DroppedEdges.peerSuffixesAreIndependentOf(candidate, edits.getDropped()) ||
+        !DroppedEdges.peerContextsAreIndependentOf(candidate, affected, release) &&
+          release.resolvesThePeerContextsAFastUpdateChanges()) {
+        return false;
+      }
+      TryFastUpdateCatalogs.pruneUnreferencedCatalogEntries(candidate, release);
+    }
+    return true;
+  }
 }

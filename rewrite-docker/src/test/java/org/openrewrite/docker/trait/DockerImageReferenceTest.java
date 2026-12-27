@@ -24,98 +24,98 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class DockerImageReferenceTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void updatesUnpinnedImageReferencesAnywhere() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new DockerImageReference.Matcher().asVisitor((ref, ctx) ->
-              ref.isUnpinned() ? ref.withTag("3.19") : ref.getTree())
-          )),
-          docker(
-            """
-              FROM alpine AS builder
-              RUN make
-              FROM alpine
-              COPY --from=builder /out /app
-              COPY --from=alpine /lib /app/lib
-              ADD --from=alpine:latest /etc /app/etc
-              """,
-            """
-              FROM alpine:3.19 AS builder
-              RUN make
-              FROM alpine:3.19
-              COPY --from=builder /out /app
-              COPY --from=alpine:3.19 /lib /app/lib
-              ADD --from=alpine:3.19 /etc /app/etc
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void updatesUnpinnedImageReferencesAnywhere() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new DockerImageReference.Matcher().asVisitor((ref, ctx) ->
+          ref.isUnpinned() ? ref.withTag("3.19") : ref.getTree())
+      )),
+      docker(
+        """
+          FROM alpine AS builder
+          RUN make
+          FROM alpine
+          COPY --from=builder /out /app
+          COPY --from=alpine /lib /app/lib
+          ADD --from=alpine:latest /etc /app/etc
+          """,
+        """
+          FROM alpine:3.19 AS builder
+          RUN make
+          FROM alpine:3.19
+          COPY --from=builder /out /app
+          COPY --from=alpine:3.19 /lib /app/lib
+          ADD --from=alpine:3.19 /etc /app/etc
+          """
+      )
+    );
+  }
 
-    @Test
-    void matchesEveryImageReferenceButSkipsStageReferences() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new DockerImageReference.Matcher().asVisitor((ref, ctx) ->
-              SearchResult.found(ref.getTree()))
-          )),
-          docker(
-            """
-              FROM alpine AS builder
-              FROM alpine
-              COPY --from=builder /out /app
-              COPY --from=nginx:1.25 /web /app/web
-              """,
-            """
-              ~~>FROM alpine AS builder
-              ~~>FROM alpine
-              COPY --from=builder /out /app
-              ~~>COPY --from=nginx:1.25 /web /app/web
-              """
-          )
-        );
-    }
+  @Test
+  void matchesEveryImageReferenceButSkipsStageReferences() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new DockerImageReference.Matcher().asVisitor((ref, ctx) ->
+          SearchResult.found(ref.getTree()))
+      )),
+      docker(
+        """
+          FROM alpine AS builder
+          FROM alpine
+          COPY --from=builder /out /app
+          COPY --from=nginx:1.25 /web /app/web
+          """,
+        """
+          ~~>FROM alpine AS builder
+          ~~>FROM alpine
+          COPY --from=builder /out /app
+          ~~>COPY --from=nginx:1.25 /web /app/web
+          """
+      )
+    );
+  }
 
-    @Test
-    void filtersByImageNameAcrossLocations() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new DockerImageReference.Matcher().imageName("nginx").asVisitor((ref, ctx) ->
-              SearchResult.found(ref.getTree()))
-          )),
-          docker(
-            """
-              FROM nginx:1.20
-              COPY --from=nginx:1.25 /web /app
-              COPY --from=redis:6 /data /seed
-              """,
-            """
-              ~~>FROM nginx:1.20
-              ~~>COPY --from=nginx:1.25 /web /app
-              COPY --from=redis:6 /data /seed
-              """
-          )
-        );
-    }
+  @Test
+  void filtersByImageNameAcrossLocations() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new DockerImageReference.Matcher().imageName("nginx").asVisitor((ref, ctx) ->
+          SearchResult.found(ref.getTree()))
+      )),
+      docker(
+        """
+          FROM nginx:1.20
+          COPY --from=nginx:1.25 /web /app
+          COPY --from=redis:6 /data /seed
+          """,
+        """
+          ~~>FROM nginx:1.20
+          ~~>COPY --from=nginx:1.25 /web /app
+          COPY --from=redis:6 /data /seed
+          """
+      )
+    );
+  }
 
-    @Test
-    void replacesWholeReferenceViaWithImageReference() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new DockerImageReference.Matcher().imageName("nginx").asVisitor((ref, ctx) ->
-              "1.27".equals(ref.getTag().orElse(null)) ? ref.getTree() : ref.withImageReference("nginx:1.27"))
-          )),
-          docker(
-            """
-              FROM nginx:1.20
-              COPY --from=nginx:1.25 /web /app
-              """,
-            """
-              FROM nginx:1.27
-              COPY --from=nginx:1.27 /web /app
-              """
-          )
-        );
-    }
+  @Test
+  void replacesWholeReferenceViaWithImageReference() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(() ->
+        new DockerImageReference.Matcher().imageName("nginx").asVisitor((ref, ctx) ->
+          "1.27".equals(ref.getTag().orElse(null)) ? ref.getTree() : ref.withImageReference("nginx:1.27"))
+      )),
+      docker(
+        """
+          FROM nginx:1.20
+          COPY --from=nginx:1.25 /web /app
+          """,
+        """
+          FROM nginx:1.27
+          COPY --from=nginx:1.27 /web /app
+          """
+      )
+    );
+  }
 }

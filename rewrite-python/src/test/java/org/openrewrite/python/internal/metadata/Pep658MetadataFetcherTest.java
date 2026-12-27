@@ -29,65 +29,65 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class Pep658MetadataFetcherTest {
 
-    private final HttpSender http = new HttpUrlConnectionSender();
-    private MockWebServer server;
+  private final HttpSender http = new HttpUrlConnectionSender();
+  private MockWebServer server;
 
-    @BeforeEach
-    void setUp() throws IOException {
-        server = new MockWebServer();
-        server.start();
-    }
+  @BeforeEach
+  void setUp() throws IOException {
+    server = new MockWebServer();
+    server.start();
+  }
 
-    @AfterEach
-    void tearDown() throws IOException {
-        server.shutdown();
-    }
+  @AfterEach
+  void tearDown() throws IOException {
+    server.shutdown();
+  }
 
-    @Test
-    void sidecarFound() throws InterruptedException {
-        server.enqueue(new MockResponse().setBody("""
-          Metadata-Version: 2.1
-          Name: foo
-          Version: 1.0
-          Requires-Dist: bar (>=2.0)
-          """));
+  @Test
+  void sidecarFound() throws InterruptedException {
+    server.enqueue(new MockResponse().setBody("""
+      Metadata-Version: 2.1
+      Name: foo
+      Version: 1.0
+      Requires-Dist: bar (>=2.0)
+      """));
 
-        String fileUrl = server.url("/packages/foo-1.0-py3-none-any.whl").toString();
-        CoreMetadata metadata = Pep658MetadataFetcher.fetch(http, fileUrl);
+    String fileUrl = server.url("/packages/foo-1.0-py3-none-any.whl").toString();
+    CoreMetadata metadata = Pep658MetadataFetcher.fetch(http, fileUrl);
 
-        assertThat(metadata).isNotNull();
-        assertThat(metadata.getName()).isEqualTo("foo");
-        assertThat(metadata.getRequiresDist()).containsExactly("bar (>=2.0)");
-        assertThat(server.takeRequest().getPath()).isEqualTo("/packages/foo-1.0-py3-none-any.whl.metadata");
-    }
+    assertThat(metadata).isNotNull();
+    assertThat(metadata.getName()).isEqualTo("foo");
+    assertThat(metadata.getRequiresDist()).containsExactly("bar (>=2.0)");
+    assertThat(server.takeRequest().getPath()).isEqualTo("/packages/foo-1.0-py3-none-any.whl.metadata");
+  }
 
-    @Test
-    void metadataSuffixInsertedBeforeQueryString() throws InterruptedException {
-        server.enqueue(new MockResponse().setBody("""
-          Metadata-Version: 2.1
-          Name: foo
-          Version: 1.0
-          """));
+  @Test
+  void metadataSuffixInsertedBeforeQueryString() throws InterruptedException {
+    server.enqueue(new MockResponse().setBody("""
+      Metadata-Version: 2.1
+      Name: foo
+      Version: 1.0
+      """));
 
-        String fileUrl = server.url("/packages/foo-1.0-py3-none-any.whl").toString() + "?X-Sig=abc123";
-        CoreMetadata metadata = Pep658MetadataFetcher.fetch(http, fileUrl);
+    String fileUrl = server.url("/packages/foo-1.0-py3-none-any.whl").toString() + "?X-Sig=abc123";
+    CoreMetadata metadata = Pep658MetadataFetcher.fetch(http, fileUrl);
 
-        assertThat(metadata).isNotNull();
-        assertThat(server.takeRequest().getPath())
-          .isEqualTo("/packages/foo-1.0-py3-none-any.whl.metadata?X-Sig=abc123");
-    }
+    assertThat(metadata).isNotNull();
+    assertThat(server.takeRequest().getPath())
+      .isEqualTo("/packages/foo-1.0-py3-none-any.whl.metadata?X-Sig=abc123");
+  }
 
-    @Test
-    void sidecarNotFound() {
-        server.enqueue(new MockResponse().setResponseCode(404));
-        assertThat(Pep658MetadataFetcher.fetch(http, server.url("/packages/foo-1.0-py3-none-any.whl").toString()))
-          .isNull();
-    }
+  @Test
+  void sidecarNotFound() {
+    server.enqueue(new MockResponse().setResponseCode(404));
+    assertThat(Pep658MetadataFetcher.fetch(http, server.url("/packages/foo-1.0-py3-none-any.whl").toString()))
+      .isNull();
+  }
 
-    @Test
-    void connectionFailure() throws IOException {
-        String fileUrl = server.url("/packages/foo-1.0-py3-none-any.whl").toString();
-        server.shutdown();
-        assertThat(Pep658MetadataFetcher.fetch(http, fileUrl)).isNull();
-    }
+  @Test
+  void connectionFailure() throws IOException {
+    String fileUrl = server.url("/packages/foo-1.0-py3-none-any.whl").toString();
+    server.shutdown();
+    assertThat(Pep658MetadataFetcher.fetch(http, fileUrl)).isNull();
+  }
 }

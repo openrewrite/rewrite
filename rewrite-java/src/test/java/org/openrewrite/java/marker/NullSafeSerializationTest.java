@@ -43,46 +43,46 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class NullSafeSerializationTest {
 
-    private final ObjectMapper mapper = newMapper();
+  private final ObjectMapper mapper = newMapper();
 
-    private static ObjectMapper newMapper() {
-        ObjectMapper m = JsonMapper.builder()
-                .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
-                .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
-                .build()
-                .registerModule(new ParameterNamesModule())
-                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        return m.setVisibility(m.getSerializationConfig().getDefaultVisibilityChecker()
-                .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
-                .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
-                .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
-                .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
-    }
+  private static ObjectMapper newMapper() {
+    ObjectMapper m = JsonMapper.builder()
+      .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
+      .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
+      .build()
+      .registerModule(new ParameterNamesModule())
+      .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+      .setSerializationInclusion(JsonInclude.Include.NON_NULL);
+    return m.setVisibility(m.getSerializationConfig().getDefaultVisibilityChecker()
+      .withCreatorVisibility(JsonAutoDetect.Visibility.PUBLIC_ONLY)
+      .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
+      .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
+  }
 
-    @Test
-    void roundTripEmptyDotPrefix() throws Exception {
-        NullSafe original = new NullSafe(UUID.randomUUID(), Space.EMPTY);
+  @Test
+  void roundTripEmptyDotPrefix() throws Exception {
+    NullSafe original = new NullSafe(UUID.randomUUID(), Space.EMPTY);
 
-        String json = mapper.writeValueAsString(original);
-        NullSafe restored = mapper.readValue(json, NullSafe.class);
+    String json = mapper.writeValueAsString(original);
+    NullSafe restored = mapper.readValue(json, NullSafe.class);
 
-        assertThat(restored).isEqualTo(original);
-        assertThat(restored.getId()).isEqualTo(original.getId());
-        assertThat(restored.getDotPrefix()).isEqualTo(Space.EMPTY);
-    }
+    assertThat(restored).isEqualTo(original);
+    assertThat(restored.getId()).isEqualTo(original.getId());
+    assertThat(restored.getDotPrefix()).isEqualTo(Space.EMPTY);
+  }
 
-    @Test
-    void roundTripWhitespaceAndCommentDotPrefix() throws Exception {
-        Space dotPrefix = Space.build("\n    ",
-                singletonList(new TextComment(false, " comment ", "", Markers.EMPTY)));
-        NullSafe original = new NullSafe(UUID.randomUUID(), dotPrefix);
+  @Test
+  void roundTripWhitespaceAndCommentDotPrefix() throws Exception {
+    Space dotPrefix = Space.build("\n    ",
+      singletonList(new TextComment(false, " comment ", "", Markers.EMPTY)));
+    NullSafe original = new NullSafe(UUID.randomUUID(), dotPrefix);
 
-        String json = mapper.writeValueAsString(original);
-        NullSafe restored = mapper.readValue(json, NullSafe.class);
+    String json = mapper.writeValueAsString(original);
+    NullSafe restored = mapper.readValue(json, NullSafe.class);
 
-        assertThat(restored).isEqualTo(original);
-        assertThat(restored.getDotPrefix().getWhitespace()).isEqualTo("\n    ");
-        assertThat(restored.getDotPrefix().getComments()).hasSize(1);
-    }
+    assertThat(restored).isEqualTo(original);
+    assertThat(restored.getDotPrefix().getWhitespace()).isEqualTo("\n    ");
+    assertThat(restored.getDotPrefix().getComments()).hasSize(1);
+  }
 }

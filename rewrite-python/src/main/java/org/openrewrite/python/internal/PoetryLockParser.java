@@ -41,42 +41,42 @@ import static java.util.Collections.emptyList;
  */
 public class PoetryLockParser {
 
-    /**
-     * Find and parse the poetry.lock beside (or above) the given pyproject directory.
-     */
-    public static List<ResolvedDependency> findAndParse(Path pyprojectDir, @Nullable Path boundary) {
-        Path lockFile = UvLockParser.findLockFile(pyprojectDir, boundary, "poetry.lock");
-        if (lockFile == null) {
-            return emptyList();
-        }
-        try {
-            return parse(new String(Files.readAllBytes(lockFile), StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            return emptyList();
-        }
+  /**
+   * Find and parse the poetry.lock beside (or above) the given pyproject directory.
+   */
+  public static List<ResolvedDependency> findAndParse(Path pyprojectDir, @Nullable Path boundary) {
+    Path lockFile = UvLockParser.findLockFile(pyprojectDir, boundary, "poetry.lock");
+    if (lockFile == null) {
+      return emptyList();
+    }
+    try {
+      return parse(new String(Files.readAllBytes(lockFile), StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      return emptyList();
+    }
+  }
+
+  public static List<ResolvedDependency> parse(String content) {
+    PoetryLock lock;
+    try {
+      lock = PoetryLockReader.parse(content);
+    } catch (PoetryLockFormatException e) {
+      return emptyList();
     }
 
-    public static List<ResolvedDependency> parse(String content) {
-        PoetryLock lock;
-        try {
-            lock = PoetryLockReader.parse(content);
-        } catch (PoetryLockFormatException e) {
-            return emptyList();
+    List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>(lock.getPackages().size());
+    for (PoetryLockPackage pkg : lock.getPackages()) {
+      PoetryLockSource source = pkg.getSource();
+      List<String> depNames = new ArrayList<>();
+      if (pkg.getDependencies() != null) {
+        for (PoetryLockDependency dep : pkg.getDependencies()) {
+          depNames.add(dep.getName());
         }
-
-        List<PythonResolutionLinker.UnlinkedPackage> packages = new ArrayList<>(lock.getPackages().size());
-        for (PoetryLockPackage pkg : lock.getPackages()) {
-            PoetryLockSource source = pkg.getSource();
-            List<String> depNames = new ArrayList<>();
-            if (pkg.getDependencies() != null) {
-                for (PoetryLockDependency dep : pkg.getDependencies()) {
-                    depNames.add(dep.getName());
-                }
-            }
-            packages.add(new PythonResolutionLinker.UnlinkedPackage(
-                    pkg.getName(), pkg.getVersion(),
-                    source != null ? source.getUrl() : null, depNames));
-        }
-        return PythonResolutionLinker.buildGraph(packages);
+      }
+      packages.add(new PythonResolutionLinker.UnlinkedPackage(
+        pkg.getName(), pkg.getVersion(),
+        source != null ? source.getUrl() : null, depNames));
     }
+    return PythonResolutionLinker.buildGraph(packages);
+  }
 }

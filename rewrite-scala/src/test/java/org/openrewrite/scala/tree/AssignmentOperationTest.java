@@ -22,186 +22,186 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class AssignmentOperationTest implements RewriteTest {
 
-    @Test
-    void additionAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 10
-                  x += 5
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void additionAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 10
+            x += 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void subtractionAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 10
-                  x -= 3
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void subtractionAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 10
+            x -= 3
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiplicationAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 5
-                  x *= 2
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void multiplicationAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 5
+            x *= 2
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void divisionAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 20
-                  x /= 4
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void divisionAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 20
+            x /= 4
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void moduloAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 17
-                  x %= 5
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void moduloAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 17
+            x %= 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void bitwiseAndAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 15
-                  x &= 7
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void bitwiseAndAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 15
+            x &= 7
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void bitwiseOrAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 8
-                  x |= 4
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void bitwiseOrAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 8
+            x |= 4
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void bitwiseXorAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 12
-                  x ^= 7
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void bitwiseXorAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 12
+            x ^= 7
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void leftShiftAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 4
-                  x <<= 2
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void leftShiftAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 4
+            x <<= 2
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void rightShiftAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = 16
-                  x >>= 2
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void rightShiftAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = 16
+            x >>= 2
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unsignedRightShiftAssignment() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  var x = -8
-                  x >>>= 2
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void unsignedRightShiftAssignment() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            var x = -8
+            x >>>= 2
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void assignmentToArrayElement() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  val arr = Array(1, 2, 3)
-                  arr(0) += 10
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void assignmentToArrayElement() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val arr = Array(1, 2, 3)
+            arr(0) += 10
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void assignmentToField() {
-        rewriteRun(
-            scala(
-                """
-                object Test {
-                  class Person(var age: Int)
-                  val p = new Person(25)
-                  p.age += 1
-                }
-                """
-            )
-        );
-    }
+  @Test
+  void assignmentToField() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            class Person(var age: Int)
+            val p = new Person(25)
+            p.age += 1
+          }
+          """
+      )
+    );
+  }
 }

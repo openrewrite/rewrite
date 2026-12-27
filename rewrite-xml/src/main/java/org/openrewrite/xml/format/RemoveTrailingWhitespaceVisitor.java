@@ -23,41 +23,41 @@ import org.openrewrite.xml.tree.Xml;
 import java.util.regex.Pattern;
 
 public class RemoveTrailingWhitespaceVisitor<P> extends XmlIsoVisitor<P> {
-    private static final Pattern TRAILING_WHITESPACE = Pattern.compile("[ \\t]+(?=[\\r\\n]|$)");
+  private static final Pattern TRAILING_WHITESPACE = Pattern.compile("[ \\t]+(?=[\\r\\n]|$)");
 
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public RemoveTrailingWhitespaceVisitor() {
-        this(null);
+  public RemoveTrailingWhitespaceVisitor() {
+    this(null);
+  }
+
+  public RemoveTrailingWhitespaceVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
+
+  @Override
+  public Xml.Document visitDocument(Xml.Document doc, P p) {
+    // `eof` holds everything after the root element, comments and processing instructions included
+    String eof = TRAILING_WHITESPACE.matcher(doc.getEof()).replaceAll("");
+
+    Xml.Document d = super.visitDocument(doc, p);
+    return d.withEof(eof);
+  }
+
+  @Override
+  public @Nullable Xml visit(@Nullable Tree tree, P p) {
+    if (getCursor().getNearestMessage("stop") != null) {
+      return (Xml) tree;
     }
+    return super.visit(tree, p);
+  }
 
-    public RemoveTrailingWhitespaceVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
+  @Override
+  public @Nullable Xml postVisit(Xml tree, P p) {
+    if (stopAfter != null && stopAfter.isScope(tree)) {
+      getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
     }
-
-    @Override
-    public Xml.Document visitDocument(Xml.Document doc, P p) {
-        // `eof` holds everything after the root element, comments and processing instructions included
-        String eof = TRAILING_WHITESPACE.matcher(doc.getEof()).replaceAll("");
-
-        Xml.Document d = super.visitDocument(doc, p);
-        return d.withEof(eof);
-    }
-
-    @Override
-    public @Nullable Xml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
-            return (Xml) tree;
-        }
-        return super.visit(tree, p);
-    }
-
-    @Override
-    public @Nullable Xml postVisit(Xml tree, P p) {
-        if (stopAfter != null && stopAfter.isScope(tree)) {
-            getCursor().putMessageOnFirstEnclosing(Xml.Document.class, "stop", true);
-        }
-        return super.postVisit(tree, p);
-    }
+    return super.postVisit(tree, p);
+  }
 }

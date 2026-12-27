@@ -27,38 +27,38 @@ import java.util.concurrent.CopyOnWriteArrayList;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class RecordingHttpSender implements HttpSender {
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-    static final class Recorded {
-        final Method method;
-        final String path;
-
-        @Override
-        public String toString() {
-            return method + " " + path;
-        }
-    }
-
-    private final HttpSender delegate;
-    @Getter(AccessLevel.PACKAGE)
-    private final List<Recorded> requests = new CopyOnWriteArrayList<>();
+  @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+  static final class Recorded {
+    final Method method;
+    final String path;
 
     @Override
-    public Response send(Request request) {
-        requests.add(new Recorded(request.getMethod(), request.getUrl().getPath()));
-        return delegate.send(request);
+    public String toString() {
+      return method + " " + path;
     }
+  }
 
-    long count() {
-        return requests.size();
-    }
+  private final HttpSender delegate;
+  @Getter(AccessLevel.PACKAGE)
+  private final List<Recorded> requests = new CopyOnWriteArrayList<>();
 
-    long countPomGets() {
-        return requests.stream()
-                .filter(r -> r.method == Method.GET && r.path.endsWith(".pom"))
-                .count();
-    }
+  @Override
+  public Response send(Request request) {
+    requests.add(new Recorded(request.getMethod(), request.getUrl().getPath()));
+    return delegate.send(request);
+  }
 
-    boolean anyJarRequested() {
-        return requests.stream().anyMatch(r -> r.path.endsWith(".jar"));
-    }
+  long count() {
+    return requests.size();
+  }
+
+  long countPomGets() {
+    return requests.stream()
+      .filter(r -> r.method == Method.GET && r.path.endsWith(".pom"))
+      .count();
+  }
+
+  boolean anyJarRequested() {
+    return requests.stream().anyMatch(r -> r.path.endsWith(".jar"));
+  }
 }

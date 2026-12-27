@@ -33,63 +33,63 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class PlainTextParserConversionTest implements RewriteTest {
 
-    private static final Recipe markClassDeclaration = toRecipe(() -> new JavaVisitor<>() {
-        @Override
-        public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-            return Markup.info(classDecl, "test");
-        }
-    });
-
-    @DocumentExample
-    @Test
-    void markersAreAddedWhenConvertingToTextLst() {
-        rewriteRun(
-          spec -> {
-              spec.afterRecipe(run -> {
-                  SourceFile result = run.getChangeset().getAllResults().getFirst().getAfter();
-                  assertThat(result).isInstanceOf(PlainText.class);
-                  assertThat(result.getMarkers().getMarkers()).hasSize(2);
-                  assertThat(result.getMarkers().findAll(Markup.class)).isNotEmpty();
-                  assertThat(result.getMarkers().findFirst(RecipesThatMadeChanges.class).get().getRecipes()).hasSize(2);
-              });
-              spec.recipes(markClassDeclaration, new FindAndReplace("class", "public class", null, null, null, null, null, null));
-          },
-          java(
-            """
-              package com.example;
-
-              class Test {
-              }
-              """,
-            """
-              ~~(test)~~>package com.example;
-
-              public class Test {
-              }
-              """
-          )
-        );
+  private static final Recipe markClassDeclaration = toRecipe(() -> new JavaVisitor<>() {
+    @Override
+    public J visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+      return Markup.info(classDecl, "test");
     }
+  });
 
-    @Test
-    void markersAreKeptWhenNoConversionToTextLst() {
-        rewriteRun(
-          spec ->
-            spec.recipes(markClassDeclaration, new FindAndReplace("doesNotExist", "willNotAppear", null, null, null, null, null, null)),
-          java(
-            """
-              package com.example;
+  @DocumentExample
+  @Test
+  void markersAreAddedWhenConvertingToTextLst() {
+    rewriteRun(
+      spec -> {
+        spec.afterRecipe(run -> {
+          SourceFile result = run.getChangeset().getAllResults().getFirst().getAfter();
+          assertThat(result).isInstanceOf(PlainText.class);
+          assertThat(result.getMarkers().getMarkers()).hasSize(2);
+          assertThat(result.getMarkers().findAll(Markup.class)).isNotEmpty();
+          assertThat(result.getMarkers().findFirst(RecipesThatMadeChanges.class).get().getRecipes()).hasSize(2);
+        });
+        spec.recipes(markClassDeclaration, new FindAndReplace("class", "public class", null, null, null, null, null, null));
+      },
+      java(
+        """
+          package com.example;
 
-              class Test {
-              }
-              """,
-            """
-              package com.example;
+          class Test {
+          }
+          """,
+        """
+          ~~(test)~~>package com.example;
 
-              /*~~(test)~~>*/class Test {
-              }
-              """
-          )
-        );
-    }
+          public class Test {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void markersAreKeptWhenNoConversionToTextLst() {
+    rewriteRun(
+      spec ->
+        spec.recipes(markClassDeclaration, new FindAndReplace("doesNotExist", "willNotAppear", null, null, null, null, null, null)),
+      java(
+        """
+          package com.example;
+
+          class Test {
+          }
+          """,
+        """
+          package com.example;
+
+          /*~~(test)~~>*/class Test {
+          }
+          """
+      )
+    );
+  }
 }

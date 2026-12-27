@@ -32,107 +32,107 @@ import static java.util.Collections.emptyList;
  * @param <T> The type of the inner list of elements.
  */
 public class ProtoContainer<T> {
-    private transient Padding<T> padding;
+  private transient Padding<T> padding;
 
-    private static final ProtoContainer<?> EMPTY = new ProtoContainer<>(Space.EMPTY, emptyList(), Markers.EMPTY);
+  private static final ProtoContainer<?> EMPTY = new ProtoContainer<>(Space.EMPTY, emptyList(), Markers.EMPTY);
 
-    private final Space before;
-    private final List<ProtoRightPadded<T>> elements;
-    private final Markers markers;
+  private final Space before;
+  private final List<ProtoRightPadded<T>> elements;
+  private final Markers markers;
 
-    private ProtoContainer(Space before, List<ProtoRightPadded<T>> elements, Markers markers) {
-        this.before = before;
-        this.elements = elements;
-        this.markers = markers;
+  private ProtoContainer(Space before, List<ProtoRightPadded<T>> elements, Markers markers) {
+    this.before = before;
+    this.elements = elements;
+    this.markers = markers;
+  }
+
+  public static <T> ProtoContainer<T> build(List<ProtoRightPadded<T>> elements) {
+    return build(Space.EMPTY, elements, Markers.EMPTY);
+  }
+
+  @JsonCreator
+  public static <T> ProtoContainer<T> build(Space before, List<ProtoRightPadded<T>> elements, Markers markers) {
+    if (before.isEmpty() && elements.isEmpty()) {
+      return empty();
+    }
+    return new ProtoContainer<>(before, elements, markers);
+  }
+
+  @SuppressWarnings("unchecked")
+  public static <T> ProtoContainer<T> empty() {
+    return (ProtoContainer<T>) EMPTY;
+  }
+
+  public ProtoContainer<T> withBefore(Space before) {
+    return getBefore() == before ? this : build(before, elements, markers);
+  }
+
+  public ProtoContainer<T> withMarkers(Markers markers) {
+    return getMarkers() == markers ? this : build(before, elements, markers);
+  }
+
+  public Markers getMarkers() {
+    return markers;
+  }
+
+  public List<T> getElements() {
+    return ProtoRightPadded.getElements(elements);
+  }
+
+  public Space getBefore() {
+    return before;
+  }
+
+  public ProtoContainer<T> map(UnaryOperator<T> map) {
+    return getPadding().withElements(ListUtils.map(elements, t -> t.map(map)));
+  }
+
+  public Space getLastSpace() {
+    return elements.isEmpty() ? Space.EMPTY : elements.get(elements.size() - 1).getAfter();
+  }
+
+  public Padding<T> getPadding() {
+    if (padding == null) {
+      this.padding = new Padding<>(this);
+    }
+    return padding;
+  }
+
+  @RequiredArgsConstructor
+  public static class Padding<T> {
+    private final ProtoContainer<T> c;
+
+    public List<ProtoRightPadded<T>> getElements() {
+      return c.elements;
     }
 
-    public static <T> ProtoContainer<T> build(List<ProtoRightPadded<T>> elements) {
-        return build(Space.EMPTY, elements, Markers.EMPTY);
+    public ProtoContainer<T> withElements(List<ProtoRightPadded<T>> elements) {
+      return c.elements == elements ? c : build(c.before, elements, c.markers);
     }
+  }
 
-    @JsonCreator
-    public static <T> ProtoContainer<T> build(Space before, List<ProtoRightPadded<T>> elements, Markers markers) {
-        if (before.isEmpty() && elements.isEmpty()) {
-            return empty();
-        }
-        return new ProtoContainer<>(before, elements, markers);
+  public static <P extends Proto> @Nullable ProtoContainer<P> withElementsNullable(@Nullable ProtoContainer<P> before, @Nullable List<P> elements) {
+    if (before == null) {
+      if (elements == null || elements.isEmpty()) {
+        return null;
+      }
+      return ProtoContainer.build(Space.EMPTY, ProtoRightPadded.withElements(emptyList(), elements), Markers.EMPTY);
     }
-
-    @SuppressWarnings("unchecked")
-    public static <T> ProtoContainer<T> empty() {
-        return (ProtoContainer<T>) EMPTY;
+    if (elements == null || elements.isEmpty()) {
+      return null;
     }
+    return before.getPadding().withElements(ProtoRightPadded.withElements(before.elements, elements));
+  }
 
-    public ProtoContainer<T> withBefore(Space before) {
-        return getBefore() == before ? this : build(before, elements, markers);
+  public static <P extends Proto> ProtoContainer<P> withElements(ProtoContainer<P> before, @Nullable List<P> elements) {
+    if (elements == null) {
+      return before.getPadding().withElements(emptyList());
     }
+    return before.getPadding().withElements(ProtoRightPadded.withElements(before.elements, elements));
+  }
 
-    public ProtoContainer<T> withMarkers(Markers markers) {
-        return getMarkers() == markers ? this : build(before, elements, markers);
-    }
-
-    public Markers getMarkers() {
-        return markers;
-    }
-
-    public List<T> getElements() {
-        return ProtoRightPadded.getElements(elements);
-    }
-
-    public Space getBefore() {
-        return before;
-    }
-
-    public ProtoContainer<T> map(UnaryOperator<T> map) {
-        return getPadding().withElements(ListUtils.map(elements, t -> t.map(map)));
-    }
-
-    public Space getLastSpace() {
-        return elements.isEmpty() ? Space.EMPTY : elements.get(elements.size() - 1).getAfter();
-    }
-
-    public Padding<T> getPadding() {
-        if (padding == null) {
-            this.padding = new Padding<>(this);
-        }
-        return padding;
-    }
-
-    @RequiredArgsConstructor
-    public static class Padding<T> {
-        private final ProtoContainer<T> c;
-
-        public List<ProtoRightPadded<T>> getElements() {
-            return c.elements;
-        }
-
-        public ProtoContainer<T> withElements(List<ProtoRightPadded<T>> elements) {
-            return c.elements == elements ? c : build(c.before, elements, c.markers);
-        }
-    }
-
-    public static <P extends Proto> @Nullable ProtoContainer<P> withElementsNullable(@Nullable ProtoContainer<P> before, @Nullable List<P> elements) {
-        if (before == null) {
-            if (elements == null || elements.isEmpty()) {
-                return null;
-            }
-            return ProtoContainer.build(Space.EMPTY, ProtoRightPadded.withElements(emptyList(), elements), Markers.EMPTY);
-        }
-        if (elements == null || elements.isEmpty()) {
-            return null;
-        }
-        return before.getPadding().withElements(ProtoRightPadded.withElements(before.elements, elements));
-    }
-
-    public static <P extends Proto> ProtoContainer<P> withElements(ProtoContainer<P> before, @Nullable List<P> elements) {
-        if (elements == null) {
-            return before.getPadding().withElements(emptyList());
-        }
-        return before.getPadding().withElements(ProtoRightPadded.withElements(before.elements, elements));
-    }
-
-    @Override
-    public String toString() {
-        return "ProtoContainer(before=" + before + ", elementCount=" + elements.size() + ')';
-    }
+  @Override
+  public String toString() {
+    return "ProtoContainer(before=" + before + ", elementCount=" + elements.size() + ')';
+  }
 }

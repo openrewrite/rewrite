@@ -28,72 +28,72 @@ import static org.openrewrite.Validated.notBlank;
 @EqualsAndHashCode(callSuper = false)
 public class DoesNotIncludeDependency extends Recipe {
 
-    @Option(displayName = "Group",
-            description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. Supports glob.",
-            example = "com.google.guava")
-    String groupId;
+  @Option(displayName = "Group",
+    description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. Supports glob.",
+    example = "com.google.guava")
+  String groupId;
 
-    @Option(displayName = "Artifact",
-            description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`. Supports glob.",
-            example = "guava")
-    String artifactId;
+  @Option(displayName = "Artifact",
+    description = "The second part of a dependency coordinate `com.google.guava:guava:VERSION`. Supports glob.",
+    example = "guava")
+  String artifactId;
 
-    @Option(displayName = "Version",
-            description = "Match only dependencies with the specified resolved version. " +
-                    "Node-style [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors) may be used. " +
-                    "All versions are searched by default.",
-            example = "1.x",
-            required = false)
-    @Nullable
-    String version;
+  @Option(displayName = "Version",
+    description = "Match only dependencies with the specified resolved version. " +
+      "Node-style [version selectors](https://docs.openrewrite.org/reference/dependency-version-selectors) may be used. " +
+      "All versions are searched by default.",
+    example = "1.x",
+    required = false)
+  @Nullable
+  String version;
 
-    @Option(displayName = "Scope",
-            description = "Match dependencies with the specified scope. If not specified, all configurations will be searched.",
-            example = "compileClasspath",
-            required = false)
-    @Nullable
-    String configuration;
+  @Option(displayName = "Scope",
+    description = "Match dependencies with the specified scope. If not specified, all configurations will be searched.",
+    example = "compileClasspath",
+    required = false)
+  @Nullable
+  String configuration;
 
-    String displayName = "Does not include Gradle dependency";
+  String displayName = "Does not include Gradle dependency";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s`", groupId, artifactId);
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s`", groupId, artifactId);
+  }
+
+  String description = "A precondition which returns false if visiting a Gradle file which includes the specified dependency in the classpath of some scope. " +
+    "For compatibility with multimodule projects, this should most often be applied as a precondition.";
+
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate()
+      .and(notBlank("groupId", groupId))
+      .and(notBlank("artifactId", artifactId));
+    if (version != null) {
+      validated = validated.and(Semver.validate(version, null));
     }
+    return validated;
+  }
 
-    String description = "A precondition which returns false if visiting a Gradle file which includes the specified dependency in the classpath of some scope. " +
-                "For compatibility with multimodule projects, this should most often be applied as a precondition.";
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      final TreeVisitor<?, ExecutionContext> di = new DependencyInsight(groupId, artifactId, version, configuration).getVisitor();
 
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate()
-                .and(notBlank("groupId", groupId))
-                .and(notBlank("artifactId", artifactId));
-        if (version != null) {
-            validated = validated.and(Semver.validate(version, null));
+      @Override
+      public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+        return di.isAcceptable(sourceFile, ctx);
+      }
+
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        Tree t2 = di.visit(tree, ctx);
+        // if Gradle file is unchanged, we found something without the dependency
+        if (t2 == tree) {
+          return SearchResult.found(tree);
         }
-        return validated;
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            final TreeVisitor<?, ExecutionContext> di = new DependencyInsight(groupId, artifactId, version, configuration).getVisitor();
-
-            @Override
-            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-                return di.isAcceptable(sourceFile, ctx);
-            }
-
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                Tree t2 = di.visit(tree, ctx);
-                // if Gradle file is unchanged, we found something without the dependency
-                if (t2 == tree) {
-                    return SearchResult.found(tree);
-                }
-                return tree;
-            }
-        };
-    }
+        return tree;
+      }
+    };
+  }
 }

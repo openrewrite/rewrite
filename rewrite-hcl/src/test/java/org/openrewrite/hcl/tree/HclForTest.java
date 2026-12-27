@@ -23,73 +23,73 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclForTest implements RewriteTest {
 
-    @Test
-    void forTuple() {
-        rewriteRun(
-          hcl(
-            """
-              a = [ for v in ["a", "b"] : v ]
-              b = [ for i, v in ["a", "b"] : i ]
-              c = [for i, v in ["a", "b", "c"]: v if 1 && !0]
-              d = [
-                for i, v in ["a", "b", "c"]: v if 0 || 1
-              ]
-              e = [
-                for i, v in ["a", "b", "c"]: v
-                if 0
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void forTuple() {
+    rewriteRun(
+      hcl(
+        """
+          a = [ for v in ["a", "b"] : v ]
+          b = [ for i, v in ["a", "b"] : i ]
+          c = [for i, v in ["a", "b", "c"]: v if 1 && !0]
+          d = [
+            for i, v in ["a", "b", "c"]: v if 0 || 1
+          ]
+          e = [
+            for i, v in ["a", "b", "c"]: v
+            if 0
+          ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void forObject() {
-        rewriteRun(
-          hcl(
-            """
-              a = { for i, v in ["a", "b"]: v => i }
-              b = { for i, v in ["a", "a", "b"]: k => v }
-              c = {
-                for i, v in ["a", "a", "b"]: v => i...
-              }
-              d = {
-                for i, v in ["a", "a", "b"]: v => i...
-                if 0
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void forObject() {
+    rewriteRun(
+      hcl(
+        """
+          a = { for i, v in ["a", "b"]: v => i }
+          b = { for i, v in ["a", "a", "b"]: k => v }
+          c = {
+            for i, v in ["a", "a", "b"]: v => i...
+          }
+          d = {
+            for i, v in ["a", "a", "b"]: v => i...
+            if 0
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void forEach() {
-        rewriteRun(
-          hcl(
-            """
-              resource "aws_iam_user" "the-accounts" {
-                for_each = toset( ["Todd", "James", "Alice", "Dottie"] )
-                name     = each.key
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void forEach() {
+    rewriteRun(
+      hcl(
+        """
+          resource "aws_iam_user" "the-accounts" {
+            for_each = toset( ["Todd", "James", "Alice", "Dottie"] )
+            name     = each.key
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4857")
-    @Test
-    void commentInAFor() {
-        rewriteRun(
-          hcl(
-            """
-              locals {
-               a = {
-                 # this is some super smart logic here
-                 for i, v in ["a", "b"]: v => i
-               }
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4857")
+  @Test
+  void commentInAFor() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+           a = {
+             # this is some super smart logic here
+             for i, v in ["a", "b"]: v => i
+           }
+          }
+          """
+      )
+    );
+  }
 }

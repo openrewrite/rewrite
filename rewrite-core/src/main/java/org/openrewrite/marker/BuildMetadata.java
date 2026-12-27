@@ -26,8 +26,8 @@ import java.util.UUID;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @With
 public class BuildMetadata implements Marker {
-    @EqualsAndHashCode.Include
-    UUID id;
+  @EqualsAndHashCode.Include
+  UUID id;
 
-    Map<String, String> metadata;
+  Map<String, String> metadata;
 }

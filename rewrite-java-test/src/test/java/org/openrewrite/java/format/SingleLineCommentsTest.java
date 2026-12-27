@@ -24,40 +24,40 @@ import static org.openrewrite.java.Assertions.java;
 
 class SingleLineCommentsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new SingleLineComments());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new SingleLineComments());
+  }
 
-    @DocumentExample
-    @Test
-    void startsWithWhitespace() {
-        rewriteRun(
-          java(
-            """
-              //hi
-              class Test {
-              }
-              """,
-            """
-              // hi
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void startsWithWhitespace() {
+    rewriteRun(
+      java(
+        """
+          //hi
+          class Test {
+          }
+          """,
+        """
+          // hi
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyCommentLineDoesNotGetTrailingBlank() {
-        rewriteRun(
-          java(
-            """
-              // Copyright
-              //
-              // Some long license text
-              """
-          )
-        );
-    }
+  @Test
+  void emptyCommentLineDoesNotGetTrailingBlank() {
+    rewriteRun(
+      java(
+        """
+          // Copyright
+          //
+          // Some long license text
+          """
+      )
+    );
+  }
 }

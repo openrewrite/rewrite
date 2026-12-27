@@ -31,117 +31,117 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class ReturnTest implements RewriteTest {
 
-    @Test
-    void explicitReturn() {
-        rewriteRun(
-          ruby(
-            """
-              def sum(a, b)
-                  return a + b
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void explicitReturn() {
+    rewriteRun(
+      ruby(
+        """
+          def sum(a, b)
+              return a + b
+          end
+          """
+      )
+    );
+  }
 
-    @Test
-    void implicitReturn() {
-        rewriteRun(
-          ruby(
-            """
-              def sum(a, b)
-                  a + b
-              end
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                AtomicInteger counter = new AtomicInteger();
-                new RubyIsoVisitor<AtomicInteger>() {
-                    @Override
-                    public J.Return visitReturn(J.Return aReturn, AtomicInteger p) {
-                        aReturn.getMarkers().findFirst(ImplicitReturn.class)
-                          .ifPresent(r -> counter.incrementAndGet());
-                        return aReturn;
-                    }
-                }.visit(cu, counter);
+  @Test
+  void implicitReturn() {
+    rewriteRun(
+      ruby(
+        """
+          def sum(a, b)
+              a + b
+          end
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          AtomicInteger counter = new AtomicInteger();
+          new RubyIsoVisitor<AtomicInteger>() {
+            @Override
+            public J.Return visitReturn(J.Return aReturn, AtomicInteger p) {
+              aReturn.getMarkers().findFirst(ImplicitReturn.class)
+                .ifPresent(r -> counter.incrementAndGet());
+              return aReturn;
+            }
+          }.visit(cu, counter);
 
-                assertThat(counter.get()).isEqualTo(1);
-            })
-          )
-        );
-    }
+          assertThat(counter.get()).isEqualTo(1);
+        })
+      )
+    );
+  }
 
-    @Test
-    void returnMoreThanOneValue() {
-        rewriteRun(
-          ruby(
-            """
-              def polar(x,y)
-                  return Math.hypot(y,x), Math.atan2(y,x)
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void returnMoreThanOneValue() {
+    rewriteRun(
+      ruby(
+        """
+          def polar(x,y)
+              return Math.hypot(y,x), Math.atan2(y,x)
+          end
+          """
+      )
+    );
+  }
 
-    /**
-     * A trailing `;` leaves an empty statement behind the value, which is a separator and not what
-     * the method returns.
-     */
-    @Test
-    void implicitReturnSkipsTrailingSeparators() {
-        rewriteRun(
-          ruby(
-            """
-              def x; a;; end
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                AtomicInteger counter = new AtomicInteger();
-                new RubyIsoVisitor<AtomicInteger>() {
-                    @Override
-                    public J.Return visitReturn(J.Return aReturn, AtomicInteger p) {
-                        if (aReturn.getMarkers().findFirst(ImplicitReturn.class).isPresent()) {
-                            Expression value = aReturn.getExpression();
-                            if (value instanceof Rb.ExpressionStatement) {
-                                value = ((Rb.ExpressionStatement) value).getExpression();
-                            }
-                            assertThat(value).isInstanceOf(J.Identifier.class);
-                            assertThat(((J.Identifier) value).getSimpleName()).isEqualTo("a");
-                            counter.incrementAndGet();
-                        }
-                        return aReturn;
-                    }
-                }.visit(cu, counter);
-
-                assertThat(counter.get()).isEqualTo(1);
-            })
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "def values; return [], []; end",
-      "def values; return [1], [2]; end",
-      "def values; return [[1, 2]], 3; end",
-      "def values; return %w[a], []; end",
-      "def values; return [], [] if empty?; end",
-      "def values; return [], # first value\n  []; end"
-    })
-    void multipleArrayValues(String source) {
-        rewriteRun(ruby(source, spec -> spec.afterRecipe(cu -> {
-            AtomicInteger values = new AtomicInteger();
-            new RubyIsoVisitor<Integer>() {
-                @Override
-                public J.Return visitReturn(J.Return control, Integer p) {
-                    if (control.getMarkers().findFirst(ImplicitReturn.class).isEmpty()) {
-                        assertThat(control.getExpression()).isInstanceOfSatisfying(Rb.Array.class,
-                          array -> assertThat(array.getElements()).hasSize(2));
-                        values.incrementAndGet();
-                    }
-                    return super.visitReturn(control, p);
+  /**
+   * A trailing `;` leaves an empty statement behind the value, which is a separator and not what
+   * the method returns.
+   */
+  @Test
+  void implicitReturnSkipsTrailingSeparators() {
+    rewriteRun(
+      ruby(
+        """
+          def x; a;; end
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          AtomicInteger counter = new AtomicInteger();
+          new RubyIsoVisitor<AtomicInteger>() {
+            @Override
+            public J.Return visitReturn(J.Return aReturn, AtomicInteger p) {
+              if (aReturn.getMarkers().findFirst(ImplicitReturn.class).isPresent()) {
+                Expression value = aReturn.getExpression();
+                if (value instanceof Rb.ExpressionStatement) {
+                  value = ((Rb.ExpressionStatement) value).getExpression();
                 }
-            }.visit(cu, 0);
-            assertThat(values).hasValue(1);
-        })));
-    }
+                assertThat(value).isInstanceOf(J.Identifier.class);
+                assertThat(((J.Identifier) value).getSimpleName()).isEqualTo("a");
+                counter.incrementAndGet();
+              }
+              return aReturn;
+            }
+          }.visit(cu, counter);
+
+          assertThat(counter.get()).isEqualTo(1);
+        })
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "def values; return [], []; end",
+    "def values; return [1], [2]; end",
+    "def values; return [[1, 2]], 3; end",
+    "def values; return %w[a], []; end",
+    "def values; return [], [] if empty?; end",
+    "def values; return [], # first value\n  []; end"
+  })
+  void multipleArrayValues(String source) {
+    rewriteRun(ruby(source, spec -> spec.afterRecipe(cu -> {
+      AtomicInteger values = new AtomicInteger();
+      new RubyIsoVisitor<Integer>() {
+        @Override
+        public J.Return visitReturn(J.Return control, Integer p) {
+          if (control.getMarkers().findFirst(ImplicitReturn.class).isEmpty()) {
+            assertThat(control.getExpression()).isInstanceOfSatisfying(Rb.Array.class,
+              array -> assertThat(array.getElements()).hasSize(2));
+            values.incrementAndGet();
+          }
+          return super.visitReturn(control, p);
+        }
+      }.visit(cu, 0);
+      assertThat(values).hasValue(1);
+    })));
+  }
 }

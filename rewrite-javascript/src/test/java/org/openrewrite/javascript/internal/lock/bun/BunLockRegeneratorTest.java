@@ -26,24 +26,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class BunLockRegeneratorTest {
 
-    /**
-     * {@code open-patched-backslash}, recorded on macOS, where bun keeps the backslash; Windows is not recorded.
-     */
-    @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = "win32")
-    void aBackslashInAPatchPathIsCannotKnowOffPosix(String os) {
-        BunScenarios.Scenario scenario = BunScenarios.discover().stream()
-          .filter(s -> "open-patched-backslash".equals(s.getLabel()))
-          .findFirst()
-          .orElseThrow(IllegalStateException::new);
-        Result result = new BunLockRegenerator(BunScenarioTest.inputs(scenario).toBuilder()
-          .host(Host.builder().os(os).build())
-          .build(), new BunScenarioTest.ScenarioRegistry(scenario)).regenerate();
-        assertThat(result.getFailure()).isNotNull();
-        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
-        assertThat(result.getFailure().getDetail()).isEqualTo("the engine cannot know patch file " +
-          "patches\\ms@2.1.3.patch (bun on Windows reads its backslash as a separator, and the host is not known to " +
-          "be another platform)");
-    }
+  /**
+   * {@code open-patched-backslash}, recorded on macOS, where bun keeps the backslash; Windows is not recorded.
+   */
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "win32")
+  void aBackslashInAPatchPathIsCannotKnowOffPosix(String os) {
+    BunScenarios.Scenario scenario = BunScenarios.discover().stream()
+      .filter(s -> "open-patched-backslash".equals(s.getLabel()))
+      .findFirst()
+      .orElseThrow(IllegalStateException::new);
+    Result result = new BunLockRegenerator(BunScenarioTest.inputs(scenario).toBuilder()
+      .host(Host.builder().os(os).build())
+      .build(), new BunScenarioTest.ScenarioRegistry(scenario)).regenerate();
+    assertThat(result.getFailure()).isNotNull();
+    assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+    assertThat(result.getFailure().getDetail()).isEqualTo("the engine cannot know patch file " +
+      "patches\\ms@2.1.3.patch (bun on Windows reads its backslash as a separator, and the host is not known to " +
+      "be another platform)");
+  }
 }

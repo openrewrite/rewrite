@@ -22,19 +22,19 @@ import static org.openrewrite.java.Assertions.java;
 
 class TernaryTest implements RewriteTest {
 
-    @Test
-    void ternary() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int n;
-                      String evenOrOdd = n % 2 == 0 ? "even" : "odd";
-                  }
+  @Test
+  void ternary() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int n;
+                  String evenOrOdd = n % 2 == 0 ? "even" : "odd";
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

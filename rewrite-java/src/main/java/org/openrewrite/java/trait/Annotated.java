@@ -34,132 +34,132 @@ import java.util.Optional;
 
 @Value
 public class Annotated implements Trait<J.Annotation> {
-    Cursor cursor;
+  Cursor cursor;
 
-    /**
-     * @param attribute The name of the annotation attribute.
-     * @return The attribute's value, or empty when the attribute is not explicitly
+  /**
+   * @param attribute The name of the annotation attribute.
+   * @return The attribute's value, or empty when the attribute is not explicitly
      * present in the source. Defaults declared on the annotation type are not resolved.
-     */
-    @Incubating(since = "8.87.0")
-    public Optional<AttributeValue> getAttributeValue(String attribute) {
-        if (getTree().getArguments() == null) {
-            return Optional.empty();
-        }
-        for (Expression argument : getTree().getArguments()) {
-            if (argument instanceof J.Assignment) {
-                J.Assignment assignment = (J.Assignment) argument;
-                if (!(assignment.getVariable() instanceof J.Identifier) ||
-                        !((J.Identifier) assignment.getVariable()).getSimpleName().equals(attribute)) {
-                    continue;
-                }
-
-                return new AttributeValue.Matcher().get(
-                        assignment.getAssignment(),
-                        new Cursor(cursor, argument)
-                );
-            } else if ("value".equals(attribute)) {
-                return new AttributeValue.Matcher().get(argument, cursor);
-            }
-        }
-        return Optional.empty();
+   */
+  @Incubating(since = "8.87.0")
+  public Optional<AttributeValue> getAttributeValue(String attribute) {
+    if (getTree().getArguments() == null) {
+      return Optional.empty();
     }
+    for (Expression argument : getTree().getArguments()) {
+      if (argument instanceof J.Assignment) {
+        J.Assignment assignment = (J.Assignment) argument;
+        if (!(assignment.getVariable() instanceof J.Identifier) ||
+          !((J.Identifier) assignment.getVariable()).getSimpleName().equals(attribute)) {
+          continue;
+        }
 
-    /**
-     * @param defaultAlias The name of the annotation attribute that is aliased to
+        return new AttributeValue.Matcher().get(
+          assignment.getAssignment(),
+          new Cursor(cursor, argument)
+        );
+      } else if ("value".equals(attribute)) {
+        return new AttributeValue.Matcher().get(argument, cursor);
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * @param defaultAlias The name of the annotation attribute that is aliased to
      *                     "value", if any.
-     * @return The attribute value in any syntactic shape.
-     */
-    @Incubating(since = "8.87.0")
-    public Optional<AttributeValue> getDefaultAttributeValue(@Nullable String defaultAlias) {
-        Optional<AttributeValue> valueAttr = getAttributeValue("value");
-        if (valueAttr.isPresent()) {
-            return valueAttr;
-        }
-        return defaultAlias != null ?
-                getAttributeValue(defaultAlias) :
-                Optional.empty();
+   * @return The attribute value in any syntactic shape.
+   */
+  @Incubating(since = "8.87.0")
+  public Optional<AttributeValue> getDefaultAttributeValue(@Nullable String defaultAlias) {
+    Optional<AttributeValue> valueAttr = getAttributeValue("value");
+    if (valueAttr.isPresent()) {
+      return valueAttr;
     }
+    return defaultAlias != null ?
+      getAttributeValue(defaultAlias) :
+      Optional.empty();
+  }
 
-    /**
-     * @param defaultAlias The name of the annotation attribute that is aliased to
+  /**
+   * @param defaultAlias The name of the annotation attribute that is aliased to
      *                     "value", if any.
-     * @return The attribute value.
-     */
-    public Optional<Literal> getDefaultAttribute(@Nullable String defaultAlias) {
-        if (getTree().getArguments() == null) {
-            return Optional.empty();
+   * @return The attribute value.
+   */
+  public Optional<Literal> getDefaultAttribute(@Nullable String defaultAlias) {
+    if (getTree().getArguments() == null) {
+      return Optional.empty();
+    }
+    for (Expression argument : getTree().getArguments()) {
+      if (!(argument instanceof J.Assignment)) {
+        return new Literal.Matcher().get(argument, cursor);
+      }
+    }
+    Optional<Literal> valueAttr = getAttribute("value");
+    if (valueAttr.isPresent()) {
+      return valueAttr;
+    }
+    return defaultAlias != null ?
+      getAttribute(defaultAlias) :
+      Optional.empty();
+  }
+
+  public Optional<Literal> getAttribute(String attribute) {
+    if (getTree().getArguments() == null) {
+      return Optional.empty();
+    }
+    for (Expression argument : getTree().getArguments()) {
+      if (argument instanceof J.Assignment) {
+        J.Assignment assignment = (J.Assignment) argument;
+        if (assignment.getVariable() instanceof J.Identifier) {
+          J.Identifier identifier = (J.Identifier) assignment.getVariable();
+          if (identifier.getSimpleName().equals(attribute)) {
+            return new Literal.Matcher().get(
+              assignment.getAssignment(),
+              new Cursor(cursor, argument)
+            );
+          }
         }
-        for (Expression argument : getTree().getArguments()) {
-            if (!(argument instanceof J.Assignment)) {
-                return new Literal.Matcher().get(argument, cursor);
-            }
-        }
-        Optional<Literal> valueAttr = getAttribute("value");
-        if (valueAttr.isPresent()) {
-            return valueAttr;
-        }
-        return defaultAlias != null ?
-                getAttribute(defaultAlias) :
-                Optional.empty();
+      }
+    }
+    return Optional.empty();
+  }
+
+  @RequiredArgsConstructor
+  public static class Matcher extends SimpleTraitMatcher<Annotated> {
+    private final AnnotationMatcher matcher;
+
+    public Matcher(String signature) {
+      this.matcher = new AnnotationMatcher(signature);
     }
 
-    public Optional<Literal> getAttribute(String attribute) {
-        if (getTree().getArguments() == null) {
-            return Optional.empty();
-        }
-        for (Expression argument : getTree().getArguments()) {
-            if (argument instanceof J.Assignment) {
-                J.Assignment assignment = (J.Assignment) argument;
-                if (assignment.getVariable() instanceof J.Identifier) {
-                    J.Identifier identifier = (J.Identifier) assignment.getVariable();
-                    if (identifier.getSimpleName().equals(attribute)) {
-                        return new Literal.Matcher().get(
-                                assignment.getAssignment(),
-                                new Cursor(cursor, argument)
-                        );
-                    }
-                }
-            }
-        }
-        return Optional.empty();
+    public Matcher(Class<?> annotationType) {
+      this.matcher = new AnnotationMatcher(annotationType);
     }
 
-    @RequiredArgsConstructor
-    public static class Matcher extends SimpleTraitMatcher<Annotated> {
-        private final AnnotationMatcher matcher;
-
-        public Matcher(String signature) {
-            this.matcher = new AnnotationMatcher(signature);
-        }
-
-        public Matcher(Class<?> annotationType) {
-            this.matcher = new AnnotationMatcher(annotationType);
-        }
-
+    @Override
+    public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<Annotated, P> visitor) {
+      return new JavaVisitor<P>() {
         @Override
-        public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<Annotated, P> visitor) {
-            return new JavaVisitor<P>() {
-                @Override
-                public J visitAnnotation(J.Annotation annotation, P p) {
-                    Annotated annotated = test(getCursor());
-                    return annotated != null ?
-                            (J) visitor.visit(annotated, p) :
-                            super.visitAnnotation(annotation, p);
-                }
-            };
+        public J visitAnnotation(J.Annotation annotation, P p) {
+          Annotated annotated = test(getCursor());
+          return annotated != null ?
+            (J) visitor.visit(annotated, p) :
+            super.visitAnnotation(annotation, p);
         }
-
-        @Override
-        protected @Nullable Annotated test(Cursor cursor) {
-            Object value = cursor.getValue();
-            if (value instanceof J.Annotation) {
-                J.Annotation annotation = (J.Annotation) value;
-                if (matcher.matches(annotation)) {
-                    return new Annotated(cursor);
-                }
-            }
-            return null;
-        }
+      };
     }
+
+    @Override
+    protected @Nullable Annotated test(Cursor cursor) {
+      Object value = cursor.getValue();
+      if (value instanceof J.Annotation) {
+        J.Annotation annotation = (J.Annotation) value;
+        if (matcher.matches(annotation)) {
+          return new Annotated(cursor);
+        }
+      }
+      return null;
+    }
+  }
 }

@@ -26,14 +26,14 @@ import java.util.UUID;
 @Value
 @With
 public class AnnotationUseSite implements Marker {
-    UUID id;
-    // Space before colon
-    Space prefix;
-    boolean implicitBracket;
+  UUID id;
+  // Space before colon
+  Space prefix;
+  boolean implicitBracket;
 
-    public AnnotationUseSite(UUID id, Space prefix, boolean implicitBracket) {
-        this.id = id;
-        this.prefix = prefix;
-        this.implicitBracket = implicitBracket;
-    }
+  public AnnotationUseSite(UUID id, Space prefix, boolean implicitBracket) {
+    this.id = id;
+    this.prefix = prefix;
+    this.implicitBracket = implicitBracket;
+  }
 }

@@ -20,40 +20,40 @@ package org.openrewrite.javascript.internal.lock.berry;
  */
 final class Resolutions {
 
-    private Resolutions() {
-    }
+  private Resolutions() {
+  }
 
-    static Descriptor reduceDependency(Descriptor dependency, Project project, Locator locator,
-                                       Resolver resolver, Resolver.ResolveOptions opts) {
-        Configuration configuration = project.configuration;
-        for (Manifest.ResolutionEntry entry : project.getTopLevelWorkspace().getManifest().resolutions) {
-            Resolution pattern = entry.getPattern();
-            if (pattern.getFrom() != null) {
-                if (!pattern.getFrom().getFullName().equals(StructUtils.stringifyIdent(locator))) {
-                    continue;
-                }
-                String description = pattern.getFrom().getDescription();
-                Locator normalizedFrom = configuration.normalizeLocator(StructUtils.makeLocator(
-                        StructUtils.parseIdent(pattern.getFrom().getFullName()),
-                        description != null ? description : locator.reference));
-                if (!normalizedFrom.locatorHash.equals(locator.locatorHash)) {
-                    continue;
-                }
-            }
-            if (!pattern.getDescriptor().getFullName().equals(StructUtils.stringifyIdent(dependency))) {
-                continue;
-            }
-            String description = pattern.getDescriptor().getDescription();
-            Descriptor normalizedDescriptor = configuration.normalizeDependency(StructUtils.makeDescriptor(
-                    StructUtils.parseLocator(pattern.getDescriptor().getFullName()),
-                    description != null ? description : dependency.range));
-            if (!normalizedDescriptor.descriptorHash.equals(dependency.descriptorHash)) {
-                continue;
-            }
-            return resolver.bindDescriptor(
-                    configuration.normalizeDependency(StructUtils.makeDescriptor(dependency, entry.getReference())),
-                    project.getTopLevelWorkspace().getAnchoredLocator(), opts);
+  static Descriptor reduceDependency(Descriptor dependency, Project project, Locator locator,
+    Resolver resolver, Resolver.ResolveOptions opts) {
+    Configuration configuration = project.configuration;
+    for (Manifest.ResolutionEntry entry : project.getTopLevelWorkspace().getManifest().resolutions) {
+      Resolution pattern = entry.getPattern();
+      if (pattern.getFrom() != null) {
+        if (!pattern.getFrom().getFullName().equals(StructUtils.stringifyIdent(locator))) {
+          continue;
         }
-        return dependency;
+        String description = pattern.getFrom().getDescription();
+        Locator normalizedFrom = configuration.normalizeLocator(StructUtils.makeLocator(
+          StructUtils.parseIdent(pattern.getFrom().getFullName()),
+          description != null ? description : locator.reference));
+        if (!normalizedFrom.locatorHash.equals(locator.locatorHash)) {
+          continue;
+        }
+      }
+      if (!pattern.getDescriptor().getFullName().equals(StructUtils.stringifyIdent(dependency))) {
+        continue;
+      }
+      String description = pattern.getDescriptor().getDescription();
+      Descriptor normalizedDescriptor = configuration.normalizeDependency(StructUtils.makeDescriptor(
+        StructUtils.parseLocator(pattern.getDescriptor().getFullName()),
+        description != null ? description : dependency.range));
+      if (!normalizedDescriptor.descriptorHash.equals(dependency.descriptorHash)) {
+        continue;
+      }
+      return resolver.bindDescriptor(
+        configuration.normalizeDependency(StructUtils.makeDescriptor(dependency, entry.getReference())),
+        project.getTopLevelWorkspace().getAnchoredLocator(), opts);
     }
+    return dependency;
+  }
 }

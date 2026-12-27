@@ -25,578 +25,578 @@ import static org.openrewrite.python.Assertions.*;
 
 class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
-    @Test
-    void addConstraintForTransitiveDep(@TempDir Path tempDir) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
-          uv(tempDir,
-            pyproject(
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
+  @Test
+  void addConstraintForTransitiveDep(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
+      uv(tempDir,
+        pyproject(
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
 
-                [tool.uv]
-                constraint-dependencies = []
-                """,
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
+            [tool.uv]
+            constraint-dependencies = []
+            """,
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
 
-                [tool.uv]
-                constraint-dependencies = ["certifi>=2024.1.1"]
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void upgradeExistingConstraint(@TempDir Path tempDir) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
-          uv(tempDir,
-            pyproject(
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
-
-                [tool.uv]
-                constraint-dependencies = [
-                    "certifi>=2023.1.1",
-                ]
-                """,
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
-
-                [tool.uv]
-                constraint-dependencies = [
-                    "certifi>=2024.1.1",
-                ]
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void skipWhenDirectDependency(@TempDir Path tempDir) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("requests", ">=2.31.0")),
-          uv(tempDir,
-            pyproject(
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
-
-                [tool.uv]
-                constraint-dependencies = []
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void bareVersionNormalizedInConstraint(@TempDir Path tempDir) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", "2024.1.1")),
-          uv(tempDir,
-            pyproject(
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
-
-                [tool.uv]
-                constraint-dependencies = []
-                """,
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
-
-                [tool.uv]
-                constraint-dependencies = ["certifi>=2024.1.1"]
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void bareVersionNormalizedInFallback() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", "2024.1.1")),
-          pyproject(
+            [tool.uv]
+            constraint-dependencies = ["certifi>=2024.1.1"]
             """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
-              """,
+        )
+      )
+    );
+  }
+
+  @Test
+  void upgradeExistingConstraint(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
+      uv(tempDir,
+        pyproject(
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
+
+            [tool.uv]
+            constraint-dependencies = [
+                "certifi>=2023.1.1",
+            ]
+            """,
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
+
+            [tool.uv]
+            constraint-dependencies = [
+                "certifi>=2024.1.1",
+            ]
             """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-                  "certifi>=2024.1.1",
-              ]
-              """
-          )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void skipWhenNotInResolvedTree() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("nonexistent", ">=1.0")),
-          pyproject(
+  @Test
+  void skipWhenDirectDependency(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("requests", ">=2.31.0")),
+      uv(tempDir,
+        pyproject(
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
+
+            [tool.uv]
+            constraint-dependencies = []
             """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+        )
+      )
+    );
+  }
 
-              [tool.uv]
-              constraint-dependencies = []
-              """
-          )
-        );
-    }
+  @Test
+  void bareVersionNormalizedInConstraint(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", "2024.1.1")),
+      uv(tempDir,
+        pyproject(
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
 
-    @Test
-    void skipWhenConstraintAlreadyMatches(@TempDir Path tempDir) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2023.1.1")),
-          uv(tempDir,
-            pyproject(
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
+            [tool.uv]
+            constraint-dependencies = []
+            """,
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
 
-                [tool.uv]
-                constraint-dependencies = [
-                    "certifi>=2023.1.1",
-                ]
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeNewerConstraint(@TempDir Path tempDir) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2023.1.1")),
-          uv(tempDir,
-            pyproject(
-              """
-                [project]
-                name = "myapp"
-                version = "1.0.0"
-                dependencies = [
-                    "requests>=2.28.0",
-                ]
-
-                [tool.uv]
-                constraint-dependencies = [
-                    "certifi>=2024.1.1",
-                ]
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void addToConstraintDependencies() {
-        rewriteRun(
-          spec -> spec.recipe(new AddDependency("certifi", ">=2024.1.1", "tool.uv.constraint-dependencies", null, null)),
-          pyproject(
+            [tool.uv]
+            constraint-dependencies = ["certifi>=2024.1.1"]
             """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = ["requests>=2.28.0"]
+        )
+      )
+    );
+  }
 
-              [tool.uv]
-              constraint-dependencies = [
-                  "urllib3>=2.0",
-              ]
-              """,
+  @Test
+  void bareVersionNormalizedInFallback() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", "2024.1.1")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+              "certifi>=2024.1.1",
+          ]
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipWhenNotInResolvedTree() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("nonexistent", ">=1.0")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
+
+          [tool.uv]
+          constraint-dependencies = []
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipWhenConstraintAlreadyMatches(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2023.1.1")),
+      uv(tempDir,
+        pyproject(
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
+
+            [tool.uv]
+            constraint-dependencies = [
+                "certifi>=2023.1.1",
+            ]
             """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = ["requests>=2.28.0"]
+        )
+      )
+    );
+  }
 
-              [tool.uv]
-              constraint-dependencies = [
-                  "urllib3>=2.0",
-                  "certifi>=2024.1.1",
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotDowngradeNewerConstraint(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2023.1.1")),
+      uv(tempDir,
+        pyproject(
+          """
+            [project]
+            name = "myapp"
+            version = "1.0.0"
+            dependencies = [
+                "requests>=2.28.0",
+            ]
 
-    @Test
-    void removeFromOverrideDependencies() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveDependency("urllib3", "tool.uv.override-dependencies", null)),
-          pyproject(
+            [tool.uv]
+            constraint-dependencies = [
+                "certifi>=2024.1.1",
+            ]
             """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = ["requests>=2.28.0"]
+        )
+      )
+    );
+  }
 
-              [tool.uv]
-              override-dependencies = [
-                  "urllib3>=2.0",
-                  "certifi>=2024.1.1",
-              ]
-              """,
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = ["requests>=2.28.0"]
+  @Test
+  void addToConstraintDependencies() {
+    rewriteRun(
+      spec -> spec.recipe(new AddDependency("certifi", ">=2024.1.1", "tool.uv.constraint-dependencies", null, null)),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = ["requests>=2.28.0"]
 
-              [tool.uv]
-              override-dependencies = [
-                  "certifi>=2024.1.1",
-              ]
-              """
-          )
-        );
-    }
+          [tool.uv]
+          constraint-dependencies = [
+              "urllib3>=2.0",
+          ]
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = ["requests>=2.28.0"]
 
-    @Test
-    void upgradeVersionInConstraintDependencies() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("certifi", ">=2024.1.1", "tool.uv.constraint-dependencies", null)),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = ["requests>=2.28.0"]
+          [tool.uv]
+          constraint-dependencies = [
+              "urllib3>=2.0",
+              "certifi>=2024.1.1",
+          ]
+          """
+      )
+    );
+  }
 
-              [tool.uv]
-              constraint-dependencies = [
-                  "certifi>=2023.1.1",
-              ]
-              """,
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = ["requests>=2.28.0"]
+  @Test
+  void removeFromOverrideDependencies() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveDependency("urllib3", "tool.uv.override-dependencies", null)),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = ["requests>=2.28.0"]
 
-              [tool.uv]
-              constraint-dependencies = [
-                  "certifi>=2024.1.1",
-              ]
-              """
-          )
-        );
-    }
+          [tool.uv]
+          override-dependencies = [
+              "urllib3>=2.0",
+              "certifi>=2024.1.1",
+          ]
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = ["requests>=2.28.0"]
 
-    // --- PDM tests ---
+          [tool.uv]
+          override-dependencies = [
+              "certifi>=2024.1.1",
+          ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void addPdmOverrideForTransitiveDependency() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+  @Test
+  void upgradeVersionInConstraintDependencies() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("certifi", ">=2024.1.1", "tool.uv.constraint-dependencies", null)),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = ["requests>=2.28.0"]
 
-              [tool.pdm.overrides]
-              """,
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+          [tool.uv]
+          constraint-dependencies = [
+              "certifi>=2023.1.1",
+          ]
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = ["requests>=2.28.0"]
 
-              [tool.pdm.overrides]
-              certifi = ">=2024.1.1"
-              """
-          )
-        );
-    }
+          [tool.uv]
+          constraint-dependencies = [
+              "certifi>=2024.1.1",
+          ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void addPdmOverrideToExistingEntries() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+  // --- PDM tests ---
 
-              [tool.pdm.overrides]
-              urllib3 = ">=2.0"
-              """,
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+  @Test
+  void addPdmOverrideForTransitiveDependency() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-              [tool.pdm.overrides]
-              urllib3 = ">=2.0"
-              certifi = ">=2024.1.1"
-              """
-          )
-        );
-    }
+          [tool.pdm.overrides]
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-    @Test
-    void upgradePdmOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+          [tool.pdm.overrides]
+          certifi = ">=2024.1.1"
+          """
+      )
+    );
+  }
 
-              [tool.pdm.overrides]
-              certifi = ">=2023.1.1"
-              """,
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+  @Test
+  void addPdmOverrideToExistingEntries() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-              [tool.pdm.overrides]
-              certifi = ">=2024.1.1"
-              """
-          )
-        );
-    }
+          [tool.pdm.overrides]
+          urllib3 = ">=2.0"
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-    @Test
-    void upgradeQuotedPdmOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+          [tool.pdm.overrides]
+          urllib3 = ">=2.0"
+          certifi = ">=2024.1.1"
+          """
+      )
+    );
+  }
 
-              [tool.pdm.overrides]
-              "certifi" = ">=2023.1.1"
-              """,
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+  @Test
+  void upgradePdmOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-              [tool.pdm.overrides]
-              "certifi" = ">=2024.1.1"
-              """
-          )
-        );
-    }
+          [tool.pdm.overrides]
+          certifi = ">=2023.1.1"
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-    @Test
-    void skipPdmWhenDirectDependency() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("requests", ">=2.31.0")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+          [tool.pdm.overrides]
+          certifi = ">=2024.1.1"
+          """
+      )
+    );
+  }
 
-              [tool.pdm.overrides]
-              """
-          )
-        );
-    }
+  @Test
+  void upgradeQuotedPdmOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-    @Test
-    void skipPdmWhenOverrideAlreadyMatches() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+          [tool.pdm.overrides]
+          "certifi" = ">=2023.1.1"
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-              [tool.pdm.overrides]
-              certifi = ">=2024.1.1"
-              """
-          )
-        );
-    }
+          [tool.pdm.overrides]
+          "certifi" = ">=2024.1.1"
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotDowngradeNewerPdmOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2023.1.1")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
+  @Test
+  void skipPdmWhenDirectDependency() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("requests", ">=2.31.0")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-              [tool.pdm.overrides]
-              certifi = ">=2024.1.1"
-              """
-          )
-        );
-    }
+          [tool.pdm.overrides]
+          """
+      )
+    );
+  }
 
-    // --- Fallback tests (unknown package manager) ---
+  @Test
+  void skipPdmWhenOverrideAlreadyMatches() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-    @Test
-    void addDirectDependencyForUnknownPackageManager() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
-              """,
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-                  "certifi>=2024.1.1",
-              ]
-              """
-          )
-        );
-    }
+          [tool.pdm.overrides]
+          certifi = ">=2024.1.1"
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipFallbackWhenDirectDependency() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("requests", ">=2.31.0")),
-          pyproject(
-            """
-              [project]
-              name = "myapp"
-              version = "1.0.0"
-              dependencies = [
-                  "requests>=2.28.0",
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotDowngradeNewerPdmOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2023.1.1")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
 
-    @Test
-    void addTransitivePinToPipfile() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2023.7.22")),
-          pipfile(
-            """
-              [packages]
-              requests = ">=2.28.0"
-              """,
-            """
-              [packages]
-              requests = ">=2.28.0"
-              certifi = ">=2023.7.22"
-              """
-          )
-        );
-    }
+          [tool.pdm.overrides]
+          certifi = ">=2024.1.1"
+          """
+      )
+    );
+  }
 
-    @Test
-    void skipDirectDependencyInPipfile() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("requests", ">=2.31.0")),
-          pipfile(
-            """
-              [packages]
-              requests = ">=2.28.0"
-              """
-          )
-        );
-    }
+  // --- Fallback tests (unknown package manager) ---
+
+  @Test
+  void addDirectDependencyForUnknownPackageManager() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2024.1.1")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
+          """,
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+              "certifi>=2024.1.1",
+          ]
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipFallbackWhenDirectDependency() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("requests", ">=2.31.0")),
+      pyproject(
+        """
+          [project]
+          name = "myapp"
+          version = "1.0.0"
+          dependencies = [
+              "requests>=2.28.0",
+          ]
+          """
+      )
+    );
+  }
+
+  @Test
+  void addTransitivePinToPipfile() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("certifi", ">=2023.7.22")),
+      pipfile(
+        """
+          [packages]
+          requests = ">=2.28.0"
+          """,
+        """
+          [packages]
+          requests = ">=2.28.0"
+          certifi = ">=2023.7.22"
+          """
+      )
+    );
+  }
+
+  @Test
+  void skipDirectDependencyInPipfile() {
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("requests", ">=2.31.0")),
+      pipfile(
+        """
+          [packages]
+          requests = ">=2.28.0"
+          """
+      )
+    );
+  }
 }

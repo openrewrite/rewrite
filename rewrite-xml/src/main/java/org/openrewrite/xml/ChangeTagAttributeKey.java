@@ -27,33 +27,33 @@ import org.openrewrite.xml.tree.Xml;
 @EqualsAndHashCode(callSuper = false)
 public class ChangeTagAttributeKey extends Recipe {
 
-    String displayName = "Change XML attribute key";
-    String description = "Change an attributes key on XML elements using an XPath expression.";
+  String displayName = "Change XML attribute key";
+  String description = "Change an attributes key on XML elements using an XPath expression.";
 
-    @Option(displayName = "Attribute XPath",
-            description = "XPath expression to match the attribute.",
-            example = "//a4j:ajax/@reRender")
-    String xPath;
+  @Option(displayName = "Attribute XPath",
+    description = "XPath expression to match the attribute.",
+    example = "//a4j:ajax/@reRender")
+  String xPath;
 
-    @Option(displayName = "New attribute name",
-            description = "The new name for the attribute.",
-            example = "render")
-    String newAttributeName;
+  @Option(displayName = "New attribute name",
+    description = "The new name for the attribute.",
+    example = "render")
+  String newAttributeName;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        XPathMatcher xPathMatcher = new XPathMatcher(xPath);
-        return new XmlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Attribute visitAttribute(Xml.Attribute attribute, ExecutionContext ctx) {
-                Xml.Attribute a = super.visitAttribute(attribute, ctx);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    XPathMatcher xPathMatcher = new XPathMatcher(xPath);
+    return new XmlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Attribute visitAttribute(Xml.Attribute attribute, ExecutionContext ctx) {
+        Xml.Attribute a = super.visitAttribute(attribute, ctx);
 
-                if (!xPathMatcher.matches(getCursor())) {
-                    return a;
-                }
+        if (!xPathMatcher.matches(getCursor())) {
+          return a;
+        }
 
-                return a.withKey(a.getKey().withName(newAttributeName));
-            }
-        };
-    }
+        return a.withKey(a.getKey().withName(newAttributeName));
+      }
+    };
+  }
 }

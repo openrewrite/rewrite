@@ -26,14 +26,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class StructUtilsTest {
 
-    @Test
-    void aMalformedPercentEscapeIsJavaScriptsUriError() {
-        String range = "patch:ms@npm%3A2.1.3#~/.yarn/patches/x%zz.patch";
-        assertThatThrownBy(() -> StructUtils.parseRange(range))
-                .isInstanceOf(JsError.class)
-                .hasToString("URIError: URI malformed");
-        assertThat(StructUtils.tryParseRange(range, StructUtils.RangeOptions.NONE)).isNull();
-        assertThat(StructUtils.parseRange("patch:ms@npm%3A2.1.3#~/.yarn/patches/x%25zz.patch").getSelector())
-                .isEqualTo("~/.yarn/patches/x%zz.patch");
-    }
+  @Test
+  void aMalformedPercentEscapeIsJavaScriptsUriError() {
+    String range = "patch:ms@npm%3A2.1.3#~/.yarn/patches/x%zz.patch";
+    assertThatThrownBy(() -> StructUtils.parseRange(range))
+      .isInstanceOf(JsError.class)
+      .hasToString("URIError: URI malformed");
+    assertThat(StructUtils.tryParseRange(range, StructUtils.RangeOptions.NONE)).isNull();
+    assertThat(StructUtils.parseRange("patch:ms@npm%3A2.1.3#~/.yarn/patches/x%25zz.patch").getSelector())
+      .isEqualTo("~/.yarn/patches/x%zz.patch");
+  }
 }

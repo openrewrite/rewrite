@@ -37,179 +37,182 @@ import org.openrewrite.trait.Trait;
 @Value
 public class VersionCatalogLibrary implements Trait<Toml.KeyValue>, VersionCatalog.Entry {
 
-    Cursor cursor;
-    String groupId;
-    String artifactId;
-    @Nullable String module;
-    @Nullable String version;
-    @Nullable String versionRef;
+  Cursor cursor;
+  String groupId;
+  String artifactId;
+  @Nullable
+  String module;
+  @Nullable
+  String version;
+  @Nullable
+  String versionRef;
 
-    public GroupArtifact getGroupArtifact() {
-        return new GroupArtifact(groupId, artifactId);
+  public GroupArtifact getGroupArtifact() {
+    return new GroupArtifact(groupId, artifactId);
+  }
+
+  public VersionCatalogLibrary withGroup(String newGroupId) {
+    return withCoordinates(newGroupId, artifactId, module != null);
+  }
+
+  public VersionCatalogLibrary withName(String newArtifactId) {
+    return withCoordinates(groupId, newArtifactId, module != null);
+  }
+
+  public VersionCatalogLibrary withModule(String newModule) {
+    GroupArtifact ga = parseModule(newModule);
+    return ga == null ? this : withCoordinates(ga.getGroupId(), ga.getArtifactId(), true);
+  }
+
+  /**
+   * An entry using {@code version.ref} is left unchanged.
+   */
+  public VersionCatalogLibrary withVersion(String newVersion) {
+    if (newVersion.equals(version) || versionRef != null) {
+      return this;
+    }
+    return with(groupId, artifactId, newVersion, module != null, null);
+  }
+
+  /**
+   * Replaces the entry's {@code version.ref} with {@code newVersion} written at the entry itself.
+   */
+  public VersionCatalogLibrary withDetachedVersion(String newVersion) {
+    if (versionRef == null || !(getTree().getValue() instanceof Toml.Table)) {
+      return this;
+    }
+    Toml.Table inline = VersionConstraint.withDetachedVersion((Toml.Table) getTree().getValue(), "version", newVersion);
+    return new VersionCatalogLibrary(new Cursor(cursor.getParent(), getTree().withValue(inline)),
+      groupId, artifactId, module, newVersion, null);
+  }
+
+  private VersionCatalogLibrary withCoordinates(String newGroupId, String newArtifactId, boolean moduleNotation) {
+    if (newGroupId.equals(groupId) && newArtifactId.equals(artifactId) && moduleNotation == (module != null)) {
+      return this;
+    }
+    return with(newGroupId, newArtifactId, version, moduleNotation, versionRef);
+  }
+
+  private VersionCatalogLibrary with(String newGroupId, String newArtifactId, @Nullable String newVersion,
+    boolean moduleNotation, @Nullable String newVersionRef) {
+    Toml.KeyValue keyValue = getTree();
+    Toml.KeyValue updated;
+    if (keyValue.getValue() instanceof Toml.Literal) {
+      Toml.Literal literal = (Toml.Literal) keyValue.getValue();
+      Dependency dependency = literal.getValue() instanceof String ? DependencyNotation.parse((String) literal.getValue()) : null;
+      if (dependency == null) {
+        return this;
+      }
+      String notation = DependencyNotation.toStringNotation(dependency.withGav(new GroupArtifactVersion(
+        newGroupId, newArtifactId, newVersion == null ? dependency.getVersion() : newVersion)));
+      updated = keyValue.withValue(literal.withSource(TomlTableValue.quoted(literal, notation)).withValue(notation));
+    } else if (keyValue.getValue() instanceof Toml.Table) {
+      Toml.Table inline = (Toml.Table) keyValue.getValue();
+      if (moduleNotation) {
+        if (TomlTableValue.find(inline, "module") == null) {
+          inline = (Toml.Table) new DeleteKey("group").getVisitor().visitNonNull(inline, new InMemoryExecutionContext());
+          inline = (Toml.Table) new DeleteKey("name").getVisitor().visitNonNull(inline, new InMemoryExecutionContext());
+        }
+        inline = TomlTableValue.withStringOrAdd(inline, "module", newGroupId + ":" + newArtifactId);
+      } else {
+        inline = TomlTableValue.withString(inline, "group", newGroupId);
+        inline = TomlTableValue.withString(inline, "name", newArtifactId);
+      }
+      if (newVersion != null && VersionConstraint.getVersionRef(inline, "version") == null) {
+        inline = VersionConstraint.withVersionOrAdd(inline, "version", newVersion);
+      }
+      updated = keyValue.withValue(inline);
+    } else {
+      return this;
+    }
+    return updated == keyValue ? this : new VersionCatalogLibrary(new Cursor(cursor.getParent(), updated),
+      newGroupId, newArtifactId, moduleNotation ? newGroupId + ":" + newArtifactId : null, newVersion, newVersionRef);
+  }
+
+  private static @Nullable GroupArtifact parseModule(@Nullable String module) {
+    if (module == null || module.indexOf(':') < 0 || module.indexOf(':') != module.lastIndexOf(':')) {
+      return null;
+    }
+    Dependency dependency = DependencyNotation.parse(module);
+    if (dependency == null || dependency.getGroupId() == null || dependency.getGroupId().isEmpty() || dependency.getArtifactId().isEmpty()) {
+      return null;
+    }
+    return new GroupArtifact(dependency.getGroupId(), dependency.getArtifactId());
+  }
+
+  public static class Matcher extends SimpleTraitMatcher<VersionCatalogLibrary> {
+
+    @Nullable
+    private String groupPattern;
+
+    @Nullable
+    private String artifactPattern;
+
+    public Matcher groupPattern(@Nullable String groupPattern) {
+      this.groupPattern = groupPattern;
+      return this;
     }
 
-    public VersionCatalogLibrary withGroup(String newGroupId) {
-        return withCoordinates(newGroupId, artifactId, module != null);
+    public Matcher artifactPattern(@Nullable String artifactPattern) {
+      this.artifactPattern = artifactPattern;
+      return this;
     }
 
-    public VersionCatalogLibrary withName(String newArtifactId) {
-        return withCoordinates(groupId, newArtifactId, module != null);
+    @Override
+    protected @Nullable VersionCatalogLibrary test(Cursor cursor) {
+      if (!(cursor.getValue() instanceof Toml.KeyValue)) {
+        return null;
+      }
+      Cursor parent = cursor.getParent();
+      if (parent == null || !(parent.getValue() instanceof Toml.Table)) {
+        return null;
+      }
+      Toml.Identifier tableName = ((Toml.Table) parent.getValue()).getName();
+      if (tableName == null || !"libraries".equals(tableName.getName())) {
+        return null;
+      }
+      Toml.KeyValue keyValue = cursor.getValue();
+      DependencyMatcher dependencyMatcher = new DependencyMatcher(groupPattern, artifactPattern, null);
+      if (keyValue.getValue() instanceof Toml.Literal) {
+        return testLiteral(cursor, (Toml.Literal) keyValue.getValue(), dependencyMatcher);
+      }
+      if (keyValue.getValue() instanceof Toml.Table) {
+        return testInlineTable(cursor, (Toml.Table) keyValue.getValue(), dependencyMatcher);
+      }
+      return null;
     }
 
-    public VersionCatalogLibrary withModule(String newModule) {
-        GroupArtifact ga = parseModule(newModule);
-        return ga == null ? this : withCoordinates(ga.getGroupId(), ga.getArtifactId(), true);
+    private static @Nullable VersionCatalogLibrary testLiteral(Cursor cursor, Toml.Literal literal, DependencyMatcher dependencyMatcher) {
+      Dependency dependency = literal.getValue() instanceof String ? DependencyNotation.parse((String) literal.getValue()) : null;
+      if (dependency == null || dependency.getGroupId() == null ||
+        !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
+        return null;
+      }
+      return new VersionCatalogLibrary(cursor, dependency.getGroupId(), dependency.getArtifactId(), null,
+        dependency.getVersion(), null);
     }
 
-    /**
-     * An entry using {@code version.ref} is left unchanged.
-     */
-    public VersionCatalogLibrary withVersion(String newVersion) {
-        if (newVersion.equals(version) || versionRef != null) {
-            return this;
+    private static @Nullable VersionCatalogLibrary testInlineTable(Cursor cursor, Toml.Table inline, DependencyMatcher dependencyMatcher) {
+      String groupId = TomlTableValue.getString(inline, "group");
+      String artifactId = TomlTableValue.getString(inline, "name");
+      String module = TomlTableValue.getString(inline, "module");
+      if (module != null && (groupId != null || artifactId != null)) {
+        return null;
+      }
+      if (groupId == null || artifactId == null) {
+        GroupArtifact ga = parseModule(module);
+        if (ga == null) {
+          return null;
         }
-        return with(groupId, artifactId, newVersion, module != null, null);
+        groupId = ga.getGroupId();
+        artifactId = ga.getArtifactId();
+      }
+      if (!dependencyMatcher.matches(groupId, artifactId)) {
+        return null;
+      }
+      return new VersionCatalogLibrary(cursor, groupId, artifactId, module,
+        VersionConstraint.getVersion(inline, "version"),
+        VersionConstraint.getVersionRef(inline, "version"));
     }
-
-    /**
-     * Replaces the entry's {@code version.ref} with {@code newVersion} written at the entry itself.
-     */
-    public VersionCatalogLibrary withDetachedVersion(String newVersion) {
-        if (versionRef == null || !(getTree().getValue() instanceof Toml.Table)) {
-            return this;
-        }
-        Toml.Table inline = VersionConstraint.withDetachedVersion((Toml.Table) getTree().getValue(), "version", newVersion);
-        return new VersionCatalogLibrary(new Cursor(cursor.getParent(), getTree().withValue(inline)),
-                groupId, artifactId, module, newVersion, null);
-    }
-
-    private VersionCatalogLibrary withCoordinates(String newGroupId, String newArtifactId, boolean moduleNotation) {
-        if (newGroupId.equals(groupId) && newArtifactId.equals(artifactId) && moduleNotation == (module != null)) {
-            return this;
-        }
-        return with(newGroupId, newArtifactId, version, moduleNotation, versionRef);
-    }
-
-    private VersionCatalogLibrary with(String newGroupId, String newArtifactId, @Nullable String newVersion,
-                                       boolean moduleNotation, @Nullable String newVersionRef) {
-        Toml.KeyValue keyValue = getTree();
-        Toml.KeyValue updated;
-        if (keyValue.getValue() instanceof Toml.Literal) {
-            Toml.Literal literal = (Toml.Literal) keyValue.getValue();
-            Dependency dependency = literal.getValue() instanceof String ? DependencyNotation.parse((String) literal.getValue()) : null;
-            if (dependency == null) {
-                return this;
-            }
-            String notation = DependencyNotation.toStringNotation(dependency.withGav(new GroupArtifactVersion(
-                    newGroupId, newArtifactId, newVersion == null ? dependency.getVersion() : newVersion)));
-            updated = keyValue.withValue(literal.withSource(TomlTableValue.quoted(literal, notation)).withValue(notation));
-        } else if (keyValue.getValue() instanceof Toml.Table) {
-            Toml.Table inline = (Toml.Table) keyValue.getValue();
-            if (moduleNotation) {
-                if (TomlTableValue.find(inline, "module") == null) {
-                    inline = (Toml.Table) new DeleteKey("group").getVisitor().visitNonNull(inline, new InMemoryExecutionContext());
-                    inline = (Toml.Table) new DeleteKey("name").getVisitor().visitNonNull(inline, new InMemoryExecutionContext());
-                }
-                inline = TomlTableValue.withStringOrAdd(inline, "module", newGroupId + ":" + newArtifactId);
-            } else {
-                inline = TomlTableValue.withString(inline, "group", newGroupId);
-                inline = TomlTableValue.withString(inline, "name", newArtifactId);
-            }
-            if (newVersion != null && VersionConstraint.getVersionRef(inline, "version") == null) {
-                inline = VersionConstraint.withVersionOrAdd(inline, "version", newVersion);
-            }
-            updated = keyValue.withValue(inline);
-        } else {
-            return this;
-        }
-        return updated == keyValue ? this : new VersionCatalogLibrary(new Cursor(cursor.getParent(), updated),
-                newGroupId, newArtifactId, moduleNotation ? newGroupId + ":" + newArtifactId : null, newVersion, newVersionRef);
-    }
-
-    private static @Nullable GroupArtifact parseModule(@Nullable String module) {
-        if (module == null || module.indexOf(':') < 0 || module.indexOf(':') != module.lastIndexOf(':')) {
-            return null;
-        }
-        Dependency dependency = DependencyNotation.parse(module);
-        if (dependency == null || dependency.getGroupId() == null || dependency.getGroupId().isEmpty() || dependency.getArtifactId().isEmpty()) {
-            return null;
-        }
-        return new GroupArtifact(dependency.getGroupId(), dependency.getArtifactId());
-    }
-
-    public static class Matcher extends SimpleTraitMatcher<VersionCatalogLibrary> {
-
-        @Nullable
-        private String groupPattern;
-
-        @Nullable
-        private String artifactPattern;
-
-        public Matcher groupPattern(@Nullable String groupPattern) {
-            this.groupPattern = groupPattern;
-            return this;
-        }
-
-        public Matcher artifactPattern(@Nullable String artifactPattern) {
-            this.artifactPattern = artifactPattern;
-            return this;
-        }
-
-        @Override
-        protected @Nullable VersionCatalogLibrary test(Cursor cursor) {
-            if (!(cursor.getValue() instanceof Toml.KeyValue)) {
-                return null;
-            }
-            Cursor parent = cursor.getParent();
-            if (parent == null || !(parent.getValue() instanceof Toml.Table)) {
-                return null;
-            }
-            Toml.Identifier tableName = ((Toml.Table) parent.getValue()).getName();
-            if (tableName == null || !"libraries".equals(tableName.getName())) {
-                return null;
-            }
-            Toml.KeyValue keyValue = cursor.getValue();
-            DependencyMatcher dependencyMatcher = new DependencyMatcher(groupPattern, artifactPattern, null);
-            if (keyValue.getValue() instanceof Toml.Literal) {
-                return testLiteral(cursor, (Toml.Literal) keyValue.getValue(), dependencyMatcher);
-            }
-            if (keyValue.getValue() instanceof Toml.Table) {
-                return testInlineTable(cursor, (Toml.Table) keyValue.getValue(), dependencyMatcher);
-            }
-            return null;
-        }
-
-        private static @Nullable VersionCatalogLibrary testLiteral(Cursor cursor, Toml.Literal literal, DependencyMatcher dependencyMatcher) {
-            Dependency dependency = literal.getValue() instanceof String ? DependencyNotation.parse((String) literal.getValue()) : null;
-            if (dependency == null || dependency.getGroupId() == null ||
-                !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
-                return null;
-            }
-            return new VersionCatalogLibrary(cursor, dependency.getGroupId(), dependency.getArtifactId(), null,
-                    dependency.getVersion(), null);
-        }
-
-        private static @Nullable VersionCatalogLibrary testInlineTable(Cursor cursor, Toml.Table inline, DependencyMatcher dependencyMatcher) {
-            String groupId = TomlTableValue.getString(inline, "group");
-            String artifactId = TomlTableValue.getString(inline, "name");
-            String module = TomlTableValue.getString(inline, "module");
-            if (module != null && (groupId != null || artifactId != null)) {
-                return null;
-            }
-            if (groupId == null || artifactId == null) {
-                GroupArtifact ga = parseModule(module);
-                if (ga == null) {
-                    return null;
-                }
-                groupId = ga.getGroupId();
-                artifactId = ga.getArtifactId();
-            }
-            if (!dependencyMatcher.matches(groupId, artifactId)) {
-                return null;
-            }
-            return new VersionCatalogLibrary(cursor, groupId, artifactId, module,
-                    VersionConstraint.getVersion(inline, "version"),
-                    VersionConstraint.getVersionRef(inline, "version"));
-        }
-    }
+  }
 }

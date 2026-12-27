@@ -24,71 +24,154 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class ManageDependenciesTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void createDependencyManagementWithDependencyWhenNoneExists() {
-        rewriteRun(
-          spec -> spec.recipe(new ManageDependencies(
-            "org.junit.jupiter",
-            "*",
-            false, false)),
-          pomXml(
-            """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @DocumentExample
+  @Test
+  void createDependencyManagementWithDependencyWhenNoneExists() {
+    rewriteRun(
+      spec -> spec.recipe(new ManageDependencies(
+        "org.junit.jupiter",
+        "*",
+        false, false)),
+      pomXml(
+        """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.junit.jupiter</groupId>
+                      <artifactId>junit-jupiter-api</artifactId>
+                      <version>5.6.2</version>
+                      <scope>test</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>org.junit.jupiter</groupId>
                           <artifactId>junit-jupiter-api</artifactId>
                           <version>5.6.2</version>
-                          <scope>test</scope>
                       </dependency>
                   </dependencies>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.junit.jupiter</groupId>
-                              <artifactId>junit-jupiter-api</artifactId>
-                              <version>5.6.2</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.junit.jupiter</groupId>
-                          <artifactId>junit-jupiter-api</artifactId>
-                          <scope>test</scope>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>org.junit.jupiter</groupId>
+                      <artifactId>junit-jupiter-api</artifactId>
+                      <scope>test</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void deferToDependencyManagementWhenDependencyIsAlreadyManaged() {
-        rewriteRun(
-          spec -> spec.recipe(new ManageDependencies(
-            "junit",
-            "junit",
-            false, false)),
-          pomXml(
+  @Test
+  void deferToDependencyManagementWhenDependencyIsAlreadyManaged() {
+    rewriteRun(
+      spec -> spec.recipe(new ManageDependencies(
+        "junit",
+        "junit",
+        false, false)),
+      pomXml(
+        """
+          <project>
+          <groupId>com.othercompany.app</groupId>
+          <artifactId>my-parent-app</artifactId>
+          <version>1</version>
+          <packaging>pom</packaging>
+          <dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>junit</groupId>
+                      <artifactId>junit</artifactId>
+                      <version>4.13.2</version>
+                  </dependency>
+              </dependencies>
+          </dependencyManagement>
+          </project>
+          """
+      ),
+      mavenProject("my-app",
+        pomXml(
+          """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>my-app</artifactId>
+                    <version>1</version>
+                    <parent>
+                        <groupId>com.othercompany.app</groupId>
+                        <artifactId>my-parent-app</artifactId>
+                        <version>1</version>
+                    </parent>
+                    <dependencies>
+                        <dependency>
+                            <groupId>junit</groupId>
+                            <artifactId>junit</artifactId>
+                            <version>4.13.2</version>
+                        </dependency>
+                    </dependencies>
+                </project>
+            """,
+          """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>my-app</artifactId>
+                    <version>1</version>
+                    <parent>
+                        <groupId>com.othercompany.app</groupId>
+                        <artifactId>my-parent-app</artifactId>
+                        <version>1</version>
+                    </parent>
+                    <dependencies>
+                        <dependency>
+                            <groupId>junit</groupId>
+                            <artifactId>junit</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
             """
-              <project>
-              <groupId>com.othercompany.app</groupId>
-              <artifactId>my-parent-app</artifactId>
+        )
+      )
+    );
+  }
+
+  @Test
+  void manageToSpecifiedVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new ManageDependencies(
+        "junit",
+        "junit",
+        false, false)),
+      pomXml(
+        """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
               <version>1</version>
-              <packaging>pom</packaging>
+              <dependencies>
+                  <dependency>
+                      <groupId>junit</groupId>
+                      <artifactId>junit</artifactId>
+                      <version>4.13.2</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>my-app</artifactId>
+              <version>1</version>
               <dependencyManagement>
                   <dependencies>
                       <dependency>
@@ -98,66 +181,48 @@ class ManageDependenciesTest implements RewriteTest {
                       </dependency>
                   </dependencies>
               </dependencyManagement>
-              </project>
-              """
-          ),
-          mavenProject("my-app",
-            pomXml(
-              """
-                    <project>
-                        <groupId>com.mycompany.app</groupId>
-                        <artifactId>my-app</artifactId>
-                        <version>1</version>
-                        <parent>
-                            <groupId>com.othercompany.app</groupId>
-                            <artifactId>my-parent-app</artifactId>
-                            <version>1</version>
-                        </parent>
-                        <dependencies>
-                            <dependency>
-                                <groupId>junit</groupId>
-                                <artifactId>junit</artifactId>
-                                <version>4.13.2</version>
-                            </dependency>
-                        </dependencies>
-                    </project>
-                """,
-              """
-                    <project>
-                        <groupId>com.mycompany.app</groupId>
-                        <artifactId>my-app</artifactId>
-                        <version>1</version>
-                        <parent>
-                            <groupId>com.othercompany.app</groupId>
-                            <artifactId>my-parent-app</artifactId>
-                            <version>1</version>
-                        </parent>
-                        <dependencies>
-                            <dependency>
-                                <groupId>junit</groupId>
-                                <artifactId>junit</artifactId>
-                            </dependency>
-                        </dependencies>
-                    </project>
-                """
-            )
-          )
-        );
-    }
+              <dependencies>
+                  <dependency>
+                      <groupId>junit</groupId>
+                      <artifactId>junit</artifactId>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Test
-    void manageToSpecifiedVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new ManageDependencies(
-            "junit",
-            "junit",
-            false, false)),
-          pomXml(
-            """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+  @Test
+  void addedToTheRootPom() {
+    rewriteRun(
+      spec -> spec.recipe(new ManageDependencies("junit", "junit", true, false)),
+      pomXml(
+        """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>project</artifactId>
+              <version>1</version>
+              <packaging>pom</packaging>
+              <modules>
+                  <module>core</module>
+                  <module>api</module>
+                  <module>service</module>
+              </modules>
+          </project>
+          """,
+        """
+          <project>
+              <groupId>com.mycompany.app</groupId>
+              <artifactId>project</artifactId>
+              <version>1</version>
+              <packaging>pom</packaging>
+              <modules>
+                  <module>core</module>
+                  <module>api</module>
+                  <module>service</module>
+              </modules>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
                           <groupId>junit</groupId>
@@ -165,297 +230,232 @@ class ManageDependenciesTest implements RewriteTest {
                           <version>4.13.2</version>
                       </dependency>
                   </dependencies>
-              </project>
-              """,
+              </dependencyManagement>
+          </project>
+          """
+      ),
+      mavenProject("api",
+        pomXml(
+          """
+                <project>
+                    <parent>
+                        <groupId>com.mycompany.app</groupId>
+                        <artifactId>project</artifactId>
+                        <version>1</version>
+                    </parent>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>api</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                </project>
             """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>junit</groupId>
-                              <artifactId>junit</artifactId>
-                              <version>4.13.2</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-                  <dependencies>
-                      <dependency>
-                          <groupId>junit</groupId>
-                          <artifactId>junit</artifactId>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
-
-    @Test
-    void addedToTheRootPom() {
-        rewriteRun(
-          spec -> spec.recipe(new ManageDependencies("junit", "junit", true, false)),
-          pomXml(
-            """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>project</artifactId>
-                  <version>1</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                      <module>core</module>
-                      <module>api</module>
-                      <module>service</module>
-                  </modules>
-              </project>
-              """,
-            """
-              <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>project</artifactId>
-                  <version>1</version>
-                  <packaging>pom</packaging>
-                  <modules>
-                      <module>core</module>
-                      <module>api</module>
-                      <module>service</module>
-                  </modules>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>junit</groupId>
-                              <artifactId>junit</artifactId>
-                              <version>4.13.2</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
-              """
-          ),
-          mavenProject("api",
-            pomXml(
-              """
-                    <project>
-                        <parent>
-                            <groupId>com.mycompany.app</groupId>
-                            <artifactId>project</artifactId>
-                            <version>1</version>
-                        </parent>
+        )
+      ),
+      mavenProject("service",
+        pomXml(
+          """
+                <project>
+                    <parent>
                         <groupId>com.mycompany.app</groupId>
                         <artifactId>api</artifactId>
                         <version>1</version>
-                        <packaging>pom</packaging>
-                    </project>
-                """
-            )
-          ),
-          mavenProject("service",
-            pomXml(
-              """
-                    <project>
-                        <parent>
-                            <groupId>com.mycompany.app</groupId>
-                            <artifactId>api</artifactId>
-                            <version>1</version>
-                        </parent>
+                    </parent>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>service</artifactId>
+                    <version>1</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>junit</groupId>
+                            <artifactId>junit</artifactId>
+                            <version>4.13.2</version>
+                        </dependency>
+                    </dependencies>
+                </project>
+            """,
+          """
+                <project>
+                    <parent>
                         <groupId>com.mycompany.app</groupId>
-                        <artifactId>service</artifactId>
+                        <artifactId>api</artifactId>
                         <version>1</version>
-                        <dependencies>
-                            <dependency>
-                                <groupId>junit</groupId>
-                                <artifactId>junit</artifactId>
-                                <version>4.13.2</version>
-                            </dependency>
-                        </dependencies>
-                    </project>
-                """,
-              """
-                    <project>
-                        <parent>
-                            <groupId>com.mycompany.app</groupId>
-                            <artifactId>api</artifactId>
-                            <version>1</version>
-                        </parent>
-                        <groupId>com.mycompany.app</groupId>
-                        <artifactId>service</artifactId>
-                        <version>1</version>
-                        <dependencies>
-                            <dependency>
-                                <groupId>junit</groupId>
-                                <artifactId>junit</artifactId>
-                            </dependency>
-                        </dependencies>
-                    </project>
-                """
-            ),
-            mavenProject("core",
-              pomXml(
-                """
-                      <project>
-                          <groupId>com.mycompany.app</groupId>
-                          <artifactId>core</artifactId>
-                          <version>1</version>
-                      </project>
-                  """
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void externalParent() {
-        rewriteRun(
-          spec -> spec.recipe(new ManageDependencies(
-            "org.apache.logging.log4j",
-            "log4j-*",
-            true, false)),
+                    </parent>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>service</artifactId>
+                    <version>1</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>junit</groupId>
+                            <artifactId>junit</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
+            """
+        ),
+        mavenProject("core",
           pomXml(
             """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.managed.test</groupId>
-                  <artifactId>a</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <parent>
-                      <groupId>com.fasterxml.jackson</groupId>
-                      <artifactId>jackson-parent</artifactId>
-                      <version>2.9.1</version>
-                  </parent>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.managed.test</groupId>
-                  <artifactId>a</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>pom</packaging>
-                  <parent>
-                      <groupId>com.fasterxml.jackson</groupId>
-                      <artifactId>jackson-parent</artifactId>
-                      <version>2.9.1</version>
-                  </parent>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>org.apache.logging.log4j</groupId>
-                              <artifactId>log4j-api</artifactId>
-                              <version>2.17.2</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
-              </project>
+                  <project>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>core</artifactId>
+                      <version>1</version>
+                  </project>
               """
-          ),
-          mavenProject("b",
-            pomXml(
-              """
-                    <project>
-                        <modelVersion>4.0.0</modelVersion>
-                        <groupId>com.managed.test</groupId>
-                        <artifactId>b</artifactId>
-                        <version>1.0.0</version>
-                        <parent>
-                            <groupId>com.managed.test</groupId>
-                            <artifactId>a</artifactId>
-                            <version>1.0.0</version>
-                        </parent>
-                        <dependencies>
-                            <dependency>
-                                <groupId>junit</groupId>
-                                <artifactId>junit</artifactId>
-                                <version>4.11</version>
-                            </dependency>
-                            <dependency>
-                                <groupId>org.apache.logging.log4j</groupId>
-                                <artifactId>log4j-api</artifactId>
-                                <version>2.17.2</version>
-                            </dependency>
-                        </dependencies>
-                    </project>
-                """,
-              """
-                    <project>
-                        <modelVersion>4.0.0</modelVersion>
-                        <groupId>com.managed.test</groupId>
-                        <artifactId>b</artifactId>
-                        <version>1.0.0</version>
-                        <parent>
-                            <groupId>com.managed.test</groupId>
-                            <artifactId>a</artifactId>
-                            <version>1.0.0</version>
-                        </parent>
-                        <dependencies>
-                            <dependency>
-                                <groupId>junit</groupId>
-                                <artifactId>junit</artifactId>
-                                <version>4.11</version>
-                            </dependency>
-                            <dependency>
-                                <groupId>org.apache.logging.log4j</groupId>
-                                <artifactId>log4j-api</artifactId>
-                            </dependency>
-                        </dependencies>
-                    </project>
-                """
-            )
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void externalManagedDependencyOverride() {
-        rewriteRun(
-          spec -> spec.recipe(new ManageDependencies(
-            "junit",
-            "junit",
-            true, false)),
-          pomXml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.managed.test</groupId>
-                  <artifactId>a</artifactId>
-                  <version>1.0.0</version>
-                  <parent>
-                      <groupId>com.fasterxml.jackson</groupId>
-                      <artifactId>jackson-parent</artifactId>
-                      <version>2.9.1</version>
-                  </parent>
+  @Test
+  void externalParent() {
+    rewriteRun(
+      spec -> spec.recipe(new ManageDependencies(
+        "org.apache.logging.log4j",
+        "log4j-*",
+        true, false)),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.managed.test</groupId>
+              <artifactId>a</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <parent>
+                  <groupId>com.fasterxml.jackson</groupId>
+                  <artifactId>jackson-parent</artifactId>
+                  <version>2.9.1</version>
+              </parent>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.managed.test</groupId>
+              <artifactId>a</artifactId>
+              <version>1.0.0</version>
+              <packaging>pom</packaging>
+              <parent>
+                  <groupId>com.fasterxml.jackson</groupId>
+                  <artifactId>jackson-parent</artifactId>
+                  <version>2.9.1</version>
+              </parent>
+              <dependencyManagement>
                   <dependencies>
                       <dependency>
-                          <groupId>junit</groupId>
-                          <artifactId>junit</artifactId>
-                          <version>4.11</version>
+                          <groupId>org.apache.logging.log4j</groupId>
+                          <artifactId>log4j-api</artifactId>
+                          <version>2.17.2</version>
                       </dependency>
                   </dependencies>
-              </project>
-              """,
+              </dependencyManagement>
+          </project>
+          """
+      ),
+      mavenProject("b",
+        pomXml(
+          """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>com.managed.test</groupId>
+                    <artifactId>b</artifactId>
+                    <version>1.0.0</version>
+                    <parent>
+                        <groupId>com.managed.test</groupId>
+                        <artifactId>a</artifactId>
+                        <version>1.0.0</version>
+                    </parent>
+                    <dependencies>
+                        <dependency>
+                            <groupId>junit</groupId>
+                            <artifactId>junit</artifactId>
+                            <version>4.11</version>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.apache.logging.log4j</groupId>
+                            <artifactId>log4j-api</artifactId>
+                            <version>2.17.2</version>
+                        </dependency>
+                    </dependencies>
+                </project>
+            """,
+          """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>com.managed.test</groupId>
+                    <artifactId>b</artifactId>
+                    <version>1.0.0</version>
+                    <parent>
+                        <groupId>com.managed.test</groupId>
+                        <artifactId>a</artifactId>
+                        <version>1.0.0</version>
+                    </parent>
+                    <dependencies>
+                        <dependency>
+                            <groupId>junit</groupId>
+                            <artifactId>junit</artifactId>
+                            <version>4.11</version>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.apache.logging.log4j</groupId>
+                            <artifactId>log4j-api</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
             """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.managed.test</groupId>
-                  <artifactId>a</artifactId>
-                  <version>1.0.0</version>
-                  <parent>
-                      <groupId>com.fasterxml.jackson</groupId>
-                      <artifactId>jackson-parent</artifactId>
-                      <version>2.9.1</version>
-                  </parent>
-                  <dependencies>
-                      <dependency>
-                          <groupId>junit</groupId>
-                          <artifactId>junit</artifactId>
-                      </dependency>
-                  </dependencies>
-              </project>
-              """
-          )
-        );
-    }
+        )
+      )
+    );
+  }
+
+  @Test
+  void externalManagedDependencyOverride() {
+    rewriteRun(
+      spec -> spec.recipe(new ManageDependencies(
+        "junit",
+        "junit",
+        true, false)),
+      pomXml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.managed.test</groupId>
+              <artifactId>a</artifactId>
+              <version>1.0.0</version>
+              <parent>
+                  <groupId>com.fasterxml.jackson</groupId>
+                  <artifactId>jackson-parent</artifactId>
+                  <version>2.9.1</version>
+              </parent>
+              <dependencies>
+                  <dependency>
+                      <groupId>junit</groupId>
+                      <artifactId>junit</artifactId>
+                      <version>4.11</version>
+                  </dependency>
+              </dependencies>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.managed.test</groupId>
+              <artifactId>a</artifactId>
+              <version>1.0.0</version>
+              <parent>
+                  <groupId>com.fasterxml.jackson</groupId>
+                  <artifactId>jackson-parent</artifactId>
+                  <version>2.9.1</version>
+              </parent>
+              <dependencies>
+                  <dependency>
+                      <groupId>junit</groupId>
+                      <artifactId>junit</artifactId>
+                  </dependency>
+              </dependencies>
+          </project>
+          """
+      )
+    );
+  }
 }

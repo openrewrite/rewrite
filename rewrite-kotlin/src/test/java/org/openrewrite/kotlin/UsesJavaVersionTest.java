@@ -25,19 +25,19 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class UsesJavaVersionTest implements RewriteTest {
 
-    @Test
-    void marksKotlinSource() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new UsesJavaVersion<>(17))),
-          kotlin(
-            "class A",
-            "/*~~>*/class A",
-            spec -> spec.markers(javaVersion(17))
-          ),
-          kotlin(
-            "class B",
-            spec -> spec.markers(javaVersion(11))
-          )
-        );
-    }
+  @Test
+  void marksKotlinSource() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new UsesJavaVersion<>(17))),
+      kotlin(
+        "class A",
+        "/*~~>*/class A",
+        spec -> spec.markers(javaVersion(17))
+      ),
+      kotlin(
+        "class B",
+        spec -> spec.markers(javaVersion(11))
+      )
+    );
+  }
 }

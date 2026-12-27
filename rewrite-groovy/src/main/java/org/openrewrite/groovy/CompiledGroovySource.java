@@ -22,7 +22,7 @@ import org.openrewrite.Parser;
 
 @Value
 public class CompiledGroovySource {
-    Parser.Input input;
-    SourceUnit sourceUnit;
-    ModuleNode module;
+  Parser.Input input;
+  SourceUnit sourceUnit;
+  ModuleNode module;
 }

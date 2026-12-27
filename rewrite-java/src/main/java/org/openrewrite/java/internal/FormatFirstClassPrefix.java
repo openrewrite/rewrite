@@ -20,12 +20,12 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 
 public class FormatFirstClassPrefix<P> extends JavaIsoVisitor<P> {
-    @Override
-    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
-        JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
-        if (!cu.getClasses().isEmpty() && classDecl == cu.getClasses().get(0)) {
-            return autoFormat(classDecl, classDecl.getName(), p, getCursor().getParentOrThrow());
-        }
-        return classDecl;
+  @Override
+  public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
+    JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
+    if (!cu.getClasses().isEmpty() && classDecl == cu.getClasses().get(0)) {
+      return autoFormat(classDecl, classDecl.getName(), p, getCursor().getParentOrThrow());
     }
+    return classDecl;
+  }
 }

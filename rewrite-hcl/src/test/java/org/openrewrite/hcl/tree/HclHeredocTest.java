@@ -22,76 +22,76 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclHeredocTest implements RewriteTest {
 
-    @Test
-    void heredoc() {
-        rewriteRun(
-          hcl(
-            """
-              user_data = <<EOF
-                  #! /bin/bash
-                  sudo apt-get update
-              clear
-              ${a}
-              EOF
-              """
-          )
-        );
-    }
+  @Test
+  void heredoc() {
+    rewriteRun(
+      hcl(
+        """
+          user_data = <<EOF
+              #! /bin/bash
+              sudo apt-get update
+          clear
+          ${a}
+          EOF
+          """
+      )
+    );
+  }
 
-    @Test
-    void heredocWithQuote() {
-        rewriteRun(
-          hcl(
-            """
-              user_data = <<EOF
+  @Test
+  void heredocWithQuote() {
+    rewriteRun(
+      hcl(
+        """
+          user_data = <<EOF
+          hello
+          EOF
+          a = 1
+          """
+      )
+    );
+  }
+
+  @Test
+  void heredocInsideBlock() {
+    rewriteRun(
+      hcl(
+        """
+          resource {
+            user_data = <<EOF
               hello
-              EOF
-              a = 1
-              """
-          )
-        );
-    }
+            EOF
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void heredocInsideBlock() {
-        rewriteRun(
-          hcl(
-            """
-              resource {
-                user_data = <<EOF
-                  hello
-                EOF
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void heredocTemplateExpression() {
+    rewriteRun(
+      hcl(
+        """
+          a = <<EOF
+            ${b}
+          EOF
+          """
+      )
+    );
+  }
 
-    @Test
-    void heredocTemplateExpression() {
-        rewriteRun(
-          hcl(
-            """
-              a = <<EOF
-                ${b}
-              EOF
-              """
-          )
-        );
-    }
-
-    @Test
-    void heredocWithTrailingComment() {
-        rewriteRun(
-          hcl(
-            """
-              setenv = <<EOF               ## Optional parameter, default value: ""
-                      export SPRING_PROFILES_ACTIVE=prod
-                      export CONFIG_SERVER_URL=http://config-server:9010
-                      export SERVER_PORT=5000
-                      EOF
-              """
-          )
-        );
-    }
+  @Test
+  void heredocWithTrailingComment() {
+    rewriteRun(
+      hcl(
+        """
+          setenv = <<EOF               ## Optional parameter, default value: ""
+                  export SPRING_PROFILES_ACTIVE=prod
+                  export CONFIG_SERVER_URL=http://config-server:9010
+                  export SERVER_PORT=5000
+                  EOF
+          """
+      )
+    );
+  }
 }

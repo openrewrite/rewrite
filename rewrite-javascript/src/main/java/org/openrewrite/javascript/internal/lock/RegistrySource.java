@@ -25,22 +25,22 @@ import java.util.Map;
  */
 public interface RegistrySource {
 
-    /** Bind the manager's resolved network policy; recorded sources already define their request behavior. */
-    default RegistrySource withNetworkSettings(String manager, Map<String, ?> settings) {
-        return this;
-    }
+  /** Bind the manager's resolved network policy; recorded sources already define their request behavior. */
+  default RegistrySource withNetworkSettings(String manager, Map<String, ?> settings) {
+    return this;
+  }
 
 
-    /**
-     * {@code GET <registry><name>}: the full packument, or the abbreviated one yarn 1 asks for; null when the
-     * registry has no such package.
-     */
-    @Nullable
-    String packument(String registry, String name, boolean full, @Nullable String authorization);
+  /**
+   * {@code GET <registry><name>}: the full packument, or the abbreviated one yarn 1 asks for; null when the
+   * registry has no such package.
+   */
+  @Nullable
+  String packument(String registry, String name, boolean full, @Nullable String authorization);
 
-    /**
-     * The tarball at the url, which holds the package {@code name} at {@code version}; null when the server answers
-     * 404.
-     */
-    byte @Nullable [] tarball(String url, String name, String version, @Nullable String authorization);
+  /**
+   * The tarball at the url, which holds the package {@code name} at {@code version}; null when the server answers
+   * 404.
+   */
+  byte @Nullable [] tarball(String url, String name, String version, @Nullable String authorization);
 }

@@ -19,16 +19,16 @@ import org.jspecify.annotations.Nullable;
 
 public class DefaultNonNullTest {
 
-    private String yourCoolNonNullName = "sally";
+  private String yourCoolNonNullName = "sally";
 
-    String coolNonNullName = "fred";
+  String coolNonNullName = "fred";
 
-    @SuppressWarnings("ConstantConditions")
-    private String aCoolNonNullName = null;
+  @SuppressWarnings("ConstantConditions")
+  private String aCoolNonNullName = null;
 
-    @Nullable
-    protected String myLessCoolNullableName;
+  @Nullable
+  protected String myLessCoolNullableName;
 
-    protected String beCoolNonNullName = "Samuel L Jackson";
+  protected String beCoolNonNullName = "Samuel L Jackson";
 
 }

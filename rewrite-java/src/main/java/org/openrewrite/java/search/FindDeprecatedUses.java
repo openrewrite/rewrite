@@ -27,44 +27,44 @@ import java.util.List;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindDeprecatedUses extends Recipe {
-    @Option(displayName = "Type pattern",
-            description = "A type pattern that is used to find deprecations from certain types.",
-            example = "org.springframework..*",
-            required = false)
-    @Nullable
-    String typePattern;
+  @Option(displayName = "Type pattern",
+    description = "A type pattern that is used to find deprecations from certain types.",
+    example = "org.springframework..*",
+    required = false)
+  @Nullable
+  String typePattern;
 
-    @Option(displayName = "Match inherited",
-            description = "When enabled, find types that inherit from a deprecated type.",
-            required = false)
-    @Nullable
-    Boolean matchInherited;
+  @Option(displayName = "Match inherited",
+    description = "When enabled, find types that inherit from a deprecated type.",
+    required = false)
+  @Nullable
+  Boolean matchInherited;
 
-    @Option(displayName = "Ignore deprecated scopes",
-            description = "When enabled, ignore deprecated types, methods and fields used inside a deprecated class, " +
-                          "method, field or enum constant.",
-            required = false)
-    @Nullable
-    Boolean ignoreDeprecatedScopes;
+  @Option(displayName = "Ignore deprecated scopes",
+    description = "When enabled, ignore deprecated types, methods and fields used inside a deprecated class, " +
+      "method, field or enum constant.",
+    required = false)
+  @Nullable
+  Boolean ignoreDeprecatedScopes;
 
-    @Override
-    public List<Recipe> getRecipeList() {
-        return Arrays.asList(
-                new FindDeprecatedMethods((typePattern == null || typePattern.isEmpty() ? null : typePattern + " *(..)"), ignoreDeprecatedScopes),
-                new FindDeprecatedClasses(typePattern, matchInherited, ignoreDeprecatedScopes),
-                new FindDeprecatedFields(typePattern, matchInherited, ignoreDeprecatedScopes)
-        );
+  @Override
+  public List<Recipe> getRecipeList() {
+    return Arrays.asList(
+      new FindDeprecatedMethods((typePattern == null || typePattern.isEmpty() ? null : typePattern + " *(..)"), ignoreDeprecatedScopes),
+      new FindDeprecatedClasses(typePattern, matchInherited, ignoreDeprecatedScopes),
+      new FindDeprecatedFields(typePattern, matchInherited, ignoreDeprecatedScopes)
+    );
+  }
+
+  String displayName = "Find uses of deprecated classes, methods, and fields";
+
+  @Override
+  public String getInstanceNameSuffix() {
+    if (typePattern != null) {
+      return "matching `" + typePattern + "`";
     }
+    return super.getInstanceNameSuffix();
+  }
 
-    String displayName = "Find uses of deprecated classes, methods, and fields";
-
-    @Override
-    public String getInstanceNameSuffix() {
-        if (typePattern != null) {
-            return "matching `" + typePattern + "`";
-        }
-        return super.getInstanceNameSuffix();
-    }
-
-    String description = "Find deprecated uses of methods, fields, and types. Optionally ignore those classes that are inside deprecated scopes.";
+  String description = "Find deprecated uses of methods, fields, and types. Optionally ignore those classes that are inside deprecated scopes.";
 }

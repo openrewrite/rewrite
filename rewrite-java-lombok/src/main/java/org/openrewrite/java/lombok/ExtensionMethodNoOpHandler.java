@@ -22,7 +22,7 @@ import lombok.javac.JavacAnnotationHandler;
 import lombok.javac.JavacNode;
 
 public class ExtensionMethodNoOpHandler extends JavacAnnotationHandler<ExtensionMethod> {
-    @Override
-    public void handle(AnnotationValues<ExtensionMethod> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
-    }
+  @Override
+  public void handle(AnnotationValues<ExtensionMethod> annotationValues, JCTree.JCAnnotation jcAnnotation, JavacNode javacNode) {
+  }
 }

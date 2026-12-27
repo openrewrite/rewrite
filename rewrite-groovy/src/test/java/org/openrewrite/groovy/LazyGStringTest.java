@@ -25,21 +25,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class LazyGStringTest {
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "def value = \"${-> projectExt.gitProps['git.commit.id.describe']}\"\n",
-      "def value = \"before ${ -> 42 } after\"\n",
-      "def value = \"${ writer -> writer << 42 }\"\n",
-      "def value = \"${-> 1} and ${-> 2}\"\n",
-      "def value = \"${-> [1, 2].collect { it + 1 }}\"\n",
-      "def value = \"${{ -> 42 }}\"\n",
-      "def value = \"${if (true) { return 42 }; return 0}\"\n",
-      "def value = \"${42}\"\n"
-    })
-    void roundTrip(String source) {
-        SourceFile parsed = GroovyParser.builder().build()
-          .parse(new InMemoryExecutionContext(), source).findFirst().orElseThrow();
-        assertInstanceOf(G.CompilationUnit.class, parsed);
-        assertEquals(source, parsed.printAll());
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "def value = \"${-> projectExt.gitProps['git.commit.id.describe']}\"\n",
+    "def value = \"before ${ -> 42 } after\"\n",
+    "def value = \"${ writer -> writer << 42 }\"\n",
+    "def value = \"${-> 1} and ${-> 2}\"\n",
+    "def value = \"${-> [1, 2].collect { it + 1 }}\"\n",
+    "def value = \"${{ -> 42 }}\"\n",
+    "def value = \"${if (true) { return 42 }; return 0}\"\n",
+    "def value = \"${42}\"\n"
+  })
+  void roundTrip(String source) {
+    SourceFile parsed = GroovyParser.builder().build()
+      .parse(new InMemoryExecutionContext(), source).findFirst().orElseThrow();
+    assertInstanceOf(G.CompilationUnit.class, parsed);
+    assertEquals(source, parsed.printAll());
+  }
 }

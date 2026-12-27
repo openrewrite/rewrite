@@ -28,20 +28,20 @@ import static java.util.Collections.emptyList;
  */
 public interface JavaParserClasspathLoader {
 
-    /**
-     * Load a classpath resource.
-     *
-     * @param artifactName A descriptor for the classpath resource to load.
-     * @return The path a JAR or classes directory that is suitable for use
+  /**
+   * Load a classpath resource.
+   *
+   * @param artifactName A descriptor for the classpath resource to load.
+   * @return The path a JAR or classes directory that is suitable for use
      * as a classpath entry in a compilation step.
-     */
-    @Nullable
-    Path load(String artifactName);
+   */
+  @Nullable
+  Path load(String artifactName);
 
-    /**
-     * @return The artifact identifiers available from this loader, for use in diagnostic messages.
-     */
-    default Collection<String> availableArtifacts() {
-        return emptyList();
-    }
+  /**
+   * @return The artifact identifiers available from this loader, for use in diagnostic messages.
+   */
+  default Collection<String> availableArtifacts() {
+    return emptyList();
+  }
 }

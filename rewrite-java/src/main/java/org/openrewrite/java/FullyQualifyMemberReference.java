@@ -26,66 +26,66 @@ import static java.util.Objects.requireNonNull;
 @AllArgsConstructor
 public class FullyQualifyMemberReference<P> extends JavaVisitor<P> {
 
-    private final JavaType memberToFullyQualify;
+  private final JavaType memberToFullyQualify;
 
-    @Override
-    public J visitCompilationUnit(J.CompilationUnit cu, P p) {
-        if (memberToFullyQualify instanceof JavaType.Method || memberToFullyQualify instanceof JavaType.Variable) {
-            return super.visitCompilationUnit(cu, p);
-        }
-        return cu;
+  @Override
+  public J visitCompilationUnit(J.CompilationUnit cu, P p) {
+    if (memberToFullyQualify instanceof JavaType.Method || memberToFullyQualify instanceof JavaType.Variable) {
+      return super.visitCompilationUnit(cu, p);
+    }
+    return cu;
+  }
+
+  @Override
+  public J visitMethodInvocation(J.MethodInvocation methodInvocation, P p) {
+    J.MethodInvocation mi = (J.MethodInvocation) super.visitMethodInvocation(methodInvocation, p);
+    if (!(memberToFullyQualify instanceof JavaType.Method) || methodInvocation.getSelect() != null ||
+      methodInvocation.getMethodType() == null) {
+      return mi;
+    }
+    JavaType.Method m = (JavaType.Method) memberToFullyQualify;
+    if (m.getName().equals(methodInvocation.getMethodType().getName()) &&
+      m.getDeclaringType().getFullyQualifiedName().equals(methodInvocation.getMethodType().getDeclaringType().getFullyQualifiedName())) {
+      return mi.withSelect(FullyQualifyTypeReference.qualifiedName(m.getDeclaringType(), Space.EMPTY, emptyList()));
+    }
+    return mi;
+  }
+
+  @Override
+  public J visitIdentifier(J.Identifier identifier, P p) {
+    if (!isUnqualifiedVarAccess(identifier) || !(this.memberToFullyQualify instanceof JavaType.Variable)) {
+      return super.visitIdentifier(identifier, p);
     }
 
-    @Override
-    public J visitMethodInvocation(J.MethodInvocation methodInvocation, P p) {
-        J.MethodInvocation mi = (J.MethodInvocation) super.visitMethodInvocation(methodInvocation, p);
-        if (!(memberToFullyQualify instanceof JavaType.Method) || methodInvocation.getSelect() != null ||
-                methodInvocation.getMethodType() == null) {
-            return mi;
-        }
-        JavaType.Method m = (JavaType.Method) memberToFullyQualify;
-        if (m.getName().equals(methodInvocation.getMethodType().getName()) &&
-                m.getDeclaringType().getFullyQualifiedName().equals(methodInvocation.getMethodType().getDeclaringType().getFullyQualifiedName())) {
-            return mi.withSelect(FullyQualifyTypeReference.qualifiedName(m.getDeclaringType(), Space.EMPTY, emptyList()));
-        }
-        return mi;
+    JavaType.Variable memberToFullyQualify = (JavaType.Variable) this.memberToFullyQualify;
+    JavaType.FullyQualified memberToFullyQualifyOwner = TypeUtils.asFullyQualified(memberToFullyQualify.getOwner());
+    JavaType.FullyQualified identifierOwner = TypeUtils.asFullyQualified(identifier.getFieldType().getOwner());
+
+    if (memberToFullyQualifyOwner == null || identifierOwner == null) {
+      return super.visitIdentifier(identifier, p);
     }
 
-    @Override
-    public J visitIdentifier(J.Identifier identifier, P p) {
-        if (!isUnqualifiedVarAccess(identifier) || !(this.memberToFullyQualify instanceof JavaType.Variable)) {
-            return super.visitIdentifier(identifier, p);
-        }
-
-        JavaType.Variable memberToFullyQualify = (JavaType.Variable) this.memberToFullyQualify;
-        JavaType.FullyQualified memberToFullyQualifyOwner = TypeUtils.asFullyQualified(memberToFullyQualify.getOwner());
-        JavaType.FullyQualified identifierOwner = TypeUtils.asFullyQualified(identifier.getFieldType().getOwner());
-
-        if (memberToFullyQualifyOwner == null || identifierOwner == null) {
-            return super.visitIdentifier(identifier, p);
-        }
-
-        if (memberToFullyQualifyOwner.getFullyQualifiedName().equals(identifierOwner.getFullyQualifiedName()) &&
-                memberToFullyQualify.getName().equals(identifier.getSimpleName())) {
-            return toFieldAccess(memberToFullyQualify, identifier);
-        }
-        return super.visitIdentifier(identifier, p);
+    if (memberToFullyQualifyOwner.getFullyQualifiedName().equals(identifierOwner.getFullyQualifiedName()) &&
+      memberToFullyQualify.getName().equals(identifier.getSimpleName())) {
+      return toFieldAccess(memberToFullyQualify, identifier);
     }
+    return super.visitIdentifier(identifier, p);
+  }
 
-    private boolean isUnqualifiedVarAccess(J.Identifier identifier) {
-        return identifier.getFieldType() != null // is variable
-                && !(getCursor().getParentTreeCursor().getValue() instanceof J.FieldAccess); // not qualified
-    }
+  private boolean isUnqualifiedVarAccess(J.Identifier identifier) {
+    return identifier.getFieldType() != null // is variable
+      && !(getCursor().getParentTreeCursor().getValue() instanceof J.FieldAccess); // not qualified
+  }
 
-    private J.FieldAccess toFieldAccess(JavaType.Variable variableType, J.Identifier identifier) {
-        return new J.FieldAccess(
-                Tree.randomId(),
-                identifier.getPrefix(),
-                Markers.EMPTY,
-                FullyQualifyTypeReference.qualifiedName(requireNonNull(TypeUtils.asFullyQualified(variableType.getOwner())),
-                        Space.EMPTY, emptyList()),
-                JLeftPadded.build(identifier.withPrefix(Space.EMPTY)),
-                variableType.getType()
-        );
-    }
+  private J.FieldAccess toFieldAccess(JavaType.Variable variableType, J.Identifier identifier) {
+    return new J.FieldAccess(
+      Tree.randomId(),
+      identifier.getPrefix(),
+      Markers.EMPTY,
+      FullyQualifyTypeReference.qualifiedName(requireNonNull(TypeUtils.asFullyQualified(variableType.getOwner())),
+        Space.EMPTY, emptyList()),
+      JLeftPadded.build(identifier.withPrefix(Space.EMPTY)),
+      variableType.getType()
+    );
+  }
 }

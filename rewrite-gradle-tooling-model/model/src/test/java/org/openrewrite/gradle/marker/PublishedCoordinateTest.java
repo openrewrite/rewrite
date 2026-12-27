@@ -36,114 +36,114 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @DisabledIf("org.openrewrite.gradle.marker.GradleProjectTest#gradleOlderThan8")
 class PublishedCoordinateTest {
-    @TempDir
-    static Path dir;
+  @TempDir
+  static Path dir;
 
-    static Map<String, GradleProject> projects;
+  static Map<String, GradleProject> projects;
 
-    @BeforeAll
-    static void build() throws IOException {
-        Files.writeString(dir.resolve("settings.gradle"), """
-          pluginManagement {
-              repositories {
-                  gradlePluginPortal()
-                  mavenCentral()
-              }
+  @BeforeAll
+  static void build() throws IOException {
+    Files.writeString(dir.resolve("settings.gradle"), """
+      pluginManagement {
+          repositories {
+              gradlePluginPortal()
+              mavenCentral()
           }
-          rootProject.name = 'root'
-          """);
-        Files.writeString(dir.resolve("build.gradle"), """
-          plugins {
-              id 'com.netflix.nebula.maven-publish' version '21.0.0' apply false
-              id 'com.vanniktech.maven.publish' version '0.34.0' apply false
-              id 'org.jetbrains.kotlin.multiplatform' version '2.1.20' apply false
-          }
-          subprojects {
-              group = 'com.example'
-              version = '1.0'
-          }
-          """);
-        module("nothing", "plugins { id 'java-library' }");
-        module("no-publications", "plugins { id 'java-library'; id 'maven-publish' }");
-        module("renamed", """
-          plugins { id 'java-library'; id 'maven-publish' }
-          publishing { publications { main(MavenPublication) {
-              from components.java
-              groupId = 'com.other'
-              artifactId = 'other'
-              version = '2.0'
-          } } }
-          """);
-        module("bom", """
-          plugins { id 'java-platform'; id 'maven-publish' }
-          publishing { publications { main(MavenPublication) { from components.javaPlatform } } }
-          """);
-        module("extra", """
-          plugins { id 'java-library'; id 'maven-publish' }
-          publishing { publications {
-              docs(MavenPublication) { artifactId = 'extra-docs' }
-              main(MavenPublication) { from components.java }
-          } }
-          """);
-        module("ambiguous", """
-          plugins { id 'java-library'; id 'maven-publish' }
-          publishing { publications {
-              one(MavenPublication) { artifactId = 'one' }
-              two(MavenPublication) { artifactId = 'two' }
-          } }
-          """);
-        module("gradle-plugin", """
-          plugins { id 'java-gradle-plugin'; id 'maven-publish' }
-          gradlePlugin { plugins { a { id = 'com.example.a'; implementationClass = 'A' } } }
-          """);
-        module("nebula", """
-          plugins { id 'java-library'; id 'com.netflix.nebula.maven-publish' }
-          publishing { publications { nebula(MavenPublication) { artifactId = 'renamed-nebula' } } }
-          """);
-        module("vanniktech", """
-          plugins { id 'java-library'; id 'com.vanniktech.maven.publish' }
-          mavenPublishing { coordinates('com.other', 'renamed-vanniktech', '2.0') }
-          """);
-        module("multiplatform", """
-          plugins { id 'org.jetbrains.kotlin.multiplatform'; id 'maven-publish' }
-          repositories { mavenCentral() }
-          kotlin { jvm(); js { nodejs() } }
-          """);
-        projects = OpenRewriteModelBuilder.forProjectDirectory(dir.toFile(), null).getGradleProjectsByPath();
-    }
+      }
+      rootProject.name = 'root'
+      """);
+    Files.writeString(dir.resolve("build.gradle"), """
+      plugins {
+          id 'com.netflix.nebula.maven-publish' version '21.0.0' apply false
+          id 'com.vanniktech.maven.publish' version '0.34.0' apply false
+          id 'org.jetbrains.kotlin.multiplatform' version '2.1.20' apply false
+      }
+      subprojects {
+          group = 'com.example'
+          version = '1.0'
+      }
+      """);
+    module("nothing", "plugins { id 'java-library' }");
+    module("no-publications", "plugins { id 'java-library'; id 'maven-publish' }");
+    module("renamed", """
+      plugins { id 'java-library'; id 'maven-publish' }
+      publishing { publications { main(MavenPublication) {
+          from components.java
+          groupId = 'com.other'
+          artifactId = 'other'
+          version = '2.0'
+      } } }
+      """);
+    module("bom", """
+      plugins { id 'java-platform'; id 'maven-publish' }
+      publishing { publications { main(MavenPublication) { from components.javaPlatform } } }
+      """);
+    module("extra", """
+      plugins { id 'java-library'; id 'maven-publish' }
+      publishing { publications {
+          docs(MavenPublication) { artifactId = 'extra-docs' }
+          main(MavenPublication) { from components.java }
+      } }
+      """);
+    module("ambiguous", """
+      plugins { id 'java-library'; id 'maven-publish' }
+      publishing { publications {
+          one(MavenPublication) { artifactId = 'one' }
+          two(MavenPublication) { artifactId = 'two' }
+      } }
+      """);
+    module("gradle-plugin", """
+      plugins { id 'java-gradle-plugin'; id 'maven-publish' }
+      gradlePlugin { plugins { a { id = 'com.example.a'; implementationClass = 'A' } } }
+      """);
+    module("nebula", """
+      plugins { id 'java-library'; id 'com.netflix.nebula.maven-publish' }
+      publishing { publications { nebula(MavenPublication) { artifactId = 'renamed-nebula' } } }
+      """);
+    module("vanniktech", """
+      plugins { id 'java-library'; id 'com.vanniktech.maven.publish' }
+      mavenPublishing { coordinates('com.other', 'renamed-vanniktech', '2.0') }
+      """);
+    module("multiplatform", """
+      plugins { id 'org.jetbrains.kotlin.multiplatform'; id 'maven-publish' }
+      repositories { mavenCentral() }
+      kotlin { jvm(); js { nodejs() } }
+      """);
+    projects = OpenRewriteModelBuilder.forProjectDirectory(dir.toFile(), null).getGradleProjectsByPath();
+  }
 
-    private static void module(String name, @Language("groovy") String build) throws IOException {
-        Files.writeString(dir.resolve("settings.gradle"), Files.readString(dir.resolve("settings.gradle")) +
-          "include '" + name + "'\n");
-        Files.writeString(Files.createDirectory(dir.resolve(name)).resolve("build.gradle"), build);
-    }
+  private static void module(String name, @Language("groovy") String build) throws IOException {
+    Files.writeString(dir.resolve("settings.gradle"), Files.readString(dir.resolve("settings.gradle")) +
+      "include '" + name + "'\n");
+    Files.writeString(Files.createDirectory(dir.resolve(name)).resolve("build.gradle"), build);
+  }
 
-    @CsvSource({
-      "renamed,        com.other,   other,              2.0",
-      "bom,            com.example, bom,                1.0",
-      "extra,          com.example, extra,              1.0",
-      "gradle-plugin,  com.example, gradle-plugin,      1.0",
-      "nebula,         com.example, renamed-nebula,     1.0",
-      "vanniktech,     com.other,   renamed-vanniktech, 2.0",
-      "multiplatform,  com.example, multiplatform,      1.0"
-    })
-    @ParameterizedTest
-    void published(String module, String groupId, String artifactId, String version) {
-        assertThat(publication(":" + module)).isEqualTo(new GroupArtifactVersion(groupId, artifactId, version));
-    }
+  @CsvSource({
+    "renamed,        com.other,   other,              2.0",
+    "bom,            com.example, bom,                1.0",
+    "extra,          com.example, extra,              1.0",
+    "gradle-plugin,  com.example, gradle-plugin,      1.0",
+    "nebula,         com.example, renamed-nebula,     1.0",
+    "vanniktech,     com.other,   renamed-vanniktech, 2.0",
+    "multiplatform,  com.example, multiplatform,      1.0"
+  })
+  @ParameterizedTest
+  void published(String module, String groupId, String artifactId, String version) {
+    assertThat(publication(":" + module)).isEqualTo(new GroupArtifactVersion(groupId, artifactId, version));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"nothing", "no-publications", "ambiguous"})
-    void notPublished(String module) {
-        assertThat(publication(":" + module)).isNull();
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"nothing", "no-publications", "ambiguous"})
+  void notPublished(String module) {
+    assertThat(publication(":" + module)).isNull();
+  }
 
-    @Test
-    void rootProject() {
-        assertThat(publication(":")).isNull();
-    }
+  @Test
+  void rootProject() {
+    assertThat(publication(":")).isNull();
+  }
 
-    private static GroupArtifactVersion publication(String path) {
-        return requireNonNull(projects.get(path)).getPublication();
-    }
+  private static GroupArtifactVersion publication(String path) {
+    return requireNonNull(projects.get(path)).getPublication();
+  }
 }

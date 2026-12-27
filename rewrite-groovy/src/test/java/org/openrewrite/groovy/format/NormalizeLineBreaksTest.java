@@ -29,113 +29,113 @@ import static org.openrewrite.groovy.Assertions.groovy;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class NormalizeLineBreaksTest implements RewriteTest {
-    private static Consumer<RecipeSpec> normalizeLineBreaks(boolean useCRLF) {
-        return spec -> spec.recipe(toRecipe(() -> new NormalizeLineBreaksVisitor<>(new GeneralFormatStyle(useCRLF), null)));
-    }
+  private static Consumer<RecipeSpec> normalizeLineBreaks(boolean useCRLF) {
+    return spec -> spec.recipe(toRecipe(() -> new NormalizeLineBreaksVisitor<>(new GeneralFormatStyle(useCRLF), null)));
+  }
 
-    @Language("groovy")
-    String windows = "" +
-                     "class Test {\r\n" +
-                     "    // some comment\r\n" +
-                     "    def test() {\r\n" +
-                     "        System.out.println()\r\n" +
-                     "    }\r\n" +
-                     "}";
+  @Language("groovy")
+  String windows = "" +
+    "class Test {\r\n" +
+    "    // some comment\r\n" +
+    "    def test() {\r\n" +
+    "        System.out.println()\r\n" +
+    "    }\r\n" +
+    "}";
 
-    @Language("groovy")
-    String linux = """
-                   class Test {
-                       // some comment
-                       def test() {
-                           System.out.println()
-                       }
-                   }\
-                   """;
+  @Language("groovy")
+  String linux = """
+    class Test {
+        // some comment
+        def test() {
+            System.out.println()
+        }
+    }\
+    """;
 
-    @Language("groovy")
-    String windowsJavadoc = "" +
-                            "/**\r\n" +
-                            " *\r\n" +
-                            " */\r\n" +
-                            "class Test {\r\n" +
-                            "}";
+  @Language("groovy")
+  String windowsJavadoc = "" +
+    "/**\r\n" +
+    " *\r\n" +
+    " */\r\n" +
+    "class Test {\r\n" +
+    "}";
 
-    @Language("groovy")
-    String linuxJavadoc = """
-                          /**
-                           *
-                           */
-                          class Test {
-                          }\
-                          """;
+  @Language("groovy")
+  String linuxJavadoc = """
+    /**
+     *
+     */
+    class Test {
+    }\
+    """;
 
-    @Test
-    void windowsToLinux() {
-        rewriteRun(
-          normalizeLineBreaks(false),
-          groovy(windows, linux)
-        );
-    }
+  @Test
+  void windowsToLinux() {
+    rewriteRun(
+      normalizeLineBreaks(false),
+      groovy(windows, linux)
+    );
+  }
 
-    @Test
-    void linuxToWindows() {
-        rewriteRun(
-          normalizeLineBreaks(true),
-          groovy(linux, windows)
-        );
-    }
+  @Test
+  void linuxToWindows() {
+    rewriteRun(
+      normalizeLineBreaks(true),
+      groovy(linux, windows)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/980")
-    @Test
-    void doNotChangeWindowsJavadoc() {
-        rewriteRun(
-          normalizeLineBreaks(true),
-          groovy(windowsJavadoc)
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/980")
+  @Test
+  void doNotChangeWindowsJavadoc() {
+    rewriteRun(
+      normalizeLineBreaks(true),
+      groovy(windowsJavadoc)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/980")
-    @Test
-    void doNotChangeLinuxJavadoc() {
-        rewriteRun(
-          normalizeLineBreaks(false),
-          groovy(linuxJavadoc)
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/980")
+  @Test
+  void doNotChangeLinuxJavadoc() {
+    rewriteRun(
+      normalizeLineBreaks(false),
+      groovy(linuxJavadoc)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/980")
-    @Test
-    void windowsToLinuxJavadoc() {
-        rewriteRun(
-          normalizeLineBreaks(false),
-          groovy(windowsJavadoc, linuxJavadoc)
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/980")
+  @Test
+  void windowsToLinuxJavadoc() {
+    rewriteRun(
+      normalizeLineBreaks(false),
+      groovy(windowsJavadoc, linuxJavadoc)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/980")
-    @Test
-    void linuxToWindowsJavadoc() {
-        rewriteRun(
-          normalizeLineBreaks(true),
-          groovy(linuxJavadoc, windowsJavadoc)
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/980")
+  @Test
+  void linuxToWindowsJavadoc() {
+    rewriteRun(
+      normalizeLineBreaks(true),
+      groovy(linuxJavadoc, windowsJavadoc)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-docs/issues/67")
-    @Test
-    void preservesExistingWindowsEndingsByDefault() {
-        rewriteRun(
-          normalizeLineBreaks(true),
-          groovy(windows)
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-docs/issues/67")
+  @Test
+  void preservesExistingWindowsEndingsByDefault() {
+    rewriteRun(
+      normalizeLineBreaks(true),
+      groovy(windows)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-docs/issues/67")
-    @Test
-    void preservesExistingLinuxEndingsByDefault() {
-        rewriteRun(
-          normalizeLineBreaks(false),
-          groovy(linux)
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-docs/issues/67")
+  @Test
+  void preservesExistingLinuxEndingsByDefault() {
+    rewriteRun(
+      normalizeLineBreaks(false),
+      groovy(linux)
+    );
+  }
 }

@@ -22,18 +22,18 @@ import org.openrewrite.golang.GoSumVisitor;
 
 public interface GoSumTree extends Tree {
 
-    @SuppressWarnings("unchecked")
-    @Override
-    default <R extends Tree, P> @Nullable R accept(TreeVisitor<R, P> v, P p) {
-        return (R) acceptGoSum(v.adapt(GoSumVisitor.class), p);
-    }
+  @SuppressWarnings("unchecked")
+  @Override
+  default <R extends Tree, P> @Nullable R accept(TreeVisitor<R, P> v, P p) {
+    return (R) acceptGoSum(v.adapt(GoSumVisitor.class), p);
+  }
 
-    default <P> @Nullable GoSumTree acceptGoSum(GoSumVisitor<P> v, P p) {
-        return v.defaultValue(this, p);
-    }
+  default <P> @Nullable GoSumTree acceptGoSum(GoSumVisitor<P> v, P p) {
+    return v.defaultValue(this, p);
+  }
 
-    @Override
-    default <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
-        return v.isAdaptableTo(GoSumVisitor.class);
-    }
+  @Override
+  default <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
+    return v.isAdaptableTo(GoSumVisitor.class);
+  }
 }

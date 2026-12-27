@@ -28,41 +28,48 @@ import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PnpmTransportTest {
-    @ParameterizedTest
-    @ValueSource(strings = {"10.34.9", "11.5.3", "11.10.0"})
-    void projectEnvironmentProxyDoesNotOverrideTheTrustedUserProxy(String version) {
-        PnpmOptions options = PnpmOptions.load(null, "https-proxy=${UNTRUSTED_PROXY}\n",
-                "https-proxy=http://127.0.0.1:2345\n", null,
-                Map.of("UNTRUSTED_PROXY", "http://127.0.0.1:1234"), Objects.requireNonNull(PnpmReleases.runs(version)));
-        assertThat(port(options)).isEqualTo(2345);
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"10.34.9", "11.5.3", "11.10.0"})
+  void projectEnvironmentProxyDoesNotOverrideTheTrustedUserProxy(String version) {
+    PnpmOptions options = PnpmOptions.load(null, "https-proxy=${UNTRUSTED_PROXY}\n",
+      "https-proxy=http://127.0.0.1:2345\n", null,
+      Map.of("UNTRUSTED_PROXY", "http://127.0.0.1:1234"), Objects.requireNonNull(PnpmReleases.runs(version)));
+    assertThat(port(options)).isEqualTo(2345);
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"10.34.9", "11.5.3", "11.10.0"})
-    void literalProjectProxyIsApplied(String version) {
-        PnpmOptions options = PnpmOptions.load(null, "https-proxy=http://127.0.0.1:1234\n",
-                "https-proxy=http://127.0.0.1:2345\n", null, Map.of(), Objects.requireNonNull(PnpmReleases.runs(version)));
-        assertThat(port(options)).isEqualTo(1234);
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"10.34.9", "11.5.3", "11.10.0"})
+  void literalProjectProxyIsApplied(String version) {
+    PnpmOptions options = PnpmOptions.load(null, "https-proxy=http://127.0.0.1:1234\n",
+      "https-proxy=http://127.0.0.1:2345\n", null, Map.of(), Objects.requireNonNull(PnpmReleases.runs(version)));
+    assertThat(port(options)).isEqualTo(1234);
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"11.5.3", "11.10.0"})
-    void packageManagerBootstrapDoesNotUseTheProjectProxy(String version) {
-        PnpmRelease release = Objects.requireNonNull(PnpmReleases.runs(version));
-        PnpmOptions options = PnpmOptions.load(null, "https-proxy=http://127.0.0.1:1234\n",
-                "https-proxy=http://127.0.0.1:2345\n", null, Map.of(), release);
-        assertThat(port(options.packageManagerBootstrap(release))).isEqualTo(2345);
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"11.5.3", "11.10.0"})
+  void packageManagerBootstrapDoesNotUseTheProjectProxy(String version) {
+    PnpmRelease release = Objects.requireNonNull(PnpmReleases.runs(version));
+    PnpmOptions options = PnpmOptions.load(null, "https-proxy=http://127.0.0.1:1234\n",
+      "https-proxy=http://127.0.0.1:2345\n", null, Map.of(), release);
+    assertThat(port(options.packageManagerBootstrap(release))).isEqualTo(2345);
+  }
 
-    private static int port(PnpmOptions options) {
-        class Recorder implements HttpSender {
-            ProxySelector selector;
-            public HttpSender withProxySelector(ProxySelector selector) { this.selector = selector; return this; }
-            public Response send(Request request) { throw new AssertionError("selection only"); }
-        }
-        Recorder sender = new Recorder();
-        String url = "https://registry.invalid/";
-        options.transport().sender(sender, url);
-        return ((InetSocketAddress) sender.selector.select(URI.create(url)).get(0).address()).getPort();
+  private static int port(PnpmOptions options) {
+    class Recorder implements HttpSender {
+      ProxySelector selector;
+
+      public HttpSender withProxySelector(ProxySelector selector) {
+        this.selector = selector;
+        return this;
+      }
+
+      public Response send(Request request) {
+        throw new AssertionError("selection only");
+      }
     }
+    Recorder sender = new Recorder();
+    String url = "https://registry.invalid/";
+    options.transport().sender(sender, url);
+    return ((InetSocketAddress) sender.selector.select(URI.create(url)).get(0).address()).getPort();
+  }
 }

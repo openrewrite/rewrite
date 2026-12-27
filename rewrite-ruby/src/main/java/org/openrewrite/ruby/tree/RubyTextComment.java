@@ -33,36 +33,36 @@ import java.util.function.UnaryOperator;
 @Value
 public class RubyTextComment implements Comment {
 
-    @With
-    boolean multiline;
+  @With
+  boolean multiline;
 
-    @With
-    String text;
+  @With
+  String text;
 
-    String suffix;
+  String suffix;
 
-    @SuppressWarnings("unchecked")
-    public RubyTextComment withSuffix(String suffix) {
-        if (!suffix.equals(this.suffix)) {
-            return new RubyTextComment(multiline, text, suffix, markers);
-        }
-        return this;
+  @SuppressWarnings("unchecked")
+  public RubyTextComment withSuffix(String suffix) {
+    if (!suffix.equals(this.suffix)) {
+      return new RubyTextComment(multiline, text, suffix, markers);
     }
+    return this;
+  }
 
-    @With
-    Markers markers;
+  @With
+  Markers markers;
 
-    private static final UnaryOperator<String> RUBY_MARKER_WRAPPER =
-            out -> "~~" + out + (out.isEmpty() ? "" : "~~") + ">";
+  private static final UnaryOperator<String> RUBY_MARKER_WRAPPER =
+    out -> "~~" + out + (out.isEmpty() ? "" : "~~") + ">";
 
-    @Override
-    public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
-        for (Marker marker : markers.getMarkers()) {
-            p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(cursor, this), RUBY_MARKER_WRAPPER));
-        }
-        p.append(multiline ? "=begin" + text + "=end" : "#" + text);
-        for (Marker marker : markers.getMarkers()) {
-            p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(cursor, this), RUBY_MARKER_WRAPPER));
-        }
+  @Override
+  public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
+    for (Marker marker : markers.getMarkers()) {
+      p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(cursor, this), RUBY_MARKER_WRAPPER));
     }
+    p.append(multiline ? "=begin" + text + "=end" : "#" + text);
+    for (Marker marker : markers.getMarkers()) {
+      p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(cursor, this), RUBY_MARKER_WRAPPER));
+    }
+  }
 }

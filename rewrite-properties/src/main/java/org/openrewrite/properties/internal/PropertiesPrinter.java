@@ -26,68 +26,68 @@ import java.util.function.UnaryOperator;
 
 public class PropertiesPrinter<P> extends PropertiesVisitor<PrintOutputCapture<P>> {
 
-    @Override
-    public Properties visitFile(Properties.File file, PrintOutputCapture<P> p) {
-        beforeSyntax(file, p);
-        visit(file.getContent(), p);
-        p.append(file.getEof());
-        afterSyntax(file, p);
-        return file;
-    }
+  @Override
+  public Properties visitFile(Properties.File file, PrintOutputCapture<P> p) {
+    beforeSyntax(file, p);
+    visit(file.getContent(), p);
+    p.append(file.getEof());
+    afterSyntax(file, p);
+    return file;
+  }
 
-    @Override
-    public Properties visitEntry(Properties.Entry entry, PrintOutputCapture<P> p) {
-        beforeSyntax(entry, p);
-        p.append(entry.getKeySource())
-                .append(entry.getBeforeEquals());
-        if (entry.getDelimiter() != Properties.Entry.Delimiter.NONE) {
-            p.append(entry.getDelimiter().getCharacter());
-        }
-        beforeSyntax(entry.getValue().getPrefix(), entry.getValue().getMarkers(), p);
-        p.append(entry.getValue().getSource());
-        afterSyntax(entry.getValue().getMarkers(), p);
-        afterSyntax(entry, p);
-        return entry;
+  @Override
+  public Properties visitEntry(Properties.Entry entry, PrintOutputCapture<P> p) {
+    beforeSyntax(entry, p);
+    p.append(entry.getKeySource())
+      .append(entry.getBeforeEquals());
+    if (entry.getDelimiter() != Properties.Entry.Delimiter.NONE) {
+      p.append(entry.getDelimiter().getCharacter());
     }
+    beforeSyntax(entry.getValue().getPrefix(), entry.getValue().getMarkers(), p);
+    p.append(entry.getValue().getSource());
+    afterSyntax(entry.getValue().getMarkers(), p);
+    afterSyntax(entry, p);
+    return entry;
+  }
 
-    @Override
-    public Properties visitComment(Properties.Comment comment, PrintOutputCapture<P> p) {
-        beforeSyntax(comment, p);
-        if (comment.getDelimiter() == null) {
-            p.append('#');
-        } else {
-            p.append(comment.getDelimiter().getCharacter());
-        }
-        p.append(comment.getMessage());
-        afterSyntax(comment, p);
-        return comment;
+  @Override
+  public Properties visitComment(Properties.Comment comment, PrintOutputCapture<P> p) {
+    beforeSyntax(comment, p);
+    if (comment.getDelimiter() == null) {
+      p.append('#');
+    } else {
+      p.append(comment.getDelimiter().getCharacter());
     }
+    p.append(comment.getMessage());
+    afterSyntax(comment, p);
+    return comment;
+  }
 
-    private static final UnaryOperator<String> PROPERTIES_MARKER_WRAPPER =
-            out -> "~~" + out + (out.isEmpty() ? "" : "~~") + ">";
+  private static final UnaryOperator<String> PROPERTIES_MARKER_WRAPPER =
+    out -> "~~" + out + (out.isEmpty() ? "" : "~~") + ">";
 
-    private void beforeSyntax(Properties props, PrintOutputCapture<P> p) {
-        beforeSyntax(props.getPrefix(), props.getMarkers(), p);
+  private void beforeSyntax(Properties props, PrintOutputCapture<P> p) {
+    beforeSyntax(props.getPrefix(), props.getMarkers(), p);
+  }
+
+  private void beforeSyntax(String prefix, Markers markers, PrintOutputCapture<P> p) {
+    for (Marker marker : markers.getMarkers()) {
+      p.append(p.getMarkerPrinter().beforePrefix(marker, new Cursor(getCursor(), marker), PROPERTIES_MARKER_WRAPPER));
     }
-
-    private void beforeSyntax(String prefix, Markers markers, PrintOutputCapture<P> p) {
-        for (Marker marker : markers.getMarkers()) {
-            p.append(p.getMarkerPrinter().beforePrefix(marker, new Cursor(getCursor(), marker), PROPERTIES_MARKER_WRAPPER));
-        }
-        p.append(prefix);
-        visitMarkers(markers, p);
-        for (Marker marker : markers.getMarkers()) {
-            p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(getCursor(), marker), PROPERTIES_MARKER_WRAPPER));
-        }
+    p.append(prefix);
+    visitMarkers(markers, p);
+    for (Marker marker : markers.getMarkers()) {
+      p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(getCursor(), marker), PROPERTIES_MARKER_WRAPPER));
     }
+  }
 
-    private void afterSyntax(Properties props, PrintOutputCapture<P> p) {
-        afterSyntax(props.getMarkers(), p);
-    }
+  private void afterSyntax(Properties props, PrintOutputCapture<P> p) {
+    afterSyntax(props.getMarkers(), p);
+  }
 
-    private void afterSyntax(Markers markers, PrintOutputCapture<P> p) {
-        for (Marker marker : markers.getMarkers()) {
-            p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(getCursor(), marker), PROPERTIES_MARKER_WRAPPER));
-        }
+  private void afterSyntax(Markers markers, PrintOutputCapture<P> p) {
+    for (Marker marker : markers.getMarkers()) {
+      p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(getCursor(), marker), PROPERTIES_MARKER_WRAPPER));
     }
+  }
 }

@@ -23,52 +23,52 @@ import java.util.Arrays;
 
 class JavaReflectionTypeSignatureBuilderTest implements JavaTypeSignatureBuilderTest {
 
-    @Override
-    public String fieldSignature(String field) {
-        try {
-            return signatureBuilder().variableSignature(JavaTypeGoat.class.getDeclaredField(field));
-        } catch (NoSuchFieldException e) {
-            throw new RuntimeException(e);
-        }
+  @Override
+  public String fieldSignature(String field) {
+    try {
+      return signatureBuilder().variableSignature(JavaTypeGoat.class.getDeclaredField(field));
+    } catch (NoSuchFieldException e) {
+      throw new RuntimeException(e);
     }
+  }
 
-    @Override
-    public String methodSignature(String methodName) {
-        return signatureBuilder().methodSignature(Arrays.stream(JavaTypeGoat.class.getDeclaredMethods())
-                .filter(it -> it.getName().equals(methodName)).findAny().orElseThrow(), "org.openrewrite.java.JavaTypeGoat");
-    }
+  @Override
+  public String methodSignature(String methodName) {
+    return signatureBuilder().methodSignature(Arrays.stream(JavaTypeGoat.class.getDeclaredMethods())
+      .filter(it -> it.getName().equals(methodName)).findAny().orElseThrow(), "org.openrewrite.java.JavaTypeGoat");
+  }
 
-    @Override
-    public String constructorSignature() {
-        return signatureBuilder().methodSignature(JavaTypeGoat.class.getDeclaredConstructors()[0], "org.openrewrite.java.JavaTypeGoat");
-    }
+  @Override
+  public String constructorSignature() {
+    return signatureBuilder().methodSignature(JavaTypeGoat.class.getDeclaredConstructors()[0], "org.openrewrite.java.JavaTypeGoat");
+  }
 
-    @Override
-    public Object firstMethodParameter(String methodName) {
-        return Arrays.stream(JavaTypeGoat.class.getDeclaredMethods())
-                .filter(it -> it.getName().equals(methodName))
-                .findAny()
-                .orElseThrow()
-                .getGenericParameterTypes()[0];
-    }
+  @Override
+  public Object firstMethodParameter(String methodName) {
+    return Arrays.stream(JavaTypeGoat.class.getDeclaredMethods())
+      .filter(it -> it.getName().equals(methodName))
+      .findAny()
+      .orElseThrow()
+      .getGenericParameterTypes()[0];
+  }
 
-    @Override
-    public Object innerClassSignature(String innerClassSimpleName) {
-        return Arrays.stream(JavaTypeGoat.class.getDeclaredClasses())
-                .filter(c -> c.getSimpleName().equals(innerClassSimpleName))
-                .findAny()
-                .orElseThrow(() -> new IllegalArgumentException("Unable to find class " + innerClassSimpleName));
-    }
+  @Override
+  public Object innerClassSignature(String innerClassSimpleName) {
+    return Arrays.stream(JavaTypeGoat.class.getDeclaredClasses())
+      .filter(c -> c.getSimpleName().equals(innerClassSimpleName))
+      .findAny()
+      .orElseThrow(() -> new IllegalArgumentException("Unable to find class " + innerClassSimpleName));
+  }
 
-    @Override
-    public Object lastClassTypeParameter() {
-        @SuppressWarnings("rawtypes") TypeVariable<Class<JavaTypeGoat>>[] tp =
-                JavaTypeGoat.class.getTypeParameters();
-        return tp[tp.length - 1];
-    }
+  @Override
+  public Object lastClassTypeParameter() {
+    @SuppressWarnings("rawtypes") TypeVariable<Class<JavaTypeGoat>>[] tp =
+      JavaTypeGoat.class.getTypeParameters();
+    return tp[tp.length - 1];
+  }
 
-    @Override
-    public JavaReflectionTypeSignatureBuilder signatureBuilder() {
-        return new JavaReflectionTypeSignatureBuilder();
-    }
+  @Override
+  public JavaReflectionTypeSignatureBuilder signatureBuilder() {
+    return new JavaReflectionTypeSignatureBuilder();
+  }
 }

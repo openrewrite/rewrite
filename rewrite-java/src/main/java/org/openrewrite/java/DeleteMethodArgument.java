@@ -37,102 +37,102 @@ import static org.openrewrite.Tree.randomId;
 @EqualsAndHashCode(callSuper = false)
 public class DeleteMethodArgument extends Recipe {
 
+  /**
+   * A method pattern that is used to find matching method invocations.
+   * See {@link  MethodMatcher} for details on the expression's syntax.
+   */
+  @Option(displayName = "Method pattern",
+    description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "com.yourorg.A foo(int, int)")
+  String methodPattern;
+
+  /**
+   * A zero-based index that indicates which argument will be removed from the method invocation.
+   */
+  @Option(displayName = "Argument index",
+    description = "A zero-based index that indicates which argument will be removed from the method invocation.",
+    example = "0")
+  int argumentIndex;
+
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("%d in methods `%s`", argumentIndex, methodPattern);
+  }
+
+  String displayName = "Delete method argument";
+
+  String description = "Delete an argument from method invocations.";
+
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
+    return Preconditions.check(new UsesMethod<>(methodMatcher), new DeleteMethodArgumentVisitor(methodMatcher));
+  }
+
+  @RequiredArgsConstructor
+  private class DeleteMethodArgumentVisitor extends JavaIsoVisitor<ExecutionContext> {
+    private final MethodMatcher methodMatcher;
+
+    @Override
+    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+      J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+      return (J.MethodInvocation) visitMethodCall(m);
+    }
+
+    @Override
+    public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
+      J.NewClass n = super.visitNewClass(newClass, ctx);
+      return (J.NewClass) visitMethodCall(n);
+    }
+
+    private MethodCall visitMethodCall(MethodCall methodCall) {
+      MethodCall m = methodCall;
+      List<Expression> originalArgs = m.getArguments();
+      if (methodMatcher.matches(m) && originalArgs.stream()
+        .filter(a -> !(a instanceof J.Empty))
+        .count() >= argumentIndex + 1) {
+        List<Expression> args = new ArrayList<>(originalArgs);
+
+        Expression removed = args.remove(argumentIndex);
+        if (args.isEmpty()) {
+          args = singletonList(new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY));
+        } else if (argumentIndex == 0) {
+          args.set(0, args.get(0).withPrefix(removed.getPrefix()));
+        }
+        m = m.withArguments(args);
+        RemoveImport.namesReferencedBy(removed).forEach(this::maybeRemoveImport);
+
+        // Update the method types
+        JavaType.Method methodType = m.getMethodType();
+        if (methodType != null && declaresOwnParameter(methodType)) {
+          List<String> parameterNames = new ArrayList<>(methodType.getParameterNames());
+          parameterNames.remove(argumentIndex);
+          List<JavaType> parameterTypes = new ArrayList<>(methodType.getParameterTypes());
+          parameterTypes.remove(argumentIndex);
+
+          m = m.withMethodType(methodType
+            .withParameterNames(parameterNames)
+            .withParameterTypes(parameterTypes));
+          if (m instanceof J.MethodInvocation && ((J.MethodInvocation) m).getName().getType() != null) {
+            m = ((J.MethodInvocation) m).withName(((J.MethodInvocation) m).getName().withType(m.getMethodType()));
+          }
+        }
+      }
+      return m;
+    }
+
     /**
-     * A method pattern that is used to find matching method invocations.
-     * See {@link  MethodMatcher} for details on the expression's syntax.
+     * Arguments beyond the declared parameters, or passed to a varargs parameter, leave the signature as it is.
      */
-    @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "com.yourorg.A foo(int, int)")
-    String methodPattern;
-
-    /**
-     * A zero-based index that indicates which argument will be removed from the method invocation.
-     */
-    @Option(displayName = "Argument index",
-            description = "A zero-based index that indicates which argument will be removed from the method invocation.",
-            example = "0")
-    int argumentIndex;
-
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("%d in methods `%s`", argumentIndex, methodPattern);
+    private boolean declaresOwnParameter(JavaType.Method methodType) {
+      int parameters = Math.min(methodType.getParameterNames().size(), methodType.getParameterTypes().size());
+      int lastOwn = methodType.hasFlags(Flag.Varargs) ? parameters - 1 : parameters;
+      return argumentIndex < lastOwn;
     }
-
-    String displayName = "Delete method argument";
-
-    String description = "Delete an argument from method invocations.";
-
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(MethodMatcher.validate(methodPattern));
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
-        return Preconditions.check(new UsesMethod<>(methodMatcher), new DeleteMethodArgumentVisitor(methodMatcher));
-    }
-
-    @RequiredArgsConstructor
-    private class DeleteMethodArgumentVisitor extends JavaIsoVisitor<ExecutionContext> {
-        private final MethodMatcher methodMatcher;
-
-        @Override
-        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-            J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-            return (J.MethodInvocation) visitMethodCall(m);
-        }
-
-        @Override
-        public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
-            J.NewClass n = super.visitNewClass(newClass, ctx);
-            return (J.NewClass) visitMethodCall(n);
-        }
-
-        private MethodCall visitMethodCall(MethodCall methodCall) {
-            MethodCall m = methodCall;
-            List<Expression> originalArgs = m.getArguments();
-            if (methodMatcher.matches(m) && originalArgs.stream()
-                    .filter(a -> !(a instanceof J.Empty))
-                    .count() >= argumentIndex + 1) {
-                List<Expression> args = new ArrayList<>(originalArgs);
-
-                Expression removed = args.remove(argumentIndex);
-                if (args.isEmpty()) {
-                    args = singletonList(new J.Empty(randomId(), Space.EMPTY, Markers.EMPTY));
-                } else if (argumentIndex == 0) {
-                    args.set(0, args.get(0).withPrefix(removed.getPrefix()));
-                }
-                m = m.withArguments(args);
-                RemoveImport.namesReferencedBy(removed).forEach(this::maybeRemoveImport);
-
-                // Update the method types
-                JavaType.Method methodType = m.getMethodType();
-                if (methodType != null && declaresOwnParameter(methodType)) {
-                    List<String> parameterNames = new ArrayList<>(methodType.getParameterNames());
-                    parameterNames.remove(argumentIndex);
-                    List<JavaType> parameterTypes = new ArrayList<>(methodType.getParameterTypes());
-                    parameterTypes.remove(argumentIndex);
-
-                    m = m.withMethodType(methodType
-                            .withParameterNames(parameterNames)
-                            .withParameterTypes(parameterTypes));
-                    if (m instanceof J.MethodInvocation && ((J.MethodInvocation) m).getName().getType() != null) {
-                        m = ((J.MethodInvocation) m).withName(((J.MethodInvocation) m).getName().withType(m.getMethodType()));
-                    }
-                }
-            }
-            return m;
-        }
-
-        /**
-         * Arguments beyond the declared parameters, or passed to a varargs parameter, leave the signature as it is.
-         */
-        private boolean declaresOwnParameter(JavaType.Method methodType) {
-            int parameters = Math.min(methodType.getParameterNames().size(), methodType.getParameterTypes().size());
-            int lastOwn = methodType.hasFlags(Flag.Varargs) ? parameters - 1 : parameters;
-            return argumentIndex < lastOwn;
-        }
-    }
+  }
 }

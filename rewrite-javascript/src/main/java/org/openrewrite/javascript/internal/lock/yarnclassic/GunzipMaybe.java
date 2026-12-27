@@ -31,43 +31,43 @@ import java.util.zip.InflaterInputStream;
  */
 final class GunzipMaybe {
 
-    private GunzipMaybe() {
-    }
+  private GunzipMaybe() {
+  }
 
-    /**
-     * The bytes with every gzip or zlib layer taken off: the recursion limit resets itself once it goes below 0.
-     * @throws JsError zlib's error on a layer that does not inflate.
-     */
-    static byte[] gunzip(byte[] data) {
-        byte[] out = data;
-        while (isGzip(out) || isDeflate(out)) {
-            out = inflate(out, isGzip(out));
-        }
-        return out;
+  /**
+   * The bytes with every gzip or zlib layer taken off: the recursion limit resets itself once it goes below 0.
+   * @throws JsError zlib's error on a layer that does not inflate.
+   */
+  static byte[] gunzip(byte[] data) {
+    byte[] out = data;
+    while (isGzip(out) || isDeflate(out)) {
+      out = inflate(out, isGzip(out));
     }
+    return out;
+  }
 
-    static boolean isGzip(byte[] buf) {
-        return buf.length >= 3 && buf[0] == 31 && (buf[1] & 0xff) == 139 && buf[2] == 8;
-    }
+  static boolean isGzip(byte[] buf) {
+    return buf.length >= 3 && buf[0] == 31 && (buf[1] & 0xff) == 139 && buf[2] == 8;
+  }
 
-    static boolean isDeflate(byte[] buf) {
-        return buf.length >= 2 && buf[0] == 0x78 && (buf[1] == 1 || (buf[1] & 0xff) == 0x9c ||
-                                                      (buf[1] & 0xff) == 0xda);
-    }
+  static boolean isDeflate(byte[] buf) {
+    return buf.length >= 2 && buf[0] == 0x78 && (buf[1] == 1 || (buf[1] & 0xff) == 0x9c ||
+      (buf[1] & 0xff) == 0xda);
+  }
 
-    private static byte[] inflate(byte[] data, boolean gzip) {
-        try (InputStream in = gzip ? new GZIPInputStream(new ByteArrayInputStream(data)) :
-                new InflaterInputStream(new ByteArrayInputStream(data))) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            for (int n; (n = in.read(buffer)) > 0; ) {
-                out.write(buffer, 0, n);
-            }
-            return out.toByteArray();
-        } catch (EOFException e) {
-            throw new JsError(JsError.ERROR, "unexpected end of file");
-        } catch (IOException e) {
-            throw new JsError(JsError.ERROR, String.valueOf(e.getMessage()));
-        }
+  private static byte[] inflate(byte[] data, boolean gzip) {
+    try (InputStream in = gzip ? new GZIPInputStream(new ByteArrayInputStream(data)) :
+           new InflaterInputStream(new ByteArrayInputStream(data))) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buffer = new byte[8192];
+      for (int n; (n = in.read(buffer)) > 0; ) {
+        out.write(buffer, 0, n);
+      }
+      return out.toByteArray();
+    } catch (EOFException e) {
+      throw new JsError(JsError.ERROR, "unexpected end of file");
+    } catch (IOException e) {
+      throw new JsError(JsError.ERROR, String.valueOf(e.getMessage()));
     }
+  }
 }

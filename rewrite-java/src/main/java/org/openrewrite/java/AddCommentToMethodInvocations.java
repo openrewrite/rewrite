@@ -26,60 +26,60 @@ import org.openrewrite.trait.Comments;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddCommentToMethodInvocations extends Recipe {
-    String displayName = "Add comment to method invocations";
+  String displayName = "Add comment to method invocations";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("matching `%s`", methodPattern);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("matching `%s`", methodPattern);
+  }
 
-    String description = "Add a comment to method invocations in a Java source file.";
+  String description = "Add a comment to method invocations in a Java source file.";
 
-    @Option(displayName = "Comment",
-            description = "The comment to add.",
-            example = "This is a comment.")
-    String comment;
+  @Option(displayName = "Comment",
+    description = "The comment to add.",
+    example = "This is a comment.")
+  String comment;
 
-    @Option(displayName = "Method pattern",
-            description = "A pattern to match methods to add the comment to. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
-            example = "java.util.List add*(..)")
-    String methodPattern;
+  @Option(displayName = "Method pattern",
+    description = "A pattern to match methods to add the comment to. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
+    example = "java.util.List add*(..)")
+  String methodPattern;
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(MethodMatcher.validate(methodPattern));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(MethodMatcher.validate(methodPattern));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
-        return Preconditions.check(new UsesMethod<>(methodMatcher), new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                return handleMethodCallComment(m);
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    MethodMatcher methodMatcher = new MethodMatcher(methodPattern);
+    return Preconditions.check(new UsesMethod<>(methodMatcher), new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+        return handleMethodCallComment(m);
+      }
 
-            @Override
-            public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
-                J.NewClass nc = super.visitNewClass(newClass, ctx);
-                return handleMethodCallComment(nc);
-            }
+      @Override
+      public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
+        J.NewClass nc = super.visitNewClass(newClass, ctx);
+        return handleMethodCallComment(nc);
+      }
 
-            private <T extends MethodCall> T handleMethodCallComment(T t) {
-                if (methodMatcher.matches(t)) {
-                    String newCommentText = comment.trim()
-                            /* First Line * Second Line */
-                            .replaceAll("\\R", " * ")
-                            // Prevent closing the comment early
-                            .replace("*/", "*");
-                    // The trait is idempotent: an equivalent existing comment (including a `//` line
-                    // comment with the same text) is left alone.
-                    return Comments.of(new Cursor(getCursor().getParentOrThrow(), t))
-                            .multilineComment(" " + newCommentText + " ");
-                }
-                return t;
-            }
-        });
-    }
+      private <T extends MethodCall> T handleMethodCallComment(T t) {
+        if (methodMatcher.matches(t)) {
+          String newCommentText = comment.trim()
+            /* First Line * Second Line */
+            .replaceAll("\\R", " * ")
+            // Prevent closing the comment early
+            .replace("*/", "*");
+          // The trait is idempotent: an equivalent existing comment (including a `//` line
+          // comment with the same text) is left alone.
+          return Comments.of(new Cursor(getCursor().getParentOrThrow(), t))
+            .multilineComment(" " + newCommentText + " ");
+        }
+        return t;
+      }
+    });
+  }
 }

@@ -27,98 +27,98 @@ import static org.openrewrite.java.Assertions.java;
 
 class AddLicenseHeaderTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AddLicenseHeader(
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AddLicenseHeader(
+      """
+        Copyright ${CURRENT_YEAR} the original author or authors.
+        <p>
+        Licensed under the Apache License, Version 2.0 (the "License");
+        you may not use this file except in compliance with the License.
+        You may obtain a copy of the License at
+        """.trim()
+    ));
+  }
+
+  @Test
+  void addLicenseHeader() {
+    rewriteRun(
+      java(
+        """
+          package com.sample;
+          class Test {
+          }
+          """,
+        """
+          /*
+           * Copyright %s the original author or authors.
+           * <p>
+           * Licensed under the Apache License, Version 2.0 (the "License");
+           * you may not use this file except in compliance with the License.
+           * You may obtain a copy of the License at
+           */
+          package com.sample;
+          class Test {
+          }
+          """.formatted(getInstance().get(YEAR))
+      )
+    );
+  }
+
+  @Test
+  void dontChangeExistingHeader() {
+    rewriteRun(
+      java(
+        """
+          /*
+           * My license header
+           */
+          package com.sample;
+          class Test {
+          }
           """
-            Copyright ${CURRENT_YEAR} the original author or authors.
-            <p>
-            Licensed under the Apache License, Version 2.0 (the "License");
-            you may not use this file except in compliance with the License.
-            You may obtain a copy of the License at
-            """.trim()
-        ));
-    }
+      )
+    );
+  }
 
-    @Test
-    void addLicenseHeader() {
-        rewriteRun(
-          java(
-            """
-              package com.sample;
-              class Test {
-              }
-              """,
-            """
-              /*
-               * Copyright %s the original author or authors.
-               * <p>
-               * Licensed under the Apache License, Version 2.0 (the "License");
-               * you may not use this file except in compliance with the License.
-               * You may obtain a copy of the License at
-               */
-              package com.sample;
-              class Test {
-              }
-              """.formatted(getInstance().get(YEAR))
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3198")
+  @Test
+  void dontChangeJavadoc() {
+    rewriteRun(
+      java(
+        """
+          /*
+           * My license header
+           */
+          package com.sample;
+          /**
+           * Foo {@link int[] values} bar.
+           */
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void dontChangeExistingHeader() {
-        rewriteRun(
-          java(
-            """
-              /*
-               * My license header
-               */
-              package com.sample;
-              class Test {
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/3198")
-    @Test
-    void dontChangeJavadoc() {
-        rewriteRun(
-          java(
-            """
-              /*
-               * My license header
-               */
-              package com.sample;
-              /**
-               * Foo {@link int[] values} bar.
-               */
-              class Test {
-              }
-              """
-          )
-        );
-    }
-
-    @ExpectedToFail
-    @Issue("https://github.com/openrewrite/rewrite/issues/3198")
-    @Test
-    void dontChangeInvalidJavadoc() {
-        rewriteRun(
-          java(
-            """
-              /*
-               * My license header
-               */
-              package com.sample;
-              /**
-               * {@link Stream<? extends Foo>}
-               */
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @ExpectedToFail
+  @Issue("https://github.com/openrewrite/rewrite/issues/3198")
+  @Test
+  void dontChangeInvalidJavadoc() {
+    rewriteRun(
+      java(
+        """
+          /*
+           * My license header
+           */
+          package com.sample;
+          /**
+           * {@link Stream<? extends Foo>}
+           */
+          class Test {
+          }
+          """
+      )
+    );
+  }
 }

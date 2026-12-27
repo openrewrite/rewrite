@@ -28,6 +28,6 @@ import java.nio.file.Path;
  */
 @Value
 public class CallKey {
-    Path sourcePath;
-    int position;
+  Path sourcePath;
+  int position;
 }

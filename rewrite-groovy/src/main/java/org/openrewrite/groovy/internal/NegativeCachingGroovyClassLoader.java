@@ -35,25 +35,25 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class NegativeCachingGroovyClassLoader extends GroovyClassLoader {
 
-    private final Set<String> absentNames = ConcurrentHashMap.newKeySet();
+  private final Set<String> absentNames = ConcurrentHashMap.newKeySet();
 
-    public NegativeCachingGroovyClassLoader(ClassLoader parent, CompilerConfiguration config) {
-        super(parent, config, true);
-    }
+  public NegativeCachingGroovyClassLoader(ClassLoader parent, CompilerConfiguration config) {
+    super(parent, config, true);
+  }
 
-    @Override
-    public Class loadClass(String name, boolean lookupScriptFiles, boolean preferClassOverScript, boolean resolve)
-            throws ClassNotFoundException, CompilationFailedException {
-        if (!lookupScriptFiles && absentNames.contains(name)) {
-            throw new ClassNotFoundException(name);
-        }
-        try {
-            return super.loadClass(name, lookupScriptFiles, preferClassOverScript, resolve);
-        } catch (ClassNotFoundException e) {
-            if (!lookupScriptFiles) {
-                absentNames.add(name);
-            }
-            throw e;
-        }
+  @Override
+  public Class loadClass(String name, boolean lookupScriptFiles, boolean preferClassOverScript, boolean resolve)
+    throws ClassNotFoundException, CompilationFailedException {
+    if (!lookupScriptFiles && absentNames.contains(name)) {
+      throw new ClassNotFoundException(name);
     }
+    try {
+      return super.loadClass(name, lookupScriptFiles, preferClassOverScript, resolve);
+    } catch (ClassNotFoundException e) {
+      if (!lookupScriptFiles) {
+        absentNames.add(name);
+      }
+      throw e;
+    }
+  }
 }

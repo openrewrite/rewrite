@@ -30,57 +30,57 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 @Value
 public class FindTags extends Recipe {
-    @Option(displayName = "XPath",
-            description = "An XPath expression used to find matching tags.",
-            example = "//dependencies/dependency")
-    String xPath;
+  @Option(displayName = "XPath",
+    description = "An XPath expression used to find matching tags.",
+    example = "//dependencies/dependency")
+  String xPath;
 
-    String displayName = "Find XML tags";
+  String displayName = "Find XML tags";
 
-    String description = "Find XML tags by XPath expression.";
+  String description = "Find XML tags by XPath expression.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        XPathMatcher matcher = new XPathMatcher(xPath);
-        return new XmlVisitor<ExecutionContext>() {
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    XPathMatcher matcher = new XPathMatcher(xPath);
+    return new XmlVisitor<ExecutionContext>() {
 
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-                if (matcher.matches(getCursor())) {
-                    t = SearchResult.found(t);
-                }
-                return t;
-            }
-        };
-    }
-
-    public static Set<Xml.Tag> find(Xml x, String xPath) {
-        XPathMatcher matcher = new XPathMatcher(xPath);
-        return new XmlVisitor<Set<Xml.Tag>>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, Set<Xml.Tag> ts) {
-                if (matcher.matches(getCursor())) {
-                    ts.add(tag);
-                }
-                return super.visitTag(tag, ts);
-            }
-        }.reduce(x, new HashSet<>());
-    }
-
-    /**
-     * Returns <code>null</code> if there is not exactly one tag matching this xPath
-     */
-    @SuppressWarnings("unused")
-    @Incubating(since = "7.33.0")
-    public static Xml.@Nullable Tag findSingle(Xml x, String xPath) {
-        final Set<Xml.Tag> tags = find(x, xPath);
-        if (tags.size() != 1) {
-            return null;
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+        if (matcher.matches(getCursor())) {
+          t = SearchResult.found(t);
         }
-        for (final Xml.Tag tag : tags) {
-            return tag;
+        return t;
+      }
+    };
+  }
+
+  public static Set<Xml.Tag> find(Xml x, String xPath) {
+    XPathMatcher matcher = new XPathMatcher(xPath);
+    return new XmlVisitor<Set<Xml.Tag>>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, Set<Xml.Tag> ts) {
+        if (matcher.matches(getCursor())) {
+          ts.add(tag);
         }
-        return null;
+        return super.visitTag(tag, ts);
+      }
+    }.reduce(x, new HashSet<>());
+  }
+
+  /**
+   * Returns <code>null</code> if there is not exactly one tag matching this xPath
+   */
+  @SuppressWarnings("unused")
+  @Incubating(since = "7.33.0")
+  public static Xml.@Nullable Tag findSingle(Xml x, String xPath) {
+    final Set<Xml.Tag> tags = find(x, xPath);
+    if (tags.size() != 1) {
+      return null;
     }
+    for (final Xml.Tag tag : tags) {
+      return tag;
+    }
+    return null;
+  }
 }

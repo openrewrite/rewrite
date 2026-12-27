@@ -20,7 +20,7 @@ package org.openrewrite.python.internal.pdmlock;
  * can never silently drop or corrupt data.
  */
 public class PdmLockFormatException extends RuntimeException {
-    public PdmLockFormatException(String message) {
-        super(message);
-    }
+  public PdmLockFormatException(String message) {
+    super(message);
+  }
 }

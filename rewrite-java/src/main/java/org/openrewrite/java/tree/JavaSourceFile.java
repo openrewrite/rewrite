@@ -36,77 +36,78 @@ import java.nio.file.Path;
 import java.util.List;
 
 public interface JavaSourceFile extends J, SourceFile {
-    TypesInUse getTypesInUse();
+  TypesInUse getTypesInUse();
 
-    J.@Nullable Package getPackageDeclaration();
+  J.@Nullable Package getPackageDeclaration();
 
-    JavaSourceFile withPackageDeclaration(J.Package pkg);
+  JavaSourceFile withPackageDeclaration(J.Package pkg);
 
-    List<Import> getImports();
+  List<Import> getImports();
 
-    JavaSourceFile withImports(List<Import> imports);
+  JavaSourceFile withImports(List<Import> imports);
 
-    List<J.ClassDeclaration> getClasses();
+  List<J.ClassDeclaration> getClasses();
 
-    JavaSourceFile withClasses(List<J.ClassDeclaration> classes);
+  JavaSourceFile withClasses(List<J.ClassDeclaration> classes);
 
-    Space getEof();
+  Space getEof();
 
-    JavaSourceFile withEof(Space eof);
+  JavaSourceFile withEof(Space eof);
 
-    Padding getPadding();
+  Padding getPadding();
 
-    /**
-     * @return An absolute or relative file path.
-     */
-    @Override
-    Path getSourcePath();
+  /**
+   * @return An absolute or relative file path.
+   */
+  @Override
+  Path getSourcePath();
 
-    @Override
-    @SuppressWarnings("unchecked")
-    JavaSourceFile withSourcePath(Path path);
+  @Override
+  @SuppressWarnings("unchecked")
+  JavaSourceFile withSourcePath(Path path);
 
-    @SuppressWarnings("unchecked")
-    @Override
-    @Incubating(since = "8.2.0")
-    default <S, T extends S> T service(Class<S> service) {
-        try {
-            // use name indirection due to possibility of multiple class loaders being used
-            if (ImportService.class.getName().equals(service.getName())) {
-                return (T) service.getConstructor().newInstance();
-            } else if (AutoFormatService.class.getName().equals(service.getName())) {
-                return (T) service.getConstructor().newInstance();
-            } else if (AnnotationService.class.getName().equals(service.getName())) {
-                return (T) service.getConstructor().newInstance();
-            } else if (WhitespaceValidationService.class.getName().equals(service.getName())) {
-                // Only unit tests should need to use this service, so no classloading concerns
-                return (T) new JavaWhitespaceValidationService();
-            } else if (TypeMatchingValidationService.class.getName().equals(service.getName())) {
-                return (T) new JavaTypeMatchingValidationService();
-            } else if (ImportValidationService.class.getName().equals(service.getName())) {
-                return (T) new JavaImportValidationService();
-            } else if (TreeShapeValidationService.class.getName().equals(service.getName()) &&
-                       this instanceof J.CompilationUnit) {
-                // Kotlin and Groovy decide some kinds of node from types and position, which isn't modeled yet
-                return (T) new JavaTreeShapeValidationService();
-            } else if (NamingService.class.getName().equals(service.getName())) {
-                return (T) new JavaNamingService();
-            } else if (CommentService.class.getName().equals(service.getName())) {
-                return (T) new JavaCommentService();
-            } else if (SourcePositionService.class.getName().equals(service.getName())) {
-                return (T) service.getConstructor().newInstance();
-            } else if (SourceFileStatementService.class.getName().equals(service.getName())) {
-                return (T) service.getConstructor().newInstance();
-            } else {
-                throw new UnsupportedOperationException("Service " + service + " not supported");
-            }
-        } catch (InstantiationException | IllegalAccessException | InvocationTargetException | NoSuchMethodException e) {
-            throw new RuntimeException(e);
-        }
+  @SuppressWarnings("unchecked")
+  @Override
+  @Incubating(since = "8.2.0")
+  default <S, T extends S> T service(Class<S> service) {
+    try {
+      // use name indirection due to possibility of multiple class loaders being used
+      if (ImportService.class.getName().equals(service.getName())) {
+        return (T) service.getConstructor().newInstance();
+      } else if (AutoFormatService.class.getName().equals(service.getName())) {
+        return (T) service.getConstructor().newInstance();
+      } else if (AnnotationService.class.getName().equals(service.getName())) {
+        return (T) service.getConstructor().newInstance();
+      } else if (WhitespaceValidationService.class.getName().equals(service.getName())) {
+        // Only unit tests should need to use this service, so no classloading concerns
+        return (T) new JavaWhitespaceValidationService();
+      } else if (TypeMatchingValidationService.class.getName().equals(service.getName())) {
+        return (T) new JavaTypeMatchingValidationService();
+      } else if (ImportValidationService.class.getName().equals(service.getName())) {
+        return (T) new JavaImportValidationService();
+      } else if (TreeShapeValidationService.class.getName().equals(service.getName()) &&
+        this instanceof J.CompilationUnit) {
+        // Kotlin and Groovy decide some kinds of node from types and position, which isn't modeled yet
+        return (T) new JavaTreeShapeValidationService();
+      } else if (NamingService.class.getName().equals(service.getName())) {
+        return (T) new JavaNamingService();
+      } else if (CommentService.class.getName().equals(service.getName())) {
+        return (T) new JavaCommentService();
+      } else if (SourcePositionService.class.getName().equals(service.getName())) {
+        return (T) service.getConstructor().newInstance();
+      } else if (SourceFileStatementService.class.getName().equals(service.getName())) {
+        return (T) service.getConstructor().newInstance();
+      } else {
+        throw new UnsupportedOperationException("Service " + service + " not supported");
+      }
+    } catch (InstantiationException | IllegalAccessException | InvocationTargetException | NoSuchMethodException e) {
+      throw new RuntimeException(e);
     }
+  }
 
-    interface Padding {
-        List<JRightPadded<Import>> getImports();
-        JavaSourceFile withImports(List<JRightPadded<Import>> imports);
-    }
+  interface Padding {
+    List<JRightPadded<Import>> getImports();
+
+    JavaSourceFile withImports(List<JRightPadded<Import>> imports);
+  }
 }

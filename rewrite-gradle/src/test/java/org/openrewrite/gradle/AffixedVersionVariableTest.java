@@ -35,159 +35,159 @@ import static org.openrewrite.properties.Assertions.properties;
 @Issue("https://github.com/openrewrite/rewrite/issues/10282")
 class AffixedVersionVariableTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.beforeRecipe(withToolingApi())
-          .afterRecipe(matchesRealGradle())
-          .recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.beforeRecipe(withToolingApi())
+      .afterRecipe(matchesRealGradle())
+      .recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null));
+  }
 
-    private static String groovy(String variable, String api, String other) {
-        return """
-          plugins { id 'java' }
+  private static String groovy(String variable, String api, String other) {
+    return """
+      plugins { id 'java' }
+      repositories { mavenCentral() }
+
+      def otelVersion = '%s'
+
+      dependencies {
+          implementation "io.opentelemetry:opentelemetry-api:%s"
+          implementation %s
+      }
+      """.formatted(variable, api, other);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "\"io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha\"",
+    "group: 'io.opentelemetry', name: 'opentelemetry-extension-incubator', version: \"${otelVersion}-alpha\""
+  })
+  void keepsVariableWhenAffixedVersionIsNotPublished(String incubator) {
+    rewriteRun(
+      buildGradle(
+        groovy("1.32.0", "${otelVersion}", incubator),
+        groovy("1.32.0", "1.40.0", incubator)
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "\"io.opentelemetry:opentelemetry-exporter-prometheus:${otelVersion}-alpha\"",
+    "group: 'io.opentelemetry', name: 'opentelemetry-exporter-prometheus', version: \"${otelVersion}-alpha\""
+  })
+  void movesVariableWhenAffixedVersionIsPublished(String prometheus) {
+    rewriteRun(
+      buildGradle(
+        groovy("1.32.0", "${otelVersion}", prometheus),
+        groovy("1.40.0", "${otelVersion}", prometheus)
+      )
+    );
+  }
+
+  @Test
+  void checksAffixedVersionOfTargetedDependency() {
+    String incubator = "\"io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha\"";
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-*", "1.40.0", null)),
+      buildGradle(
+        groovy("1.32.0", "${otelVersion}", incubator),
+        groovy("1.32.0", "1.40.0", incubator)
+      )
+    );
+  }
+
+  @Test
+  void kotlinDsl() {
+    rewriteRun(
+      buildGradleKts(
+        """
+          plugins { java }
           repositories { mavenCentral() }
 
-          def otelVersion = '%s'
+          val otelVersion = "1.32.0"
 
           dependencies {
-              implementation "io.opentelemetry:opentelemetry-api:%s"
-              implementation %s
+              implementation("io.opentelemetry:opentelemetry-api:$otelVersion")
+              implementation("io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha")
           }
-          """.formatted(variable, api, other);
-    }
+          """,
+        """
+          plugins { java }
+          repositories { mavenCentral() }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "\"io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha\"",
-      "group: 'io.opentelemetry', name: 'opentelemetry-extension-incubator', version: \"${otelVersion}-alpha\""
-    })
-    void keepsVariableWhenAffixedVersionIsNotPublished(String incubator) {
-        rewriteRun(
-          buildGradle(
-            groovy("1.32.0", "${otelVersion}", incubator),
-            groovy("1.32.0", "1.40.0", incubator)
-          )
-        );
-    }
+          val otelVersion = "1.32.0"
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "\"io.opentelemetry:opentelemetry-exporter-prometheus:${otelVersion}-alpha\"",
-      "group: 'io.opentelemetry', name: 'opentelemetry-exporter-prometheus', version: \"${otelVersion}-alpha\""
-    })
-    void movesVariableWhenAffixedVersionIsPublished(String prometheus) {
-        rewriteRun(
-          buildGradle(
-            groovy("1.32.0", "${otelVersion}", prometheus),
-            groovy("1.40.0", "${otelVersion}", prometheus)
-          )
-        );
-    }
+          dependencies {
+              implementation("io.opentelemetry:opentelemetry-api:1.40.0")
+              implementation("io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void checksAffixedVersionOfTargetedDependency() {
-        String incubator = "\"io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha\"";
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-*", "1.40.0", null)),
-          buildGradle(
-            groovy("1.32.0", "${otelVersion}", incubator),
-            groovy("1.32.0", "1.40.0", incubator)
-          )
-        );
-    }
+  @Test
+  void gradleProperties() {
+    rewriteRun(
+      properties(
+        "otelVersion=1.32.0",
+        "otelVersion=1.40.0",
+        spec -> spec.path("gradle.properties")
+      ),
+      buildGradle(
+        """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
+              implementation "io.opentelemetry:opentelemetry-exporter-prometheus:${otelVersion}-alpha"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void kotlinDsl() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins { java }
-              repositories { mavenCentral() }
+  @Test
+  void springDependencyManagementEntry() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.4'
+          }
+          repositories { mavenCentral() }
 
-              val otelVersion = "1.32.0"
+          def otelVersion = '1.32.0'
 
+          dependencyManagement {
               dependencies {
-                  implementation("io.opentelemetry:opentelemetry-api:$otelVersion")
-                  implementation("io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha")
+                  dependency "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
               }
-              """,
-            """
-              plugins { java }
-              repositories { mavenCentral() }
+          }
+          dependencies {
+              implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
+          }
+          """,
+        """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.4'
+          }
+          repositories { mavenCentral() }
 
-              val otelVersion = "1.32.0"
+          def otelVersion = '1.32.0'
 
+          dependencyManagement {
               dependencies {
-                  implementation("io.opentelemetry:opentelemetry-api:1.40.0")
-                  implementation("io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha")
+                  dependency "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void gradleProperties() {
-        rewriteRun(
-          properties(
-            "otelVersion=1.32.0",
-            "otelVersion=1.40.0",
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
-                  implementation "io.opentelemetry:opentelemetry-exporter-prometheus:${otelVersion}-alpha"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void springDependencyManagementEntry() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.4'
-              }
-              repositories { mavenCentral() }
-
-              def otelVersion = '1.32.0'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
-                  }
-              }
-              dependencies {
-                  implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.4'
-              }
-              repositories { mavenCentral() }
-
-              def otelVersion = '1.32.0'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
-                  }
-              }
-              dependencies {
-                  implementation "io.opentelemetry:opentelemetry-api:1.40.0"
-              }
-              """
-          )
-        );
-    }
+          }
+          dependencies {
+              implementation "io.opentelemetry:opentelemetry-api:1.40.0"
+          }
+          """
+      )
+    );
+  }
 }

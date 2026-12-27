@@ -38,67 +38,67 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class V8RegExpTest {
 
-    // a group name used twice, which V8 13.6 allows across alternatives and Java never does, and a modifier group
-    private static final List<String> CANNOT_KNOW = Arrays.asList("(?<a>x)|(?<a>y)", "(?i:a)");
+  // a group name used twice, which V8 13.6 allows across alternatives and Java never does, and a modifier group
+  private static final List<String> CANNOT_KNOW = Arrays.asList("(?<a>x)|(?<a>y)", "(?i:a)");
 
-    // with the u flag, also a property other than a General_Category
-    private static final List<String> UNICODE_CANNOT_KNOW = Arrays.asList("(?<a>x)|(?<a>y)", "\\p{Letter}",
-      "\\p{Script=Greek}", "\\p{ASCII}", "\\p{Foo}", "(?i-:a)");
+  // with the u flag, also a property other than a General_Category
+  private static final List<String> UNICODE_CANNOT_KNOW = Arrays.asList("(?<a>x)|(?<a>y)", "\\p{Letter}",
+    "\\p{Script=Greek}", "\\p{ASCII}", "\\p{Foo}", "(?i-:a)");
 
-    static Stream<Call> calls() {
-        return UpstreamCalls.read(EcmaScriptTest.BUILTINS).stream()
-          .filter(call -> "match".equals(call.getFn()) || "replace".equals(call.getFn()));
+  static Stream<Call> calls() {
+    return UpstreamCalls.read(EcmaScriptTest.BUILTINS).stream()
+      .filter(call -> "match".equals(call.getFn()) || "replace".equals(call.getFn()));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("calls")
+  void answersAsV8Does(Call call) {
+    String source = (String) Objects.requireNonNull(call.arg(1));
+    if ("replace".equals(call.getFn())) {
+      assertThat(V8RegExp.replace((String) Objects.requireNonNull(call.arg(0)), V8RegExp.of(source),
+        Boolean.TRUE.equals(call.arg(2)), (String) Objects.requireNonNull(call.arg(3)))).isEqualTo(call.getOut());
+      return;
     }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("calls")
-    void answersAsV8Does(Call call) {
-        String source = (String) Objects.requireNonNull(call.arg(1));
-        if ("replace".equals(call.getFn())) {
-            assertThat(V8RegExp.replace((String) Objects.requireNonNull(call.arg(0)), V8RegExp.of(source),
-              Boolean.TRUE.equals(call.arg(2)), (String) Objects.requireNonNull(call.arg(3)))).isEqualTo(call.getOut());
-            return;
-        }
-        String regExp = (String) Objects.requireNonNull(call.arg(0));
-        if ("u".equals(call.arg(2))) {
-            answersAsV8DoesWithTheUFlag(call, regExp, source);
-            return;
-        }
-        if (CANNOT_KNOW.contains(regExp)) {
-            assertThatThrownBy(() -> V8RegExp.compile(regExp)).isInstanceOf(CannotKnow.class);
-            return;
-        }
-        Pattern pattern = V8RegExp.compile(regExp);
-        if (call.getThrew() != null) {
-            assertThat(pattern).isNull();
-            return;
-        }
-        assertThat(pattern).isNotNull();
-        assertThat(match(pattern, source)).isEqualTo(call.getOut());
+    String regExp = (String) Objects.requireNonNull(call.arg(0));
+    if ("u".equals(call.arg(2))) {
+      answersAsV8DoesWithTheUFlag(call, regExp, source);
+      return;
     }
-
-    private static void answersAsV8DoesWithTheUFlag(Call call, String regExp, String subject) {
-        Map<String, @Nullable Object> threw = call.getThrew();
-        if (UNICODE_CANNOT_KNOW.contains(regExp)) {
-            assertThatThrownBy(() -> V8RegExp.compileUnicode(regExp)).isInstanceOf(CannotKnow.class);
-        } else if (threw != null) {
-            assertThatThrownBy(() -> V8RegExp.compileUnicode(regExp)).isInstanceOf(JsError.class)
-              .hasToString(threw.get("name") + ": " + threw.get("message"));
-        } else {
-            assertThat(match(V8RegExp.compileUnicode(regExp), subject)).isEqualTo(call.getOut());
-        }
+    if (CANNOT_KNOW.contains(regExp)) {
+      assertThatThrownBy(() -> V8RegExp.compile(regExp)).isInstanceOf(CannotKnow.class);
+      return;
     }
-
-    // String.prototype.match without the g flag: the match and its groups, undefined for one that did not take part
-    private static @Nullable List<@Nullable Object> match(Pattern pattern, String subject) {
-        Matcher m = pattern.matcher(subject);
-        if (!m.find()) {
-            return null;
-        }
-        List<@Nullable Object> out = new ArrayList<>();
-        for (int i = 0; i <= m.groupCount(); i++) {
-            out.add(m.group(i) == null ? EcmaScript.UNDEFINED : m.group(i));
-        }
-        return out;
+    Pattern pattern = V8RegExp.compile(regExp);
+    if (call.getThrew() != null) {
+      assertThat(pattern).isNull();
+      return;
     }
+    assertThat(pattern).isNotNull();
+    assertThat(match(pattern, source)).isEqualTo(call.getOut());
+  }
+
+  private static void answersAsV8DoesWithTheUFlag(Call call, String regExp, String subject) {
+    Map<String, @Nullable Object> threw = call.getThrew();
+    if (UNICODE_CANNOT_KNOW.contains(regExp)) {
+      assertThatThrownBy(() -> V8RegExp.compileUnicode(regExp)).isInstanceOf(CannotKnow.class);
+    } else if (threw != null) {
+      assertThatThrownBy(() -> V8RegExp.compileUnicode(regExp)).isInstanceOf(JsError.class)
+        .hasToString(threw.get("name") + ": " + threw.get("message"));
+    } else {
+      assertThat(match(V8RegExp.compileUnicode(regExp), subject)).isEqualTo(call.getOut());
+    }
+  }
+
+  // String.prototype.match without the g flag: the match and its groups, undefined for one that did not take part
+  private static @Nullable List<@Nullable Object> match(Pattern pattern, String subject) {
+    Matcher m = pattern.matcher(subject);
+    if (!m.find()) {
+      return null;
+    }
+    List<@Nullable Object> out = new ArrayList<>();
+    for (int i = 0; i <= m.groupCount(); i++) {
+      out.add(m.group(i) == null ? EcmaScript.UNDEFINED : m.group(i));
+    }
+    return out;
+  }
 }

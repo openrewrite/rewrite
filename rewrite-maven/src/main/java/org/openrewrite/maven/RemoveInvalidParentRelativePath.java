@@ -25,29 +25,29 @@ import org.openrewrite.xml.tree.Xml;
 
 public class RemoveInvalidParentRelativePath extends Recipe {
 
-    private static final XPathMatcher PARENT_RELATIVE_PATH_MATCHER = new XPathMatcher("/project/parent/relativePath");
+  private static final XPathMatcher PARENT_RELATIVE_PATH_MATCHER = new XPathMatcher("/project/parent/relativePath");
 
-    @Getter
-    final String displayName = "Remove invalid parent `relativePath`";
+  @Getter
+  final String displayName = "Remove invalid parent `relativePath`";
 
-    @Getter
-    final String description = "Maven 3.10 and 4 fail the build when a parent `<relativePath>` contains any of the " +
-        "characters `: \" < > | ? *`, which typically means a `groupId:artifactId:version` was entered instead of a " +
-        "path. Earlier Maven versions found no POM at such a path and resolved the parent from the repository. " +
-        "This recipe replaces the value with an empty `<relativePath/>`, which tells Maven to do exactly that.";
+  @Getter
+  final String description = "Maven 3.10 and 4 fail the build when a parent `<relativePath>` contains any of the " +
+    "characters `: \" < > | ? *`, which typically means a `groupId:artifactId:version` was entered instead of a " +
+    "path. Earlier Maven versions found no POM at such a path and resolved the parent from the repository. " +
+    "This recipe replaces the value with an empty `<relativePath/>`, which tells Maven to do exactly that.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                if (PARENT_RELATIVE_PATH_MATCHER.matches(getCursor()) &&
-                    t.getValue().filter(Parent::hasIllegalRelativePathCharacter).isPresent()) {
-                    return Xml.Tag.build("<relativePath/>").withPrefix(t.getPrefix());
-                }
-                return t;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        if (PARENT_RELATIVE_PATH_MATCHER.matches(getCursor()) &&
+          t.getValue().filter(Parent::hasIllegalRelativePathCharacter).isPresent()) {
+          return Xml.Tag.build("<relativePath/>").withPrefix(t.getPrefix());
+        }
+        return t;
+      }
+    };
+  }
 }

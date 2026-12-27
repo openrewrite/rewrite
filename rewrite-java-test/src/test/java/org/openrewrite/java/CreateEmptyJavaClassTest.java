@@ -23,156 +23,156 @@ import static org.openrewrite.java.Assertions.java;
 
 class CreateEmptyJavaClassTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void hasCreatedJavaClass() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateEmptyJavaClass(
-            "src/main/java",
-            "org.openrewrite.example",
-            "public",
-            "ExampleClass",
-            null,
-            "foo/bar/"
-          )),
-          java(
-            doesNotExist(),
-            """
-              package org.openrewrite.example;
+  @DocumentExample
+  @Test
+  void hasCreatedJavaClass() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateEmptyJavaClass(
+        "src/main/java",
+        "org.openrewrite.example",
+        "public",
+        "ExampleClass",
+        null,
+        "foo/bar/"
+      )),
+      java(
+        doesNotExist(),
+        """
+          package org.openrewrite.example;
 
-              public class ExampleClass {
-              }
-              """,
-            spec -> spec.path("foo/bar/src/main/java/org/openrewrite/example/ExampleClass.java")
-          )
-        );
-    }
+          public class ExampleClass {
+          }
+          """,
+        spec -> spec.path("foo/bar/src/main/java/org/openrewrite/example/ExampleClass.java")
+      )
+    );
+  }
 
-    @Test
-    void hasOverwrittenFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateEmptyJavaClass(
-            "src/main/java",
-            "org.openrewrite.example",
-            "protected",
-            "ExampleClass",
-            true,
-            null
-          )),
-          java(
-            """
-              package org.openrewrite.example;
+  @Test
+  void hasOverwrittenFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateEmptyJavaClass(
+        "src/main/java",
+        "org.openrewrite.example",
+        "protected",
+        "ExampleClass",
+        true,
+        null
+      )),
+      java(
+        """
+          package org.openrewrite.example;
 
-              public class ExampleClass { Object o = null; }
-              """,
-            """
-              package org.openrewrite.example;
+          public class ExampleClass { Object o = null; }
+          """,
+        """
+          package org.openrewrite.example;
 
-              protected class ExampleClass {
-              }
-              """,
-            spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass.java")
-          )
-        );
-    }
+          protected class ExampleClass {
+          }
+          """,
+        spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass.java")
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExistingFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateEmptyJavaClass(
-            "src/main/java",
-            "org.openrewrite.example",
-            "public",
-            "ExampleClass",
-            false,
-            null
-          )),
-          java(
-            """
-              package org.openrewrite.example;
+  @Test
+  void shouldNotChangeExistingFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateEmptyJavaClass(
+        "src/main/java",
+        "org.openrewrite.example",
+        "public",
+        "ExampleClass",
+        false,
+        null
+      )),
+      java(
+        """
+          package org.openrewrite.example;
 
-              public class ExampleClass { Object o = null; }
-              """,
-            spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass.java")
-          )
-        );
-    }
+          public class ExampleClass { Object o = null; }
+          """,
+        spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass.java")
+      )
+    );
+  }
 
-    @Test
-    void shouldNotChangeExistingFileWhenOverwriteNull() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateEmptyJavaClass(
-            "src/main/java",
-            "org.openrewrite.example",
-            "public",
-            "ExampleClass",
-            null,
-            null
-          )),
-          java(
-            """
-              package org.openrewrite.example;
+  @Test
+  void shouldNotChangeExistingFileWhenOverwriteNull() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateEmptyJavaClass(
+        "src/main/java",
+        "org.openrewrite.example",
+        "public",
+        "ExampleClass",
+        null,
+        null
+      )),
+      java(
+        """
+          package org.openrewrite.example;
 
-              public class ExampleClass { Object o = null; }
-              """,
-            spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass.java")
-          )
-        );
-    }
+          public class ExampleClass { Object o = null; }
+          """,
+        spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass.java")
+      )
+    );
+  }
 
-    @Test
-    void shouldAddAnotherFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateEmptyJavaClass(
-            "src/main/java",
-            "org.openrewrite.example",
-            "public",
-            "ExampleClass2",
-            true,
-            null
-          )),
-          java(
-            """
-              package org.openrewrite.example;
+  @Test
+  void shouldAddAnotherFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateEmptyJavaClass(
+        "src/main/java",
+        "org.openrewrite.example",
+        "public",
+        "ExampleClass2",
+        true,
+        null
+      )),
+      java(
+        """
+          package org.openrewrite.example;
 
-              public class ExampleClass1 { Object o = null; }
-              """,
-            spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass1.java")
-          ),
-          java(
-            doesNotExist(),
-            """
-              package org.openrewrite.example;
+          public class ExampleClass1 { Object o = null; }
+          """,
+        spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass1.java")
+      ),
+      java(
+        doesNotExist(),
+        """
+          package org.openrewrite.example;
 
-              public class ExampleClass2 {
-              }
-              """,
-            spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass2.java")
-          )
-        );
-    }
+          public class ExampleClass2 {
+          }
+          """,
+        spec -> spec.path("src/main/java/org/openrewrite/example/ExampleClass2.java")
+      )
+    );
+  }
 
-    @Test
-    void shouldCreatePackagePrivateClass() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateEmptyJavaClass(
-            "src/main/java",
-            "org.openrewrite.example",
-            "package-private",
-            "ExampleClass",
-            null,
-            "foo/bar"
-          )),
-          java(
-            doesNotExist(),
-            """
-              package org.openrewrite.example;
+  @Test
+  void shouldCreatePackagePrivateClass() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateEmptyJavaClass(
+        "src/main/java",
+        "org.openrewrite.example",
+        "package-private",
+        "ExampleClass",
+        null,
+        "foo/bar"
+      )),
+      java(
+        doesNotExist(),
+        """
+          package org.openrewrite.example;
 
-              class ExampleClass {
-              }
-              """,
-            spec -> spec.path("foo/bar/src/main/java/org/openrewrite/example/ExampleClass.java")
-          )
-        );
-    }
+          class ExampleClass {
+          }
+          """,
+        spec -> spec.path("foo/bar/src/main/java/org/openrewrite/example/ExampleClass.java")
+      )
+    );
+  }
 }

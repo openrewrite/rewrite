@@ -28,45 +28,45 @@ import java.util.List;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class DataTableDescriptor {
 
-    @EqualsAndHashCode.Include
-    private final String name;
+  @EqualsAndHashCode.Include
+  private final String name;
 
-    @NlsRewrite.DisplayName
-    private final String displayName;
+  @NlsRewrite.DisplayName
+  private final String displayName;
 
-    @Nullable
-    private final String instanceName;
+  @Nullable
+  private final String instanceName;
 
-    @NlsRewrite.Description
-    private final String description;
+  @NlsRewrite.Description
+  private final String description;
 
-    @Nullable
-    private final String group;
+  @Nullable
+  private final String group;
 
-    @EqualsAndHashCode.Include
-    private final List<ColumnDescriptor> columns;
+  @EqualsAndHashCode.Include
+  private final List<ColumnDescriptor> columns;
 
-    @JsonCreator
-    public DataTableDescriptor(
-            @JsonProperty("name") String name,
-            @JsonProperty("displayName") String displayName,
-            @JsonProperty("instanceName") @Nullable String instanceName,
-            @JsonProperty("description") String description,
-            @JsonProperty("group") @Nullable String group,
-            @JsonProperty("columns") List<ColumnDescriptor> columns) {
-        this.name = name;
-        this.displayName = displayName;
-        this.instanceName = instanceName;
-        this.description = description;
-        this.group = group;
-        this.columns = columns;
-    }
+  @JsonCreator
+  public DataTableDescriptor(
+    @JsonProperty("name") String name,
+    @JsonProperty("displayName") String displayName,
+    @JsonProperty("instanceName") @Nullable String instanceName,
+    @JsonProperty("description") String description,
+    @JsonProperty("group") @Nullable String group,
+    @JsonProperty("columns") List<ColumnDescriptor> columns) {
+    this.name = name;
+    this.displayName = displayName;
+    this.instanceName = instanceName;
+    this.description = description;
+    this.group = group;
+    this.columns = columns;
+  }
 
-    /**
-     * The instance name for this data table. Falls back to {@link #displayName}
-     * when not explicitly set.
-     */
-    public String getInstanceName() {
-        return instanceName != null ? instanceName : displayName;
-    }
+  /**
+   * The instance name for this data table. Falls back to {@link #displayName}
+   * when not explicitly set.
+   */
+  public String getInstanceName() {
+    return instanceName != null ? instanceName : displayName;
+  }
 }

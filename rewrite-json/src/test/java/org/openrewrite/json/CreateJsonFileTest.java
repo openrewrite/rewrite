@@ -42,263 +42,263 @@ import java.util.function.Consumer;
 import static org.openrewrite.json.Assertions.json;
 
 class CreateJsonFileTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void hasCreatedFile() {
-        @Language("json")
-        String fileContents = """
+  @DocumentExample
+  @Test
+  void hasCreatedFile() {
+    @Language("json")
+    String fileContents = """
+      {
+        "x": {
+          "y": "z"
+        }
+      }
+      """;
+    rewriteRun(
+      spec -> spec.recipe(new CreateJsonFile(
+        "test/test.json",
+        fileContents,
+        null,
+        null
+      )),
+      json(
+        doesNotExist(),
+        fileContents,
+        spec -> spec.path("test/test.json")
+      )
+    );
+  }
+
+  @Test
+  void hasOverwrittenFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateJsonFile(
+        "test/test.json",
+        "{ \"after\": true }",
+        null,
+        true
+      )),
+      json(
+        "{ \"before\": true }",
+        "{ \"after\": true }",
+        spec -> spec.path("test/test.json")
+      )
+    );
+  }
+
+  @Test
+  void createsJsonLinesFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateJsonFile("events.jsonl", "{\"a\": 1}\n{\"a\": 2}\n", null, null)),
+      json(doesNotExist(), "{\"a\": 1}\n{\"a\": 2}\n", spec -> spec.path("events.jsonl"))
+    );
+  }
+
+  @Test
+  void overwritesJsonLinesFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateJsonFile("events.jsonl", "{\"a\": 1}\n{\"a\": 2}", null, true)),
+      json("{\"b\": 1}", "{\"a\": 1}\n{\"a\": 2}", spec -> spec.path("events.jsonl"))
+    );
+  }
+
+  @NullSource
+  @ParameterizedTest
+  @ValueSource(booleans = {false})
+  void shouldNotChangeExistingFile_whenOverwriteExistingFalseOrNull(Boolean overwriteExisting) {
+    rewriteRun(
+      spec -> spec.recipe(new CreateJsonFile(
+        "test/test.json",
+        null,
+        null,
+        overwriteExisting
+      )),
+      json(
+        //language=json
+        """
           {
-            "x": {
-              "y": "z"
-            }
+            "foo": "bar"
           }
-          """;
-        rewriteRun(
-          spec -> spec.recipe(new CreateJsonFile(
-            "test/test.json",
-            fileContents,
-            null,
-            null
-          )),
-          json(
-            doesNotExist(),
-            fileContents,
-            spec -> spec.path("test/test.json")
-          )
-        );
-    }
+          """,
+        spec -> spec.path("test/test.json")
+      )
+    );
+  }
 
-    @Test
-    void hasOverwrittenFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateJsonFile(
-            "test/test.json",
-            "{ \"after\": true }",
-            null,
-            true
-          )),
-          json(
-            "{ \"before\": true }",
-            "{ \"after\": true }",
-            spec -> spec.path("test/test.json")
-          )
-        );
-    }
+  @Test
+  void shouldAddAnotherFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CreateJsonFile(
+        "test/test-file-2.json",
+        "",
+        null,
+        true
+      )),
+      json(
+        "",
+        spec -> spec.path("test/test-file-1.json")
+      ),
+      json(
+        doesNotExist(),
+        "",
+        spec -> spec.path("test/test-file-2.json")
+      )
+    );
+  }
 
-    @Test
-    void createsJsonLinesFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateJsonFile("events.jsonl", "{\"a\": 1}\n{\"a\": 2}\n", null, null)),
-          json(doesNotExist(), "{\"a\": 1}\n{\"a\": 2}\n", spec -> spec.path("events.jsonl"))
-        );
-    }
+  @Test
+  void shouldDownloadFileContents() {
+    @Language("json")
+    String jsonContent = """
+      {
+        "foo": "x",
+        "bar": {
+          "z": "y"
+        }
+      }
+      """;
+    var ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+    var httpSender = new MockHttpSender(() -> new ByteArrayInputStream(jsonContent.getBytes()));
+    HttpSenderExecutionContextView.view(ctx)
+      .setHttpSender(httpSender)
+      .setLargeFileHttpSender(httpSender);
+    RemoteExecutionContextView.view(ctx).setArtifactCache(new RemoteArtifactCache() {
+      @Override
+      public @Nullable Path get(URI uri) {
+        return null;
+      }
 
-    @Test
-    void overwritesJsonLinesFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateJsonFile("events.jsonl", "{\"a\": 1}\n{\"a\": 2}", null, true)),
-          json("{\"b\": 1}", "{\"a\": 1}\n{\"a\": 2}", spec -> spec.path("events.jsonl"))
-        );
-    }
+      @Override
+      public @Nullable Path put(URI uri, InputStream is, Consumer<Throwable> onError) {
+        try {
+          var file = File.createTempFile("rewrite", "json");
+          Files.copy(is, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+          return file.toPath();
+        } catch (IOException e) {
+          throw new RuntimeException(e);
+        }
+      }
+    });
+    rewriteRun(
+      spec -> spec
+        .executionContext(ctx)
+        .recipeExecutionContext(ctx)
+        .recipe(new CreateJsonFile(
+          "test/test.json",
+          null,
+          "http://fake.url/test.json",
+          true
+        )),
+      json(
+        doesNotExist(),
+        jsonContent,
+        spec -> spec.path("test/test.json")
+      )
+    );
+  }
 
-    @NullSource
-    @ParameterizedTest
-    @ValueSource(booleans = {false})
-    void shouldNotChangeExistingFile_whenOverwriteExistingFalseOrNull(Boolean overwriteExisting) {
-        rewriteRun(
-          spec -> spec.recipe(new CreateJsonFile(
-            "test/test.json",
-            null,
-            null,
-            overwriteExisting
-          )),
-          json(
-            //language=json
-            """
-              {
-                "foo": "bar"
-              }
-              """,
-            spec -> spec.path("test/test.json")
-          )
-        );
-    }
+  @Test
+  void shouldUseFileContentsWhenContentsAndContentsUrlNotNull() {
+    @Language("json")
+    String fileContents = """
+      {
+        "x": {
+          "y": "z"
+        }
+      }
+      """;
+    rewriteRun(
+      spec -> spec.recipe(new CreateJsonFile(
+        "test/test.json",
+        fileContents,
+        "http://foo.bar/baz.json",
+        true
+      )),
+      json(
+        doesNotExist(),
+        fileContents,
+        spec -> spec.path("test/test.json")
+      )
+    );
+  }
 
-    @Test
-    void shouldAddAnotherFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CreateJsonFile(
-            "test/test-file-2.json",
-            "",
-            null,
-            true
-          )),
-          json(
-            "",
-            spec -> spec.path("test/test-file-1.json")
-          ),
-          json(
-            doesNotExist(),
-            "",
-            spec -> spec.path("test/test-file-2.json")
-          )
-        );
-    }
-
-    @Test
-    void shouldDownloadFileContents() {
-        @Language("json")
-        String jsonContent = """
-          {
-            "foo": "x",
-            "bar": {
-              "z": "y"
-            }
-          }
-          """;
-        var ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
-        var httpSender = new MockHttpSender(() -> new ByteArrayInputStream(jsonContent.getBytes()));
-        HttpSenderExecutionContextView.view(ctx)
-          .setHttpSender(httpSender)
-          .setLargeFileHttpSender(httpSender);
-        RemoteExecutionContextView.view(ctx).setArtifactCache(new RemoteArtifactCache() {
-            @Override
-            public @Nullable Path get(URI uri) {
-                return null;
-            }
-
-            @Override
-            public @Nullable Path put(URI uri, InputStream is, Consumer<Throwable> onError) {
-                try {
-                    var file = File.createTempFile("rewrite", "json");
-                    Files.copy(is, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    return file.toPath();
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
+  @Test
+  void shouldCreateJsonFromYamlRecipe() {
+    //language=yaml
+    rewriteRun(spec -> spec.recipeFromYaml("""
+        ---
+        type: specs.openrewrite.org/v1beta/recipe
+        name: org.openrewrite.CreateJsonDeclarative
+        displayName: Create json file
+        description: Create json file.
+        recipeList:
+          - org.openrewrite.json.CreateJsonFile:
+              relativeFileName: created.json
+              overwriteExisting: false
+              fileContents: |
+                {
+                  "content": "yes"
                 }
-            }
-        });
-        rewriteRun(
-          spec -> spec
-            .executionContext(ctx)
-            .recipeExecutionContext(ctx)
-            .recipe(new CreateJsonFile(
-              "test/test.json",
-              null,
-              "http://fake.url/test.json",
-              true
-            )),
-          json(
-            doesNotExist(),
-            jsonContent,
-            spec -> spec.path("test/test.json")
-          )
-        );
-    }
-
-    @Test
-    void shouldUseFileContentsWhenContentsAndContentsUrlNotNull() {
-        @Language("json")
-        String fileContents = """
+        """, "org.openrewrite.CreateJsonDeclarative"),
+      json(
+        //language=json
+        """
           {
-            "x": {
-              "y": "z"
-            }
+            "foo": "bar"
           }
-          """;
-        rewriteRun(
-          spec -> spec.recipe(new CreateJsonFile(
-            "test/test.json",
-            fileContents,
-            "http://foo.bar/baz.json",
-            true
-          )),
-          json(
-            doesNotExist(),
-            fileContents,
-            spec -> spec.path("test/test.json")
-          )
-        );
-    }
+          """,
+        spec -> spec.path("somefile.json")
+      ),
+      json(
+        doesNotExist(),
+        """
+          {
+            "content": "yes"
+          }
+          """,
+        spec -> spec.path("created.json")
+      )
+    );
+  }
 
-    @Test
-    void shouldCreateJsonFromYamlRecipe() {
-        //language=yaml
-        rewriteRun(spec -> spec.recipeFromYaml("""
-            ---
-            type: specs.openrewrite.org/v1beta/recipe
-            name: org.openrewrite.CreateJsonDeclarative
-            displayName: Create json file
-            description: Create json file.
-            recipeList:
-              - org.openrewrite.json.CreateJsonFile:
-                  relativeFileName: created.json
-                  overwriteExisting: false
-                  fileContents: |
-                    {
-                      "content": "yes"
-                    }
-            """, "org.openrewrite.CreateJsonDeclarative"),
-          json(
-            //language=json
-            """
-              {
-                "foo": "bar"
-              }
-              """,
-            spec -> spec.path("somefile.json")
-          ),
-          json(
-            doesNotExist(),
-            """
-              {
-                "content": "yes"
-              }
-              """,
-            spec -> spec.path("created.json")
-          )
-        );
-    }
-
-    @Test
-    void shouldCreateJsonFromYamlRecipeWithPrecondition() {
-        //language=yaml
-        rewriteRun(spec -> spec.recipeFromYaml("""
-            ---
-            type: specs.openrewrite.org/v1beta/recipe
-            name: org.openrewrite.CreateJsonPrecondition
-            displayName: Create json file with precondition
-            description: Create json file with a precondition.
-            preconditions:
-              - org.openrewrite.FindSourceFiles:
-                  filePattern: "**/precondition.json"
-            recipeList:
-              - org.openrewrite.json.CreateJsonFile:
-                  relativeFileName: created.json
-                  overwriteExisting: false
-                  fileContents: |
-                    {
-                      "content": "yes"
-                    }
-            """, "org.openrewrite.CreateJsonPrecondition"),
-          json(
-            //language=json
-            """
-              {
-                "foo": "bar"
-              }
-              """,
-            spec -> spec.path("precondition.json")
-          ),
-          json(
-            doesNotExist(),
-            """
-              {
-                "content": "yes"
-              }
-              """,
-            spec -> spec.path("created.json")
-          )
-        );
-    }
+  @Test
+  void shouldCreateJsonFromYamlRecipeWithPrecondition() {
+    //language=yaml
+    rewriteRun(spec -> spec.recipeFromYaml("""
+        ---
+        type: specs.openrewrite.org/v1beta/recipe
+        name: org.openrewrite.CreateJsonPrecondition
+        displayName: Create json file with precondition
+        description: Create json file with a precondition.
+        preconditions:
+          - org.openrewrite.FindSourceFiles:
+              filePattern: "**/precondition.json"
+        recipeList:
+          - org.openrewrite.json.CreateJsonFile:
+              relativeFileName: created.json
+              overwriteExisting: false
+              fileContents: |
+                {
+                  "content": "yes"
+                }
+        """, "org.openrewrite.CreateJsonPrecondition"),
+      json(
+        //language=json
+        """
+          {
+            "foo": "bar"
+          }
+          """,
+        spec -> spec.path("precondition.json")
+      ),
+      json(
+        doesNotExist(),
+        """
+          {
+            "content": "yes"
+          }
+          """,
+        spec -> spec.path("created.json")
+      )
+    );
+  }
 }

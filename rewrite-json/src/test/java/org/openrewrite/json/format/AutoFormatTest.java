@@ -23,143 +23,143 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.json.Assertions.json;
 
 class AutoFormatTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new AutoFormat());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new AutoFormat());
+  }
 
-    @DocumentExample
-    @Test
-    void simple() {
-        rewriteRun(
-          json(
-            """
-            {   "a": 3,
-            "b": 5,
-                "c": 7}
-            """,
-            """
-            {
-                "a": 3,
-                "b": 5,
-                "c": 7
+  @DocumentExample
+  @Test
+  void simple() {
+    rewriteRun(
+      json(
+        """
+          {   "a": 3,
+          "b": 5,
+              "c": 7}
+          """,
+        """
+          {
+              "a": 3,
+              "b": 5,
+              "c": 7
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void properlyFormattedNoChanges() {
+    rewriteRun(
+      json(
+        """
+          {
+              "a": 3,
+              "b": 5,
+              "c": 7
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void noWrapsObjects() {
+    rewriteRun(
+      json(
+        """
+          {"a": 3, "b": 5}
+          """
+      )
+    );
+  }
+
+  @Test
+  void fixWrongIndents() {
+    rewriteRun(
+      json(
+        """
+          {
+             "x": "x",
+                 "key": {
+             "a": "b"
+          }}
+          """,
+        """
+          {
+             "x": "x",
+             "key": {
+                "a": "b"
+             }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void noWrapsWithArray() {
+    rewriteRun(
+      json(
+        """
+          { "allowedValues": ["Four", "Three", 6]
+          }
+          """,
+        """
+          {"allowedValues": ["Four", "Three", 6]}
+          """
+      )
+    );
+  }
+
+  @Test
+  void emptyObjectWithSpace() {
+    rewriteRun(
+      json(
+        """
+          {
+          }
+          """,
+        "{}"
+      )
+    );
+  }
+
+  @Test
+  void emptyObjectsToCollapse() {
+    rewriteRun(
+      json(
+        """
+          {
+            "a": 1,
+            "b": 2,
+            "o": {
+
+            },
+            "s": [
+
+
+
+
+            ],
+            "ocomment": {
+               // intentionally blank page
             }
-            """
-          )
-        );
-    }
-
-    @Test
-    void properlyFormattedNoChanges() {
-        rewriteRun(
-          json(
-            """
-            {
-                "a": 3,
-                "b": 5,
-                "c": 7
+          }
+          """,
+        """
+          {
+            "a": 1,
+            "b": 2,
+            "o": {},
+            "s": [],
+            "ocomment": {
+               // intentionally blank page
             }
-            """
-          )
-        );
-    }
-
-    @Test
-    void noWrapsObjects() {
-        rewriteRun(
-          json(
-            """
-            {"a": 3, "b": 5}
-            """
-          )
-        );
-    }
-
-    @Test
-    void fixWrongIndents() {
-        rewriteRun(
-          json(
-            """
-            {
-               "x": "x",
-                   "key": {
-               "a": "b"
-            }}
-            """,
-            """
-            {
-               "x": "x",
-               "key": {
-                  "a": "b"
-               }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void noWrapsWithArray() {
-        rewriteRun(
-          json(
-            """
-            { "allowedValues": ["Four", "Three", 6]
-            }
-            """,
-            """
-            {"allowedValues": ["Four", "Three", 6]}
-            """
-          )
-        );
-    }
-
-    @Test
-    void emptyObjectWithSpace() {
-        rewriteRun(
-          json(
-            """
-            {
-            }
-            """,
-            "{}"
-          )
-        );
-    }
-
-    @Test
-    void emptyObjectsToCollapse() {
-        rewriteRun(
-          json(
-            """
-            {
-              "a": 1,
-              "b": 2,
-              "o": {
-
-              },
-              "s": [
-
-
-
-
-              ],
-              "ocomment": {
-                 // intentionally blank page
-              }
-            }
-            """,
-            """
-            {
-              "a": 1,
-              "b": 2,
-              "o": {},
-              "s": [],
-              "ocomment": {
-                 // intentionally blank page
-              }
-            }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

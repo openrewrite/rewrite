@@ -35,85 +35,85 @@ import static org.openrewrite.Tree.randomId;
 
 public class UsesMethod<P> extends JavaIsoVisitor<P> {
 
-    /**
-     * Whether {@link TypesInUse} on the runtime classpath exposes {@link TypesInUse#hasMethodUse}.
-     * Recipes can be deployed against an older parent-loaded {@code rewrite-java} that lacks the
-     * method; probing once at class load lets us fall back to direct iteration without
-     * {@link NoSuchMethodError}.
-     */
-    private static final boolean TYPES_IN_USE_HAS_METHOD_USE = probeTypesInUseHasMethodUse();
+  /**
+   * Whether {@link TypesInUse} on the runtime classpath exposes {@link TypesInUse#hasMethodUse}.
+   * Recipes can be deployed against an older parent-loaded {@code rewrite-java} that lacks the
+   * method; probing once at class load lets us fall back to direct iteration without
+   * {@link NoSuchMethodError}.
+   */
+  private static final boolean TYPES_IN_USE_HAS_METHOD_USE = probeTypesInUseHasMethodUse();
 
-    private static boolean probeTypesInUseHasMethodUse() {
-        try {
-            TypesInUse.class.getMethod("hasMethodUse", MethodMatcher.class);
-            return true;
-        } catch (NoSuchMethodException e) {
-            return false;
-        }
+  private static boolean probeTypesInUseHasMethodUse() {
+    try {
+      TypesInUse.class.getMethod("hasMethodUse", MethodMatcher.class);
+      return true;
+    } catch (NoSuchMethodException e) {
+      return false;
     }
+  }
 
-    private final String methodPattern;
+  private final String methodPattern;
 
-    @Getter
-    private final MethodMatcher methodMatcher;
+  @Getter
+  private final MethodMatcher methodMatcher;
 
-    public UsesMethod(String methodPattern) {
-        this(new MethodMatcher(methodPattern), methodPattern);
+  public UsesMethod(String methodPattern) {
+    this(new MethodMatcher(methodPattern), methodPattern);
+  }
+
+  public UsesMethod(String methodPattern, boolean matchOverrides) {
+    this(new MethodMatcher(methodPattern, matchOverrides), methodPattern);
+  }
+
+  public UsesMethod(String methodPattern, @Nullable Boolean matchOverrides) {
+    this(new MethodMatcher(methodPattern, Boolean.TRUE.equals(matchOverrides)), methodPattern);
+  }
+
+  public UsesMethod(MethodMatcher methodMatcher) {
+    this(methodMatcher, methodMatcher.toString());
+  }
+
+  private UsesMethod(MethodMatcher methodMatcher, String methodPattern) {
+    this.methodMatcher = methodMatcher;
+    this.methodPattern = methodPattern;
+  }
+
+  @Override
+  public J preVisit(J tree, P p) {
+    stopAfterPreVisit();
+    if (tree instanceof JavaSourceFile) {
+      JavaSourceFile cu = (JavaSourceFile) tree;
+      if (TYPES_IN_USE_HAS_METHOD_USE
+        ? cu.getTypesInUse().hasMethodUse(methodMatcher)
+        : legacyHasMethodUse(cu)) {
+        return found(cu);
+      }
     }
+    return tree;
+  }
 
-    public UsesMethod(String methodPattern, boolean matchOverrides) {
-        this(new MethodMatcher(methodPattern, matchOverrides), methodPattern);
+  private boolean legacyHasMethodUse(JavaSourceFile cu) {
+    for (JavaType.Method type : cu.getTypesInUse().getUsedMethods()) {
+      if (methodMatcher.matches(type)) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    public UsesMethod(String methodPattern, @Nullable Boolean matchOverrides) {
-        this(new MethodMatcher(methodPattern, Boolean.TRUE.equals(matchOverrides)), methodPattern);
-    }
+  private <J2 extends J> J2 found(J2 j) {
+    // also adding a `SearchResult` marker to get a visible diff
+    return SearchResult.found(j.withMarkers(j.getMarkers()
+      .compute(new MethodMatch(randomId(), methodPattern), (s1, s2) -> s1 == null ? s2 : s1)));
+  }
 
-    public UsesMethod(MethodMatcher methodMatcher) {
-        this(methodMatcher, methodMatcher.toString());
-    }
+  @Value
+  @With
+  @EqualsAndHashCode(onlyExplicitlyIncluded = true)
+  public static class MethodMatch implements Marker {
+    UUID id;
 
-    private UsesMethod(MethodMatcher methodMatcher, String methodPattern) {
-        this.methodMatcher = methodMatcher;
-        this.methodPattern = methodPattern;
-    }
-
-    @Override
-    public J preVisit(J tree, P p) {
-        stopAfterPreVisit();
-        if (tree instanceof JavaSourceFile) {
-            JavaSourceFile cu = (JavaSourceFile) tree;
-            if (TYPES_IN_USE_HAS_METHOD_USE
-                    ? cu.getTypesInUse().hasMethodUse(methodMatcher)
-                    : legacyHasMethodUse(cu)) {
-                return found(cu);
-            }
-        }
-        return tree;
-    }
-
-    private boolean legacyHasMethodUse(JavaSourceFile cu) {
-        for (JavaType.Method type : cu.getTypesInUse().getUsedMethods()) {
-            if (methodMatcher.matches(type)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private <J2 extends J> J2 found(J2 j) {
-        // also adding a `SearchResult` marker to get a visible diff
-        return SearchResult.found(j.withMarkers(j.getMarkers()
-                .compute(new MethodMatch(randomId(), methodPattern), (s1, s2) -> s1 == null ? s2 : s1)));
-    }
-
-    @Value
-    @With
-    @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-    public static class MethodMatch implements Marker {
-        UUID id;
-
-        @EqualsAndHashCode.Include
-        String methodMatcher;
-    }
+    @EqualsAndHashCode.Include
+    String methodMatcher;
+  }
 }

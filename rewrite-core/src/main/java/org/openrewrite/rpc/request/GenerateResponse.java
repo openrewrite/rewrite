@@ -21,6 +21,6 @@ import java.util.List;
 
 @Value
 public class GenerateResponse {
-    List<String> ids;
-    List<String> sourceFileTypes;
+  List<String> ids;
+  List<String> sourceFileTypes;
 }

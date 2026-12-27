@@ -26,29 +26,29 @@ import static org.openrewrite.python.Assertions.python;
 
 class LiteralTest implements RewriteTest {
 
-    @ParameterizedTest
-    //language=py
-    @ValueSource(strings = {
-      "None", "True", "False", "42.2", "42", "123456789.123456789E123456789",
-      "\"hello world\"",
-      "\"hello \\\"world\\\"\"", "'hello world'",
-      "'hello \\'world\\''"
-    })
-    void literals(@Language("py") String lit) {
-        rewriteRun(python(lit));
-    }
+  @ParameterizedTest
+  //language=py
+  @ValueSource(strings = {
+    "None", "True", "False", "42.2", "42", "123456789.123456789E123456789",
+    "\"hello world\"",
+    "\"hello \\\"world\\\"\"", "'hello world'",
+    "'hello \\'world\\''"
+  })
+  void literals(@Language("py") String lit) {
+    rewriteRun(python(lit));
+  }
 
-    @Test
-    void longParenthesizedImplicitConcatenation() {
-        rewriteRun(python("X = (\n" + "    'a'\n".repeat(10_000) + ")\n"));
-    }
+  @Test
+  void longParenthesizedImplicitConcatenation() {
+    rewriteRun(python("X = (\n" + "    'a'\n".repeat(10_000) + ")\n"));
+  }
 
-    @Test
-    void longBackslashContinuedImplicitConcatenation() {
-        rewriteRun(
-          // a line continuation's backslash is part of the whitespace
-          spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
-          python("X = \\\n" + "b'00' \\\n".repeat(9_999) + "b'00'\n")
-        );
-    }
+  @Test
+  void longBackslashContinuedImplicitConcatenation() {
+    rewriteRun(
+      // a line continuation's backslash is part of the whitespace
+      spec -> spec.typeValidationOptions(TypeValidation.all().allowNonWhitespaceInWhitespace(true)),
+      python("X = \\\n" + "b'00' \\\n".repeat(9_999) + "b'00'\n")
+    );
+  }
 }

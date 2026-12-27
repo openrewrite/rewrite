@@ -26,35 +26,35 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.Tree.randomId;
 
 class MarkupSerializationTest {
-    private static final ObjectMapper mapper = ObjectMappers.propertyBasedMapper(null);
+  private static final ObjectMapper mapper = ObjectMappers.propertyBasedMapper(null);
 
-    @Test
-    void recipeNameSurvivesRoundTrip() throws Exception {
-        for (Markup markup : List.<Markup>of(
-          new Markup.Error(randomId(), "m", "d", "org.example.A", "A `x`"),
-          new Markup.Warn(randomId(), "m", "d", "org.example.A", "A `x`"),
-          new Markup.Info(randomId(), "m", "d", "org.example.A", "A `x`"),
-          new Markup.Debug(randomId(), "m", "d", "org.example.A", "A `x`"))) {
-            Markup read = mapper.readValue(mapper.writeValueAsString(markup), markup.getClass());
-            assertThat(read.getRecipeName()).isEqualTo("org.example.A");
-            assertThat(read.getRecipeInstanceName()).isEqualTo("A `x`");
-        }
+  @Test
+  void recipeNameSurvivesRoundTrip() throws Exception {
+    for (Markup markup : List.<Markup>of(
+      new Markup.Error(randomId(), "m", "d", "org.example.A", "A `x`"),
+      new Markup.Warn(randomId(), "m", "d", "org.example.A", "A `x`"),
+      new Markup.Info(randomId(), "m", "d", "org.example.A", "A `x`"),
+      new Markup.Debug(randomId(), "m", "d", "org.example.A", "A `x`"))) {
+      Markup read = mapper.readValue(mapper.writeValueAsString(markup), markup.getClass());
+      assertThat(read.getRecipeName()).isEqualTo("org.example.A");
+      assertThat(read.getRecipeInstanceName()).isEqualTo("A `x`");
     }
+  }
 
-    @Test
-    void markupSerializedBeforeRecipeNameExistedIsUnattributed() throws Exception {
-        ObjectNode json = mapper.valueToTree(new Markup.Warn(randomId(), "m", "d", "org.example.A", "A `x`"));
-        json.remove("recipeName");
-        json.remove("recipeInstanceName");
-        Markup.Warn read = mapper.treeToValue(json, Markup.Warn.class);
-        assertThat(read.getRecipeName()).isNull();
-        assertThat(read.getRecipeInstanceName()).isNull();
-    }
+  @Test
+  void markupSerializedBeforeRecipeNameExistedIsUnattributed() throws Exception {
+    ObjectNode json = mapper.valueToTree(new Markup.Warn(randomId(), "m", "d", "org.example.A", "A `x`"));
+    json.remove("recipeName");
+    json.remove("recipeInstanceName");
+    Markup.Warn read = mapper.treeToValue(json, Markup.Warn.class);
+    assertThat(read.getRecipeName()).isNull();
+    assertThat(read.getRecipeInstanceName()).isNull();
+  }
 
-    @Test
-    void recipeNameDoesNotAffectEquality() {
-        var id = randomId();
-        assertThat(new Markup.Warn(id, "m", "d", "org.example.A", "A `x`"))
-          .isEqualTo(new Markup.Warn(id, "m", "d", "org.example.B", "B `y`"));
-    }
+  @Test
+  void recipeNameDoesNotAffectEquality() {
+    var id = randomId();
+    assertThat(new Markup.Warn(id, "m", "d", "org.example.A", "A `x`"))
+      .isEqualTo(new Markup.Warn(id, "m", "d", "org.example.B", "B `y`"));
+  }
 }

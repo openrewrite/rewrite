@@ -22,15 +22,15 @@ import org.openrewrite.hcl.HclStyle;
 @Value
 @With
 public class SpacesStyle implements HclStyle {
-    public static final SpacesStyle DEFAULT = new SpacesStyle(
-            new BodyContent(true)
-    );
+  public static final SpacesStyle DEFAULT = new SpacesStyle(
+    new BodyContent(true)
+  );
 
-    BodyContent bodyContent;
+  BodyContent bodyContent;
 
-    @Value
-    @With
-    public static class BodyContent {
-        Boolean columnarAlignment;
-    }
+  @Value
+  @With
+  public static class BodyContent {
+    Boolean columnarAlignment;
+  }
 }

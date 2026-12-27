@@ -16,19 +16,19 @@
 package org.openrewrite.groovy.tree;
 
 public class GLeftPadded {
-    public enum Location {
-        UNARY_OPERATOR(GSpace.Location.UNARY_OPERATOR),
-        BINARY_OPERATOR(GSpace.Location.BINARY_OPERATOR),
-        RANGE_INCLUSION(GSpace.Location.RANGE_INCLUSION);
+  public enum Location {
+    UNARY_OPERATOR(GSpace.Location.UNARY_OPERATOR),
+    BINARY_OPERATOR(GSpace.Location.BINARY_OPERATOR),
+    RANGE_INCLUSION(GSpace.Location.RANGE_INCLUSION);
 
-        private final GSpace.Location beforeLocation;
+    private final GSpace.Location beforeLocation;
 
-        Location(GSpace.Location beforeLocation) {
-            this.beforeLocation = beforeLocation;
-        }
-
-        public GSpace.Location getBeforeLocation() {
-            return beforeLocation;
-        }
+    Location(GSpace.Location beforeLocation) {
+      this.beforeLocation = beforeLocation;
     }
+
+    public GSpace.Location getBeforeLocation() {
+      return beforeLocation;
+    }
+  }
 }

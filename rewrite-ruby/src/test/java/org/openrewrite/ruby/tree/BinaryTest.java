@@ -32,143 +32,143 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class BinaryTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"+", "-", "*", "/", "%", "**"})
-    void arithmetic(String op) {
-        rewriteRun(
-          ruby(
-            """
-              42 %s 1
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"+", "-", "*", "/", "%", "**"})
+  void arithmetic(String op) {
+    rewriteRun(
+      ruby(
+        """
+          42 %s 1
+          """.formatted(op)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"<<", ">>", "&", "|", "^"})
-    void bitwise(String op) {
-        rewriteRun(
-          ruby(
-            """
-              42 %s 1
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"<<", ">>", "&", "|", "^"})
+  void bitwise(String op) {
+    rewriteRun(
+      ruby(
+        """
+          42 %s 1
+          """.formatted(op)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"==", "!=", "===", "<", "<=", ">", ">=", "<=>"})
-    void comparison(String op) {
-        rewriteRun(
-          ruby(
-            """
-              42 %s 1
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"==", "!=", "===", "<", "<=", ">", ">=", "<=>"})
+  void comparison(String op) {
+    rewriteRun(
+      ruby(
+        """
+          42 %s 1
+          """.formatted(op)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"&&", "and", "or", "||"})
-    void logical(String op) {
-        rewriteRun(
-          ruby(
-            """
-              42 %s 1
-              """.formatted(op)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"&&", "and", "or", "||"})
+  void logical(String op) {
+    rewriteRun(
+      ruby(
+        """
+          42 %s 1
+          """.formatted(op)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"..", "..."})
-    void range(String op) {
-        rewriteRun(
-          ruby(
-            """
-              42 %s 1
-              """.formatted(op),
-            spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
-              .singleElement()
-              .satisfies(type -> assertThat(TypeUtils.isOfClassType(type, "Range")).isTrue()))
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"..", "..."})
+  void range(String op) {
+    rewriteRun(
+      ruby(
+        """
+          42 %s 1
+          """.formatted(op),
+        spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
+          .singleElement()
+          .satisfies(type -> assertThat(TypeUtils.isOfClassType(type, "Range")).isTrue()))
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"(1..)", "(...3)", "values[1...n]"})
-    void openEndedAndIndexRange(String source) {
-        rewriteRun(
-          ruby(
-            source,
-            spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
-              .singleElement()
-              .satisfies(type -> assertThat(TypeUtils.isOfClassType(type, "Range")).isTrue()))
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"(1..)", "(...3)", "values[1...n]"})
+  void openEndedAndIndexRange(String source) {
+    rewriteRun(
+      ruby(
+        source,
+        spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
+          .singleElement()
+          .satisfies(type -> assertThat(TypeUtils.isOfClassType(type, "Range")).isTrue()))
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"..", "..."})
-    void flipFlop(String op) {
-        rewriteRun(
-          ruby(
-            """
-              x = 0
-              if x==0%sx<=3 then
-                puts "hello"
-              end
-              """.formatted(op),
-            spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
-              .containsExactly(JavaType.Primitive.Boolean))
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"..", "..."})
+  void flipFlop(String op) {
+    rewriteRun(
+      ruby(
+        """
+          x = 0
+          if x==0%sx<=3 then
+            puts "hello"
+          end
+          """.formatted(op),
+        spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
+          .containsExactly(JavaType.Primitive.Boolean))
+      )
+    );
+  }
 
-    @Test
-    void flipFlopModifier() {
-        rewriteRun(
-          ruby(
-            """
-              work unless a...b
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
-              .containsExactly(JavaType.Primitive.Boolean))
-          )
-        );
-    }
+  @Test
+  void flipFlopModifier() {
+    rewriteRun(
+      ruby(
+        """
+          work unless a...b
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(binaryTypes(cu))
+          .containsExactly(JavaType.Primitive.Boolean))
+      )
+    );
+  }
 
-    @Test
-    void match3() {
-        rewriteRun(
-          ruby(
-            """
-              recv =~ /value/
-              """
-          )
-        );
-    }
+  @Test
+  void match3() {
+    rewriteRun(
+      ruby(
+        """
+          recv =~ /value/
+          """
+      )
+    );
+  }
 
-    @Test
-    void notMatch() {
-        rewriteRun(
-          ruby(
-            """
-              recv !~ /value/
-              """
-          )
-        );
-    }
+  @Test
+  void notMatch() {
+    rewriteRun(
+      ruby(
+        """
+          recv !~ /value/
+          """
+      )
+    );
+  }
 
-    private static List<@Nullable JavaType> binaryTypes(Rb.CompilationUnit cu) {
-        List<@Nullable JavaType> types = new ArrayList<>();
-        new RubyIsoVisitor<Integer>() {
-            @Override
-            public Rb.Binary visitBinary(Rb.Binary binary, Integer p) {
-                types.add(binary.getType());
-                return super.visitBinary(binary, p);
-            }
-        }.visit(cu, 0);
-        return types;
-    }
+  private static List<@Nullable JavaType> binaryTypes(Rb.CompilationUnit cu) {
+    List<@Nullable JavaType> types = new ArrayList<>();
+    new RubyIsoVisitor<Integer>() {
+      @Override
+      public Rb.Binary visitBinary(Rb.Binary binary, Integer p) {
+        types.add(binary.getType());
+        return super.visitBinary(binary, p);
+      }
+    }.visit(cu, 0);
+    return types;
+  }
 }

@@ -33,39 +33,39 @@ import java.util.Map;
 @Builder(toBuilder = true)
 public class UvLockPackage {
 
-    String name;
+  String name;
 
-    /** Absent for a virtual, editable or directory project whose version is dynamic. */
-    @Nullable
-    String version;
+  /** Absent for a virtual, editable or directory project whose version is dynamic. */
+  @Nullable
+  String version;
 
-    UvLockSource source;
+  UvLockSource source;
 
-    /** The project's {@code [tool.uv] default-groups} other than {@code ["dev"]}: {@code "all"} or the groups' names. */
-    @Nullable
-    Object defaultGroups;
+  /** The project's {@code [tool.uv] default-groups} other than {@code ["dev"]}: {@code "all"} or the groups' names. */
+  @Nullable
+  Object defaultGroups;
 
-    /**
-     * Present only on fork-duplicated packages; emitted multiline even for one element.
-     */
-    @Nullable
-    List<String> resolutionMarkers;
+  /**
+   * Present only on fork-duplicated packages; emitted multiline even for one element.
+   */
+  @Nullable
+  List<String> resolutionMarkers;
 
-    @Nullable
-    List<UvLockDependency> dependencies;
+  @Nullable
+  List<UvLockDependency> dependencies;
 
-    @Nullable
-    UvLockArtifact sdist;
+  @Nullable
+  UvLockArtifact sdist;
 
-    @Nullable
-    List<UvLockArtifact> wheels;
+  @Nullable
+  List<UvLockArtifact> wheels;
 
-    @Nullable
-    Map<String, List<UvLockDependency>> optionalDependencies;
+  @Nullable
+  Map<String, List<UvLockDependency>> optionalDependencies;
 
-    @Nullable
-    Map<String, List<UvLockDependency>> devDependencies;
+  @Nullable
+  Map<String, List<UvLockDependency>> devDependencies;
 
-    @Nullable
-    UvLockMetadata metadata;
+  @Nullable
+  UvLockMetadata metadata;
 }

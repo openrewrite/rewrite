@@ -26,25 +26,25 @@ import org.openrewrite.rpc.RpcSendQueue;
 @SuppressWarnings("rawtypes")
 public class PythonContainerRpcCodec extends DynamicDispatchRpcCodec<JContainer> {
 
-    @Override
-    public String getSourceFileType() {
-        return Py.CompilationUnit.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Py.CompilationUnit.class.getName();
+  }
 
-    @Override
-    public Class<? extends JContainer> getType() {
-        return JContainer.class;
-    }
+  @Override
+  public Class<? extends JContainer> getType() {
+    return JContainer.class;
+  }
 
-    @Override
-    public void rpcSend(JContainer after, RpcSendQueue q) {
-        //noinspection unchecked
-        new PythonSender().visitContainer(after, q);
-    }
+  @Override
+  public void rpcSend(JContainer after, RpcSendQueue q) {
+    //noinspection unchecked
+    new PythonSender().visitContainer(after, q);
+  }
 
-    @Override
-    public JContainer rpcReceive(JContainer before, RpcReceiveQueue q) {
-        //noinspection unchecked
-        return new PythonReceiver().visitContainer(before, q);
-    }
+  @Override
+  public JContainer rpcReceive(JContainer before, RpcReceiveQueue q) {
+    //noinspection unchecked
+    return new PythonReceiver().visitContainer(before, q);
+  }
 }

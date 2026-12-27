@@ -22,23 +22,23 @@ import org.openrewrite.xml.tree.Xml;
 
 public class XmlRpcCodec extends DynamicDispatchRpcCodec<Xml> {
 
-    @Override
-    public String getSourceFileType() {
-        return Xml.Document.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Xml.Document.class.getName();
+  }
 
-    @Override
-    public Class<? extends Xml> getType() {
-        return Xml.class;
-    }
+  @Override
+  public Class<? extends Xml> getType() {
+    return Xml.class;
+  }
 
-    @Override
-    public void rpcSend(Xml after, RpcSendQueue q) {
-        new XmlSender().visit(after, q);
-    }
+  @Override
+  public void rpcSend(Xml after, RpcSendQueue q) {
+    new XmlSender().visit(after, q);
+  }
 
-    @Override
-    public Xml rpcReceive(Xml before, RpcReceiveQueue q) {
-        return new XmlReceiver().visitNonNull(before, q);
-    }
+  @Override
+  public Xml rpcReceive(Xml before, RpcReceiveQueue q) {
+    return new XmlReceiver().visitNonNull(before, q);
+  }
 }

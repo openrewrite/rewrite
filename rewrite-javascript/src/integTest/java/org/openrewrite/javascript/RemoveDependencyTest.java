@@ -33,43 +33,43 @@ import static org.openrewrite.javascript.Assertions.packageJson;
  */
 class RemoveDependencyTest implements RewriteTest {
 
-    @BeforeEach
-    void requirePackageManager() {
-        Assumptions.assumeTrue(PackageManagerExecutor.NPM.find() != null, "npm not installed");
-    }
+  @BeforeEach
+  void requirePackageManager() {
+    Assumptions.assumeTrue(PackageManagerExecutor.NPM.find() != null, "npm not installed");
+  }
 
-    @Test
-    void removesDependencyFromPackageJson(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new RemoveDependency("lodash", null)),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"lodash\": \"^4.17.21\",\n" +
-                                "    \"uuid\": \"^9.0.0\"\n" +
-                                "  }\n" +
-                                "}\n",
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"uuid\": \"^9.0.0\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void removesDependencyFromPackageJson(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveDependency("lodash", null)),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"lodash\": \"^4.17.21\",\n" +
+            "    \"uuid\": \"^9.0.0\"\n" +
+            "  }\n" +
+            "}\n",
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"uuid\": \"^9.0.0\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 
-    @Test
-    void doesNotModifyWhenPackageAbsent(@TempDir Path tempDir) {
-        rewriteRun(
-                spec -> spec.recipe(new RemoveDependency("nonexistent", null)),
-                npm(tempDir,
-                        packageJson(
-                                "{\n" +
-                                "  \"name\": \"x\",\n" +
-                                "  \"dependencies\": {\n" +
-                                "    \"uuid\": \"^9.0.0\"\n" +
-                                "  }\n" +
-                                "}\n")));
-    }
+  @Test
+  void doesNotModifyWhenPackageAbsent(@TempDir Path tempDir) {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveDependency("nonexistent", null)),
+      npm(tempDir,
+        packageJson(
+          "{\n" +
+            "  \"name\": \"x\",\n" +
+            "  \"dependencies\": {\n" +
+            "    \"uuid\": \"^9.0.0\"\n" +
+            "  }\n" +
+            "}\n")));
+  }
 }

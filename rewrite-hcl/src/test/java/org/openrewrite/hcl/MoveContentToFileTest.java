@@ -23,32 +23,32 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class MoveContentToFileTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void newFile() {
-        rewriteRun(
-          spec -> spec.recipe(new MoveContentToFile("$.before", "from.tf", "to.tf")),
-          hcl(
-            """
-              after {
-              }
-              before {
-              }
-              """,
-            """
-              after {
-              }
-              """,
-            spec -> spec.path("from.tf")
-          ),
-          hcl(
-            doesNotExist(),
-            """
-              before {
-              }
-              """,
-            spec -> spec.path("to.tf")
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void newFile() {
+    rewriteRun(
+      spec -> spec.recipe(new MoveContentToFile("$.before", "from.tf", "to.tf")),
+      hcl(
+        """
+          after {
+          }
+          before {
+          }
+          """,
+        """
+          after {
+          }
+          """,
+        spec -> spec.path("from.tf")
+      ),
+      hcl(
+        doesNotExist(),
+        """
+          before {
+          }
+          """,
+        spec -> spec.path("to.tf")
+      )
+    );
+  }
 }

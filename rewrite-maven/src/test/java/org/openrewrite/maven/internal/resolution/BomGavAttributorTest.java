@@ -29,28 +29,28 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class BomGavAttributorTest {
 
-    @Test
-    void singleLevelBomIsAttributedToTheImportedBom() {
-        ResolvedPom pom = FixtureHarness.resolve("bom-import-single").getPom();
-        ResolvedManagedDependency managedA = managed(pom, "managed-a");
-        assertThat(managedA.getBomGav()).isNotNull();
-        assertThat(managedA.getBomGav().getArtifactId()).isEqualTo("bom");
-        assertThat(managed(pom, "managed-b").getBomGav().getArtifactId()).isEqualTo("bom");
-    }
+  @Test
+  void singleLevelBomIsAttributedToTheImportedBom() {
+    ResolvedPom pom = FixtureHarness.resolve("bom-import-single").getPom();
+    ResolvedManagedDependency managedA = managed(pom, "managed-a");
+    assertThat(managedA.getBomGav()).isNotNull();
+    assertThat(managedA.getBomGav().getArtifactId()).isEqualTo("bom");
+    assertThat(managed(pom, "managed-b").getBomGav().getArtifactId()).isEqualTo("bom");
+  }
 
-    @Test
-    void multiLevelBomIsAttributedToTheDirectlyImportedBomNotTheDefiningParent() {
-        ResolvedPom pom = FixtureHarness.resolve("bom-import-multi").getPom();
-        ResolvedManagedDependency managedY = managed(pom, "managed-y");
-        assertThat(managedY.getBomGav()).isNotNull();
-        assertThat(managedY.getBomGav().getArtifactId())
-                .as("multi-level import must stamp the directly-imported BOM, not its defining parent")
-                .isEqualTo("bom-outer");
-    }
+  @Test
+  void multiLevelBomIsAttributedToTheDirectlyImportedBomNotTheDefiningParent() {
+    ResolvedPom pom = FixtureHarness.resolve("bom-import-multi").getPom();
+    ResolvedManagedDependency managedY = managed(pom, "managed-y");
+    assertThat(managedY.getBomGav()).isNotNull();
+    assertThat(managedY.getBomGav().getArtifactId())
+      .as("multi-level import must stamp the directly-imported BOM, not its defining parent")
+      .isEqualTo("bom-outer");
+  }
 
-    private static ResolvedManagedDependency managed(ResolvedPom pom, String artifactId) {
-        return pom.getDependencyManagement().stream()
-                .filter(d -> artifactId.equals(d.getArtifactId()))
-                .findFirst().orElseThrow(() -> new AssertionError("managed dependency not found: " + artifactId));
-    }
+  private static ResolvedManagedDependency managed(ResolvedPom pom, String artifactId) {
+    return pom.getDependencyManagement().stream()
+      .filter(d -> artifactId.equals(d.getArtifactId()))
+      .findFirst().orElseThrow(() -> new AssertionError("managed dependency not found: " + artifactId));
+  }
 }

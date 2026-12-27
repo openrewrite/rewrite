@@ -24,17 +24,17 @@ import static org.openrewrite.python.Assertions.python;
 
 class AssertTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "assert x",
-      "assert  x",
-      "assert x, y",
-      "assert  x, y",
-      "assert x , y",
-      "assert x,  y",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "assert x",
+    "assert  x",
+    "assert x, y",
+    "assert  x, y",
+    "assert x , y",
+    "assert x,  y",
     })
-    void assert_(@Language("py") String arg) {
-        rewriteRun(python(arg));
-    }
+  void assert_(@Language("py") String arg) {
+    rewriteRun(python(arg));
+  }
 
 }

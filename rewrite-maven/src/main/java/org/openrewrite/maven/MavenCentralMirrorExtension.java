@@ -42,56 +42,56 @@ import static org.openrewrite.maven.tree.MavenRepository.MAVEN_CENTRAL;
  */
 public class MavenCentralMirrorExtension implements BeforeAllCallback {
 
-    private static final String MIRROR_ID = "rewrite-mirror";
+  private static final String MIRROR_ID = "rewrite-mirror";
 
-    @Override
-    public void beforeAll(ExtensionContext context) {
-        RewriteTest.defaultExecutionContextCustomizers.putIfAbsent(
-                MavenCentralMirrorExtension.class,
-                MavenCentralMirrorExtension::withMavenCentralMirror);
-    }
+  @Override
+  public void beforeAll(ExtensionContext context) {
+    RewriteTest.defaultExecutionContextCustomizers.putIfAbsent(
+      MavenCentralMirrorExtension.class,
+      MavenCentralMirrorExtension::withMavenCentralMirror);
+  }
 
-    /**
-     * Adds the mirror of Maven Central that the variables name, if they are set and nothing mirrors Central yet.
-     * For tests that set up their own context, which this extension leaves alone.
-     */
-    public static <T extends ExecutionContext> T withMavenCentralMirror(T ctx) {
-        return withMavenCentralMirror(ctx, System::getenv);
-    }
+  /**
+   * Adds the mirror of Maven Central that the variables name, if they are set and nothing mirrors Central yet.
+   * For tests that set up their own context, which this extension leaves alone.
+   */
+  public static <T extends ExecutionContext> T withMavenCentralMirror(T ctx) {
+    return withMavenCentralMirror(ctx, System::getenv);
+  }
 
-    static <T extends ExecutionContext> T withMavenCentralMirror(T ctx, UnaryOperator<String> env) {
-        MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
-        String url = env.apply("MAVEN_CENTRAL_MIRROR_URL");
-        String username = env.apply("MAVEN_CENTRAL_MIRROR_USERNAME");
-        String password = env.apply("MAVEN_CENTRAL_MIRROR_PASSWORD");
-        MavenSettings settings = mctx.getSettings();
-        if (isNullOrEmpty(url) || isNullOrEmpty(username) || isNullOrEmpty(password) ||
-            mctx.getMirrors(settings).stream().anyMatch(mirror -> mirror.matches(MAVEN_CENTRAL))) {
-            return ctx;
-        }
-        if (settings != null) {
-            // Where there are settings, the downloader takes its mirrors from them. setMavenSettings derives the profiles,
-            // local repository, repositories and credentials from the settings alone, so they are put back.
-            List<String> activeProfiles = mctx.getActiveProfiles();
-            MavenRepository localRepository = mctx.getLocalRepository();
-            List<MavenRepository> repositories = mctx.getRepositories();
-            Collection<MavenRepositoryCredentials> credentials = mctx.getCredentials();
-            mctx.setMavenSettings(settings.merge(new MavenSettings(null, null, null,
-                    new MavenSettings.Mirrors(singletonList(new MavenSettings.Mirror(MIRROR_ID, url, "central", null, null))),
-                    new MavenSettings.Servers(singletonList(new MavenSettings.Server(MIRROR_ID, username, password, null))))));
-            mctx.setActiveProfiles(activeProfiles)
-                    .setLocalRepository(localRepository)
-                    .setRepositories(repositories)
-                    .setCredentials(credentials);
-        } else {
-            // Beside the repositories and local repository the context has, which settings would replace
-            List<MavenRepositoryMirror> mirrors = new ArrayList<>(mctx.getMirrors());
-            mirrors.add(new MavenRepositoryMirror(MIRROR_ID, url, "central", null, null, null));
-            mctx.setMirrors(mirrors);
-            List<MavenRepositoryCredentials> credentials = new ArrayList<>(mctx.getCredentials());
-            credentials.add(new MavenRepositoryCredentials(MIRROR_ID, username, password));
-            mctx.setCredentials(credentials);
-        }
-        return ctx;
+  static <T extends ExecutionContext> T withMavenCentralMirror(T ctx, UnaryOperator<String> env) {
+    MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
+    String url = env.apply("MAVEN_CENTRAL_MIRROR_URL");
+    String username = env.apply("MAVEN_CENTRAL_MIRROR_USERNAME");
+    String password = env.apply("MAVEN_CENTRAL_MIRROR_PASSWORD");
+    MavenSettings settings = mctx.getSettings();
+    if (isNullOrEmpty(url) || isNullOrEmpty(username) || isNullOrEmpty(password) ||
+      mctx.getMirrors(settings).stream().anyMatch(mirror -> mirror.matches(MAVEN_CENTRAL))) {
+      return ctx;
     }
+    if (settings != null) {
+      // Where there are settings, the downloader takes its mirrors from them. setMavenSettings derives the profiles,
+      // local repository, repositories and credentials from the settings alone, so they are put back.
+      List<String> activeProfiles = mctx.getActiveProfiles();
+      MavenRepository localRepository = mctx.getLocalRepository();
+      List<MavenRepository> repositories = mctx.getRepositories();
+      Collection<MavenRepositoryCredentials> credentials = mctx.getCredentials();
+      mctx.setMavenSettings(settings.merge(new MavenSettings(null, null, null,
+        new MavenSettings.Mirrors(singletonList(new MavenSettings.Mirror(MIRROR_ID, url, "central", null, null))),
+        new MavenSettings.Servers(singletonList(new MavenSettings.Server(MIRROR_ID, username, password, null))))));
+      mctx.setActiveProfiles(activeProfiles)
+        .setLocalRepository(localRepository)
+        .setRepositories(repositories)
+        .setCredentials(credentials);
+    } else {
+      // Beside the repositories and local repository the context has, which settings would replace
+      List<MavenRepositoryMirror> mirrors = new ArrayList<>(mctx.getMirrors());
+      mirrors.add(new MavenRepositoryMirror(MIRROR_ID, url, "central", null, null, null));
+      mctx.setMirrors(mirrors);
+      List<MavenRepositoryCredentials> credentials = new ArrayList<>(mctx.getCredentials());
+      credentials.add(new MavenRepositoryCredentials(MIRROR_ID, username, password));
+      mctx.setCredentials(credentials);
+    }
+    return ctx;
+  }
 }

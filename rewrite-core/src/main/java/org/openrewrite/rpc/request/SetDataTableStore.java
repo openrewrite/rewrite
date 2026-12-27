@@ -38,68 +38,68 @@ import static java.util.Collections.emptyMap;
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "kind")
 @JsonSubTypes({
-        @JsonSubTypes.Type(value = SetDataTableStore.Csv.class, name = "CSV"),
-        @JsonSubTypes.Type(value = SetDataTableStore.NoOp.class, name = "NOOP")
+  @JsonSubTypes.Type(value = SetDataTableStore.Csv.class, name = "CSV"),
+  @JsonSubTypes.Type(value = SetDataTableStore.NoOp.class, name = "NOOP")
 })
 public interface SetDataTableStore extends RpcRequest {
 
-    DataTableStore toDataTableStore();
+  DataTableStore toDataTableStore();
 
-    /**
-     * @return the wire form, or {@code null} when {@code store} is not RPC-conveyable
+  /**
+   * @return the wire form, or {@code null} when {@code store} is not RPC-conveyable
      * (the remote then keeps its own default store).
-     */
-    static @Nullable SetDataTableStore from(@Nullable DataTableStore store) {
-        if (store == null) {
-            return null;
-        }
-        if (store == DataTableStore.noop()) {
-            return new NoOp();
-        }
-        if (store instanceof CsvDataTableStore) {
-            CsvDataTableStore csv = (CsvDataTableStore) store;
-            return new Csv(
-                    csv.getOutputDir().toAbsolutePath().normalize().toString(),
-                    new LinkedHashMap<>(csv.getPrefixColumns()),
-                    new LinkedHashMap<>(csv.getSuffixColumns()));
-        }
-        return null;
+   */
+  static @Nullable SetDataTableStore from(@Nullable DataTableStore store) {
+    if (store == null) {
+      return null;
     }
-
-    @Value
-    class Csv implements SetDataTableStore {
-        String outputDir;
-
-        @Nullable
-        Map<String, String> prefixColumns;
-
-        @Nullable
-        Map<String, String> suffixColumns;
-
-        @Override
-        public DataTableStore toDataTableStore() {
-            Map<String, String> prefix = prefixColumns != null ? prefixColumns : emptyMap();
-            Map<String, String> suffix = suffixColumns != null ? suffixColumns : emptyMap();
-            return new CsvDataTableStore(Paths.get(outputDir), prefix, suffix);
-        }
+    if (store == DataTableStore.noop()) {
+      return new NoOp();
     }
-
-    @Value
-    class NoOp implements SetDataTableStore {
-        @Override
-        public DataTableStore toDataTableStore() {
-            return DataTableStore.noop();
-        }
+    if (store instanceof CsvDataTableStore) {
+      CsvDataTableStore csv = (CsvDataTableStore) store;
+      return new Csv(
+        csv.getOutputDir().toAbsolutePath().normalize().toString(),
+        new LinkedHashMap<>(csv.getPrefixColumns()),
+        new LinkedHashMap<>(csv.getSuffixColumns()));
     }
+    return null;
+  }
 
-    @RequiredArgsConstructor
-    class Handler extends JsonRpcMethod<SetDataTableStore> {
-        private final Consumer<DataTableStore> installStore;
+  @Value
+  class Csv implements SetDataTableStore {
+    String outputDir;
 
-        @Override
-        protected Object handle(SetDataTableStore request) {
-            installStore.accept(request.toDataTableStore());
-            return true;
-        }
+    @Nullable
+    Map<String, String> prefixColumns;
+
+    @Nullable
+    Map<String, String> suffixColumns;
+
+    @Override
+    public DataTableStore toDataTableStore() {
+      Map<String, String> prefix = prefixColumns != null ? prefixColumns : emptyMap();
+      Map<String, String> suffix = suffixColumns != null ? suffixColumns : emptyMap();
+      return new CsvDataTableStore(Paths.get(outputDir), prefix, suffix);
     }
+  }
+
+  @Value
+  class NoOp implements SetDataTableStore {
+    @Override
+    public DataTableStore toDataTableStore() {
+      return DataTableStore.noop();
+    }
+  }
+
+  @RequiredArgsConstructor
+  class Handler extends JsonRpcMethod<SetDataTableStore> {
+    private final Consumer<DataTableStore> installStore;
+
+    @Override
+    protected Object handle(SetDataTableStore request) {
+      installStore.accept(request.toDataTableStore());
+      return true;
+    }
+  }
 }

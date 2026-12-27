@@ -31,32 +31,32 @@ import static org.openrewrite.javascript.internal.lock.npm.NpmTreeSupport.obj;
  */
 class ExplainEresolveTest {
 
-    // p@1.0.0, held by x and by the root project, where d's peer wants ^1.1.0; at depth 2 one dependent is explained
-    // and the rest named
-    private static final Map<String, Object> PEER_CONFLICT = obj(
-      "edge", obj("type", "peer", "name", "p", "spec", "^1.1.0",
-        "from", obj("name", "d", "version", "1.0.0", "location", "node_modules/d", "dependents", arr())),
-      "current", obj("name", "p", "version", "1.0.0", "location", "node_modules/p", "dependents", arr(
-        obj("type", "prod", "name", "p", "spec", "1.0.0",
-          "from", obj("name", "x", "version", "1.0.0", "location", "node_modules/x", "dependents", arr())),
-        obj("type", "prod", "name", "p", "spec", "^1.0.0", "from", obj("location", "/project")))));
+  // p@1.0.0, held by x and by the root project, where d's peer wants ^1.1.0; at depth 2 one dependent is explained
+  // and the rest named
+  private static final Map<String, Object> PEER_CONFLICT = obj(
+    "edge", obj("type", "peer", "name", "p", "spec", "^1.1.0",
+    "from", obj("name", "d", "version", "1.0.0", "location", "node_modules/d", "dependents", arr())),
+    "current", obj("name", "p", "version", "1.0.0", "location", "node_modules/p", "dependents", arr(
+    obj("type", "prod", "name", "p", "spec", "1.0.0",
+      "from", obj("name", "x", "version", "1.0.0", "location", "node_modules/x", "dependents", arr())),
+    obj("type", "prod", "name", "p", "spec", "^1.0.0", "from", obj("location", "/project")))));
 
-    // explain-dep.js from npm 7.0.11 (npm/cli#2134) names the root project among the dependents past the first;
-    // before, reading the length of its name fails
-    @Test
-    void namesTheRootProjectAmongMoreDependentsFrom7_0_11() {
-        assertThat(ExplainEresolve.explain(PEER_CONFLICT, 2, NpmRelease.of("7.0.11"))).isEqualTo(
-          "Found: p@1.0.0\n" +
-          "node_modules/p\n" +
-          "  p@\"1.0.0\" from x@1.0.0\n" +
-          "  node_modules/x\n" +
-          "  1 more (the root project)\n" +
-          "\n" +
-          "Could not resolve dependency:\n" +
-          "peer p@\"^1.1.0\" from d@1.0.0\n" +
-          "node_modules/d");
-        assertThatThrownBy(() -> ExplainEresolve.explain(PEER_CONFLICT, 2, NpmRelease.of("7.0.10")))
-          .isInstanceOf(JsError.class)
-          .hasMessageContaining("reading 'length'");
-    }
+  // explain-dep.js from npm 7.0.11 (npm/cli#2134) names the root project among the dependents past the first;
+  // before, reading the length of its name fails
+  @Test
+  void namesTheRootProjectAmongMoreDependentsFrom7_0_11() {
+    assertThat(ExplainEresolve.explain(PEER_CONFLICT, 2, NpmRelease.of("7.0.11"))).isEqualTo(
+      "Found: p@1.0.0\n" +
+        "node_modules/p\n" +
+        "  p@\"1.0.0\" from x@1.0.0\n" +
+        "  node_modules/x\n" +
+        "  1 more (the root project)\n" +
+        "\n" +
+        "Could not resolve dependency:\n" +
+        "peer p@\"^1.1.0\" from d@1.0.0\n" +
+        "node_modules/d");
+    assertThatThrownBy(() -> ExplainEresolve.explain(PEER_CONFLICT, 2, NpmRelease.of("7.0.10")))
+      .isInstanceOf(JsError.class)
+      .hasMessageContaining("reading 'length'");
+  }
 }

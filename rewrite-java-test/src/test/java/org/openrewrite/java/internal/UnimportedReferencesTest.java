@@ -26,116 +26,116 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class UnimportedReferencesTest {
 
-    private static List<String> unimported(String... sources) {
-        return JavaParser.fromJavaVersion().build().parse(sources)
-          .map(J.CompilationUnit.class::cast)
-          .flatMap(cu -> UnimportedReferences.of(cu).stream())
-          .collect(toList());
-    }
+  private static List<String> unimported(String... sources) {
+    return JavaParser.fromJavaVersion().build().parse(sources)
+      .map(J.CompilationUnit.class::cast)
+      .flatMap(cu -> UnimportedReferences.of(cu).stream())
+      .collect(toList());
+  }
 
-    @Test
-    void importedStaticAndInheritedMembers() {
-        assertThat(unimported(
-          """
-            package a;
+  @Test
+  void importedStaticAndInheritedMembers() {
+    assertThat(unimported(
+      """
+        package a;
 
-            import java.util.List;
-            import java.util.function.*;
+        import java.util.List;
+        import java.util.function.*;
 
-            import static java.util.Collections.emptyList;
-            import static java.util.Objects.*;
+        import static java.util.Collections.emptyList;
+        import static java.util.Objects.*;
 
-            class A extends B implements C {
-                List<String> list = emptyList();
-                Function<String, String> f = s -> requireNonNull(s);
+        class A extends B implements C {
+            List<String> list = emptyList();
+            Function<String, String> f = s -> requireNonNull(s);
 
-                void m() {
-                    inherited();
-                    int x = CONSTANT + FROM_INTERFACE;
-                    Runnable r = new Runnable() {
-                        @Override
-                        public void run() {
-                            inherited();
-                        }
-                    };
-                }
-
-                static class Nested {
-                    void n() {
+            void m() {
+                inherited();
+                int x = CONSTANT + FROM_INTERFACE;
+                Runnable r = new Runnable() {
+                    @Override
+                    public void run() {
                         inherited();
                     }
+                };
+            }
+
+            static class Nested {
+                void n() {
+                    inherited();
                 }
             }
-            """,
-          """
-            package a;
+        }
+        """,
+      """
+        package a;
 
-            class B {
-                static final int CONSTANT = 1;
+        class B {
+            static final int CONSTANT = 1;
 
-                static void inherited() {
+            static void inherited() {
+            }
+        }
+        """,
+      """
+        package a;
+
+        interface C {
+            int FROM_INTERFACE = 2;
+        }
+        """
+    )).isEmpty();
+  }
+
+  @Test
+  void enumConstantsInCasesAndAnnotations() {
+    assertThat(unimported(
+      """
+        import java.lang.annotation.Retention;
+        import java.lang.annotation.RetentionPolicy;
+
+        import static java.lang.annotation.RetentionPolicy.RUNTIME;
+
+        @Retention(RUNTIME)
+        @interface Marked {
+            RetentionPolicy value() default RetentionPolicy.CLASS;
+        }
+
+        class A {
+            enum Color { RED, GREEN }
+
+            @Marked(value = RetentionPolicy.SOURCE)
+            String name(Color color) {
+                switch (color) {
+                    case RED:
+                        return "red";
+                    default:
+                        return Color.GREEN.name();
                 }
             }
-            """,
-          """
-            package a;
+        }
+        """
+    )).isEmpty();
+  }
 
-            interface C {
-                int FROM_INTERFACE = 2;
-            }
-            """
-        )).isEmpty();
-    }
+  @Test
+  void javaLangSamePackageAndQualifiedNames() {
+    assertThat(unimported(
+      """
+        package a;
 
-    @Test
-    void enumConstantsInCasesAndAnnotations() {
-        assertThat(unimported(
-          """
-            import java.lang.annotation.Retention;
-            import java.lang.annotation.RetentionPolicy;
+        class A {
+            String s = String.valueOf(Integer.MAX_VALUE);
+            java.util.Map.Entry<String, B> entry;
+            java.util.List<java.util.Map<String, Object>> nested;
+        }
+        """,
+      """
+        package a;
 
-            import static java.lang.annotation.RetentionPolicy.RUNTIME;
-
-            @Retention(RUNTIME)
-            @interface Marked {
-                RetentionPolicy value() default RetentionPolicy.CLASS;
-            }
-
-            class A {
-                enum Color { RED, GREEN }
-
-                @Marked(value = RetentionPolicy.SOURCE)
-                String name(Color color) {
-                    switch (color) {
-                        case RED:
-                            return "red";
-                        default:
-                            return Color.GREEN.name();
-                    }
-                }
-            }
-            """
-        )).isEmpty();
-    }
-
-    @Test
-    void javaLangSamePackageAndQualifiedNames() {
-        assertThat(unimported(
-          """
-            package a;
-
-            class A {
-                String s = String.valueOf(Integer.MAX_VALUE);
-                java.util.Map.Entry<String, B> entry;
-                java.util.List<java.util.Map<String, Object>> nested;
-            }
-            """,
-          """
-            package a;
-
-            class B {
-            }
-            """
-        )).isEmpty();
-    }
+        class B {
+        }
+        """
+    )).isEmpty();
+  }
 }

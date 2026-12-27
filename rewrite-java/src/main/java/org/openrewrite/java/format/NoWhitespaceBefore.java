@@ -31,142 +31,142 @@ import java.util.List;
 import static java.util.Objects.requireNonNull;
 
 public class NoWhitespaceBefore extends Recipe {
-    @Getter
-    final String displayName = "No whitespace before";
+  @Getter
+  final String displayName = "No whitespace before";
 
-    @Getter
-    final String description = "Removes unnecessary whitespace preceding a token. " +
-        "A linebreak before a token will be removed unless `allowLineBreaks` is set to `true`.";
+  @Getter
+  final String description = "Removes unnecessary whitespace preceding a token. " +
+    "A linebreak before a token will be removed unless `allowLineBreaks` is set to `true`.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new NoWhitespaceBeforeVisitor();
+  }
+
+  private static class NoWhitespaceBeforeVisitor extends JavaIsoVisitor<ExecutionContext> {
+    List<NamedStyles> styles;
+    NoWhitespaceBeforeStyle noWhitespaceBeforeStyle;
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new NoWhitespaceBeforeVisitor();
+    public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+      // This visitor causes problems for Groovy sources as method invocations without parentheses get squashed
+      return sourceFile instanceof J.CompilationUnit;
     }
 
-    private static class NoWhitespaceBeforeVisitor extends JavaIsoVisitor<ExecutionContext> {
-        List<NamedStyles> styles;
-        NoWhitespaceBeforeStyle noWhitespaceBeforeStyle;
-
-        @Override
-        public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-            // This visitor causes problems for Groovy sources as method invocations without parentheses get squashed
-            return sourceFile instanceof J.CompilationUnit;
-        }
-
-        @Override
-        public J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                SourceFile cu = (SourceFile) requireNonNull(tree);
-                styles = cu.getMarkers().findAll(NamedStyles.class);
-                noWhitespaceBeforeStyle = Style.from(NoWhitespaceBeforeStyle.class, cu, Checkstyle::noWhitespaceBeforeStyle);
-            }
-            return super.visit(tree, ctx);
-        }
-
-        @Override
-        public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
-            J.FieldAccess f = super.visitFieldAccess(fieldAccess, ctx);
-            if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getDot())) {
-                if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && f.getPadding().getName().getBefore().getWhitespace().contains("\n")) {
-                    return f;
-                }
-                if (f.getPadding().getName().getBefore().getWhitespace().contains(" ")) {
-                    f = f.getPadding().withName(f.getPadding().getName().withBefore(
-                            f.getPadding().getName().getBefore().withWhitespace("")
-                    ));
-                }
-            }
-            return f;
-        }
-
-        @Override
-        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-            J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-            if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getDot())) {
-                if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && m.getPadding().getSelect() != null && m.getPadding().getSelect().getAfter().getWhitespace().contains("\n")) {
-                    return m;
-                }
-                if (m.getPadding().getSelect() != null && m.getPadding().getSelect().getAfter().getWhitespace().contains(" ")) {
-                    m = m.getPadding().withSelect(m.getPadding().getSelect().withAfter(
-                            m.getPadding().getSelect().getAfter().withWhitespace("")
-                    ));
-                }
-            }
-            if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getComma())) {
-                m = (J.MethodInvocation) new SpacesVisitor<>(styles, null).visitNonNull(m, ctx);
-            }
-            return m;
-        }
-
-        @Override
-        public J.ForLoop visitForLoop(J.ForLoop forLoop, ExecutionContext ctx) {
-            J.ForLoop f = super.visitForLoop(forLoop, ctx);
-            if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getSemi())) {
-                f = (J.ForLoop) new SpacesVisitor<>(styles, null).visitNonNull(f, ctx);
-            }
-            return f;
-        }
-
-        @Override
-        public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
-            J.VariableDeclarations vd = super.visitVariableDeclarations(multiVariable, ctx);
-            if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getComma())) {
-                if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && vd.getPadding().getVariables().stream().anyMatch(v -> v.getAfter().getWhitespace().contains("\n"))) {
-                    return vd;
-                }
-                vd = vd.getPadding().withVariables(ListUtils.map(vd.getPadding().getVariables(), v -> v.withAfter(v.getAfter().withWhitespace(""))));
-            }
-            return vd;
-        }
-
-        @Override
-        public J.Unary visitUnary(J.Unary unary, ExecutionContext ctx) {
-            J.Unary u = super.visitUnary(unary, ctx);
-            J.Unary.Type op = u.getOperator();
-            if ((Boolean.TRUE.equals(noWhitespaceBeforeStyle.getPostInc()) && op == J.Unary.Type.PostIncrement) ||
-                    (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getPostDec() && op == J.Unary.Type.PostDecrement))) {
-                if (Boolean.FALSE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && u.getPadding().getOperator().getBefore().getWhitespace().contains("\n")) {
-                    u = u.getPadding().withOperator(u.getPadding().getOperator().withBefore(u.getPadding().getOperator().getBefore().withWhitespace("")));
-                }
-                u = (J.Unary) new SpacesVisitor<>(styles, null).visitNonNull(u, ctx);
-            }
-            return u;
-        }
-
-        @Override
-        public J.ParameterizedType visitParameterizedType(J.ParameterizedType type, ExecutionContext ctx) {
-            J.ParameterizedType p = super.visitParameterizedType(type, ctx);
-            if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getGenericStart())) {
-                if (p.getPadding().getTypeParameters() != null) {
-                    p = p.getPadding().withTypeParameters(p.getPadding().getTypeParameters().withBefore(
-                            p.getPadding().getTypeParameters().getBefore().withWhitespace("")
-                    ));
-                }
-            }
-            if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getGenericEnd())) {
-                if (p.getPadding().getTypeParameters() != null) {
-                    p = p.getPadding().withTypeParameters(p.getPadding().getTypeParameters().getPadding().withElements(
-                            ListUtils.map(p.getPadding().getTypeParameters().getPadding().getElements(), e -> e.withAfter(e.getAfter().withWhitespace("")))
-                    ));
-                }
-            }
-            return p;
-        }
-
-        @Override
-        public J.MemberReference visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
-            J.MemberReference m = super.visitMemberReference(memberRef, ctx);
-            if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getMethodRef())) {
-                if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && m.getPadding().getContaining().getAfter().getWhitespace().contains("\n")) {
-                    return m;
-                }
-                m = m.getPadding().withContaining(m.getPadding().getContaining().withAfter(
-                        m.getPadding().getContaining().getAfter().withWhitespace("")
-                ));
-            }
-            return m;
-        }
-
+    @Override
+    public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        SourceFile cu = (SourceFile) requireNonNull(tree);
+        styles = cu.getMarkers().findAll(NamedStyles.class);
+        noWhitespaceBeforeStyle = Style.from(NoWhitespaceBeforeStyle.class, cu, Checkstyle::noWhitespaceBeforeStyle);
+      }
+      return super.visit(tree, ctx);
     }
+
+    @Override
+    public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
+      J.FieldAccess f = super.visitFieldAccess(fieldAccess, ctx);
+      if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getDot())) {
+        if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && f.getPadding().getName().getBefore().getWhitespace().contains("\n")) {
+          return f;
+        }
+        if (f.getPadding().getName().getBefore().getWhitespace().contains(" ")) {
+          f = f.getPadding().withName(f.getPadding().getName().withBefore(
+            f.getPadding().getName().getBefore().withWhitespace("")
+          ));
+        }
+      }
+      return f;
+    }
+
+    @Override
+    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+      J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+      if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getDot())) {
+        if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && m.getPadding().getSelect() != null && m.getPadding().getSelect().getAfter().getWhitespace().contains("\n")) {
+          return m;
+        }
+        if (m.getPadding().getSelect() != null && m.getPadding().getSelect().getAfter().getWhitespace().contains(" ")) {
+          m = m.getPadding().withSelect(m.getPadding().getSelect().withAfter(
+            m.getPadding().getSelect().getAfter().withWhitespace("")
+          ));
+        }
+      }
+      if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getComma())) {
+        m = (J.MethodInvocation) new SpacesVisitor<>(styles, null).visitNonNull(m, ctx);
+      }
+      return m;
+    }
+
+    @Override
+    public J.ForLoop visitForLoop(J.ForLoop forLoop, ExecutionContext ctx) {
+      J.ForLoop f = super.visitForLoop(forLoop, ctx);
+      if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getSemi())) {
+        f = (J.ForLoop) new SpacesVisitor<>(styles, null).visitNonNull(f, ctx);
+      }
+      return f;
+    }
+
+    @Override
+    public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
+      J.VariableDeclarations vd = super.visitVariableDeclarations(multiVariable, ctx);
+      if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getComma())) {
+        if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && vd.getPadding().getVariables().stream().anyMatch(v -> v.getAfter().getWhitespace().contains("\n"))) {
+          return vd;
+        }
+        vd = vd.getPadding().withVariables(ListUtils.map(vd.getPadding().getVariables(), v -> v.withAfter(v.getAfter().withWhitespace(""))));
+      }
+      return vd;
+    }
+
+    @Override
+    public J.Unary visitUnary(J.Unary unary, ExecutionContext ctx) {
+      J.Unary u = super.visitUnary(unary, ctx);
+      J.Unary.Type op = u.getOperator();
+      if ((Boolean.TRUE.equals(noWhitespaceBeforeStyle.getPostInc()) && op == J.Unary.Type.PostIncrement) ||
+        (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getPostDec() && op == J.Unary.Type.PostDecrement))) {
+        if (Boolean.FALSE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && u.getPadding().getOperator().getBefore().getWhitespace().contains("\n")) {
+          u = u.getPadding().withOperator(u.getPadding().getOperator().withBefore(u.getPadding().getOperator().getBefore().withWhitespace("")));
+        }
+        u = (J.Unary) new SpacesVisitor<>(styles, null).visitNonNull(u, ctx);
+      }
+      return u;
+    }
+
+    @Override
+    public J.ParameterizedType visitParameterizedType(J.ParameterizedType type, ExecutionContext ctx) {
+      J.ParameterizedType p = super.visitParameterizedType(type, ctx);
+      if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getGenericStart())) {
+        if (p.getPadding().getTypeParameters() != null) {
+          p = p.getPadding().withTypeParameters(p.getPadding().getTypeParameters().withBefore(
+            p.getPadding().getTypeParameters().getBefore().withWhitespace("")
+          ));
+        }
+      }
+      if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getGenericEnd())) {
+        if (p.getPadding().getTypeParameters() != null) {
+          p = p.getPadding().withTypeParameters(p.getPadding().getTypeParameters().getPadding().withElements(
+            ListUtils.map(p.getPadding().getTypeParameters().getPadding().getElements(), e -> e.withAfter(e.getAfter().withWhitespace("")))
+          ));
+        }
+      }
+      return p;
+    }
+
+    @Override
+    public J.MemberReference visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
+      J.MemberReference m = super.visitMemberReference(memberRef, ctx);
+      if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getMethodRef())) {
+        if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && m.getPadding().getContaining().getAfter().getWhitespace().contains("\n")) {
+          return m;
+        }
+        m = m.getPadding().withContaining(m.getPadding().getContaining().withAfter(
+          m.getPadding().getContaining().getAfter().withWhitespace("")
+        ));
+      }
+      return m;
+    }
+
+  }
 
 }

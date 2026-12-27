@@ -33,21 +33,21 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class RemoteRepositoryFilteringOffTest {
 
-    @Test
-    void noPrefixesTxtRequests(@TempDir Path scratch) throws Exception {
-        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             TinyMavenRepo repo = new TinyMavenRepo()) {
-            RecordingHttpSender sender =
-                    new RecordingHttpSender(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10)));
-            try (CloseableSession session = factory.newSession(scratch, TestResolverSettings.of(sender))) {
-                GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1");
-            }
+  @Test
+  void noPrefixesTxtRequests(@TempDir Path scratch) throws Exception {
+    try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+         TinyMavenRepo repo = new TinyMavenRepo()) {
+      RecordingHttpSender sender =
+        new RecordingHttpSender(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10)));
+      try (CloseableSession session = factory.newSession(scratch, TestResolverSettings.of(sender))) {
+        GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1");
+      }
 
-            assertFalse(repo.anyPrefixesTxtRequested(), "RRF must be off; server saw: " + repo.requested);
-            assertTrue(sender.getRequests().stream().noneMatch(r -> r.path.contains("prefixes.txt")),
-                    "sender saw prefixes.txt traffic: " + sender.getRequests());
-            // Exactly the three POM GETs and nothing else.
-            assertEquals(3, sender.count(), "expected only 3 POM GETs: " + sender.getRequests());
-        }
+      assertFalse(repo.anyPrefixesTxtRequested(), "RRF must be off; server saw: " + repo.requested);
+      assertTrue(sender.getRequests().stream().noneMatch(r -> r.path.contains("prefixes.txt")),
+        "sender saw prefixes.txt traffic: " + sender.getRequests());
+      // Exactly the three POM GETs and nothing else.
+      assertEquals(3, sender.count(), "expected only 3 POM GETs: " + sender.getRequests());
     }
+  }
 }

@@ -43,445 +43,445 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class GolangAddImportTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-          .goBinaryPath(Paths.get("build/rewrite-go-rpc").toAbsolutePath())
-          .log(tempDir.resolve("go-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(Paths.get("build/rewrite-go-rpc").toAbsolutePath())
+      .log(tempDir.resolve("go-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.typeValidationOptions(TypeValidation.builder()
-          .identifiers(false)
-          .methodInvocations(false)
-          .build());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.typeValidationOptions(TypeValidation.builder()
+      .identifiers(false)
+      .methodInvocations(false)
+      .build());
+  }
 
-    @Test
-    void skipsUnreferencedPackage() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v ->
-            v.maybeAddImport("org.springframework.security.web.csrf.CookieCsrfTokenRepository"))),
-          go(
-            """
-              package main
+  @Test
+  void skipsUnreferencedPackage() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v ->
+        v.maybeAddImport("org.springframework.security.web.csrf.CookieCsrfTokenRepository"))),
+      go(
+        """
+          package main
 
-              import "fmt"
+          import "fmt"
 
-              func main() {
-              \tfmt.Println("hi")
-              }
-              """
+          func main() {
+          \tfmt.Println("hi")
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addsReferencedPackage() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+          if (!"Println".equals(m.getSimpleName()) || m.getMethodType() == null ||
+            !(m.getSelect() instanceof J.Identifier)) {
+            return m;
+          }
+          JavaType.FullyQualified strings = JavaType.ShallowClass.build("strings");
+          maybeAddImport("strings", "ToUpper", null, null, true);
+          return m.withSelect(((J.Identifier) m.getSelect()).withSimpleName("strings").withType(strings))
+            .withName(m.getName().withSimpleName("ToUpper"))
+            .withMethodType(m.getMethodType().withDeclaringType(strings).withName("ToUpper"));
+        }
+      })),
+      go(
+        """
+          package main
+
+          import "fmt"
+
+          func main() {
+          \tfmt.Println("hi")
+          }
+          """,
+        """
+          package main
+
+          import (
+          \t"fmt"
+          \t"strings"
           )
-        );
-    }
 
-    @Test
-    void addsReferencedPackage() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                  J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                  if (!"Println".equals(m.getSimpleName()) || m.getMethodType() == null ||
-                      !(m.getSelect() instanceof J.Identifier)) {
-                      return m;
-                  }
-                  JavaType.FullyQualified strings = JavaType.ShallowClass.build("strings");
-                  maybeAddImport("strings", "ToUpper", null, null, true);
-                  return m.withSelect(((J.Identifier) m.getSelect()).withSimpleName("strings").withType(strings))
-                    .withName(m.getName().withSimpleName("ToUpper"))
-                    .withMethodType(m.getMethodType().withDeclaringType(strings).withName("ToUpper"));
-              }
-          })),
-          go(
-            """
-              package main
+          func main() {
+          \tstrings.ToUpper("hi")
+          }
+          """
+      )
+    );
+  }
 
-              import "fmt"
+  @Test
+  void addsLoneAliasedImportUngrouped() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("net/http/pprof", "Handler", null, "_", false))),
+      go(
+        """
+          package main
 
-              func main() {
-              \tfmt.Println("hi")
-              }
-              """,
-            """
-              package main
+          func main() {
+          }
+          """,
+        """
+          package main
 
-              import (
-              \t"fmt"
-              \t"strings"
-              )
+          import _ "net/http/pprof"
 
-              func main() {
-              \tstrings.ToUpper("hi")
-              }
-              """
+          func main() {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void separatesThirdPartyGroup() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("github.com/x/y", "Client", null, null, false))),
+      go(
+        """
+          package main
+
+          import (
+          \t"fmt"
+          \t"os"
           )
-        );
-    }
 
-    @Test
-    void addsLoneAliasedImportUngrouped() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("net/http/pprof", "Handler", null, "_", false))),
-          go(
-            """
-              package main
+          func main() {
+          \tfmt.Println(os.Args)
+          }
+          """,
+        """
+          package main
 
-              func main() {
-              }
-              """,
-            """
-              package main
+          import (
+          \t"fmt"
+          \t"os"
 
-              import _ "net/http/pprof"
-
-              func main() {
-              }
-              """
+          \t"github.com/x/y"
           )
-        );
-    }
 
-    @Test
-    void separatesThirdPartyGroup() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("github.com/x/y", "Client", null, null, false))),
-          go(
-            """
-              package main
+          func main() {
+          \tfmt.Println(os.Args)
+          }
+          """
+      )
+    );
+  }
 
-              import (
-              \t"fmt"
-              \t"os"
-              )
+  @Test
+  void addsStdlibAheadOfThirdParty() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("os", "Args", null, null, false))),
+      go(
+        """
+          package main
 
-              func main() {
-              \tfmt.Println(os.Args)
-              }
-              """,
-            """
-              package main
-
-              import (
-              \t"fmt"
-              \t"os"
-
-              \t"github.com/x/y"
-              )
-
-              func main() {
-              \tfmt.Println(os.Args)
-              }
-              """
+          import (
+          \t"github.com/x/y"
           )
-        );
-    }
 
-    @Test
-    void addsStdlibAheadOfThirdParty() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("os", "Args", null, null, false))),
-          go(
-            """
-              package main
+          func main() {
+          }
+          """,
+        """
+          package main
 
-              import (
-              \t"github.com/x/y"
-              )
+          import (
+          \t"os"
 
-              func main() {
-              }
-              """,
-            """
-              package main
-
-              import (
-              \t"os"
-
-              \t"github.com/x/y"
-              )
-
-              func main() {
-              }
-              """
+          \t"github.com/x/y"
           )
-        );
-    }
 
-    @Test
-    void promotesUngroupedLaterDeclaration() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("strings", "ToUpper", null, null, false))),
-          go(
-            """
-              package main
+          func main() {
+          }
+          """
+      )
+    );
+  }
 
-              import "fmt"
-              import "os"
+  @Test
+  void promotesUngroupedLaterDeclaration() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("strings", "ToUpper", null, null, false))),
+      go(
+        """
+          package main
 
-              func main() {
-              \tfmt.Println(os.Args)
-              }
-              """,
-            """
-              package main
+          import "fmt"
+          import "os"
 
-              import "fmt"
-              import (
-              \t"os"
-              \t"strings"
-              )
+          func main() {
+          \tfmt.Println(os.Args)
+          }
+          """,
+        """
+          package main
 
-              func main() {
-              \tfmt.Println(os.Args)
-              }
-              """
+          import "fmt"
+          import (
+          \t"os"
+          \t"strings"
           )
-        );
-    }
 
-    @Test
-    void closesPromotedDeclarationBeforeTheNext() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("os", "Args", null, null, false))),
-          go(
-            """
-              package main
+          func main() {
+          \tfmt.Println(os.Args)
+          }
+          """
+      )
+    );
+  }
 
-              import "fmt"
-              import "github.com/x/y"
+  @Test
+  void closesPromotedDeclarationBeforeTheNext() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("os", "Args", null, null, false))),
+      go(
+        """
+          package main
 
-              func main() {
-              }
-              """,
-            """
-              package main
+          import "fmt"
+          import "github.com/x/y"
 
-              import (
-              \t"fmt"
-              \t"os"
-              )
-              import "github.com/x/y"
+          func main() {
+          }
+          """,
+        """
+          package main
 
-              func main() {
-              }
-              """
+          import (
+          \t"fmt"
+          \t"os"
           )
-        );
-    }
+          import "github.com/x/y"
 
-    @Test
-    void opensLaterDeclaration() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("os", "Args", null, null, false))),
-          go(
-            """
-              package main
+          func main() {
+          }
+          """
+      )
+    );
+  }
 
-              import "github.com/a/b"
+  @Test
+  void opensLaterDeclaration() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("os", "Args", null, null, false))),
+      go(
+        """
+          package main
 
-              import (
-              \t"github.com/x/y"
-              )
+          import "github.com/a/b"
 
-              func main() {
-              }
-              """,
-            """
-              package main
-
-              import "github.com/a/b"
-
-              import (
-              \t"os"
-
-              \t"github.com/x/y"
-              )
-
-              func main() {
-              }
-              """
+          import (
+          \t"github.com/x/y"
           )
-        );
-    }
 
-    @Test
-    void blankImportDoesNotSatisfyRegularImport() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("embed", "FS", null, null, false))),
-          go(
-            """
-              package main
+          func main() {
+          }
+          """,
+        """
+          package main
 
-              import _ "embed"
+          import "github.com/a/b"
 
-              func main() {
-              }
-              """,
-            """
-              package main
+          import (
+          \t"os"
 
-              import (
-              \t_ "embed"
-              \t"embed"
-              )
-
-              func main() {
-              }
-              """
+          \t"github.com/x/y"
           )
-        );
-    }
 
-    @Test
-    void addsAliasedImport() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("github.com/x/y", "Client", null, "yy", false))),
-          go(
-            """
-              package main
+          func main() {
+          }
+          """
+      )
+    );
+  }
 
-              import "fmt"
+  @Test
+  void blankImportDoesNotSatisfyRegularImport() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("embed", "FS", null, null, false))),
+      go(
+        """
+          package main
 
-              func main() {
-              \tfmt.Println("hi")
-              }
-              """,
-            """
-              package main
+          import _ "embed"
 
-              import (
-              \t"fmt"
+          func main() {
+          }
+          """,
+        """
+          package main
 
-              \tyy "github.com/x/y"
-              )
-
-              func main() {
-              \tfmt.Println("hi")
-              }
-              """
+          import (
+          \t_ "embed"
+          \t"embed"
           )
-        );
-    }
 
-    @Test
-    void aliasedImportSatisfiesSameAlias() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("github.com/x/y", "Client", null, "yy", false))),
-          go(
-            """
-              package main
+          func main() {
+          }
+          """
+      )
+    );
+  }
 
-              import yy "github.com/x/y"
+  @Test
+  void addsAliasedImport() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("github.com/x/y", "Client", null, "yy", false))),
+      go(
+        """
+          package main
 
-              func main() {
-              }
-              """
+          import "fmt"
+
+          func main() {
+          \tfmt.Println("hi")
+          }
+          """,
+        """
+          package main
+
+          import (
+          \t"fmt"
+
+          \tyy "github.com/x/y"
           )
-        );
-    }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"github.com/x/y", "gopkg.in/yaml.v3"})
-    void addsImportPathPassedAsFullyQualifiedName(String importPath) {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport(importPath, false))),
-          go(
-            """
-              package main
+          func main() {
+          \tfmt.Println("hi")
+          }
+          """
+      )
+    );
+  }
 
-              import "fmt"
+  @Test
+  void aliasedImportSatisfiesSameAlias() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("github.com/x/y", "Client", null, "yy", false))),
+      go(
+        """
+          package main
 
-              func main() {
-              \tfmt.Println("hi")
-              }
-              """,
-            """
-              package main
+          import yy "github.com/x/y"
 
-              import (
-              \t"fmt"
+          func main() {
+          }
+          """
+      )
+    );
+  }
 
-              \t"%s"
-              )
+  @ParameterizedTest
+  @ValueSource(strings = {"github.com/x/y", "gopkg.in/yaml.v3"})
+  void addsImportPathPassedAsFullyQualifiedName(String importPath) {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport(importPath, false))),
+      go(
+        """
+          package main
 
-              func main() {
-              \tfmt.Println("hi")
-              }
-              """.formatted(importPath)
+          import "fmt"
+
+          func main() {
+          \tfmt.Println("hi")
+          }
+          """,
+        """
+          package main
+
+          import (
+          \t"fmt"
+
+          \t"%s"
           )
-        );
-    }
 
-    @Test
-    void preservesCgoPreamble() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("fmt", false))),
-          go(
-            """
-              package main
+          func main() {
+          \tfmt.Println("hi")
+          }
+          """.formatted(importPath)
+      )
+    );
+  }
 
-              /*
-              #include <stdlib.h>
-              */
-              import "C"
-              """,
-            """
-              package main
+  @Test
+  void preservesCgoPreamble() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("fmt", false))),
+      go(
+        """
+          package main
 
-              /*
-              #include <stdlib.h>
-              */
-              import "C"
+          /*
+          #include <stdlib.h>
+          */
+          import "C"
+          """,
+        """
+          package main
 
-              import "fmt"
-              """
+          /*
+          #include <stdlib.h>
+          */
+          import "C"
+
+          import "fmt"
+          """
+      )
+    );
+  }
+
+  @Test
+  void keepsTrailingCommentOnExistingImport() {
+    rewriteRun(
+      spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("strings", false))),
+      go(
+        """
+          package main
+
+          import (
+          \t"fmt" // fmt comment
           )
-        );
-    }
+          """,
+        """
+          package main
 
-    @Test
-    void keepsTrailingCommentOnExistingImport() {
-        rewriteRun(
-          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("strings", false))),
-          go(
-            """
-              package main
-
-              import (
-              \t"fmt" // fmt comment
-              )
-              """,
-            """
-              package main
-
-              import (
-              \t"fmt" // fmt comment
-              \t"strings"
-              )
-              """
+          import (
+          \t"fmt" // fmt comment
+          \t"strings"
           )
-        );
-    }
+          """
+      )
+    );
+  }
 
-    private static Recipe recipeCalling(Consumer<JavaIsoVisitor<ExecutionContext>> maybeAddImport) {
-        return toRecipe(() -> new JavaIsoVisitor<>() {
-            @Override
-            public J preVisit(J tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                maybeAddImport.accept(this);
-                return tree;
-            }
-        });
-    }
+  private static Recipe recipeCalling(Consumer<JavaIsoVisitor<ExecutionContext>> maybeAddImport) {
+    return toRecipe(() -> new JavaIsoVisitor<>() {
+      @Override
+      public J preVisit(J tree, ExecutionContext ctx) {
+        stopAfterPreVisit();
+        maybeAddImport.accept(this);
+        return tree;
+      }
+    });
+  }
 }

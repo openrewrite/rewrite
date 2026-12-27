@@ -24,73 +24,73 @@ import java.util.Map;
  */
 final class Catalogs {
 
-    static final String CATALOG_DESCRIPTOR_PREFIX = "catalog:";
+  static final String CATALOG_DESCRIPTOR_PREFIX = "catalog:";
 
-    private Catalogs() {
-    }
+  private Catalogs() {
+  }
 
-    static boolean isCatalogReference(String range) {
-        return range.startsWith(CATALOG_DESCRIPTOR_PREFIX);
-    }
+  static boolean isCatalogReference(String range) {
+    return range.startsWith(CATALOG_DESCRIPTOR_PREFIX);
+  }
 
-    static Descriptor reduceDependency(Descriptor dependency, Project project, Resolver resolver,
-                                       Resolver.ResolveOptions opts) {
-        if (isCatalogReference(dependency.range)) {
-            return resolveDescriptorFromCatalog(project, dependency, resolver, opts);
-        }
-        return dependency;
+  static Descriptor reduceDependency(Descriptor dependency, Project project, Resolver resolver,
+    Resolver.ResolveOptions opts) {
+    if (isCatalogReference(dependency.range)) {
+      return resolveDescriptorFromCatalog(project, dependency, resolver, opts);
     }
+    return dependency;
+  }
 
-    /**
-     * The catalog a range references, {@code ""} for {@code catalog:}'s default one; null for no catalog reference.
-     */
-    static @Nullable String catalogOf(String range) {
-        if (!isCatalogReference(range)) {
-            return null;
-        }
-        String name = range.substring(CATALOG_DESCRIPTOR_PREFIX.length());
-        return name.isEmpty() ? "" : name;
+  /**
+   * The catalog a range references, {@code ""} for {@code catalog:}'s default one; null for no catalog reference.
+   */
+  static @Nullable String catalogOf(String range) {
+    if (!isCatalogReference(range)) {
+      return null;
     }
+    String name = range.substring(CATALOG_DESCRIPTOR_PREFIX.length());
+    return name.isEmpty() ? "" : name;
+  }
 
-    static @Nullable String getCatalogName(Descriptor dependency) {
-        String name = dependency.range.substring(CATALOG_DESCRIPTOR_PREFIX.length());
-        return name.isEmpty() ? null : name;
-    }
+  static @Nullable String getCatalogName(Descriptor dependency) {
+    String name = dependency.range.substring(CATALOG_DESCRIPTOR_PREFIX.length());
+    return name.isEmpty() ? null : name;
+  }
 
-    static String getCatalogEntryName(Descriptor dependency) {
-        return dependency.scope != null && !dependency.scope.isEmpty() ?
-                "@" + dependency.scope + "/" + dependency.name : dependency.name;
-    }
+  static String getCatalogEntryName(Descriptor dependency) {
+    return dependency.scope != null && !dependency.scope.isEmpty() ?
+      "@" + dependency.scope + "/" + dependency.name : dependency.name;
+  }
 
-    @SuppressWarnings("unchecked")
-    static Descriptor resolveDescriptorFromCatalog(Project project, Descriptor dependency, Resolver resolver,
-                                                   Resolver.ResolveOptions opts) {
-        String catalogName = getCatalogName(dependency);
-        Map<String, @Nullable Object> catalog;
-        Configuration options = project.configuration;
-        if (catalogName == null) {
-            catalog = options.getMap("catalog");
-        } else {
-            Object named = options.getMap("catalogs").get(catalogName);
-            catalog = named instanceof Map ? (Map<String, @Nullable Object>) named : null;
-        }
-        String displayName = catalogName == null ? "default catalog" : "catalog \"" + catalogName + "\"";
-        if (catalog == null || catalog.isEmpty()) {
-            throw new ReportError(ReportError.RESOLUTION_FAILED, StructUtils.stringifyDescriptor(dependency) + ": " +
-                                                                 displayName + " not found or empty");
-        }
-        Object resolvedRange = catalog.get(getCatalogEntryName(dependency));
-        if (!Js.truthy(resolvedRange)) {
-            throw new ReportError(ReportError.RESOLUTION_FAILED, StructUtils.stringifyDescriptor(dependency) + ": " +
-                                                                 "entry not found in " + displayName);
-        }
-        Descriptor normalizedDescriptor = project.configuration.normalizeDependency(
-                StructUtils.makeDescriptor(dependency, (String) resolvedRange));
-        if (options.getRelease().keepsCatalogRangesNoResolverSupports() &&
-            !resolver.supportsDescriptor(normalizedDescriptor, opts)) {
-            return normalizedDescriptor;
-        }
-        return resolver.bindDescriptor(normalizedDescriptor, project.getTopLevelWorkspace().getAnchoredLocator(),
-                opts);
+  @SuppressWarnings("unchecked")
+  static Descriptor resolveDescriptorFromCatalog(Project project, Descriptor dependency, Resolver resolver,
+    Resolver.ResolveOptions opts) {
+    String catalogName = getCatalogName(dependency);
+    Map<String, @Nullable Object> catalog;
+    Configuration options = project.configuration;
+    if (catalogName == null) {
+      catalog = options.getMap("catalog");
+    } else {
+      Object named = options.getMap("catalogs").get(catalogName);
+      catalog = named instanceof Map ? (Map<String, @Nullable Object>) named : null;
     }
+    String displayName = catalogName == null ? "default catalog" : "catalog \"" + catalogName + "\"";
+    if (catalog == null || catalog.isEmpty()) {
+      throw new ReportError(ReportError.RESOLUTION_FAILED, StructUtils.stringifyDescriptor(dependency) + ": " +
+        displayName + " not found or empty");
+    }
+    Object resolvedRange = catalog.get(getCatalogEntryName(dependency));
+    if (!Js.truthy(resolvedRange)) {
+      throw new ReportError(ReportError.RESOLUTION_FAILED, StructUtils.stringifyDescriptor(dependency) + ": " +
+        "entry not found in " + displayName);
+    }
+    Descriptor normalizedDescriptor = project.configuration.normalizeDependency(
+      StructUtils.makeDescriptor(dependency, (String) resolvedRange));
+    if (options.getRelease().keepsCatalogRangesNoResolverSupports() &&
+      !resolver.supportsDescriptor(normalizedDescriptor, opts)) {
+      return normalizedDescriptor;
+    }
+    return resolver.bindDescriptor(normalizedDescriptor, project.getTopLevelWorkspace().getAnchoredLocator(),
+      opts);
+  }
 }

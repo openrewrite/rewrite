@@ -24,47 +24,47 @@ import static org.openrewrite.python.Assertions.python;
 
 class ForEachTest implements RewriteTest {
 
-    @Test
-    void forLoop() {
-        rewriteRun(
-          python(
-            """
-              for x in xs:
-                  pass
-              """
-          )
-        );
-    }
+  @Test
+  void forLoop() {
+    rewriteRun(
+      python(
+        """
+          for x in xs:
+              pass
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "x, y",
-      "x, (y, z)",
-      "(x, y)",
-      "(x, (y, z))"
-    })
-    void forLoopDestructuring(String vars) {
-        rewriteRun(
-          python(
-            """
-              for %s in xs:
-                  pass
-              """.formatted(vars)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "x, y",
+    "x, (y, z)",
+    "(x, y)",
+    "(x, (y, z))"
+  })
+  void forLoopDestructuring(String vars) {
+    rewriteRun(
+      python(
+        """
+          for %s in xs:
+              pass
+          """.formatted(vars)
+      )
+    );
+  }
 
-    @Test
-    void forLoopWithElse() {
-        rewriteRun(
-          python(
-            """
-              for x in xs:
-                  pass
-              else:
-                  pass
-              """
-          )
-        );
-    }
+  @Test
+  void forLoopWithElse() {
+    rewriteRun(
+      python(
+        """
+          for x in xs:
+              pass
+          else:
+              pass
+          """
+      )
+    );
+  }
 }

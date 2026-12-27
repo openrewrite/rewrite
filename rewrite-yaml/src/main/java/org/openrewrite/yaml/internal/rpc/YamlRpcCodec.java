@@ -22,23 +22,23 @@ import org.openrewrite.yaml.tree.Yaml;
 
 public class YamlRpcCodec extends DynamicDispatchRpcCodec<Yaml> {
 
-    @Override
-    public String getSourceFileType() {
-        return Yaml.Documents.class.getName();
-    }
+  @Override
+  public String getSourceFileType() {
+    return Yaml.Documents.class.getName();
+  }
 
-    @Override
-    public Class<? extends Yaml> getType() {
-        return Yaml.class;
-    }
+  @Override
+  public Class<? extends Yaml> getType() {
+    return Yaml.class;
+  }
 
-    @Override
-    public void rpcSend(Yaml after, RpcSendQueue q) {
-        new YamlSender().visit(after, q);
-    }
+  @Override
+  public void rpcSend(Yaml after, RpcSendQueue q) {
+    new YamlSender().visit(after, q);
+  }
 
-    @Override
-    public Yaml rpcReceive(Yaml before, RpcReceiveQueue q) {
-        return new YamlReceiver().visitNonNull(before, q);
-    }
+  @Override
+  public Yaml rpcReceive(Yaml before, RpcReceiveQueue q) {
+    return new YamlReceiver().visitNonNull(before, q);
+  }
 }

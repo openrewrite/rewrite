@@ -32,149 +32,149 @@ import static org.openrewrite.java.Assertions.*;
 
 class AddJUnitPlatformLauncherTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec
-          .beforeRecipe(withToolingApi())
-          .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
-          .recipe(new AddJUnitPlatformLauncher());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec
+      .beforeRecipe(withToolingApi())
+      .parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
+      .recipe(new AddJUnitPlatformLauncher());
+  }
 
-    @DocumentExample
-    @Test
-    void addJUnitPlatformLauncher() {
-        rewriteRun(
-          mavenProject("project",
-            srcTestJava(
-              java(
-                """
-                  import org.junit.jupiter.api.Test;
-                  public class A {
-                      @Test
-                      void foo() {
-                      }
+  @DocumentExample
+  @Test
+  void addJUnitPlatformLauncher() {
+    rewriteRun(
+      mavenProject("project",
+        srcTestJava(
+          java(
+            """
+              import org.junit.jupiter.api.Test;
+              public class A {
+                  @Test
+                  void foo() {
                   }
-                  """
-              )
-            ),
-            buildGradle(
+              }
               """
-                plugins {
-                    id "java-library"
-                }
-
-                repositories {
-                    mavenCentral()
-                }
-                """,
-              spec -> spec.after(buildGradle -> {
-                  assertThat(buildGradle).contains("testRuntimeOnly \"org.junit.platform:junit-platform-launcher:");
-                  return buildGradle;
-              })
-            )
           )
-        );
-    }
+        ),
+        buildGradle(
+          """
+            plugins {
+                id "java-library"
+            }
 
-    @ParameterizedTest
-    @CsvSource({"5.13.4, 1.13.4", "6.0.3, 6.0.3"})
-    void alignWithResolvedJUnitPlatform(String jupiterVersion, String platformVersion) {
-        rewriteRun(
-          mavenProject("project",
-            srcTestJava(
-              java(
-                """
-                  import org.junit.jupiter.api.Test;
-                  public class A {
-                      @Test
-                      void foo() {
-                      }
+            repositories {
+                mavenCentral()
+            }
+            """,
+          spec -> spec.after(buildGradle -> {
+            assertThat(buildGradle).contains("testRuntimeOnly \"org.junit.platform:junit-platform-launcher:");
+            return buildGradle;
+          })
+        )
+      )
+    );
+  }
+
+  @ParameterizedTest
+  @CsvSource({"5.13.4, 1.13.4", "6.0.3, 6.0.3"})
+  void alignWithResolvedJUnitPlatform(String jupiterVersion, String platformVersion) {
+    rewriteRun(
+      mavenProject("project",
+        srcTestJava(
+          java(
+            """
+              import org.junit.jupiter.api.Test;
+              public class A {
+                  @Test
+                  void foo() {
                   }
-                  """
-              )
-            ),
-            buildGradle(
+              }
               """
-                plugins {
-                    id "java-library"
-                }
-
-                repositories {
-                    mavenCentral()
-                }
-
-                dependencies {
-                    testImplementation "org.junit.jupiter:junit-jupiter:%s"
-                }
-                """.formatted(jupiterVersion),
-              """
-                plugins {
-                    id "java-library"
-                }
-
-                repositories {
-                    mavenCentral()
-                }
-
-                dependencies {
-                    testImplementation "org.junit.jupiter:junit-jupiter:%s"
-
-                    testRuntimeOnly "org.junit.platform:junit-platform-launcher:%s"
-                }
-                """.formatted(jupiterVersion, platformVersion)
-            )
           )
-        );
-    }
+        ),
+        buildGradle(
+          """
+            plugins {
+                id "java-library"
+            }
 
-    @Test
-    void alignWithResolvedJUnitPlatformInKotlinDsl() {
-        rewriteRun(
-          mavenProject("project",
-            srcTestJava(
-              java(
-                """
-                  import org.junit.jupiter.api.Test;
-                  public class A {
-                      @Test
-                      void foo() {
-                      }
+            repositories {
+                mavenCentral()
+            }
+
+            dependencies {
+                testImplementation "org.junit.jupiter:junit-jupiter:%s"
+            }
+            """.formatted(jupiterVersion),
+          """
+            plugins {
+                id "java-library"
+            }
+
+            repositories {
+                mavenCentral()
+            }
+
+            dependencies {
+                testImplementation "org.junit.jupiter:junit-jupiter:%s"
+
+                testRuntimeOnly "org.junit.platform:junit-platform-launcher:%s"
+            }
+            """.formatted(jupiterVersion, platformVersion)
+        )
+      )
+    );
+  }
+
+  @Test
+  void alignWithResolvedJUnitPlatformInKotlinDsl() {
+    rewriteRun(
+      mavenProject("project",
+        srcTestJava(
+          java(
+            """
+              import org.junit.jupiter.api.Test;
+              public class A {
+                  @Test
+                  void foo() {
                   }
-                  """
-              )
-            ),
-            buildGradleKts(
+              }
               """
-                plugins {
-                    `java-library`
-                }
-
-                repositories {
-                    mavenCentral()
-                }
-
-                dependencies {
-                    testImplementation("org.junit.jupiter:junit-jupiter:6.0.3")
-                }
-                """,
-              """
-                plugins {
-                    `java-library`
-                }
-
-                repositories {
-                    mavenCentral()
-                }
-
-                dependencies {
-                    testImplementation("org.junit.jupiter:junit-jupiter:6.0.3")
-
-                    testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.3")
-                }
-                """
-            )
           )
-        );
-    }
+        ),
+        buildGradleKts(
+          """
+            plugins {
+                `java-library`
+            }
+
+            repositories {
+                mavenCentral()
+            }
+
+            dependencies {
+                testImplementation("org.junit.jupiter:junit-jupiter:6.0.3")
+            }
+            """,
+          """
+            plugins {
+                `java-library`
+            }
+
+            repositories {
+                mavenCentral()
+            }
+
+            dependencies {
+                testImplementation("org.junit.jupiter:junit-jupiter:6.0.3")
+
+                testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.3")
+            }
+            """
+        )
+      )
+    );
+  }
 }

@@ -32,113 +32,113 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
  */
 class LineAndCharacterTest {
 
-    @Nested
-    class RemoveTrailingWhitespace implements RewriteTest {
+  @Nested
+  class RemoveTrailingWhitespace implements RewriteTest {
 
-        @Override
-        public void defaults(RecipeSpec spec) {
-            spec.recipe(toRecipe(() -> new RemoveTrailingWhitespaceVisitor<>()));
-        }
-
-        @Test
-        void script() {
-            rewriteRun(
-              cfc(
-                "component {   \n    function f() {\t\n        x = 1;  \n    \n    }\n}  ",
-                "component {\n    function f() {\n        x = 1;\n\n    }\n}"
-              )
-            );
-        }
-
-        @Test
-        void keepsIndentsOnEmptyLinesWhenTheStyleSays() {
-            rewriteRun(
-              spec -> spec.recipe(toRecipe(() -> new RemoveTrailingWhitespaceVisitor<>(
-                CFFormat.tabsAndIndents().withKeepIndentsOnEmptyLines(true), null))),
-              cfc(
-                "component {   \n    function f() {\n        x = 1;  \n        \n    }\n}",
-                "component {\n    function f() {\n        x = 1;\n        \n    }\n}"
-              )
-            );
-        }
-
-        @Test
-        void keepsTheTrailingWhitespaceATemplateWrites() {
-            rewriteRun(
-              cfm("<p>a</p>   \n<cfset x = 1>  \n<cfsilent>  \n<cfset y = 2>  \n</cfsilent>\n",
-                "<p>a</p>   \n<cfset x = 1>  \n<cfsilent>\n<cfset y = 2>\n</cfsilent>\n")
-            );
-        }
+    @Override
+    public void defaults(RecipeSpec spec) {
+      spec.recipe(toRecipe(() -> new RemoveTrailingWhitespaceVisitor<>()));
     }
 
-    @Nested
-    class NormalizeLineBreaks implements RewriteTest {
-
-        @Override
-        public void defaults(RecipeSpec spec) {
-            spec.recipe(toRecipe(() -> new NormalizeLineBreaksVisitor<>(GeneralFormatStyle.DEFAULT)));
-        }
-
-        @Test
-        void followsTheFilesOwnLineBreaks() {
-            rewriteRun(
-              cfc(
-                "component {\r\n    function f() {\n        x = 1;\r\n    }\r\n}\r\n",
-                "component {\r\n    function f() {\r\n        x = 1;\r\n    }\r\n}\r\n"
-              )
-            );
-        }
-
-        @Test
-        void classicMacLineBreaks() {
-            rewriteRun(
-              cfm(
-                "<cfscript>\r// a comment\nx = 1;\r</cfscript>\r",
-                "<cfscript>\r// a comment\rx = 1;\r</cfscript>\r"
-              )
-            );
-        }
-
-        @Test
-        void keepsTheLineBreaksATemplateWrites() {
-            rewriteRun(
-              cfm("<p>a</p>\r\n<cfset x = 1>\n<p>b</p>\r\n")
-            );
-        }
+    @Test
+    void script() {
+      rewriteRun(
+        cfc(
+          "component {   \n    function f() {\t\n        x = 1;  \n    \n    }\n}  ",
+          "component {\n    function f() {\n        x = 1;\n\n    }\n}"
+        )
+      );
     }
 
-    @Nested
-    class NormalizeTabsOrSpaces implements RewriteTest {
-
-        @Test
-        void spaces() {
-            rewriteRun(
-              spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(CFFormat.tabsAndIndents()))),
-              cfc(
-                "component {\n\tfunction f() {\n\t\tx = 1;\n\t}\n}",
-                "component {\n    function f() {\n        x = 1;\n    }\n}"
-              )
-            );
-        }
-
-        @Test
-        void tabsKeepTheSpacesThatAlignAfterThem() {
-            rewriteRun(
-              spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(
-                CFFormat.tabsAndIndents().withUseTabCharacter(true)))),
-              cfc(
-                "component {\n    function f() {\n\t\tx = foo(a,\n\t\t       b);\n    }\n}",
-                "component {\n\tfunction f() {\n\t\tx = foo(a,\n\t\t       b);\n\t}\n}"
-              )
-            );
-        }
-
-        @Test
-        void keepsTheIndentationATemplateWrites() {
-            rewriteRun(
-              spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(CFFormat.tabsAndIndents()))),
-              cfm("<cfif x>\n\t<p>a</p>\n\t<cfset y = 1>\n</cfif>\n")
-            );
-        }
+    @Test
+    void keepsIndentsOnEmptyLinesWhenTheStyleSays() {
+      rewriteRun(
+        spec -> spec.recipe(toRecipe(() -> new RemoveTrailingWhitespaceVisitor<>(
+          CFFormat.tabsAndIndents().withKeepIndentsOnEmptyLines(true), null))),
+        cfc(
+          "component {   \n    function f() {\n        x = 1;  \n        \n    }\n}",
+          "component {\n    function f() {\n        x = 1;\n        \n    }\n}"
+        )
+      );
     }
+
+    @Test
+    void keepsTheTrailingWhitespaceATemplateWrites() {
+      rewriteRun(
+        cfm("<p>a</p>   \n<cfset x = 1>  \n<cfsilent>  \n<cfset y = 2>  \n</cfsilent>\n",
+          "<p>a</p>   \n<cfset x = 1>  \n<cfsilent>\n<cfset y = 2>\n</cfsilent>\n")
+      );
+    }
+  }
+
+  @Nested
+  class NormalizeLineBreaks implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+      spec.recipe(toRecipe(() -> new NormalizeLineBreaksVisitor<>(GeneralFormatStyle.DEFAULT)));
+    }
+
+    @Test
+    void followsTheFilesOwnLineBreaks() {
+      rewriteRun(
+        cfc(
+          "component {\r\n    function f() {\n        x = 1;\r\n    }\r\n}\r\n",
+          "component {\r\n    function f() {\r\n        x = 1;\r\n    }\r\n}\r\n"
+        )
+      );
+    }
+
+    @Test
+    void classicMacLineBreaks() {
+      rewriteRun(
+        cfm(
+          "<cfscript>\r// a comment\nx = 1;\r</cfscript>\r",
+          "<cfscript>\r// a comment\rx = 1;\r</cfscript>\r"
+        )
+      );
+    }
+
+    @Test
+    void keepsTheLineBreaksATemplateWrites() {
+      rewriteRun(
+        cfm("<p>a</p>\r\n<cfset x = 1>\n<p>b</p>\r\n")
+      );
+    }
+  }
+
+  @Nested
+  class NormalizeTabsOrSpaces implements RewriteTest {
+
+    @Test
+    void spaces() {
+      rewriteRun(
+        spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(CFFormat.tabsAndIndents()))),
+        cfc(
+          "component {\n\tfunction f() {\n\t\tx = 1;\n\t}\n}",
+          "component {\n    function f() {\n        x = 1;\n    }\n}"
+        )
+      );
+    }
+
+    @Test
+    void tabsKeepTheSpacesThatAlignAfterThem() {
+      rewriteRun(
+        spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(
+          CFFormat.tabsAndIndents().withUseTabCharacter(true)))),
+        cfc(
+          "component {\n    function f() {\n\t\tx = foo(a,\n\t\t       b);\n    }\n}",
+          "component {\n\tfunction f() {\n\t\tx = foo(a,\n\t\t       b);\n\t}\n}"
+        )
+      );
+    }
+
+    @Test
+    void keepsTheIndentationATemplateWrites() {
+      rewriteRun(
+        spec -> spec.recipe(toRecipe(() -> new NormalizeTabsOrSpacesVisitor<>(CFFormat.tabsAndIndents()))),
+        cfm("<cfif x>\n\t<p>a</p>\n\t<cfset y = 1>\n</cfif>\n")
+      );
+    }
+  }
 }

@@ -29,39 +29,39 @@ import java.util.Map;
  */
 @Value
 class ParseProject implements RpcRequest {
-    /**
-     * Path to the project directory to parse.
-     */
-    Path projectPath;
+  /**
+   * Path to the project directory to parse.
+   */
+  Path projectPath;
 
-    /**
-     * Optional glob patterns of directories and files to leave out, as described on
-     * {@code exclusions} in {@link ParseProjectOptions}.
-     */
-    @Nullable
-    List<String> exclusions;
+  /**
+   * Optional glob patterns of directories and files to leave out, as described on
+   * {@code exclusions} in {@link ParseProjectOptions}.
+   */
+  @Nullable
+  List<String> exclusions;
 
-    /**
-     * Optional path to make source file paths relative to.
-     * If not specified, paths are relative to projectPath.
-     * Use this when parsing a subdirectory but wanting paths relative to the repository root.
-     */
-    @Nullable
-    Path relativeTo;
+  /**
+   * Optional path to make source file paths relative to.
+   * If not specified, paths are relative to projectPath.
+   * Use this when parsing a subdirectory but wanting paths relative to the repository root.
+   */
+  @Nullable
+  Path relativeTo;
 
-    /**
-     * Optional path to a virtual environment with the project's dependencies installed, which the
-     * server points ty-types at so that supertypes reaching into third-party packages resolve (e.g. a
-     * first-party class extending {@code pydantic.BaseModel}). The server never provisions dependencies
-     * itself. When {@code null}, parsing proceeds without dependency-backed type resolution.
-     */
-    @Nullable
-    Path dependencyPath;
+  /**
+   * Optional path to a virtual environment with the project's dependencies installed, which the
+   * server points ty-types at so that supertypes reaching into third-party packages resolve (e.g. a
+   * first-party class extending {@code pydantic.BaseModel}). The server never provisions dependencies
+   * itself. When {@code null}, parsing proceeds without dependency-backed type resolution.
+   */
+  @Nullable
+  Path dependencyPath;
 
-    /**
-     * Parser options the server interprets by key, ignoring the ones it does not
-     * recognize. A peer that sends none gets the server's own defaults.
-     */
-    @Nullable
-    Map<String, String> options;
+  /**
+   * Parser options the server interprets by key, ignoring the ones it does not
+   * recognize. A peer that sends none gets the server's own defaults.
+   */
+  @Nullable
+  Map<String, String> options;
 }

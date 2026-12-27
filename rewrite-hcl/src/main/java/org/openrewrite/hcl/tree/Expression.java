@@ -16,7 +16,7 @@
 package org.openrewrite.hcl.tree;
 
 public interface Expression extends Hcl {
-    default CoordinateBuilder.Expression getCoordinates() {
-        return new CoordinateBuilder.Expression(this);
-    }
+  default CoordinateBuilder.Expression getCoordinates() {
+    return new CoordinateBuilder.Expression(this);
+  }
 }

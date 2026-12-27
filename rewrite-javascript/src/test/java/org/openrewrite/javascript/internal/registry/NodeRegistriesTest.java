@@ -26,71 +26,71 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class NodeRegistriesTest {
 
-    private static final NodeRegistries REGISTRIES = new NodeRegistries(
-            new NodeRegistry(null, "https://registry.example.com/npm/", "default-token", null, null, null, false,
-                    null, false, false),
-            singletonMap("@corp", new NodeRegistry("@corp", "https://corp.example.com", "corp-token", null, null,
-                    null, false, null, true, false)),
-            null, null, null);
+  private static final NodeRegistries REGISTRIES = new NodeRegistries(
+    new NodeRegistry(null, "https://registry.example.com/npm/", "default-token", null, null, null, false,
+      null, false, false),
+    singletonMap("@corp", new NodeRegistry("@corp", "https://corp.example.com", "corp-token", null, null,
+      null, false, null, true, false)),
+    null, null, null);
 
-    /**
-     * npm 11.17.0's getAuth picks credentials by the request's URL; pnpm's getAuthHeaderByURI does too. Where npm
-     * sends the default registry's to the same host outside its path, the host's go nowhere but under a registry.
-     */
-    @ParameterizedTest(name = "{0} {1}")
-    @CsvSource(delimiter = '|', value = {
-            "lodash|https://registry.example.com/npm|default-token|https://registry.example.com/npm/",
-            "lodash|https://registry.example.com/npm/|default-token|https://registry.example.com/npm/",
-            "lodash|https://registry.example.com/npm/lodash/-/lodash-4.17.21.tgz|default-token|" +
-            "https://registry.example.com/npm/lodash/-/lodash-4.17.21.tgz",
-            "lodash|https://registry.example.com/npm/mirror/|default-token|https://registry.example.com/npm/mirror/",
-            "lodash|https://registry.example.com/npm-other/||https://registry.example.com/npm-other/",
-            "lodash|https://registry.example.com/||https://registry.example.com/",
-            "lodash|https://registry.yarnpkg.com||https://registry.yarnpkg.com",
-            "@corp/a|https://corp.example.com/|corp-token|https://corp.example.com",
-            "@corp/a|https://registry.example.com/npm/|default-token|https://registry.example.com/npm/",
-            "lodash|https://corp.example.com/lodash/-/lodash-4.17.21.tgz|corp-token|" +
-            "https://corp.example.com/lodash/-/lodash-4.17.21.tgz",
+  /**
+   * npm 11.17.0's getAuth picks credentials by the request's URL; pnpm's getAuthHeaderByURI does too. Where npm
+   * sends the default registry's to the same host outside its path, the host's go nowhere but under a registry.
+   */
+  @ParameterizedTest(name = "{0} {1}")
+  @CsvSource(delimiter = '|', value = {
+    "lodash|https://registry.example.com/npm|default-token|https://registry.example.com/npm/",
+    "lodash|https://registry.example.com/npm/|default-token|https://registry.example.com/npm/",
+    "lodash|https://registry.example.com/npm/lodash/-/lodash-4.17.21.tgz|default-token|" +
+      "https://registry.example.com/npm/lodash/-/lodash-4.17.21.tgz",
+    "lodash|https://registry.example.com/npm/mirror/|default-token|https://registry.example.com/npm/mirror/",
+    "lodash|https://registry.example.com/npm-other/||https://registry.example.com/npm-other/",
+    "lodash|https://registry.example.com/||https://registry.example.com/",
+    "lodash|https://registry.yarnpkg.com||https://registry.yarnpkg.com",
+    "@corp/a|https://corp.example.com/|corp-token|https://corp.example.com",
+    "@corp/a|https://registry.example.com/npm/|default-token|https://registry.example.com/npm/",
+    "lodash|https://corp.example.com/lodash/-/lodash-4.17.21.tgz|corp-token|" +
+      "https://corp.example.com/lodash/-/lodash-4.17.21.tgz",
     })
-    void byTheRequestsUrl(String name, String url, @Nullable String token, String requestedFrom) {
-        assertSends(REGISTRIES.registryAt(name, url), name, token, requestedFrom);
-    }
+  void byTheRequestsUrl(String name, String url, @Nullable String token, String requestedFrom) {
+    assertSends(REGISTRIES.registryAt(name, url), name, token, requestedFrom);
+  }
 
-    // npm 11.17.0's getAuth: a default registry without credentials under one with them sends the outer one's
-    @Test
-    void aRegistryWithoutCredentialsUnderOneWithThemSendsTheOuterOnes() {
-        NodeRegistries nested = new NodeRegistries(
-                new NodeRegistry(null, "https://r.example.com/npm/", null, null, null, null, false, null, true, false),
-                singletonMap("@corp", new NodeRegistry("@corp", "https://r.example.com/", "corp-token", null, null,
-                        null, false, null, true, false)),
-                null, null, null);
-        assertSends(nested.registryAt("lodash", "https://r.example.com/npm/lodash"), "lodash", "corp-token",
-                "https://r.example.com/npm/lodash");
-    }
+  // npm 11.17.0's getAuth: a default registry without credentials under one with them sends the outer one's
+  @Test
+  void aRegistryWithoutCredentialsUnderOneWithThemSendsTheOuterOnes() {
+    NodeRegistries nested = new NodeRegistries(
+      new NodeRegistry(null, "https://r.example.com/npm/", null, null, null, null, false, null, true, false),
+      singletonMap("@corp", new NodeRegistry("@corp", "https://r.example.com/", "corp-token", null, null,
+        null, false, null, true, false)),
+      null, null, null);
+    assertSends(nested.registryAt("lodash", "https://r.example.com/npm/lodash"), "lodash", "corp-token",
+      "https://r.example.com/npm/lodash");
+  }
 
-    /**
-     * The Yarn and Bun adapters' rule: the registry the package's scope names, its credentials only to its URLs.
-     */
-    @ParameterizedTest(name = "{0} {1}")
-    @CsvSource(delimiter = '|', value = {
-            "lodash|https://registry.example.com/npm/|default-token|https://registry.example.com/npm/",
-            "lodash|https://registry.example.com/npm/lodash/-/lodash-4.17.21.tgz|default-token|" +
-            "https://registry.example.com/npm/lodash/-/lodash-4.17.21.tgz",
-            "lodash|https://registry.example.com/npm-other/||https://registry.example.com/npm-other/",
-            "@corp/a|https://corp.example.com/|corp-token|https://corp.example.com",
-            "@corp/a|https://registry.example.com/npm/||https://registry.example.com/npm/",
-            "lodash|https://corp.example.com/lodash/-/lodash-4.17.21.tgz||" +
-            "https://corp.example.com/lodash/-/lodash-4.17.21.tgz",
+  /**
+   * The Yarn and Bun adapters' rule: the registry the package's scope names, its credentials only to its URLs.
+   */
+  @ParameterizedTest(name = "{0} {1}")
+  @CsvSource(delimiter = '|', value = {
+    "lodash|https://registry.example.com/npm/|default-token|https://registry.example.com/npm/",
+    "lodash|https://registry.example.com/npm/lodash/-/lodash-4.17.21.tgz|default-token|" +
+      "https://registry.example.com/npm/lodash/-/lodash-4.17.21.tgz",
+    "lodash|https://registry.example.com/npm-other/||https://registry.example.com/npm-other/",
+    "@corp/a|https://corp.example.com/|corp-token|https://corp.example.com",
+    "@corp/a|https://registry.example.com/npm/||https://registry.example.com/npm/",
+    "lodash|https://corp.example.com/lodash/-/lodash-4.17.21.tgz||" +
+      "https://corp.example.com/lodash/-/lodash-4.17.21.tgz",
     })
-    void byThePackagesScope(String name, String url, @Nullable String token, String requestedFrom) {
-        assertSends(REGISTRIES.registryFor(name, url), name, token, requestedFrom);
-    }
+  void byThePackagesScope(String name, String url, @Nullable String token, String requestedFrom) {
+    assertSends(REGISTRIES.registryFor(name, url), name, token, requestedFrom);
+  }
 
-    private static void assertSends(NodeRegistry registry, String name, @Nullable String token, String requestedFrom) {
-        assertThat(registry.getAuthToken()).isEqualTo(token);
-        assertThat(registry.getUrl()).isEqualTo(requestedFrom);
-        NodeRegistry answering = "corp-token".equals(token) ? REGISTRIES.getByScope().get("@corp") :
-                "default-token".equals(token) ? REGISTRIES.getDefaultRegistry() : REGISTRIES.registryFor(name);
-        assertThat(registry.isStrictSsl()).isEqualTo(answering.isStrictSsl());
-    }
+  private static void assertSends(NodeRegistry registry, String name, @Nullable String token, String requestedFrom) {
+    assertThat(registry.getAuthToken()).isEqualTo(token);
+    assertThat(registry.getUrl()).isEqualTo(requestedFrom);
+    NodeRegistry answering = "corp-token".equals(token) ? REGISTRIES.getByScope().get("@corp") :
+      "default-token".equals(token) ? REGISTRIES.getDefaultRegistry() : REGISTRIES.registryFor(name);
+    assertThat(registry.isStrictSsl()).isEqualTo(answering.isStrictSsl());
+  }
 }

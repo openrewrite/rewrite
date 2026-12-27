@@ -35,66 +35,66 @@ import static org.openrewrite.javascript.internal.lock.npm.NpmTreeSupport.opts;
  */
 class GatherDepSetTest {
 
-    private static final String[][] CHILDREN = {
-      {"a", "x", "y"}, {"x", "b"}, {"y", "i"}, {"b", "i", "j"}, {"i", "j", "k"}, {"j", "k"}, {"k"},
-      {"c", "r", "s"}, {"r", "s", "t"}, {"s", "t"}, {"t", "missing"}
-    };
+  private static final String[][] CHILDREN = {
+    {"a", "x", "y"}, {"x", "b"}, {"y", "i"}, {"b", "i", "j"}, {"i", "j", "k"}, {"j", "k"}, {"k"},
+    {"c", "r", "s"}, {"r", "s", "t"}, {"s", "t"}, {"t", "missing"}
+  };
 
-    private final Node tree;
+  private final Node tree;
 
-    GatherDepSetTest() {
-        Node.Options.OptionsBuilder root = opts().path("/path/to/tree")
-          .pkg(obj("dependencies", obj("a", "", "b", "", "c", "")));
-        for (String[] child : CHILDREN) {
-            Map<String, Object> deps = obj();
-            for (int i = 1; i < child.length; i++) {
-                deps.put(child[i], "");
-            }
-            root.child(opts().pkg(obj("name", child[0], "version", "1.0.0", "dependencies", deps)).build());
-        }
-        tree = new Node(root.build());
+  GatherDepSetTest() {
+    Node.Options.OptionsBuilder root = opts().path("/path/to/tree")
+      .pkg(obj("dependencies", obj("a", "", "b", "", "c", "")));
+    for (String[] child : CHILDREN) {
+      Map<String, Object> deps = obj();
+      for (int i = 1; i < child.length; i++) {
+        deps.put(child[i], "");
+      }
+      root.child(opts().pkg(obj("name", child[0], "version", "1.0.0", "dependencies", deps)).build());
     }
+    tree = new Node(root.build());
+  }
 
-    private Set<Node> gather(String... names) {
-        Predicate<Edge> f = edge -> edge.getFrom() != tree && edge.getTo() != tree;
-        return GatherDepSet.gatherDepSet(Arrays.stream(names).map(n -> tree.getChildren().get(n)).collect(toList()), f);
-    }
+  private Set<Node> gather(String... names) {
+    Predicate<Edge> f = edge -> edge.getFrom() != tree && edge.getTo() != tree;
+    return GatherDepSet.gatherDepSet(Arrays.stream(names).map(n -> tree.getChildren().get(n)).collect(toList()), f);
+  }
 
-    // the names are single lowercase letters, where localeCompare('en') is plain string order
-    private static List<String> printSet(Set<Node> set) {
-        return set.stream().sorted(Comparator.comparing(Node::getName))
-          .map(Node::getLocation).collect(toList());
-    }
+  // the names are single lowercase letters, where localeCompare('en') is plain string order
+  private static List<String> printSet(Set<Node> set) {
+    return set.stream().sorted(Comparator.comparing(Node::getName))
+      .map(Node::getLocation).collect(toList());
+  }
 
-    @Test
-    void setWithA() {
-        Set<Node> setA = gather("a");
-        assertThat(printSet(setA)).containsExactly("node_modules/a", "node_modules/b", "node_modules/i",
-          "node_modules/j", "node_modules/k", "node_modules/x", "node_modules/y");
-        assertThat(setA).contains(tree.getChildren().get("b"), tree.getChildren().get("x"))
-          .doesNotContain(tree.getChildren().get("c"));
-    }
+  @Test
+  void setWithA() {
+    Set<Node> setA = gather("a");
+    assertThat(printSet(setA)).containsExactly("node_modules/a", "node_modules/b", "node_modules/i",
+      "node_modules/j", "node_modules/k", "node_modules/x", "node_modules/y");
+    assertThat(setA).contains(tree.getChildren().get("b"), tree.getChildren().get("x"))
+      .doesNotContain(tree.getChildren().get("c"));
+  }
 
-    @Test
-    void setWithAAndX() {
-        Set<Node> setAX = gather("a", "x");
-        assertThat(printSet(setAX)).containsExactly("node_modules/a", "node_modules/b", "node_modules/i",
-          "node_modules/j", "node_modules/k", "node_modules/x", "node_modules/y");
-        assertThat(setAX).contains(tree.getChildren().get("b")).doesNotContain(tree.getChildren().get("c"));
-    }
+  @Test
+  void setWithAAndX() {
+    Set<Node> setAX = gather("a", "x");
+    assertThat(printSet(setAX)).containsExactly("node_modules/a", "node_modules/b", "node_modules/i",
+      "node_modules/j", "node_modules/k", "node_modules/x", "node_modules/y");
+    assertThat(setAX).contains(tree.getChildren().get("b")).doesNotContain(tree.getChildren().get("c"));
+  }
 
-    @Test
-    void setWithB() {
-        assertThat(gather("b")).isEmpty();
-    }
+  @Test
+  void setWithB() {
+    assertThat(gather("b")).isEmpty();
+  }
 
-    @Test
-    void setWithCOnly() {
-        Set<Node> setC = gather("c");
-        assertThat(printSet(setC))
-          .containsExactly("node_modules/c", "node_modules/r", "node_modules/s", "node_modules/t");
-        assertThat(setC).contains(tree.getChildren().get("c"))
-          .doesNotContainAnyElementsOf(Collections.singletonList(tree.getChildren().get("a")))
-          .doesNotContain(tree.getChildren().get("b"), tree.getChildren().get("x"));
-    }
+  @Test
+  void setWithCOnly() {
+    Set<Node> setC = gather("c");
+    assertThat(printSet(setC))
+      .containsExactly("node_modules/c", "node_modules/r", "node_modules/s", "node_modules/t");
+    assertThat(setC).contains(tree.getChildren().get("c"))
+      .doesNotContainAnyElementsOf(Collections.singletonList(tree.getChildren().get("a")))
+      .doesNotContain(tree.getChildren().get("b"), tree.getChildren().get("x"));
+  }
 }

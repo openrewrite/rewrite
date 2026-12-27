@@ -22,25 +22,25 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class MemberReferenceTest implements RewriteTest {
 
-    @Test
-    void constant() {
-        rewriteRun(
-          ruby(
-            """
-              Encoding::UTF_8
-              """
-          )
-        );
-    }
+  @Test
+  void constant() {
+    rewriteRun(
+      ruby(
+        """
+          Encoding::UTF_8
+          """
+      )
+    );
+  }
 
-    @Test
-    void constantOnObject() {
-        rewriteRun(
-          ruby(
-            """
-              a = ::RubyVM
-              """
-          )
-        );
-    }
+  @Test
+  void constantOnObject() {
+    rewriteRun(
+      ruby(
+        """
+          a = ::RubyVM
+          """
+      )
+    );
+  }
 }

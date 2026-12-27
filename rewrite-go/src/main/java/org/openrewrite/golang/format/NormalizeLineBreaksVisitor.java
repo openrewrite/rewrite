@@ -21,19 +21,19 @@ import org.openrewrite.golang.GolangVisitor;
 import org.openrewrite.java.tree.Space;
 
 public class NormalizeLineBreaksVisitor<P> extends GolangVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public NormalizeLineBreaksVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+  public NormalizeLineBreaksVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public Space visitSpace(Space space, Space.Location loc, P p) {
-        String ws = space.getWhitespace();
-        if (ws.contains("\r\n")) {
-            return space.withWhitespace(ws.replace("\r\n", "\n"));
-        }
-        return space;
+  @Override
+  public Space visitSpace(Space space, Space.Location loc, P p) {
+    String ws = space.getWhitespace();
+    if (ws.contains("\r\n")) {
+      return space.withWhitespace(ws.replace("\r\n", "\n"));
     }
+    return space;
+  }
 }

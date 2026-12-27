@@ -29,84 +29,84 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings({"JavadocDeclaration", "JavadocReference"})
 class RenameJavaDocParamNameVisitorTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
-            @Override
-            public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext executionContext) {
-                J.MethodDeclaration md = method;
-                if ("method".equals(md.getSimpleName()) && md.getParameters().stream()
-                  .anyMatch(p -> p instanceof J.VariableDeclarations && ((J.VariableDeclarations) p).getVariables().stream()
-                    .anyMatch(v -> "oldName".equals(v.getSimpleName())))) {
-                    md = new RenameJavaDocParamNameVisitor<>(md, "oldName", "newName")
-                      .visitMethodDeclaration(md, executionContext);
-                }
-                return super.visitMethodDeclaration(md, executionContext);
-            }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+      @Override
+      public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext executionContext) {
+        J.MethodDeclaration md = method;
+        if ("method".equals(md.getSimpleName()) && md.getParameters().stream()
+          .anyMatch(p -> p instanceof J.VariableDeclarations && ((J.VariableDeclarations) p).getVariables().stream()
+            .anyMatch(v -> "oldName".equals(v.getSimpleName())))) {
+          md = new RenameJavaDocParamNameVisitor<>(md, "oldName", "newName")
+            .visitMethodDeclaration(md, executionContext);
+        }
+        return super.visitMethodDeclaration(md, executionContext);
+      }
 
-            @Override
-            public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext executionContext) {
-                J.VariableDeclarations.NamedVariable v = super.visitVariable(variable, executionContext);
-                if ("oldName".equals(variable.getSimpleName())) {
-                    v = v.withName(v.getName().withSimpleName("newName"));
-                    v = v.withName(v.getName().withFieldType(v.getName().getFieldType().withName("newName")));
-                    v = v.withVariableType(v.getVariableType().withName("newName"));
-                }
-                return v;
-            }
-        }));
-    }
+      @Override
+      public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext executionContext) {
+        J.VariableDeclarations.NamedVariable v = super.visitVariable(variable, executionContext);
+        if ("oldName".equals(variable.getSimpleName())) {
+          v = v.withName(v.getName().withSimpleName("newName"));
+          v = v.withName(v.getName().withFieldType(v.getName().getFieldType().withName("newName")));
+          v = v.withVariableType(v.getVariableType().withName("newName"));
+        }
+        return v;
+      }
+    }));
+  }
 
-    @DocumentExample
-    @Test
-    void noJavaDocParamMatch() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  /**
-                   * @param noMatch
-                   */
-                  void method(String oldName) {
-                  }
+  @DocumentExample
+  @Test
+  void noJavaDocParamMatch() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              /**
+               * @param noMatch
+               */
+              void method(String oldName) {
               }
-              """,
-            """
-              class Test {
-                  /**
-                   * @param noMatch
-                   */
-                  void method(String newName) {
-                  }
+          }
+          """,
+        """
+          class Test {
+              /**
+               * @param noMatch
+               */
+              void method(String newName) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void renameParamName() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  /**
-                   * @param oldName
-                   */
-                  void method(String oldName) {
-                  }
+  @Test
+  void renameParamName() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              /**
+               * @param oldName
+               */
+              void method(String oldName) {
               }
-              """,
-            """
-              class Test {
-                  /**
-                   * @param newName
-                   */
-                  void method(String newName) {
-                  }
+          }
+          """,
+        """
+          class Test {
+              /**
+               * @param newName
+               */
+              void method(String newName) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

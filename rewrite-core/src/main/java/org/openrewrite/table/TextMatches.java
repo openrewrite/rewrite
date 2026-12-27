@@ -22,19 +22,19 @@ import org.openrewrite.Recipe;
 
 public class TextMatches extends DataTable<TextMatches.Row> {
 
-    public TextMatches(Recipe recipe) {
-        super(recipe, "Text matches",
-                "Lines matching simple text search.");
-    }
+  public TextMatches(Recipe recipe) {
+    super(recipe, "Text matches",
+      "Lines matching simple text search.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Source path",
-                description = "The path to the source file.")
-        String sourcePath;
+  @Value
+  public static class Row {
+    @Column(displayName = "Source path",
+      description = "The path to the source file.")
+    String sourcePath;
 
-        @Column(displayName = "Match",
-                description = "The text of the match.")
-        String match;
-    }
+    @Column(displayName = "Match",
+      description = "The text of the match.")
+    String match;
+  }
 }

@@ -27,97 +27,97 @@ import static org.openrewrite.properties.Assertions.properties;
 @SuppressWarnings("UnusedProperty")
 class FindPropertiesTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void findProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new FindProperties("management.metrics.binders.files.enabled", null)),
-          properties(
-            "management.metrics.binders.files.enabled=true",
-            "management.metrics.binders.files.enabled=~~>true"
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findProperty() {
+    rewriteRun(
+      spec -> spec.recipe(new FindProperties("management.metrics.binders.files.enabled", null)),
+      properties(
+        "management.metrics.binders.files.enabled=true",
+        "management.metrics.binders.files.enabled=~~>true"
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1168")
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "acme.my-project.person.first-name",
-      "acme.myProject.person.firstName",
-      "acme.my_project.person.first_name",
+  @Issue("https://github.com/openrewrite/rewrite/issues/1168")
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "acme.my-project.person.first-name",
+    "acme.myProject.person.firstName",
+    "acme.my_project.person.first_name",
     })
-    void relaxedBinding(String propertyKey) {
-        rewriteRun(
-          spec -> spec.recipe(new FindProperties(propertyKey, true)),
-          properties(
-            """
-              acme.my-project.person.first-name=example
-              acme.myProject.person.firstName=example
-              acme.my_project.person.first_name=example
-              """,
-            """
-              acme.my-project.person.first-name=~~>example
-              acme.myProject.person.firstName=~~>example
-              acme.my_project.person.first_name=~~>example
-              """
-          )
-        );
-    }
+  void relaxedBinding(String propertyKey) {
+    rewriteRun(
+      spec -> spec.recipe(new FindProperties(propertyKey, true)),
+      properties(
+        """
+          acme.my-project.person.first-name=example
+          acme.myProject.person.firstName=example
+          acme.my_project.person.first_name=example
+          """,
+        """
+          acme.my-project.person.first-name=~~>example
+          acme.myProject.person.firstName=~~>example
+          acme.my_project.person.first_name=~~>example
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1168")
-    @Test
-    void exactMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new FindProperties("acme.my-project.person.first-name", false)),
-          properties(
-            """
-              acme.my-project.person.first-name=example
-              acme.myProject.person.firstName=example
-              acme.my_project.person.first_name=example
-              """,
-            """
-              acme.my-project.person.first-name=~~>example
-              acme.myProject.person.firstName=example
-              acme.my_project.person.first_name=example
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1168")
+  @Test
+  void exactMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new FindProperties("acme.my-project.person.first-name", false)),
+      properties(
+        """
+          acme.my-project.person.first-name=example
+          acme.myProject.person.firstName=example
+          acme.my_project.person.first_name=example
+          """,
+        """
+          acme.my-project.person.first-name=~~>example
+          acme.myProject.person.firstName=example
+          acme.my_project.person.first_name=example
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1168")
-    @Test
-    void globMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new FindProperties("acme.my-project.*", false)),
-          properties(
-            """
-              acme.my-project.person.first-name=example
-              acme.myProject.person.firstName=example
-              acme.my_project.person.first_name=example
-              """,
-            """
-              acme.my-project.person.first-name=~~>example
-              acme.myProject.person.firstName=example
-              acme.my_project.person.first_name=example
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1168")
+  @Test
+  void globMatch() {
+    rewriteRun(
+      spec -> spec.recipe(new FindProperties("acme.my-project.*", false)),
+      properties(
+        """
+          acme.my-project.person.first-name=example
+          acme.myProject.person.firstName=example
+          acme.my_project.person.first_name=example
+          """,
+        """
+          acme.my-project.person.first-name=~~>example
+          acme.myProject.person.firstName=example
+          acme.my_project.person.first_name=example
+          """
+      )
+    );
+  }
 
-    @Test
-    void valueWithLineContinuation() {
-        rewriteRun(
-          spec -> spec.recipe(new FindProperties("foo", null)),
-          properties(
-            """
-              foo=tr\\
-                ue
-              """,
-            """
-              foo=~~>tr\\
-                ue
-              """
-          )
-        );
-    }
+  @Test
+  void valueWithLineContinuation() {
+    rewriteRun(
+      spec -> spec.recipe(new FindProperties("foo", null)),
+      properties(
+        """
+          foo=tr\\
+            ue
+          """,
+        """
+          foo=~~>tr\\
+            ue
+          """
+      )
+    );
+  }
 }

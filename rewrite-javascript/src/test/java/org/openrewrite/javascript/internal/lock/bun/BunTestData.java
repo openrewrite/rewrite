@@ -29,42 +29,42 @@ import java.util.List;
  */
 final class BunTestData {
 
-    private BunTestData() {
-    }
+  private BunTestData() {
+  }
 
-    static String resource(String name) {
-        try (InputStream in = BunTestData.class.getResourceAsStream(name)) {
-            if (in == null) {
-                throw new IllegalStateException(name + " is missing");
-            }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                out.write(buf, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  static String resource(String name) {
+    try (InputStream in = BunTestData.class.getResourceAsStream(name)) {
+      if (in == null) {
+        throw new IllegalStateException(name + " is missing");
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) >= 0) {
+        out.write(buf, 0, n);
+      }
+      return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    /**
-     * The rows of a tab separated resource.
-     */
-    static List<String[]> rows(String name) {
-        List<String[]> rows = new ArrayList<>();
-        for (String line : resource(name).split("\n")) {
-            if (!line.isEmpty()) {
-                rows.add(line.split("\t", -1));
-            }
-        }
-        return rows;
+  /**
+   * The rows of a tab separated resource.
+   */
+  static List<String[]> rows(String name) {
+    List<String[]> rows = new ArrayList<>();
+    for (String line : resource(name).split("\n")) {
+      if (!line.isEmpty()) {
+        rows.add(line.split("\t", -1));
+      }
     }
+    return rows;
+  }
 
-    static List<String> lines(String name) {
-        List<String> lines = new ArrayList<>(Arrays.asList(resource(name).split("\n")));
-        lines.removeIf(String::isEmpty);
-        return lines;
-    }
+  static List<String> lines(String name) {
+    List<String> lines = new ArrayList<>(Arrays.asList(resource(name).split("\n")));
+    lines.removeIf(String::isEmpty);
+    return lines;
+  }
 }

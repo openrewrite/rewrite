@@ -23,30 +23,30 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class ExtTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1236")
-    @Test
-    void basicExt() {
-        rewriteRun(
-          buildGradle(
-            """
-              ext {
-                  foo = "bar"
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1236")
+  @Test
+  void basicExt() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext {
+              foo = "bar"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void extWithSpaceShip(){
-        rewriteRun(
-          buildGradle(
-            """
-              ext{
-                  "a" <=> "b" ?: true
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void extWithSpaceShip() {
+    rewriteRun(
+      buildGradle(
+        """
+          ext{
+              "a" <=> "b" ?: true
+          }
+          """
+      )
+    );
+  }
 }

@@ -23,79 +23,79 @@ import static org.openrewrite.python.service.PythonImports.*;
 
 class PythonAddImportVisitorTest {
 
-    private static boolean mightChange(String module, String name, String alias,
-                                       boolean onlyIfReferenced, Py.CompilationUnit cu) {
-        return new PythonAddImportVisitor<>(module, name, alias, onlyIfReferenced).mightChange(cu);
-    }
+  private static boolean mightChange(String module, String name, String alias,
+    boolean onlyIfReferenced, Py.CompilationUnit cu) {
+    return new PythonAddImportVisitor<>(module, name, alias, onlyIfReferenced).mightChange(cu);
+  }
 
-    @Test
-    void skipsBuiltinsWithoutAnAlias() {
-        assertThat(mightChange("builtins", "list", null, false, cu())).isFalse();
-    }
+  @Test
+  void skipsBuiltinsWithoutAnAlias() {
+    assertThat(mightChange("builtins", "list", null, false, cu())).isFalse();
+  }
 
-    @Test
-    void dispatchesForAnAliasedBuiltinsImport() {
-        assertThat(mightChange("builtins", "list", "_list", false, cu())).isTrue();
-    }
+  @Test
+  void dispatchesForAnAliasedBuiltinsImport() {
+    assertThat(mightChange("builtins", "list", "_list", false, cu())).isTrue();
+  }
 
-    @Test
-    void skipsABareBuiltinName() {
-        assertThat(mightChange("list", null, null, false, cu())).isFalse();
-    }
+  @Test
+  void skipsABareBuiltinName() {
+    assertThat(mightChange("list", null, null, false, cu())).isFalse();
+  }
 
-    @Test
-    void dispatchesForADottedModuleThatStartsWithABuiltinName() {
-        assertThat(mightChange("list.sub", null, null, false, cu())).isTrue();
-    }
+  @Test
+  void dispatchesForADottedModuleThatStartsWithABuiltinName() {
+    assertThat(mightChange("list.sub", null, null, false, cu())).isTrue();
+  }
 
-    @Test
-    void skipsWhenTheFromImportAlreadyExists() {
-        assertThat(mightChange("typing", "List", null, false,
-          cu(fromImport("typing", member("List"))))).isFalse();
-    }
+  @Test
+  void skipsWhenTheFromImportAlreadyExists() {
+    assertThat(mightChange("typing", "List", null, false,
+      cu(fromImport("typing", member("List"))))).isFalse();
+  }
 
-    @Test
-    void dispatchesWhenOnlyAnotherMemberExists() {
-        assertThat(mightChange("typing", "List", null, false,
-          cu(fromImport("typing", member("Iterable"))))).isTrue();
-    }
+  @Test
+  void dispatchesWhenOnlyAnotherMemberExists() {
+    assertThat(mightChange("typing", "List", null, false,
+      cu(fromImport("typing", member("Iterable"))))).isTrue();
+  }
 
-    @Test
-    void dispatchesWhenTheExistingImportIsAliased() {
-        assertThat(mightChange("typing", "List", null, false,
-          cu(fromImport("typing", member("List", "L", null))))).isTrue();
-    }
+  @Test
+  void dispatchesWhenTheExistingImportIsAliased() {
+    assertThat(mightChange("typing", "List", null, false,
+      cu(fromImport("typing", member("List", "L", null))))).isTrue();
+  }
 
-    @Test
-    void skipsWhenTheDirectImportAlreadyExists() {
-        assertThat(mightChange("os", null, null, false, cu(directImport(member("os"))))).isFalse();
-    }
+  @Test
+  void skipsWhenTheDirectImportAlreadyExists() {
+    assertThat(mightChange("os", null, null, false, cu(directImport(member("os"))))).isFalse();
+  }
 
-    @Test
-    void skipsWhenAnExistingImportCanonicallyBindsTheSameName() {
-        assertThat(mightChange("posixpath", "join", null, false,
-          cu(fromImport("os.path", member("join", null, methodType("posixpath", "join")))))).isFalse();
-    }
+  @Test
+  void skipsWhenAnExistingImportCanonicallyBindsTheSameName() {
+    assertThat(mightChange("posixpath", "join", null, false,
+      cu(fromImport("os.path", member("join", null, methodType("posixpath", "join")))))).isFalse();
+  }
 
-    @Test
-    void dispatchesWhenTheCanonicalMatchBindsAnotherName() {
-        assertThat(mightChange("posixpath", "join", null, false,
-          cu(fromImport("os.path", member("join", "j", methodType("posixpath", "join")))))).isTrue();
-    }
+  @Test
+  void dispatchesWhenTheCanonicalMatchBindsAnotherName() {
+    assertThat(mightChange("posixpath", "join", null, false,
+      cu(fromImport("os.path", member("join", "j", methodType("posixpath", "join")))))).isTrue();
+  }
 
-    @Test
-    void skipsAnUnreferencedNameWhenOnlyIfReferenced() {
-        assertThat(mightChange("os.path", "join", null, true, cu())).isFalse();
-    }
+  @Test
+  void skipsAnUnreferencedNameWhenOnlyIfReferenced() {
+    assertThat(mightChange("os.path", "join", null, true, cu())).isFalse();
+  }
 
-    @Test
-    void countsAUseOfTheRootPackageAsAReferenceToADottedModule() {
-        assertThat(mightChange("os.path", null, null, true, cu(use("os.getcwd")))).isTrue();
-    }
+  @Test
+  void countsAUseOfTheRootPackageAsAReferenceToADottedModule() {
+    assertThat(mightChange("os.path", null, null, true, cu(use("os.getcwd")))).isTrue();
+  }
 
-    @Test
-    void doesNotCountAnIdentifierBoundByAnImportAsAReference() {
-        assertThat(mightChange("pathlib", null, null, true,
-          cu(directImport(member("pathlib", "o", null))))).isFalse();
-    }
+  @Test
+  void doesNotCountAnIdentifierBoundByAnImportAsAReference() {
+    assertThat(mightChange("pathlib", null, null, true,
+      cu(directImport(member("pathlib", "o", null))))).isFalse();
+  }
 }

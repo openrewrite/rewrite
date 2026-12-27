@@ -28,33 +28,33 @@ import java.nio.file.Paths;
 
 @RequiredArgsConstructor
 public class NuGetRecipeBundleResolver implements RecipeBundleResolver {
-    private final CSharpRewriteRpc rpc;
+  private final CSharpRewriteRpc rpc;
 
-    @Override
-    public String getEcosystem() {
-        return "nuget";
-    }
+  @Override
+  public String getEcosystem() {
+    return "nuget";
+  }
 
-    @Override
-    public RecipeBundleReader resolve(RecipeBundle bundle) {
-        Path pkgPath = Paths.get(bundle.getPackageName());
-        InstallRecipesResponse response;
-        RecipeBundle resolved = bundle;
-        if (Files.exists(pkgPath)) {
-            // Local file: send (and record on the bundle) the absolute path. The server's working
-            // directory may differ from ours, so it needs the absolute form to load the assembly —
-            // and aligning the bundle's packageName with it keeps the install origin the server
-            // records and the marketplace filter key (the bundle's packageName) the same value.
-            String absolutePath = pkgPath.toAbsolutePath().normalize().toString();
-            resolved = new RecipeBundle(bundle.getPackageEcosystem(), absolutePath,
-                    bundle.getRequestedVersion(), bundle.getVersion(), bundle.getTeam());
-            response = rpc.installRecipes(absolutePath, bundle.getEffectiveVersion());
-        } else {
-            response = rpc.installRecipes(bundle.getPackageName(), bundle.getEffectiveVersion());
-        }
-        if (response.getVersion() != null) {
-            resolved = resolved.withVersion(response.getVersion());
-        }
-        return new NuGetRecipeBundleReader(resolved, rpc, response.isUnchanged());
+  @Override
+  public RecipeBundleReader resolve(RecipeBundle bundle) {
+    Path pkgPath = Paths.get(bundle.getPackageName());
+    InstallRecipesResponse response;
+    RecipeBundle resolved = bundle;
+    if (Files.exists(pkgPath)) {
+      // Local file: send (and record on the bundle) the absolute path. The server's working
+      // directory may differ from ours, so it needs the absolute form to load the assembly —
+      // and aligning the bundle's packageName with it keeps the install origin the server
+      // records and the marketplace filter key (the bundle's packageName) the same value.
+      String absolutePath = pkgPath.toAbsolutePath().normalize().toString();
+      resolved = new RecipeBundle(bundle.getPackageEcosystem(), absolutePath,
+        bundle.getRequestedVersion(), bundle.getVersion(), bundle.getTeam());
+      response = rpc.installRecipes(absolutePath, bundle.getEffectiveVersion());
+    } else {
+      response = rpc.installRecipes(bundle.getPackageName(), bundle.getEffectiveVersion());
     }
+    if (response.getVersion() != null) {
+      resolved = resolved.withVersion(response.getVersion());
+    }
+    return new NuGetRecipeBundleReader(resolved, rpc, response.isUnchanged());
+  }
 }

@@ -23,163 +23,163 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings("ALL")
 class ForLoopTest implements RewriteTest {
 
-    @Test
-    void forLoopMultipleInit() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int i;
-                      int j;
-                      for(i = 0, j = 0;;) {
-                      }
-                  }
-                }
-              """
-          )
-        );
-    }
-
-    @Test
-    void forLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      for(int i = 0; i < 10; i++) {
-                      }
+  @Test
+  void forLoopMultipleInit() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int i;
+                  int j;
+                  for(i = 0, j = 0;;) {
                   }
               }
-              """
-          )
-        );
-    }
+            }
+          """
+      )
+    );
+  }
 
-    @Test
-    void infiniteLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      for(;;) {
-                      }
+  @Test
+  void forLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  for(int i = 0; i < 10; i++) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void format() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      for ( int i = 0 ; i < 10 ; i++ ) {
-                      }
+  @Test
+  void infiniteLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  for(;;) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatInfiniteLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      for ( ; ; ) {}
+  @Test
+  void format() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  for ( int i = 0 ; i < 10 ; i++ ) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatLoopNoInit() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test(int i) {
-                      for ( ; i < 10 ; i++ ) {}
-                  }
+  @Test
+  void formatInfiniteLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  for ( ; ; ) {}
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void formatLoopNoCondition() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      int i = 0;
-                      for(; i < 10; i++) {}
-                  }
+  @Test
+  void formatLoopNoInit() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test(int i) {
+                  for ( ; i < 10 ; i++ ) {}
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void statementTerminatorForSingleLineForLoops() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      for(;;) test();
-                  }
+  @Test
+  void formatLoopNoCondition() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  int i = 0;
+                  for(; i < 10; i++) {}
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void initializerIsAnAssignment() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-
-                      int[] a;
-                      int i=0;
-                      for(i=0; i<a.length; i++) {}
-                  }
+  @Test
+  void statementTerminatorForSingleLineForLoops() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  for(;;) test();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiVariableInitialization() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      for(int i, j = 0;;) {}
-                  }
+  @Test
+  void initializerIsAnAssignment() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+
+                  int[] a;
+                  int i=0;
+                  for(i=0; i<a.length; i++) {}
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void multiVariableInitialization() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  for(int i, j = 0;;) {}
+              }
+          }
+          """
+      )
+    );
+  }
 }

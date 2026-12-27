@@ -26,21 +26,21 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindQuarks extends Recipe {
-    String displayName = "Find instances of type `Quark`";
+  String displayName = "Find instances of type `Quark`";
 
-    String description = "`Quark` source files are pointers to the existence of a file without capturing any of the contents of the file.";
+  String description = "`Quark` source files are pointers to the existence of a file without capturing any of the contents of the file.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                if (sourceFile instanceof Quark) {
-                    return SearchResult.found(sourceFile);
-                }
-                return sourceFile;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        if (sourceFile instanceof Quark) {
+          return SearchResult.found(sourceFile);
+        }
+        return sourceFile;
+      }
+    };
+  }
 }

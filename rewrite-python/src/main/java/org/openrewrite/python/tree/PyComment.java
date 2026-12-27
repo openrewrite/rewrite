@@ -24,26 +24,26 @@ import org.openrewrite.marker.Markers;
 
 @Value
 public class PyComment implements Comment {
-    @With
-    String text;
+  @With
+  String text;
 
-    @With
-    String suffix;
+  @With
+  String suffix;
 
-    @With
-    boolean alignedToIndent;
+  @With
+  boolean alignedToIndent;
 
-    @With
-    Markers markers;
+  @With
+  Markers markers;
 
-    @Override
-    public boolean isMultiline() {
-        // Python comments can *never* span multiple lines.
-        return false;
-    }
+  @Override
+  public boolean isMultiline() {
+    // Python comments can *never* span multiple lines.
+    return false;
+  }
 
-    @Override
-    public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
-        p.append("#").append(text);
-    }
+  @Override
+  public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
+    p.append("#").append(text);
+  }
 }

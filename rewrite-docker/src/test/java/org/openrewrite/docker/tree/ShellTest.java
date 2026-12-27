@@ -23,83 +23,83 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class ShellTest implements RewriteTest {
 
-    @Test
-    void shellInstruction() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              SHELL ["/bin/bash", "-c"]
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var shell = (Docker.Shell) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(shell.getArguments()).hasSize(2);
-            })
-          )
-        );
-    }
+  @Test
+  void shellInstruction() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          SHELL ["/bin/bash", "-c"]
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var shell = (Docker.Shell) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(shell.getArguments()).hasSize(2);
+        })
+      )
+    );
+  }
 
-    @Test
-    void shellWithSpacesInJsonArray() {
-        // SHELL with spaces inside JSON array
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              SHELL [ "/bin/bash", "-c" ]
-              """
-          )
-        );
-    }
+  @Test
+  void shellWithSpacesInJsonArray() {
+    // SHELL with spaces inside JSON array
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          SHELL [ "/bin/bash", "-c" ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void shellWithMultipleSpacesBeforeBracket() {
-        // SHELL with multiple spaces between keyword and opening bracket
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              SHELL  ["/bin/bash", "-c"]
-              """
-          )
-        );
-    }
+  @Test
+  void shellWithMultipleSpacesBeforeBracket() {
+    // SHELL with multiple spaces between keyword and opening bracket
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          SHELL  ["/bin/bash", "-c"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void shellWithTabBeforeBracket() {
-        // SHELL with tab between keyword and opening bracket
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              SHELL\t["/bin/bash", "-c"]
-              """
-          )
-        );
-    }
+  @Test
+  void shellWithTabBeforeBracket() {
+    // SHELL with tab between keyword and opening bracket
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          SHELL\t["/bin/bash", "-c"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void shellWithNoSpaceBeforeBracket() {
-        // SHELL with no space between keyword and opening bracket
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              SHELL["/bin/bash", "-c"]
-              """
-          )
-        );
-    }
+  @Test
+  void shellWithNoSpaceBeforeBracket() {
+    // SHELL with no space between keyword and opening bracket
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          SHELL["/bin/bash", "-c"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void shellWithSpaceBeforeComma() {
-        rewriteRun(
-          docker(
-            """
-              FROM x
-              SHELL ["/bin/bash" , "-c"]
-              """
-          )
-        );
-    }
+  @Test
+  void shellWithSpaceBeforeComma() {
+    rewriteRun(
+      docker(
+        """
+          FROM x
+          SHELL ["/bin/bash" , "-c"]
+          """
+      )
+    );
+  }
 }

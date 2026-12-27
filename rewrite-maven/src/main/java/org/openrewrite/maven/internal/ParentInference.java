@@ -45,106 +45,106 @@ import static java.util.Collections.emptyList;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ParentInference {
 
-    /**
-     * Whether the pom has a parent that leaves out some of its coordinates.
-     */
-    public static boolean isNeeded(Xml.Document pom) {
-        Xml.Tag parent = pom.getRoot().getChild("parent").orElse(null);
-        return parent != null && (value(parent, "groupId") == null || value(parent, "artifactId") == null ||
-                                  value(parent, "version") == null);
-    }
+  /**
+   * Whether the pom has a parent that leaves out some of its coordinates.
+   */
+  public static boolean isNeeded(Xml.Document pom) {
+    Xml.Tag parent = pom.getRoot().getChild("parent").orElse(null);
+    return parent != null && (value(parent, "groupId") == null || value(parent, "artifactId") == null ||
+      value(parent, "version") == null);
+  }
 
-    /**
-     * The pom in the project that the parent's coordinates come from, or null when there is none.
-     */
-    public static @Nullable Pom findParent(Xml.Document pom, Path pomPath, Map<Path, Pom> projectPoms) {
-        Xml.Tag parent = pom.getRoot().getChild("parent").orElse(null);
-        Pom found = parent == null ? null : MavenPomDownloader.findPom(projectPoms, pomPath, relativePath(parent));
-        return found != null && agrees(parent, "groupId", found.getGroupId()) &&
-               agrees(parent, "artifactId", found.getArtifactId()) &&
-               agrees(parent, "version", found.getVersion()) ? found : null;
-    }
+  /**
+   * The pom in the project that the parent's coordinates come from, or null when there is none.
+   */
+  public static @Nullable Pom findParent(Xml.Document pom, Path pomPath, Map<Path, Pom> projectPoms) {
+    Xml.Tag parent = pom.getRoot().getChild("parent").orElse(null);
+    Pom found = parent == null ? null : MavenPomDownloader.findPom(projectPoms, pomPath, relativePath(parent));
+    return found != null && agrees(parent, "groupId", found.getGroupId()) &&
+      agrees(parent, "artifactId", found.getArtifactId()) &&
+      agrees(parent, "version", found.getVersion()) ? found : null;
+  }
 
-    /**
-     * The pom with all the coordinates of its parent written out.
-     */
-    public static Xml.Document writeOut(Xml.Document pom, Path pomPath, Map<Path, Pom> projectPoms) {
-        Pom found = findParent(pom, pomPath, projectPoms);
-        if (found == null) {
-            throw new MavenParsingException("Unable to infer the parent of " + pomPath +
-                                            ", since no pom in the project at its relative path matches it");
-        }
-        return withParent(pom, found);
+  /**
+   * The pom with all the coordinates of its parent written out.
+   */
+  public static Xml.Document writeOut(Xml.Document pom, Path pomPath, Map<Path, Pom> projectPoms) {
+    Pom found = findParent(pom, pomPath, projectPoms);
+    if (found == null) {
+      throw new MavenParsingException("Unable to infer the parent of " + pomPath +
+        ", since no pom in the project at its relative path matches it");
     }
+    return withParent(pom, found);
+  }
 
-    /**
-     * Reads a pom whose parent was {@link #writeOut written out}.
-     */
-    public static Pom toPom(byte[] writtenOut, @Nullable Path pomPath, @Nullable MavenRepository repository) {
-        Pom pom = RawPom.parse(new ByteArrayInputStream(writtenOut), null).toPom(pomPath, repository);
-        return pom.getParent() == null ? pom : pom.withParent(pom.getParent().withInferred(true));
-    }
+  /**
+   * Reads a pom whose parent was {@link #writeOut written out}.
+   */
+  public static Pom toPom(byte[] writtenOut, @Nullable Path pomPath, @Nullable MavenRepository repository) {
+    Pom pom = RawPom.parse(new ByteArrayInputStream(writtenOut), null).toPom(pomPath, repository);
+    return pom.getParent() == null ? pom : pom.withParent(pom.getParent().withInferred(true));
+  }
 
-    /**
-     * The module with the coordinates that its parent has now, when it infers them.
-     */
-    public static Pom follow(Pom module, Pom parent) {
-        if (module.getParent() == null || !module.getParent().isInferred()) {
-            return module;
-        }
-        GroupArtifactVersion before = module.getParent().getGav();
-        GroupArtifactVersion after = new GroupArtifactVersion(parent.getGroupId(), parent.getArtifactId(), parent.getVersion());
-        if (before.equals(after)) {
-            return module;
-        }
-        ResolvedGroupArtifactVersion gav = module.getGav();
-        // A module with the same groupId or version as its parent almost always inherits it
-        if (gav.getGroupId().equals(before.getGroupId())) {
-            gav = gav.withGroupId(parent.getGroupId());
-        }
-        if (gav.getVersion().equals(before.getVersion())) {
-            gav = gav.withVersion(parent.getVersion());
-        }
-        return module.withParent(module.getParent().withGav(after)).withGav(gav);
+  /**
+   * The module with the coordinates that its parent has now, when it infers them.
+   */
+  public static Pom follow(Pom module, Pom parent) {
+    if (module.getParent() == null || !module.getParent().isInferred()) {
+      return module;
     }
+    GroupArtifactVersion before = module.getParent().getGav();
+    GroupArtifactVersion after = new GroupArtifactVersion(parent.getGroupId(), parent.getArtifactId(), parent.getVersion());
+    if (before.equals(after)) {
+      return module;
+    }
+    ResolvedGroupArtifactVersion gav = module.getGav();
+    // A module with the same groupId or version as its parent almost always inherits it
+    if (gav.getGroupId().equals(before.getGroupId())) {
+      gav = gav.withGroupId(parent.getGroupId());
+    }
+    if (gav.getVersion().equals(before.getVersion())) {
+      gav = gav.withVersion(parent.getVersion());
+    }
+    return module.withParent(module.getParent().withGav(after)).withGav(gav);
+  }
 
-    /**
-     * The XML of a pom whose parent was {@link #writeOut written out}, with the coordinates that parent has now.
-     */
-    public static byte[] follow(byte[] writtenOut, Pom parent) {
-        SourceFile pom = new XmlParser().parse(new String(writtenOut, StandardCharsets.UTF_8))
-                .findFirst().orElse(null);
-        return pom instanceof Xml.Document ?
-                withParent((Xml.Document) pom, parent).printAll().getBytes(StandardCharsets.UTF_8) : writtenOut;
-    }
+  /**
+   * The XML of a pom whose parent was {@link #writeOut written out}, with the coordinates that parent has now.
+   */
+  public static byte[] follow(byte[] writtenOut, Pom parent) {
+    SourceFile pom = new XmlParser().parse(new String(writtenOut, StandardCharsets.UTF_8))
+      .findFirst().orElse(null);
+    return pom instanceof Xml.Document ?
+      withParent((Xml.Document) pom, parent).printAll().getBytes(StandardCharsets.UTF_8) : writtenOut;
+  }
 
-    private static Xml.Document withParent(Xml.Document pom, Pom parent) {
-        List<Content> contents = pom.getRoot().getContent() == null ? emptyList() : new ArrayList<>(pom.getRoot().getContent());
-        return pom.withRoot(pom.getRoot().withContent(ListUtils.map(contents, content -> {
-            if (!(content instanceof Xml.Tag) || !"parent".equals(((Xml.Tag) content).getName())) {
-                return content;
-            }
-            String relativePath = relativePath((Xml.Tag) content);
-            return Xml.Tag.build("<parent>" +
-                                 "<groupId>" + parent.getGroupId() + "</groupId>" +
-                                 "<artifactId>" + parent.getArtifactId() + "</artifactId>" +
-                                 "<version>" + parent.getVersion() + "</version>" +
-                                 (relativePath == null ? "" : "<relativePath>" + relativePath + "</relativePath>") +
-                                 "</parent>").withPrefix(content.getPrefix());
-        })));
-    }
+  private static Xml.Document withParent(Xml.Document pom, Pom parent) {
+    List<Content> contents = pom.getRoot().getContent() == null ? emptyList() : new ArrayList<>(pom.getRoot().getContent());
+    return pom.withRoot(pom.getRoot().withContent(ListUtils.map(contents, content -> {
+      if (!(content instanceof Xml.Tag) || !"parent".equals(((Xml.Tag) content).getName())) {
+        return content;
+      }
+      String relativePath = relativePath((Xml.Tag) content);
+      return Xml.Tag.build("<parent>" +
+        "<groupId>" + parent.getGroupId() + "</groupId>" +
+        "<artifactId>" + parent.getArtifactId() + "</artifactId>" +
+        "<version>" + parent.getVersion() + "</version>" +
+        (relativePath == null ? "" : "<relativePath>" + relativePath + "</relativePath>") +
+        "</parent>").withPrefix(content.getPrefix());
+    })));
+  }
 
-    private static boolean agrees(Xml.Tag parent, String name, @Nullable String inferred) {
-        String declared = value(parent, name);
-        return declared == null || declared.contains("${") || declared.equals(inferred);
-    }
+  private static boolean agrees(Xml.Tag parent, String name, @Nullable String inferred) {
+    String declared = value(parent, name);
+    return declared == null || declared.contains("${") || declared.equals(inferred);
+  }
 
-    private static @Nullable String relativePath(Xml.Tag parent) {
-        return parent.getChild("relativePath").map(path -> path.getValue().orElse("")).orElse(null);
-    }
+  private static @Nullable String relativePath(Xml.Tag parent) {
+    return parent.getChild("relativePath").map(path -> path.getValue().orElse("")).orElse(null);
+  }
 
-    private static @Nullable String value(Xml.Tag parent, String name) {
-        String value = parent.getChildValue(name).orElse(null);
-        return StringUtils.isBlank(value) ? null : value;
-    }
+  private static @Nullable String value(Xml.Tag parent, String name) {
+    String value = parent.getChildValue(name).orElse(null);
+    return StringUtils.isBlank(value) ? null : value;
+  }
 }

@@ -23,19 +23,19 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class NeedBracesStyle implements Style {
-    /**
-     * Allow single-line statements without braces.
-     */
-    Boolean allowSingleLineStatement;
+  /**
+   * Allow single-line statements without braces.
+   */
+  Boolean allowSingleLineStatement;
 
-    /**
-     * Allow loops with empty bodies.
-     */
-    Boolean allowEmptyLoopBody;
+  /**
+   * Allow loops with empty bodies.
+   */
+  Boolean allowEmptyLoopBody;
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(Checkstyle.needBracesStyle(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(Checkstyle.needBracesStyle(), this);
+  }
 
 }

@@ -23,121 +23,121 @@ import static org.openrewrite.scala.Assertions.scala;
 @SuppressWarnings({"TypeAnnotation", "JavaMutatorMethodAccessedAsParameterless"})
 class FieldAccessTest implements RewriteTest {
 
-    @Test
-    void simpleFieldAccess() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val obj = new Object()
-                val field = obj.toString
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void simpleFieldAccess() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val obj = new Object()
+            val field = obj.toString
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void chainedFieldAccess() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val result = System.out.println
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void chainedFieldAccess() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val result = System.out.println
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedFieldAccess() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val deep = java.lang.System.out
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void nestedFieldAccess() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val deep = java.lang.System.out
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void packageFieldAccess() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val pkg = scala.collection.mutable
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void packageFieldAccess() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val pkg = scala.collection.mutable
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void thisFieldAccess() {
-        rewriteRun(
-          scala(
-            """
-              class Test {
-                val field = "test"
-                val ref = this.field
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void thisFieldAccess() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            val field = "test"
+            val ref = this.field
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void qualifiedThis() {
-        rewriteRun(
-          scala(
-            """
-              class Status:
-                val name = Status.this.toString
-              """
-          )
-        );
-    }
+  @Test
+  void qualifiedThis() {
+    rewriteRun(
+      scala(
+        """
+          class Status:
+            val name = Status.this.toString
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldAccessWithParentheses() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val result = (System.out).println
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fieldAccessWithParentheses() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val result = (System.out).println
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldAccessInExpression() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val length = "hello".length + 1
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fieldAccessInExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val length = "hello".length + 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldAccessAsMethodArgument() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                println(System.currentTimeMillis)
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fieldAccessAsMethodArgument() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            println(System.currentTimeMillis)
+          }
+          """
+      )
+    );
+  }
 }

@@ -38,33 +38,34 @@ import java.util.UUID;
 @Value
 @With
 public class GoProject implements Marker, RpcCodec<GoProject> {
-    @EqualsAndHashCode.Exclude
-    UUID id;
+  @EqualsAndHashCode.Exclude
+  UUID id;
 
-    String projectName;
+  String projectName;
 
-    /**
-     * The module's import path from its {@code go.mod} {@code module} directive
-     * (e.g. {@code github.com/foo/bar}). Carried per compilation unit so recipes
-     * can form import paths without re-reading the sibling go.mod — analogous to
-     * {@code JavaProject.Publication} carrying GAV coordinates per source. The
-     * full dependency graph stays on {@link GoResolutionResult}, attached to the
-     * go.mod/go.sum only.
-     */
-    @Nullable String modulePath;
+  /**
+   * The module's import path from its {@code go.mod} {@code module} directive
+   * (e.g. {@code github.com/foo/bar}). Carried per compilation unit so recipes
+   * can form import paths without re-reading the sibling go.mod — analogous to
+   * {@code JavaProject.Publication} carrying GAV coordinates per source. The
+   * full dependency graph stays on {@link GoResolutionResult}, attached to the
+   * go.mod/go.sum only.
+   */
+  @Nullable
+  String modulePath;
 
-    @Override
-    public void rpcSend(GoProject after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, GoProject::getProjectName);
-        q.getAndSend(after, GoProject::getModulePath);
-    }
+  @Override
+  public void rpcSend(GoProject after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, GoProject::getProjectName);
+    q.getAndSend(after, GoProject::getModulePath);
+  }
 
-    @Override
-    public GoProject rpcReceive(GoProject before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withProjectName(q.receive(before.getProjectName()))
-                .withModulePath(q.receive(before.getModulePath()));
-    }
+  @Override
+  public GoProject rpcReceive(GoProject before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withProjectName(q.receive(before.getProjectName()))
+      .withModulePath(q.receive(before.getModulePath()));
+  }
 }

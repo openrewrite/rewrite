@@ -36,53 +36,53 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PosixPathTest {
 
-    static Stream<Arguments> calls() {
-        try (InputStream is = PosixPathTest.class.getResourceAsStream("/npm-arborist/path-cases")) {
-            List<Arguments> rows = new ArrayList<>();
-            for (JsonNode row : new ObjectMapper().readTree(is)) {
-                List<String> args = new ArrayList<>();
-                row.get("args").forEach(a -> args.add(a.asText()));
-                rows.add(Arguments.of(row.get("fn").asText(), args, row.get("result")));
-            }
-            return rows.stream();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  static Stream<Arguments> calls() {
+    try (InputStream is = PosixPathTest.class.getResourceAsStream("/npm-arborist/path-cases")) {
+      List<Arguments> rows = new ArrayList<>();
+      for (JsonNode row : new ObjectMapper().readTree(is)) {
+        List<String> args = new ArrayList<>();
+        row.get("args").forEach(a -> args.add(a.asText()));
+        rows.add(Arguments.of(row.get("fn").asText(), args, row.get("result")));
+      }
+      return rows.stream();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    @ParameterizedTest(name = "{0}{1}")
-    @MethodSource("calls")
-    void matchesNode(String fn, List<String> args, JsonNode result) {
-        String[] a = args.toArray(new String[0]);
-        Object actual;
-        switch (fn) {
-            case "resolve":
-                actual = PosixPath.resolve(a);
-                break;
-            case "relative":
-                actual = PosixPath.relative(a[0], a[1]);
-                break;
-            case "dirname":
-                actual = PosixPath.dirname(a[0]);
-                break;
-            case "basename":
-                actual = PosixPath.basename(a[0]);
-                break;
-            case "normalize":
-                actual = PosixPath.normalize(a[0]);
-                break;
-            case "join":
-                actual = PosixPath.join(a);
-                break;
-            default:
-                actual = PosixPath.isAbsolute(a[0]);
-                break;
-        }
-        assertThat(actual).isEqualTo(result.isBoolean() ? result.asBoolean() : result.asText());
+  @ParameterizedTest(name = "{0}{1}")
+  @MethodSource("calls")
+  void matchesNode(String fn, List<String> args, JsonNode result) {
+    String[] a = args.toArray(new String[0]);
+    Object actual;
+    switch(fn) {
+      case "resolve":
+        actual = PosixPath.resolve(a);
+        break;
+      case "relative":
+        actual = PosixPath.relative(a[0], a[1]);
+        break;
+      case "dirname":
+        actual = PosixPath.dirname(a[0]);
+        break;
+      case "basename":
+        actual = PosixPath.basename(a[0]);
+        break;
+      case "normalize":
+        actual = PosixPath.normalize(a[0]);
+        break;
+      case "join":
+        actual = PosixPath.join(a);
+        break;
+      default:
+        actual = PosixPath.isAbsolute(a[0]);
+        break;
     }
+    assertThat(actual).isEqualTo(result.isBoolean() ? result.asBoolean() : result.asText());
+  }
 
-    @Test
-    void walkUp() {
-        assertThat(PosixPath.walkUp("/a/b/c")).containsExactly("/a/b/c", "/a/b", "/a", "/");
-    }
+  @Test
+  void walkUp() {
+    assertThat(PosixPath.walkUp("/a/b/c")).containsExactly("/a/b/c", "/a/b", "/a", "/");
+  }
 }

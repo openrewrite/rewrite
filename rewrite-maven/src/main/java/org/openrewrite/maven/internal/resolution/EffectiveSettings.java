@@ -38,174 +38,174 @@ import java.util.Map;
 @Value
 public class EffectiveSettings {
 
-    /** The profiles declared in settings.xml. Maven decides which of them are active. */
-    List<Profile> externalProfiles;
+  /** The profiles declared in settings.xml. Maven decides which of them are active. */
+  List<Profile> externalProfiles;
 
-    /**
-     * Profile ids named in settings {@code <activeProfiles>} or by the parser. A {@code !} or {@code -} prefix turns
-     * a profile off.
-     */
+  /**
+   * Profile ids named in settings {@code <activeProfiles>} or by the parser. A {@code !} or {@code -} prefix turns
+   * a profile off.
+   */
+  List<String> activeProfiles;
+
+  /** User properties, like {@code -D} on the command line, that Maven uses to fill in placeholders. */
+  Map<String, String> userProperties;
+
+  /** The version of Maven that builds the project, or null when unknown. It picks the super POM. */
+  @Nullable
+  String mavenVersion;
+
+  /** The ids in {@code activeProfiles} without a {@code !} or {@code -} prefix. */
+  public List<String> activeProfileIds() {
+    List<String> ids = new ArrayList<>();
+    for (String profile : activeProfiles) {
+      String id = profile.trim();
+      if (!id.isEmpty() && !isDeactivation(id)) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * The ids turned off with {@code -P !id} or {@code -P -id}. These win over any activation.
+   */
+  public List<String> inactiveProfileIds() {
+    List<String> ids = new ArrayList<>();
+    for (String profile : activeProfiles) {
+      String id = profile.trim();
+      if (isDeactivation(id)) {
+        ids.add(id.substring(1).trim());
+      }
+    }
+    return ids;
+  }
+
+  private static boolean isDeactivation(String id) {
+    return !id.isEmpty() && (id.charAt(0) == '!' || id.charAt(0) == '-');
+  }
+
+  /**
+   * Structural value key for caching model-building and dependency-collection results that depend on these
+   * settings and activation system properties. Apache Maven's {@link Profile} does not implement structural
+   * {@code equals}/{@code hashCode}, so external profiles are snapshotted by field.
+   */
+  public CacheKey cacheKey(@Nullable Map<String, String> activationSystemProperties) {
+    List<ProfileKey> profileKeys = new ArrayList<>(externalProfiles.size());
+    for (Profile p : externalProfiles) {
+      profileKeys.add(ProfileKey.from(p));
+    }
+    return new CacheKey(
+      profileKeys,
+      new ArrayList<>(activeProfiles),
+      new LinkedHashMap<>(userProperties),
+      mavenVersion,
+      activationSystemProperties == null ? Collections.emptyMap() : new LinkedHashMap<>(activationSystemProperties)
+    );
+  }
+
+  @Value
+  public static class CacheKey {
+    List<ProfileKey> externalProfiles;
     List<String> activeProfiles;
-
-    /** User properties, like {@code -D} on the command line, that Maven uses to fill in placeholders. */
     Map<String, String> userProperties;
-
-    /** The version of Maven that builds the project, or null when unknown. It picks the super POM. */
     @Nullable
     String mavenVersion;
+    Map<String, String> activationSystemProperties;
+  }
 
-    /** The ids in {@code activeProfiles} without a {@code !} or {@code -} prefix. */
-    public List<String> activeProfileIds() {
-        List<String> ids = new ArrayList<>();
-        for (String profile : activeProfiles) {
-            String id = profile.trim();
-            if (!id.isEmpty() && !isDeactivation(id)) {
-                ids.add(id);
-            }
-        }
-        return ids;
+  @Value
+  private static class ProfileKey {
+    @Nullable
+    String id;
+    @Nullable
+    ActivationKey activation;
+    Map<Object, Object> properties;
+    List<RepositoryKey> repositories;
+    List<RepositoryKey> pluginRepositories;
+
+    static ProfileKey from(Profile p) {
+      List<RepositoryKey> repos = new ArrayList<>(p.getRepositories().size());
+      for (Repository r : p.getRepositories()) {
+        repos.add(RepositoryKey.from(r));
+      }
+      List<RepositoryKey> pluginRepos = new ArrayList<>(p.getPluginRepositories().size());
+      for (Repository r : p.getPluginRepositories()) {
+        pluginRepos.add(RepositoryKey.from(r));
+      }
+      return new ProfileKey(
+        p.getId(),
+        p.getActivation() == null ? null : ActivationKey.from(p.getActivation()),
+        new LinkedHashMap<>(p.getProperties()),
+        repos,
+        pluginRepos
+      );
     }
+  }
 
-    /**
-     * The ids turned off with {@code -P !id} or {@code -P -id}. These win over any activation.
-     */
-    public List<String> inactiveProfileIds() {
-        List<String> ids = new ArrayList<>();
-        for (String profile : activeProfiles) {
-            String id = profile.trim();
-            if (isDeactivation(id)) {
-                ids.add(id.substring(1).trim());
-            }
-        }
-        return ids;
+  @Value
+  private static class ActivationKey {
+    boolean activeByDefault;
+    @Nullable
+    String jdk;
+    @Nullable
+    String osName;
+    @Nullable
+    String osFamily;
+    @Nullable
+    String osArch;
+    @Nullable
+    String osVersion;
+    @Nullable
+    String propertyName;
+    @Nullable
+    String propertyValue;
+    @Nullable
+    String fileExists;
+    @Nullable
+    String fileMissing;
+
+    static ActivationKey from(Activation a) {
+      ActivationOS os = a.getOs();
+      ActivationProperty prop = a.getProperty();
+      ActivationFile file = a.getFile();
+      return new ActivationKey(
+        a.isActiveByDefault(),
+        a.getJdk(),
+        os == null ? null : os.getName(),
+        os == null ? null : os.getFamily(),
+        os == null ? null : os.getArch(),
+        os == null ? null : os.getVersion(),
+        prop == null ? null : prop.getName(),
+        prop == null ? null : prop.getValue(),
+        file == null ? null : file.getExists(),
+        file == null ? null : file.getMissing()
+      );
     }
+  }
 
-    private static boolean isDeactivation(String id) {
-        return !id.isEmpty() && (id.charAt(0) == '!' || id.charAt(0) == '-');
+  @Value
+  private static class RepositoryKey {
+    @Nullable
+    String id;
+    @Nullable
+    String url;
+    @Nullable
+    String layout;
+    @Nullable
+    Boolean releasesEnabled;
+    @Nullable
+    Boolean snapshotsEnabled;
+
+    static RepositoryKey from(Repository r) {
+      RepositoryPolicy rel = r.getReleases();
+      RepositoryPolicy snap = r.getSnapshots();
+      return new RepositoryKey(
+        r.getId(),
+        r.getUrl(),
+        r.getLayout(),
+        rel == null ? null : rel.isEnabled(),
+        snap == null ? null : snap.isEnabled()
+      );
     }
-
-    /**
-     * Structural value key for caching model-building and dependency-collection results that depend on these
-     * settings and activation system properties. Apache Maven's {@link Profile} does not implement structural
-     * {@code equals}/{@code hashCode}, so external profiles are snapshotted by field.
-     */
-    public CacheKey cacheKey(@Nullable Map<String, String> activationSystemProperties) {
-        List<ProfileKey> profileKeys = new ArrayList<>(externalProfiles.size());
-        for (Profile p : externalProfiles) {
-            profileKeys.add(ProfileKey.from(p));
-        }
-        return new CacheKey(
-                profileKeys,
-                new ArrayList<>(activeProfiles),
-                new LinkedHashMap<>(userProperties),
-                mavenVersion,
-                activationSystemProperties == null ? Collections.emptyMap() : new LinkedHashMap<>(activationSystemProperties)
-        );
-    }
-
-    @Value
-    public static class CacheKey {
-        List<ProfileKey> externalProfiles;
-        List<String> activeProfiles;
-        Map<String, String> userProperties;
-        @Nullable
-        String mavenVersion;
-        Map<String, String> activationSystemProperties;
-    }
-
-    @Value
-    private static class ProfileKey {
-        @Nullable
-        String id;
-        @Nullable
-        ActivationKey activation;
-        Map<Object, Object> properties;
-        List<RepositoryKey> repositories;
-        List<RepositoryKey> pluginRepositories;
-
-        static ProfileKey from(Profile p) {
-            List<RepositoryKey> repos = new ArrayList<>(p.getRepositories().size());
-            for (Repository r : p.getRepositories()) {
-                repos.add(RepositoryKey.from(r));
-            }
-            List<RepositoryKey> pluginRepos = new ArrayList<>(p.getPluginRepositories().size());
-            for (Repository r : p.getPluginRepositories()) {
-                pluginRepos.add(RepositoryKey.from(r));
-            }
-            return new ProfileKey(
-                    p.getId(),
-                    p.getActivation() == null ? null : ActivationKey.from(p.getActivation()),
-                    new LinkedHashMap<>(p.getProperties()),
-                    repos,
-                    pluginRepos
-            );
-        }
-    }
-
-    @Value
-    private static class ActivationKey {
-        boolean activeByDefault;
-        @Nullable
-        String jdk;
-        @Nullable
-        String osName;
-        @Nullable
-        String osFamily;
-        @Nullable
-        String osArch;
-        @Nullable
-        String osVersion;
-        @Nullable
-        String propertyName;
-        @Nullable
-        String propertyValue;
-        @Nullable
-        String fileExists;
-        @Nullable
-        String fileMissing;
-
-        static ActivationKey from(Activation a) {
-            ActivationOS os = a.getOs();
-            ActivationProperty prop = a.getProperty();
-            ActivationFile file = a.getFile();
-            return new ActivationKey(
-                    a.isActiveByDefault(),
-                    a.getJdk(),
-                    os == null ? null : os.getName(),
-                    os == null ? null : os.getFamily(),
-                    os == null ? null : os.getArch(),
-                    os == null ? null : os.getVersion(),
-                    prop == null ? null : prop.getName(),
-                    prop == null ? null : prop.getValue(),
-                    file == null ? null : file.getExists(),
-                    file == null ? null : file.getMissing()
-            );
-        }
-    }
-
-    @Value
-    private static class RepositoryKey {
-        @Nullable
-        String id;
-        @Nullable
-        String url;
-        @Nullable
-        String layout;
-        @Nullable
-        Boolean releasesEnabled;
-        @Nullable
-        Boolean snapshotsEnabled;
-
-        static RepositoryKey from(Repository r) {
-            RepositoryPolicy rel = r.getReleases();
-            RepositoryPolicy snap = r.getSnapshots();
-            return new RepositoryKey(
-                    r.getId(),
-                    r.getUrl(),
-                    r.getLayout(),
-                    rel == null ? null : rel.isEnabled(),
-                    snap == null ? null : snap.isEnabled()
-            );
-        }
-    }
+  }
 }

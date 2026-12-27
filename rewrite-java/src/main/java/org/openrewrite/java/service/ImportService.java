@@ -30,45 +30,45 @@ import org.openrewrite.java.tree.J;
 @Incubating(since = "8.2.0")
 public class ImportService {
 
-    public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName,
-                                               String typeName,
-                                               @Nullable String member,
-                                               @Nullable String alias,
-                                               boolean onlyIfReferenced) {
-        return new AddImport<>(packageName, typeName, member,  alias, onlyIfReferenced);
-    }
+  public <P> JavaVisitor<P> addImportVisitor(@Nullable String packageName,
+    String typeName,
+    @Nullable String member,
+    @Nullable String alias,
+    boolean onlyIfReferenced) {
+    return new AddImport<>(packageName, typeName, member, alias, onlyIfReferenced);
+  }
 
-    public <P> JavaVisitor<P> removeImportVisitor(String fullyQualifiedName) {
-        return new RemoveImport<>(fullyQualifiedName);
-    }
+  public <P> JavaVisitor<P> removeImportVisitor(String fullyQualifiedName) {
+    return new RemoveImport<>(fullyQualifiedName);
+  }
 
-    public TreeVisitor<?, ExecutionContext> removeUnusedImportsVisitor() {
-        return new RemoveUnusedImports().getVisitor();
-    }
+  public TreeVisitor<?, ExecutionContext> removeUnusedImportsVisitor() {
+    return new RemoveUnusedImports().getVisitor();
+  }
 
-    /**
-     * Whether the language keeps its imports among the statements rather than in
-     * {@link org.openrewrite.java.tree.JavaSourceFile#getImports()}. Such a language exposes no
-     * {@link J.Import}, so callers that would otherwise walk that list have to route the edit
-     * through this service instead.
-     */
-    public boolean usesStatementBasedImports() {
-        return false;
-    }
+  /**
+   * Whether the language keeps its imports among the statements rather than in
+   * {@link org.openrewrite.java.tree.JavaSourceFile#getImports()}. Such a language exposes no
+   * {@link J.Import}, so callers that would otherwise walk that list have to route the edit
+   * through this service instead.
+   */
+  public boolean usesStatementBasedImports() {
+    return false;
+  }
 
-    /**
-     * Whether the type name at the cursor is written where imports don't apply, as after C#'s {@code global::}, so that
-     * only the fully qualified name of another type can replace it.
-     */
-    public boolean ignoresImports(Cursor typeName) {
-        return false;
-    }
+  /**
+   * Whether the type name at the cursor is written where imports don't apply, as after C#'s {@code global::}, so that
+   * only the fully qualified name of another type can replace it.
+   */
+  public boolean ignoresImports(Cursor typeName) {
+    return false;
+  }
 
-    public <J2 extends J> JavaVisitor<ExecutionContext> shortenAllFullyQualifiedTypeReferences() {
-        return new ShortenFullyQualifiedTypeReferences().getVisitor();
-    }
+  public <J2 extends J> JavaVisitor<ExecutionContext> shortenAllFullyQualifiedTypeReferences() {
+    return new ShortenFullyQualifiedTypeReferences().getVisitor();
+  }
 
-    public <J2 extends J> JavaVisitor<ExecutionContext> shortenFullyQualifiedTypeReferencesIn(J2 subtree) {
-        return ShortenFullyQualifiedTypeReferences.modifyOnly(subtree);
-    }
+  public <J2 extends J> JavaVisitor<ExecutionContext> shortenFullyQualifiedTypeReferencesIn(J2 subtree) {
+    return ShortenFullyQualifiedTypeReferences.modifyOnly(subtree);
+  }
 }

@@ -22,9 +22,9 @@ import java.lang.annotation.RetentionPolicy;
  * Because someone ELSE did something that hurt me.
  */
 @Retention(
-        /* you're not going to be able to deny your contribution */
-        RetentionPolicy.RUNTIME
+  /* you're not going to be able to deny your contribution */
+  RetentionPolicy.RUNTIME
 )
 public @interface LoathingOfOthers {
-    String value() default "Maven";
+  String value() default "Maven";
 }

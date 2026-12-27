@@ -24,81 +24,81 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CursorTest {
-    @Test
-    void peekMessages() {
-        var t = PlainText.builder()
-          .text("test")
-          .build();
-        var cursor = new Cursor(null, t);
+  @Test
+  void peekMessages() {
+    var t = PlainText.builder()
+      .text("test")
+      .build();
+    var cursor = new Cursor(null, t);
 
-        cursor.putMessage("key", 1);
-        assertThat(cursor.<Integer>getNearestMessage("key")).isEqualTo(1);
+    cursor.putMessage("key", 1);
+    assertThat(cursor.<Integer>getNearestMessage("key")).isEqualTo(1);
 
-        var child = new Cursor(cursor, "child");
-        assertThat(child.<Integer>getNearestMessage("key")).isEqualTo(1);
-    }
+    var child = new Cursor(cursor, "child");
+    assertThat(child.<Integer>getNearestMessage("key")).isEqualTo(1);
+  }
 
-    @Test
-    void computingAMessageMayStoreAnotherOnTheSameCursor() {
-        var cursor = new Cursor(null, "root");
+  @Test
+  void computingAMessageMayStoreAnotherOnTheSameCursor() {
+    var cursor = new Cursor(null, "root");
 
-        String outer = cursor.computeMessageIfAbsent("outer", k -> "outer of " + cursor.computeMessageIfAbsent("inner", i -> "inner"));
+    String outer = cursor.computeMessageIfAbsent("outer", k -> "outer of " + cursor.computeMessageIfAbsent("inner", i -> "inner"));
 
-        assertThat(outer).isEqualTo("outer of inner");
-        assertThat(cursor.<String>getMessage("inner")).isEqualTo("inner");
-        assertThat(cursor.<String>getMessage("outer")).isEqualTo("outer of inner");
-    }
+    assertThat(outer).isEqualTo("outer of inner");
+    assertThat(cursor.<String>getMessage("inner")).isEqualTo("inner");
+    assertThat(cursor.<String>getMessage("outer")).isEqualTo("outer of inner");
+  }
 
-    @Test
-    void parentIsNeverTheSameElement() {
-        var t = PlainText.builder()
-          .text("test")
-          .build();
-        var cursor = new Cursor(null, t);
+  @Test
+  void parentIsNeverTheSameElement() {
+    var t = PlainText.builder()
+      .text("test")
+      .build();
+    var cursor = new Cursor(null, t);
 
-        assertThatThrownBy(() -> new Cursor(cursor, t))
-          .isInstanceOf(AssertionError.class)
-          .hasMessageContaining("is a cursor on the same PlainText")
-          .hasMessageContaining("getCursor().getParentOrThrow()");
-        assertThatThrownBy(() -> new Cursor(cursor, t.withText("changed")))
-          .isInstanceOf(AssertionError.class)
-          .hasMessageContaining("is a cursor on an element with the same id");
-    }
+    assertThatThrownBy(() -> new Cursor(cursor, t))
+      .isInstanceOf(AssertionError.class)
+      .hasMessageContaining("is a cursor on the same PlainText")
+      .hasMessageContaining("getCursor().getParentOrThrow()");
+    assertThatThrownBy(() -> new Cursor(cursor, t.withText("changed")))
+      .isInstanceOf(AssertionError.class)
+      .hasMessageContaining("is a cursor on an element with the same id");
+  }
 
-    @Test
-    void pollMessages() {
-        var t = PlainText.builder()
-          .sourcePath(Path.of("test.txt"))
-          .text("test")
-          .build();
-        var cursor = new Cursor(null, t);
+  @Test
+  void pollMessages() {
+    var t = PlainText.builder()
+      .sourcePath(Path.of("test.txt"))
+      .text("test")
+      .build();
+    var cursor = new Cursor(null, t);
 
-        cursor.putMessage("key", 1);
-        assertThat(cursor.<Integer>pollNearestMessage("key")).isEqualTo(1);
-        assertThat(cursor.<Integer>pollNearestMessage("key")).isNull();
+    cursor.putMessage("key", 1);
+    assertThat(cursor.<Integer>pollNearestMessage("key")).isEqualTo(1);
+    assertThat(cursor.<Integer>pollNearestMessage("key")).isNull();
 
-        cursor.putMessage("key", 1);
-        var child = new Cursor(cursor, "child");
-        assertThat(child.<Integer>getNearestMessage("key")).isEqualTo(1);
-    }
+    cursor.putMessage("key", 1);
+    var child = new Cursor(cursor, "child");
+    assertThat(child.<Integer>getNearestMessage("key")).isEqualTo(1);
+  }
 
-    @Test
-    void pathPredicates() {
-        var t = PlainText.builder()
-          .sourcePath(Path.of("test.txt"))
-          .text("test")
-          .build();
-        var cursor = new Cursor(new Cursor(new Cursor(null, 1), t), 2);
-        assertThat(cursor.getPath(v -> v instanceof PlainText).next()).isSameAs(t);
-    }
+  @Test
+  void pathPredicates() {
+    var t = PlainText.builder()
+      .sourcePath(Path.of("test.txt"))
+      .text("test")
+      .build();
+    var cursor = new Cursor(new Cursor(new Cursor(null, 1), t), 2);
+    assertThat(cursor.getPath(v -> v instanceof PlainText).next()).isSameAs(t);
+  }
 
-    @Test
-    void pathAsStreamPredicates() {
-        var t = PlainText.builder()
-          .sourcePath(Path.of("test.txt"))
-          .text("test")
-          .build();
-        var cursor = new Cursor(new Cursor(new Cursor(null, 1), t), 2);
-        assertThat(cursor.getPathAsStream(v -> v instanceof PlainText).toList()).containsExactly(t);
-    }
+  @Test
+  void pathAsStreamPredicates() {
+    var t = PlainText.builder()
+      .sourcePath(Path.of("test.txt"))
+      .text("test")
+      .build();
+    var cursor = new Cursor(new Cursor(new Cursor(null, 1), t), 2);
+    assertThat(cursor.getPathAsStream(v -> v instanceof PlainText).toList()).containsExactly(t);
+  }
 }

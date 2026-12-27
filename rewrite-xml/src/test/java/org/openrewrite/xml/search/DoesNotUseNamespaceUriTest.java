@@ -23,62 +23,62 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.xml.Assertions.xml;
 
 class DoesNotUseNamespaceUriTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void doesNotContain() {
-        rewriteRun(
-          spec -> spec.recipe(new DoesNotUseNamespaceUri("http://example.com/dummy")),
-          xml(
-            source,
-            """
-              <!--~~>--><beans xmlns="http://www.springframework.org/schema/beans"
-                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  xsi:schemaLocation="
-                      http://cxf.apache.org/jaxws http://cxf.apache.org/schemas/jaxws.xsd
-                      http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+  @DocumentExample
+  @Test
+  void doesNotContain() {
+    rewriteRun(
+      spec -> spec.recipe(new DoesNotUseNamespaceUri("http://example.com/dummy")),
+      xml(
+        source,
+        """
+          <!--~~>--><beans xmlns="http://www.springframework.org/schema/beans"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="
+                  http://cxf.apache.org/jaxws http://cxf.apache.org/schemas/jaxws.xsd
+                  http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
 
-                  <jaxws:client name="{http://cxf.apache.org/hello_world_soap_http}SoapPort" createdFromAPI="true" xmlns:jaxws="http://cxf.apache.org/jaxws">
-                      <jaxws:conduitSelector>
-                          <bean class="org.apache.cxf.endpoint.DeferredConduitSelector"/>
-                      </jaxws:conduitSelector>
-                  </jaxws:client>
-              </beans>
-              """
-          )
-        );
-    }
-
-
-    @Test
-    void containedInRoot() {
-        rewriteRun(
-          spec -> spec.recipe(new DoesNotUseNamespaceUri("http://www.w3.org/2001/XMLSchema-instance")),
-          xml(source)
-        );
-    }
+              <jaxws:client name="{http://cxf.apache.org/hello_world_soap_http}SoapPort" createdFromAPI="true" xmlns:jaxws="http://cxf.apache.org/jaxws">
+                  <jaxws:conduitSelector>
+                      <bean class="org.apache.cxf.endpoint.DeferredConduitSelector"/>
+                  </jaxws:conduitSelector>
+              </jaxws:client>
+          </beans>
+          """
+      )
+    );
+  }
 
 
-    @Test
-    void containedInChild() {
-        rewriteRun(
-          spec -> spec.recipe(new DoesNotUseNamespaceUri("http://cxf.apache.org/jaxws")),
-          xml(source)
-        );
-    }
+  @Test
+  void containedInRoot() {
+    rewriteRun(
+      spec -> spec.recipe(new DoesNotUseNamespaceUri("http://www.w3.org/2001/XMLSchema-instance")),
+      xml(source)
+    );
+  }
 
-    @Language("xml")
-    private final String source = """
-      <beans xmlns="http://www.springframework.org/schema/beans"
-          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-          xsi:schemaLocation="
-              http://cxf.apache.org/jaxws http://cxf.apache.org/schemas/jaxws.xsd
-              http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
 
-          <jaxws:client name="{http://cxf.apache.org/hello_world_soap_http}SoapPort" createdFromAPI="true" xmlns:jaxws="http://cxf.apache.org/jaxws">
-              <jaxws:conduitSelector>
-                  <bean class="org.apache.cxf.endpoint.DeferredConduitSelector"/>
-              </jaxws:conduitSelector>
-          </jaxws:client>
-      </beans>
-      """;
+  @Test
+  void containedInChild() {
+    rewriteRun(
+      spec -> spec.recipe(new DoesNotUseNamespaceUri("http://cxf.apache.org/jaxws")),
+      xml(source)
+    );
+  }
+
+  @Language("xml")
+  private final String source = """
+    <beans xmlns="http://www.springframework.org/schema/beans"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="
+            http://cxf.apache.org/jaxws http://cxf.apache.org/schemas/jaxws.xsd
+            http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+
+        <jaxws:client name="{http://cxf.apache.org/hello_world_soap_http}SoapPort" createdFromAPI="true" xmlns:jaxws="http://cxf.apache.org/jaxws">
+            <jaxws:conduitSelector>
+                <bean class="org.apache.cxf.endpoint.DeferredConduitSelector"/>
+            </jaxws:conduitSelector>
+        </jaxws:client>
+    </beans>
+    """;
 }

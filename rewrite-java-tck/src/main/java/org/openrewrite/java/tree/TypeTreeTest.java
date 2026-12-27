@@ -24,58 +24,58 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TypeTreeTest {
 
-    @Test
-    void buildFullyQualifiedClassName() {
-        J.FieldAccess name = TypeTree.build("java.util.List");
-        assertEquals("java.util.List", name.toString());
-        assertEquals("List", name.getSimpleName());
-    }
+  @Test
+  void buildFullyQualifiedClassName() {
+    J.FieldAccess name = TypeTree.build("java.util.List");
+    assertEquals("java.util.List", name.toString());
+    assertEquals("List", name.getSimpleName());
+  }
 
-    @Test
-    void buildFullyQualifiedClassNameWithSpacing() {
-        J.FieldAccess name = TypeTree.build("java . util . List");
-        assertEquals("java . util . List", name.toString());
-    }
+  @Test
+  void buildFullyQualifiedClassNameWithSpacing() {
+    J.FieldAccess name = TypeTree.build("java . util . List");
+    assertEquals("java . util . List", name.toString());
+  }
 
-    @SuppressWarnings("ConstantConditions")
-    @Test
-    void buildFullyQualifiedInnerClassName() {
-        J.FieldAccess name = TypeTree.build("a.Outer.Inner");
+  @SuppressWarnings("ConstantConditions")
+  @Test
+  void buildFullyQualifiedInnerClassName() {
+    J.FieldAccess name = TypeTree.build("a.Outer.Inner");
 
-        assertEquals("a.Outer.Inner", name.toString());
-        assertEquals("Inner", name.getSimpleName());
-        assertEquals("a.Outer.Inner", TypeUtils.asFullyQualified(name.getType()).getFullyQualifiedName());
+    assertEquals("a.Outer.Inner", name.toString());
+    assertEquals("Inner", name.getSimpleName());
+    assertEquals("a.Outer.Inner", TypeUtils.asFullyQualified(name.getType()).getFullyQualifiedName());
 
-        J.FieldAccess outer = (J.FieldAccess) name.getTarget();
-        assertEquals("Outer", outer.getSimpleName());
-        assertEquals("a.Outer", TypeUtils.asFullyQualified(outer.getType()).getFullyQualifiedName());
-    }
+    J.FieldAccess outer = (J.FieldAccess) name.getTarget();
+    assertEquals("Outer", outer.getSimpleName());
+    assertEquals("a.Outer", TypeUtils.asFullyQualified(outer.getType()).getFullyQualifiedName());
+  }
 
-    @Test
-    void buildStaticImport() {
-        J.FieldAccess name = TypeTree.build("a.A.*");
+  @Test
+  void buildStaticImport() {
+    J.FieldAccess name = TypeTree.build("a.A.*");
 
-        assertEquals("a.A.*", name.toString());
-        assertEquals("*", name.getSimpleName());
-    }
+    assertEquals("a.A.*", name.toString());
+    assertEquals("*", name.getSimpleName());
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3845")
-    @Test
-    void buildEscapedName() {
-        J.FieldAccess name = TypeTree.build("foo.bar.`some escaped name`", '`');
+  @Issue("https://github.com/openrewrite/rewrite/issues/3845")
+  @Test
+  void buildEscapedName() {
+    J.FieldAccess name = TypeTree.build("foo.bar.`some escaped name`", '`');
 
-        assertTrue(name.getName().getMarkers().findFirst(Quoted.class).isPresent());
-        assertEquals("foo.bar.some escaped name", name.toString());
-        assertEquals("some escaped name", name.getSimpleName());
-    }
+    assertTrue(name.getName().getMarkers().findFirst(Quoted.class).isPresent());
+    assertEquals("foo.bar.some escaped name", name.toString());
+    assertEquals("some escaped name", name.getSimpleName());
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/564")
-    @Test
-    void buildQuotedNameContainingDelimiter() {
-        J.FieldAccess name = TypeTree.build("foo.bar.`$`", '`');
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/564")
+  @Test
+  void buildQuotedNameContainingDelimiter() {
+    J.FieldAccess name = TypeTree.build("foo.bar.`$`", '`');
 
-        assertTrue(name.getName().getMarkers().findFirst(Quoted.class).isPresent());
-        assertEquals("foo.bar.$", name.toString());
-        assertEquals("$", name.getSimpleName());
-    }
+    assertTrue(name.getName().getMarkers().findFirst(Quoted.class).isPresent());
+    assertEquals("foo.bar.$", name.toString());
+    assertEquals("$", name.getSimpleName());
+  }
 }

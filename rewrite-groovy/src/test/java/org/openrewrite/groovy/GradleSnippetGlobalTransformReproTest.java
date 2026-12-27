@@ -44,56 +44,56 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class GradleSnippetGlobalTransformReproTest {
 
-    // The exact snippet UpgradeTransitiveDependencyVersion.parseAsGradle() compiles at runtime.
-    private static final String SNIPPET =
-            "plugins { id 'java' }\n" +
-            "dependencies {\n" +
-            "    constraints {\n" +
-            "    }\n" +
-            "}\n";
+  // The exact snippet UpgradeTransitiveDependencyVersion.parseAsGradle() compiles at runtime.
+  private static final String SNIPPET =
+    "plugins { id 'java' }\n" +
+      "dependencies {\n" +
+      "    constraints {\n" +
+      "    }\n" +
+      "}\n";
 
-    @Test
-    void parsesCleanlyWithNoGlobalTransformOnClasspath() {
-        SourceFile parsed = parse(null);
-        assertThat(parsed).isNotInstanceOf(ParseError.class);
+  @Test
+  void parsesCleanlyWithNoGlobalTransformOnClasspath() {
+    SourceFile parsed = parse(null);
+    assertThat(parsed).isNotInstanceOf(ParseError.class);
+  }
+
+  @Test
+  void parsesCleanlyEvenWhenAnAstMutatingGlobalTransformIsOnTheClasspath(@TempDir Path tmp) throws Exception {
+    // Register a global AST transformation exactly as a real library (Spock, a Gradle plugin, ...) would.
+    Path services = tmp.resolve("META-INF/services");
+    Files.createDirectories(services);
+    Files.write(services.resolve("org.codehaus.groovy.transform.ASTTransformation"),
+      InjectClosureStatementTransformation.class.getName().getBytes(StandardCharsets.UTF_8));
+    // Sanity: the registration is wired up, so this test cannot pass vacuously.
+    assertThat(Files.readString(services.resolve("org.codehaus.groovy.transform.ASTTransformation")))
+      .isEqualTo(InjectClosureStatementTransformation.class.getName());
+
+    InjectClosureStatementTransformation.executed = false;
+
+    SourceFile parsed = parse(tmp);
+
+    // An AST-mutating global transform on the classpath must not yield a ParseError
+    // ("Failed to parse build.gradle at cursor position N").
+    assertThat(parsed).isNotInstanceOf(ParseError.class);
+    // Registered only on the compile classpath, which the classpath-free transformLoader never scans.
+    assertThat(InjectClosureStatementTransformation.executed)
+      .as("a global AST transformation registered only on the compile classpath must not run")
+      .isFalse();
+  }
+
+  private static SourceFile parse(@org.jspecify.annotations.Nullable Path classpathEntry) {
+    GroovyParser.Builder builder = GroovyParser.builder();
+    if (classpathEntry != null) {
+      builder = builder.classpath(singletonList(classpathEntry));
     }
-
-    @Test
-    void parsesCleanlyEvenWhenAnAstMutatingGlobalTransformIsOnTheClasspath(@TempDir Path tmp) throws Exception {
-        // Register a global AST transformation exactly as a real library (Spock, a Gradle plugin, ...) would.
-        Path services = tmp.resolve("META-INF/services");
-        Files.createDirectories(services);
-        Files.write(services.resolve("org.codehaus.groovy.transform.ASTTransformation"),
-                InjectClosureStatementTransformation.class.getName().getBytes(StandardCharsets.UTF_8));
-        // Sanity: the registration is wired up, so this test cannot pass vacuously.
-        assertThat(Files.readString(services.resolve("org.codehaus.groovy.transform.ASTTransformation")))
-                .isEqualTo(InjectClosureStatementTransformation.class.getName());
-
-        InjectClosureStatementTransformation.executed = false;
-
-        SourceFile parsed = parse(tmp);
-
-        // An AST-mutating global transform on the classpath must not yield a ParseError
-        // ("Failed to parse build.gradle at cursor position N").
-        assertThat(parsed).isNotInstanceOf(ParseError.class);
-        // Registered only on the compile classpath, which the classpath-free transformLoader never scans.
-        assertThat(InjectClosureStatementTransformation.executed)
-                .as("a global AST transformation registered only on the compile classpath must not run")
-                .isFalse();
-    }
-
-    private static SourceFile parse(@org.jspecify.annotations.Nullable Path classpathEntry) {
-        GroovyParser.Builder builder = GroovyParser.builder();
-        if (classpathEntry != null) {
-            builder = builder.classpath(singletonList(classpathEntry));
-        }
-        List<SourceFile> result = builder.build()
-                .parseInputs(singletonList(new Parser.Input(
-                        Path.of("build.gradle"),
-                        () -> new ByteArrayInputStream(SNIPPET.getBytes(StandardCharsets.UTF_8)))),
-                        null,
-                        new InMemoryExecutionContext())
-                .toList();
-        return result.get(0);
-    }
+    List<SourceFile> result = builder.build()
+      .parseInputs(singletonList(new Parser.Input(
+        Path.of("build.gradle"),
+        () -> new ByteArrayInputStream(SNIPPET.getBytes(StandardCharsets.UTF_8)))),
+        null,
+        new InMemoryExecutionContext())
+      .toList();
+    return result.get(0);
+  }
 }

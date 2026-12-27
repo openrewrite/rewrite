@@ -23,86 +23,86 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
 
-    @Test
-    void replaceConstantOnSameOwner() {
-        rewriteRun(
-          spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("java.io.File.pathSeparator", "java.io.File.separator")),
-          kotlin(
-            """
-              import java.io.File
+  @Test
+  void replaceConstantOnSameOwner() {
+    rewriteRun(
+      spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("java.io.File.pathSeparator", "java.io.File.separator")),
+      kotlin(
+        """
+          import java.io.File
 
-              class Test {
-                  fun foo() {
-                      println(File.pathSeparator)
-                      println(java.io.File.pathSeparator)
-                  }
+          class Test {
+              fun foo() {
+                  println(File.pathSeparator)
+                  println(java.io.File.pathSeparator)
               }
-              """,
-            """
-              import java.io.File
+          }
+          """,
+        """
+          import java.io.File
 
-              class Test {
-                  fun foo() {
-                      println(File.separator)
-                      println(File.separator)
-                  }
+          class Test {
+              fun foo() {
+                  println(File.separator)
+                  println(File.separator)
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void replaceConstantOnAnotherOwner() {
-        rewriteRun(
-          spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("java.io.File.pathSeparator", "java.util.jar.JarFile.MANIFEST_NAME")),
-          kotlin(
-            """
-              import java.io.File
+  @Test
+  void replaceConstantOnAnotherOwner() {
+    rewriteRun(
+      spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("java.io.File.pathSeparator", "java.util.jar.JarFile.MANIFEST_NAME")),
+      kotlin(
+        """
+          import java.io.File
 
-              class Test {
-                  fun foo() {
-                      println(File.pathSeparator)
-                  }
+          class Test {
+              fun foo() {
+                  println(File.pathSeparator)
               }
-              """,
-            """
-              import java.util.jar.JarFile
+          }
+          """,
+        """
+          import java.util.jar.JarFile
 
-              class Test {
-                  fun foo() {
-                      println(JarFile.MANIFEST_NAME)
-                  }
+          class Test {
+              fun foo() {
+                  println(JarFile.MANIFEST_NAME)
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void replaceImportedConstant() {
-        rewriteRun(
-          spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("java.io.File.pathSeparator", "java.util.jar.JarFile.MANIFEST_NAME")),
-          kotlin(
-            """
-              import java.io.File.pathSeparator
+  @Test
+  void replaceImportedConstant() {
+    rewriteRun(
+      spec -> spec.recipe(new ReplaceConstantWithAnotherConstant("java.io.File.pathSeparator", "java.util.jar.JarFile.MANIFEST_NAME")),
+      kotlin(
+        """
+          import java.io.File.pathSeparator
 
-              class Test {
-                  fun foo() {
-                      println(pathSeparator)
-                  }
+          class Test {
+              fun foo() {
+                  println(pathSeparator)
               }
-              """,
-            """
-              import java.util.jar.JarFile.MANIFEST_NAME
+          }
+          """,
+        """
+          import java.util.jar.JarFile.MANIFEST_NAME
 
-              class Test {
-                  fun foo() {
-                      println(MANIFEST_NAME)
-                  }
+          class Test {
+              fun foo() {
+                  println(MANIFEST_NAME)
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

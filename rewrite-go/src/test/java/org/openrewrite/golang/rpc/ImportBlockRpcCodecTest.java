@@ -46,55 +46,55 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ImportBlockRpcCodecTest {
 
-    @Test
-    void groupedAndClosePreviousBooleansRoundTrip() {
-        UUID id = Tree.randomId();
-        // Defaults: both flags false, empty spaces.
-        ImportBlock before = new ImportBlock(id, false, Space.EMPTY, false, Space.EMPTY);
-        // The cgo / grouped-import case: both flags flipped to true.
-        ImportBlock after = before
-                .withClosePrevious(true)
-                .withBefore(Space.format("\n"))
-                .withGrouped(true)
-                .withGroupedBefore(Space.format("\n"));
+  @Test
+  void groupedAndClosePreviousBooleansRoundTrip() {
+    UUID id = Tree.randomId();
+    // Defaults: both flags false, empty spaces.
+    ImportBlock before = new ImportBlock(id, false, Space.EMPTY, false, Space.EMPTY);
+    // The cgo / grouped-import case: both flags flipped to true.
+    ImportBlock after = before
+      .withClosePrevious(true)
+      .withBefore(Space.format("\n"))
+      .withGrouped(true)
+      .withGroupedBefore(Space.format("\n"));
 
-        ImportBlock received = roundTrip(after, before);
+    ImportBlock received = roundTrip(after, before);
 
-        assertThat(received.isClosePrevious()).isTrue();
-        assertThat(received.isGrouped()).isTrue();
-        assertThat(received.getBefore().getWhitespace()).isEqualTo("\n");
-        assertThat(received.getGroupedBefore().getWhitespace()).isEqualTo("\n");
-        assertThat(received.getId()).isEqualTo(id);
-        assertThat(received).isEqualTo(after);
+    assertThat(received.isClosePrevious()).isTrue();
+    assertThat(received.isGrouped()).isTrue();
+    assertThat(received.getBefore().getWhitespace()).isEqualTo("\n");
+    assertThat(received.getGroupedBefore().getWhitespace()).isEqualTo("\n");
+    assertThat(received.getId()).isEqualTo(id);
+    assertThat(received).isEqualTo(after);
+  }
+
+  private static ImportBlock roundTrip(ImportBlock after, ImportBlock before) {
+    Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
+    RpcSendQueue sq = new RpcSendQueue(1, batches::addLast,
+      new IdentityHashMap<>(), PlainText.class.getName(), false);
+    sq.send(after, before, null);
+    sq.flush();
+
+    RpcReceiveQueue rq = new RpcReceiveQueue(new HashMap<>(),
+      () -> encode(batches.removeFirst()), PlainText.class.getName(), null);
+    return rq.receive(before);
+  }
+
+  /**
+   * Mirror the wire encoding for value types that travel as strings (UUID,
+   * Path). Booleans and whitespace strings are passed through unchanged,
+   * exactly as a JSON transport would deliver them.
+   */
+  private static List<RpcObjectData> encode(List<RpcObjectData> batch) {
+    List<RpcObjectData> encoded = new ArrayList<>();
+    for (RpcObjectData data : batch) {
+      if (data.getValue() instanceof UUID) {
+        encoded.add(new RpcObjectData(data.getState(), data.getValueType(),
+          data.getValue().toString(), data.getRef(), false));
+      } else {
+        encoded.add(data);
+      }
     }
-
-    private static ImportBlock roundTrip(ImportBlock after, ImportBlock before) {
-        Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
-        RpcSendQueue sq = new RpcSendQueue(1, batches::addLast,
-                new IdentityHashMap<>(), PlainText.class.getName(), false);
-        sq.send(after, before, null);
-        sq.flush();
-
-        RpcReceiveQueue rq = new RpcReceiveQueue(new HashMap<>(),
-                () -> encode(batches.removeFirst()), PlainText.class.getName(), null);
-        return rq.receive(before);
-    }
-
-    /**
-     * Mirror the wire encoding for value types that travel as strings (UUID,
-     * Path). Booleans and whitespace strings are passed through unchanged,
-     * exactly as a JSON transport would deliver them.
-     */
-    private static List<RpcObjectData> encode(List<RpcObjectData> batch) {
-        List<RpcObjectData> encoded = new ArrayList<>();
-        for (RpcObjectData data : batch) {
-            if (data.getValue() instanceof UUID) {
-                encoded.add(new RpcObjectData(data.getState(), data.getValueType(),
-                        data.getValue().toString(), data.getRef(), false));
-            } else {
-                encoded.add(data);
-            }
-        }
-        return encoded;
-    }
+    return encoded;
+  }
 }

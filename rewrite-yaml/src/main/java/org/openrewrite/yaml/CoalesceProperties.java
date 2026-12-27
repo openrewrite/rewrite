@@ -31,31 +31,33 @@ import static java.util.Collections.emptyList;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class CoalesceProperties extends Recipe {
-    @Option(displayName = "Exclusions",
-            description = "An optional list of [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expressions to specify keys that should not be unfolded.",
-            example = "$..[org.springframework.security]",
-            required = false)
-    @Nullable List<String> exclusions;
+  @Option(displayName = "Exclusions",
+    description = "An optional list of [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expressions to specify keys that should not be unfolded.",
+    example = "$..[org.springframework.security]",
+    required = false)
+  @Nullable
+  List<String> exclusions;
 
-    @Option(displayName = "Apply to",
-            description = "An optional list of [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expressions that specify which keys the recipe should target only. " +
-                    "Only the properties matching these expressions will be unfolded.",
-            example = "$..[org.springframework.security]",
-            required = false)
-    @Nullable List<String> applyTo;
+  @Option(displayName = "Apply to",
+    description = "An optional list of [JsonPath](https://docs.openrewrite.org/reference/jsonpath-and-jsonpathmatcher-reference) expressions that specify which keys the recipe should target only. " +
+      "Only the properties matching these expressions will be unfolded.",
+    example = "$..[org.springframework.security]",
+    required = false)
+  @Nullable
+  List<String> applyTo;
 
-    @JsonCreator
-    public CoalesceProperties(@Nullable final List<String> exclusions, @Nullable final List<String> applyTo) {
-        this.exclusions = exclusions == null ? emptyList() : exclusions;
-        this.applyTo = applyTo == null ? emptyList() : applyTo;
-    }
+  @JsonCreator
+  public CoalesceProperties(@Nullable final List<String> exclusions, @Nullable final List<String> applyTo) {
+    this.exclusions = exclusions == null ? emptyList() : exclusions;
+    this.applyTo = applyTo == null ? emptyList() : applyTo;
+  }
 
-    String displayName = "Coalesce YAML properties";
+  String displayName = "Coalesce YAML properties";
 
-    String description = "Simplify nested map hierarchies into their simplest dot separated property form, similar to how Spring Boot interprets `application.yml` files.";
+  String description = "Simplify nested map hierarchies into their simplest dot separated property form, similar to how Spring Boot interprets `application.yml` files.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new CoalescePropertiesVisitor<>(exclusions, applyTo);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new CoalescePropertiesVisitor<>(exclusions, applyTo);
+  }
 }

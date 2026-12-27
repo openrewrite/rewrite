@@ -24,13 +24,13 @@ import org.openrewrite.Recipe;
 @EqualsAndHashCode(callSuper = false)
 public class RecipeAcceptingParameters extends Recipe {
 
-    @Option(example = "someString", displayName = "foo")
-    String foo;
+  @Option(example = "someString", displayName = "foo")
+  String foo;
 
-    @Option(displayName = "bar")
-    Integer bar;
+  @Option(displayName = "bar")
+  Integer bar;
 
-    String displayName = "Recipe accepting parameters";
+  String displayName = "Recipe accepting parameters";
 
-    String description = "A recipe with parameters, used in EnvironmentTest";
+  String description = "A recipe with parameters, used in EnvironmentTest";
 }

@@ -25,34 +25,34 @@ import org.openrewrite.xml.tree.Xml;
 /// Content of elements whose whitespace is part of what they hold, such as the text of an HTML `<pre>` or the
 /// code in a `<script>`, which formatting must leave as it is.
 final class WhitespaceSensitiveContent {
-    private static final String[] ELEMENTS = {"pre", "textarea", "script", "style"};
+  private static final String[] ELEMENTS = {"pre", "textarea", "script", "style"};
 
-    private WhitespaceSensitiveContent() {
-    }
+  private WhitespaceSensitiveContent() {
+  }
 
-    static boolean contains(@Nullable Tree tree, Cursor parent) {
-        if (!(tree instanceof Content) && !(tree instanceof Xml.Tag.Closing) || !isHtml(parent)) {
-            return false;
-        }
-        return parent.getPathAsStream().anyMatch(t -> t instanceof Xml.Tag && isWhitespaceSensitive((Xml.Tag) t));
+  static boolean contains(@Nullable Tree tree, Cursor parent) {
+    if (!(tree instanceof Content) && !(tree instanceof Xml.Tag.Closing) || !isHtml(parent)) {
+      return false;
     }
+    return parent.getPathAsStream().anyMatch(t -> t instanceof Xml.Tag && isWhitespaceSensitive((Xml.Tag) t));
+  }
 
-    static boolean isWhitespaceSensitive(Xml.Tag tag, Cursor cursor) {
-        return isWhitespaceSensitive(tag) && isHtml(cursor);
-    }
+  static boolean isWhitespaceSensitive(Xml.Tag tag, Cursor cursor) {
+    return isWhitespaceSensitive(tag) && isHtml(cursor);
+  }
 
-    // Outside HTML these names carry no whitespace semantics, such as an Android resource's <style>
-    static boolean isHtml(Cursor cursor) {
-        Xml.Document document = cursor.firstEnclosing(Xml.Document.class);
-        return document != null && XmlParser.isHtml(document.getSourcePath());
-    }
+  // Outside HTML these names carry no whitespace semantics, such as an Android resource's <style>
+  static boolean isHtml(Cursor cursor) {
+    Xml.Document document = cursor.firstEnclosing(Xml.Document.class);
+    return document != null && XmlParser.isHtml(document.getSourcePath());
+  }
 
-    private static boolean isWhitespaceSensitive(Xml.Tag tag) {
-        for (String element : ELEMENTS) {
-            if (element.equalsIgnoreCase(tag.getName())) {
-                return true;
-            }
-        }
-        return false;
+  private static boolean isWhitespaceSensitive(Xml.Tag tag) {
+    for (String element : ELEMENTS) {
+      if (element.equalsIgnoreCase(tag.getName())) {
+        return true;
+      }
     }
+    return false;
+  }
 }

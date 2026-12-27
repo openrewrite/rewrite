@@ -26,25 +26,25 @@ import org.openrewrite.TreeVisitor;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class HasType extends Recipe {
-    @Option(displayName = "Fully-qualified type name",
-            description = "A fully-qualified type name, that is used to find matching type references. " +
-                          "Supports glob expressions. `java..*` finds every type from every subpackage of the `java` package.",
-            example = "java.util.List")
-    String fullyQualifiedTypeName;
+  @Option(displayName = "Fully-qualified type name",
+    description = "A fully-qualified type name, that is used to find matching type references. " +
+      "Supports glob expressions. `java..*` finds every type from every subpackage of the `java` package.",
+    example = "java.util.List")
+  String fullyQualifiedTypeName;
 
-    @Option(displayName = "Check for assignability",
-            description = "When enabled, find type references that are assignable to the provided type.",
-            required = false)
-    @Nullable
-    Boolean checkAssignability;
+  @Option(displayName = "Check for assignability",
+    description = "When enabled, find type references that are assignable to the provided type.",
+    required = false)
+  @Nullable
+  Boolean checkAssignability;
 
-    String displayName = "Find files that have at least one use of a type";
+  String displayName = "Find files that have at least one use of a type";
 
-    String description = "Marks files that have at least one occurrence of a type, even if the " +
-               "name of that type doesn't appear in the source code.";
+  String description = "Marks files that have at least one occurrence of a type, even if the " +
+    "name of that type doesn't appear in the source code.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new UsesType<>(fullyQualifiedTypeName, checkAssignability);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new UsesType<>(fullyQualifiedTypeName, checkAssignability);
+  }
 }

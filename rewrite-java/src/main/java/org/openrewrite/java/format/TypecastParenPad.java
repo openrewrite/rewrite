@@ -32,41 +32,41 @@ import static java.util.Objects.requireNonNull;
 
 public class TypecastParenPad extends Recipe {
 
-    @Getter
-    final String displayName = "Typecast parentheses padding";
+  @Getter
+  final String displayName = "Typecast parentheses padding";
 
-    @Getter
-    final String description = "Fixes whitespace padding between a typecast type identifier and the enclosing left and right parenthesis. " +
-        "For example, when configured to remove spacing, `( int ) 0L;` becomes `(int) 0L;`.";
+  @Getter
+  final String description = "Fixes whitespace padding between a typecast type identifier and the enclosing left and right parenthesis. " +
+    "For example, when configured to remove spacing, `( int ) 0L;` becomes `(int) 0L;`.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TypecastParenPadVisitor();
+  }
+
+  private static class TypecastParenPadVisitor extends JavaIsoVisitor<ExecutionContext> {
+    SpacesStyle spacesStyle;
+    TypecastParenPadStyle typecastParenPadStyle;
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TypecastParenPadVisitor();
+    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+      if (tree instanceof JavaSourceFile) {
+        SourceFile cu = (SourceFile) requireNonNull(tree);
+        spacesStyle = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
+        typecastParenPadStyle = Style.from(TypecastParenPadStyle.class, cu, Checkstyle::typecastParenPadStyle);
+        spacesStyle = spacesStyle.withWithin(spacesStyle.getWithin().withTypeCastParentheses(typecastParenPadStyle.getSpace()));
+      }
+      return super.visit(tree, ctx);
     }
 
-    private static class TypecastParenPadVisitor extends JavaIsoVisitor<ExecutionContext> {
-        SpacesStyle spacesStyle;
-        TypecastParenPadStyle typecastParenPadStyle;
-
-        @Override
-        public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
-                SourceFile cu = (SourceFile) requireNonNull(tree);
-                spacesStyle = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
-                typecastParenPadStyle = Style.from(TypecastParenPadStyle.class, cu, Checkstyle::typecastParenPadStyle);
-                spacesStyle = spacesStyle.withWithin(spacesStyle.getWithin().withTypeCastParentheses(typecastParenPadStyle.getSpace()));
-            }
-            return super.visit(tree, ctx);
-        }
-
-        @Override
-        public J.TypeCast visitTypeCast(J.TypeCast typeCast, ExecutionContext ctx) {
-            J.TypeCast tc = super.visitTypeCast(typeCast, ctx);
-            JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
-            return (J.TypeCast) cu.service(AutoFormatService.class)
-                    .spacesVisitor(cu, spacesStyle, tc)
-                    .visitNonNull(tc, ctx, getCursor().getParentTreeCursor().fork());
-        }
+    @Override
+    public J.TypeCast visitTypeCast(J.TypeCast typeCast, ExecutionContext ctx) {
+      J.TypeCast tc = super.visitTypeCast(typeCast, ctx);
+      JavaSourceFile cu = getCursor().firstEnclosingOrThrow(JavaSourceFile.class);
+      return (J.TypeCast) cu.service(AutoFormatService.class)
+        .spacesVisitor(cu, spacesStyle, tc)
+        .visitNonNull(tc, ctx, getCursor().getParentTreeCursor().fork());
     }
+  }
 
 }

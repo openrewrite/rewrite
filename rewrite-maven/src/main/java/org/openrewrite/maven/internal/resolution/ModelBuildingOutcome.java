@@ -33,41 +33,43 @@ import java.util.Map;
 @Value
 public class ModelBuildingOutcome {
 
-    @Nullable ModelBuildingResult result;
+  @Nullable
+  ModelBuildingResult result;
 
-    @Nullable Throwable failure;
+  @Nullable
+  Throwable failure;
 
-    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
+  Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
 
-    Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes;
+  Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes;
 
-    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
+  Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
 
-    public boolean isSuccess() {
-        return result != null;
-    }
+  public boolean isSuccess() {
+    return result != null;
+  }
 
-    public static ModelBuildingOutcome success(ModelBuildingResult result,
-                                               Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
-        return success(result, servedBy, Collections.emptyMap(), Collections.emptyMap());
-    }
+  public static ModelBuildingOutcome success(ModelBuildingResult result,
+    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
+    return success(result, servedBy, Collections.emptyMap(), Collections.emptyMap());
+  }
 
-    public static ModelBuildingOutcome success(ModelBuildingResult result,
-                                               Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
-                                               Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
-                                               Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
-        return new ModelBuildingOutcome(result, null, servedBy, reactorPomBytes, reactorPoms);
-    }
+  public static ModelBuildingOutcome success(ModelBuildingResult result,
+    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+    Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
+    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
+    return new ModelBuildingOutcome(result, null, servedBy, reactorPomBytes, reactorPoms);
+  }
 
-    public static ModelBuildingOutcome failure(Throwable failure,
-                                               Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
-        return failure(failure, servedBy, Collections.emptyMap(), Collections.emptyMap());
-    }
+  public static ModelBuildingOutcome failure(Throwable failure,
+    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
+    return failure(failure, servedBy, Collections.emptyMap(), Collections.emptyMap());
+  }
 
-    public static ModelBuildingOutcome failure(Throwable failure,
-                                               Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
-                                               Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
-                                               Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
-        return new ModelBuildingOutcome(null, failure, servedBy, reactorPomBytes, reactorPoms);
-    }
+  public static ModelBuildingOutcome failure(Throwable failure,
+    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+    Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
+    Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
+    return new ModelBuildingOutcome(null, failure, servedBy, reactorPomBytes, reactorPoms);
+  }
 }

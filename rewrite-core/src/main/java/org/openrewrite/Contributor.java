@@ -21,10 +21,10 @@ import lombok.With;
 @Value
 public class Contributor {
 
-    String name;
+  String name;
 
-    String email;
+  String email;
 
-    @With
-    int lineCount;
+  @With
+  int lineCount;
 }

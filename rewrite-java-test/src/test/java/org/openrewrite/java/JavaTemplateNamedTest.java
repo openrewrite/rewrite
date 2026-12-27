@@ -26,39 +26,39 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class JavaTemplateNamedTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void replaceSingleStatement() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
-              @Override
-              public J visitAssert(J.Assert anAssert, ExecutionContext p) {
-                  return JavaTemplate.apply("""
-                      if(#{name:any(int)} != #{}) {
-                        #{name}++;
-                      }""", getCursor(), anAssert.getCoordinates().replace(), ((J.Binary) anAssert.getCondition()).getLeft(), "1");
+  @DocumentExample
+  @Test
+  void replaceSingleStatement() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new JavaVisitor<>() {
+        @Override
+        public J visitAssert(J.Assert anAssert, ExecutionContext p) {
+          return JavaTemplate.apply("""
+            if(#{name:any(int)} != #{}) {
+              #{name}++;
+            }""", getCursor(), anAssert.getCoordinates().replace(), ((J.Binary) anAssert.getCondition()).getLeft(), "1");
+        }
+      })),
+      java(
+        """
+          class Test {
+              int n;
+              void test() {
+                  assert n == 0;
               }
-          })),
-          java(
-            """
-              class Test {
-                  int n;
-                  void test() {
-                      assert n == 0;
+          }
+          """,
+        """
+          class Test {
+              int n;
+              void test() {
+                  if (n != 1) {
+                      n++;
                   }
               }
-              """,
-            """
-              class Test {
-                  int n;
-                  void test() {
-                      if (n != 1) {
-                          n++;
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

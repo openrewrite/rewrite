@@ -22,8 +22,8 @@ import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.golang.format.AutoFormatVisitor;
 
 public class GolangAutoFormatService extends AutoFormatService {
-    @Override
-    public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
-        return new AutoFormatVisitor<>(stopAfter);
-    }
+  @Override
+  public <P> JavaVisitor<P> autoFormatVisitor(@Nullable Tree stopAfter) {
+    return new AutoFormatVisitor<>(stopAfter);
+  }
 }

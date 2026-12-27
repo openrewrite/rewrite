@@ -27,59 +27,59 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class BunOptionsTest {
 
-    private static final String MIRROR = "https://registry.npmmirror.com/";
-    private static final String OTHER = "https://registry.yarnpkg.com/";
+  private static final String MIRROR = "https://registry.npmmirror.com/";
+  private static final String OTHER = "https://registry.yarnpkg.com/";
 
-    @Test
-    void theUsersNpmrcNamesTheRegistries() {
-        BunOptions options = BunOptions.load(null, user(MIRROR, MIRROR), null, HostEnvironment.UNKNOWN);
+  @Test
+  void theUsersNpmrcNamesTheRegistries() {
+    BunOptions options = BunOptions.load(null, user(MIRROR, MIRROR), null, HostEnvironment.UNKNOWN);
 
-        assertThat(options.getRegistry()).isEqualTo(MIRROR);
-        assertThat(options.scopeForPackageName("@types/ms")).isEqualTo(MIRROR);
-        assertThat(BunOptions.load(null, user(BunOptions.DEFAULT_REGISTRY, MIRROR), null, HostEnvironment.UNKNOWN)
-          .scopeForPackageName("@types/ms")).isEqualTo(MIRROR);
-    }
+    assertThat(options.getRegistry()).isEqualTo(MIRROR);
+    assertThat(options.scopeForPackageName("@types/ms")).isEqualTo(MIRROR);
+    assertThat(BunOptions.load(null, user(BunOptions.DEFAULT_REGISTRY, MIRROR), null, HostEnvironment.UNKNOWN)
+      .scopeForPackageName("@types/ms")).isEqualTo(MIRROR);
+  }
 
-    @Test
-    void theProjectsNpmrcSetsEachKeyOverIt() {
-        BunOptions options = BunOptions.load(null, user(MIRROR, MIRROR), "registry=" + OTHER + "\n",
-          HostEnvironment.UNKNOWN);
+  @Test
+  void theProjectsNpmrcSetsEachKeyOverIt() {
+    BunOptions options = BunOptions.load(null, user(MIRROR, MIRROR), "registry=" + OTHER + "\n",
+      HostEnvironment.UNKNOWN);
 
-        assertThat(options.getRegistry()).isEqualTo(OTHER);
-        assertThat(options.scopeForPackageName("@types/ms")).isEqualTo(MIRROR);
-    }
+    assertThat(options.getRegistry()).isEqualTo(OTHER);
+    assertThat(options.scopeForPackageName("@types/ms")).isEqualTo(MIRROR);
+  }
 
-    // the user's .npmrc loads after bunfig.toml
-    @Test
-    void itNamesTheRegistryOverTheProjectsBunfig() {
-        String bunfig = "[install]\nregistry = \"" + OTHER + "\"\n";
+  // the user's .npmrc loads after bunfig.toml
+  @Test
+  void itNamesTheRegistryOverTheProjectsBunfig() {
+    String bunfig = "[install]\nregistry = \"" + OTHER + "\"\n";
 
-        assertThat(BunOptions.load(bunfig, user(MIRROR, null), null, HostEnvironment.UNKNOWN).getRegistry())
-          .isEqualTo(MIRROR);
-    }
+    assertThat(BunOptions.load(bunfig, user(MIRROR, null), null, HostEnvironment.UNKNOWN).getRegistry())
+      .isEqualTo(MIRROR);
+  }
 
-    // lock/bun/open-user-registry-npmjs-bunfig-add: bun asks registry.npmjs.org and writes ""
-    @Test
-    void namingNpmsOwnRegistryItNamesThatOverTheProjectsBunfig() {
-        String bunfig = "[install]\nregistry = \"" + OTHER + "\"\n";
+  // lock/bun/open-user-registry-npmjs-bunfig-add: bun asks registry.npmjs.org and writes ""
+  @Test
+  void namingNpmsOwnRegistryItNamesThatOverTheProjectsBunfig() {
+    String bunfig = "[install]\nregistry = \"" + OTHER + "\"\n";
 
-        assertThat(BunOptions.load(bunfig, user(BunOptions.DEFAULT_REGISTRY, null), null, HostEnvironment.UNKNOWN)
-          .getRegistry()).isEqualTo(BunOptions.DEFAULT_REGISTRY);
-    }
+    assertThat(BunOptions.load(bunfig, user(BunOptions.DEFAULT_REGISTRY, null), null, HostEnvironment.UNKNOWN)
+      .getRegistry()).isEqualTo(BunOptions.DEFAULT_REGISTRY);
+  }
 
-    // lock/bun/open-user-registry-scope-bunfig-mirror-add: bun asks the mirror for ms
-    @Test
-    void namingOnlyAScopeItLeavesTheProjectsBunfigRegistry() {
-        String bunfig = "[install]\nregistry = \"" + MIRROR + "\"\n";
-        BunOptions options = BunOptions.load(bunfig, user(null, OTHER), null, HostEnvironment.UNKNOWN);
+  // lock/bun/open-user-registry-scope-bunfig-mirror-add: bun asks the mirror for ms
+  @Test
+  void namingOnlyAScopeItLeavesTheProjectsBunfigRegistry() {
+    String bunfig = "[install]\nregistry = \"" + MIRROR + "\"\n";
+    BunOptions options = BunOptions.load(bunfig, user(null, OTHER), null, HostEnvironment.UNKNOWN);
 
-        assertThat(options.getRegistry()).isEqualTo(MIRROR);
-        assertThat(options.scopeForPackageName("@types/ms")).isEqualTo(OTHER);
-    }
+    assertThat(options.getRegistry()).isEqualTo(MIRROR);
+    assertThat(options.scopeForPackageName("@types/ms")).isEqualTo(OTHER);
+  }
 
-    // the user's .npmrc as the host renders the registries it names
-    private static String user(@Nullable String registry, @Nullable String types) {
-        return (registry == null ? "" : "registry=" + registry + "\n") +
-               (types == null ? "" : "@types:registry=" + types + "\n");
-    }
+  // the user's .npmrc as the host renders the registries it names
+  private static String user(@Nullable String registry, @Nullable String types) {
+    return (registry == null ? "" : "registry=" + registry + "\n") +
+      (types == null ? "" : "@types:registry=" + types + "\n");
+  }
 }

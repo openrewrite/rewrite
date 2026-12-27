@@ -27,51 +27,51 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class RemoveTrailingWhitespaceTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new RemoveTrailingWhitespaceVisitor<>()));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new RemoveTrailingWhitespaceVisitor<>()));
+  }
 
-    @DocumentExample
-    @SuppressWarnings("TrailingWhitespacesInTextBlock")
-    @Test
-    void removeTrailing() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
+  @DocumentExample
+  @SuppressWarnings("TrailingWhitespacesInTextBlock")
+  @Test
+  void removeTrailing() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
 
-                  fun method(t: Test) {\s\s
-                  }\s\s
+              fun method(t: Test) {\s\s
               }\s\s
-              """,
-            """
-              class Test {
+          }\s\s
+          """,
+        """
+          class Test {
 
-                  fun method(t: Test) {
-                  }
+              fun method(t: Test) {
               }
-              """,
-            SourceSpec::noTrim
-          )
-        );
-    }
+          }
+          """,
+        SourceSpec::noTrim
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1053")
-    @Test
-    void doNotRemoveTrailingComma() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  val integerArray: Array<Int> = arrayOf(
-                      1,
-                      2,
-                      4
-                  )
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1053")
+  @Test
+  void doNotRemoveTrailingComma() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              val integerArray: Array<Int> = arrayOf(
+                  1,
+                  2,
+                  4
+              )
+          }
+          """
+      )
+    );
+  }
 }

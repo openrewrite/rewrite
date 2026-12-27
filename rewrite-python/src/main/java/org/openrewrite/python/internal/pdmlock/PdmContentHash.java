@@ -36,59 +36,59 @@ import java.util.Map;
  */
 public final class PdmContentHash {
 
-    private PdmContentHash() {
+  private PdmContentHash() {
+  }
+
+  public static String hash(Toml.Document pyproject) {
+    Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
+    Map<String, Object> project = asMap(root.get("project"));
+    Map<String, Object> pdm = asMap(mapGet(asMap(root.get("tool")), "pdm"));
+
+    Map<String, Object> dumpData = new LinkedHashMap<>();
+    dumpData.put("sources", pdm.containsKey("source") ? pdm.get("source") : new ArrayList<>());
+    dumpData.put("dependencies", project.containsKey("dependencies") ? project.get("dependencies") : new ArrayList<>());
+    dumpData.put("dev-dependencies", devDependencies(root, pdm));
+    dumpData.put("optional-dependencies", project.containsKey("optional-dependencies") ?
+      project.get("optional-dependencies") : new LinkedHashMap<>());
+    dumpData.put("requires-python", project.containsKey("requires-python") ? project.get("requires-python") : "");
+    dumpData.put("resolution", pdm.containsKey("resolution") ? pdm.get("resolution") : new LinkedHashMap<>());
+
+    String digest = Hashing.sha256Hex(CanonicalJson.emit(dumpData, true).getBytes(StandardCharsets.UTF_8));
+    return "sha256:" + digest;
+  }
+
+  /**
+   * pdm's {@code dev_dependencies}: PEP 735 {@code [dependency-groups]} merged with
+   * {@code [tool.pdm.dev-dependencies]}, group names PEP 503-normalized, tool groups appended
+   * to any same-named PEP 735 group.
+   */
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> devDependencies(Map<String, Object> root, Map<String, Object> pdm) {
+    Map<String, Object> groups = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> e : asMap(root.get("dependency-groups")).entrySet()) {
+      groups.put(Pep508Requirement.canonicalize(e.getKey()), e.getValue());
     }
-
-    public static String hash(Toml.Document pyproject) {
-        Map<String, Object> root = PyprojectData.toNestedMap(pyproject);
-        Map<String, Object> project = asMap(root.get("project"));
-        Map<String, Object> pdm = asMap(mapGet(asMap(root.get("tool")), "pdm"));
-
-        Map<String, Object> dumpData = new LinkedHashMap<>();
-        dumpData.put("sources", pdm.containsKey("source") ? pdm.get("source") : new ArrayList<>());
-        dumpData.put("dependencies", project.containsKey("dependencies") ? project.get("dependencies") : new ArrayList<>());
-        dumpData.put("dev-dependencies", devDependencies(root, pdm));
-        dumpData.put("optional-dependencies", project.containsKey("optional-dependencies") ?
-                project.get("optional-dependencies") : new LinkedHashMap<>());
-        dumpData.put("requires-python", project.containsKey("requires-python") ? project.get("requires-python") : "");
-        dumpData.put("resolution", pdm.containsKey("resolution") ? pdm.get("resolution") : new LinkedHashMap<>());
-
-        String digest = Hashing.sha256Hex(CanonicalJson.emit(dumpData, true).getBytes(StandardCharsets.UTF_8));
-        return "sha256:" + digest;
+    for (Map.Entry<String, Object> e : asMap(mapGet(pdm, "dev-dependencies")).entrySet()) {
+      String group = Pep508Requirement.canonicalize(e.getKey());
+      List<Object> merged = new ArrayList<>();
+      Object existing = groups.get(group);
+      if (existing instanceof List) {
+        merged.addAll((List<Object>) existing);
+      }
+      if (e.getValue() instanceof List) {
+        merged.addAll((List<Object>) e.getValue());
+      }
+      groups.put(group, merged);
     }
+    return groups;
+  }
 
-    /**
-     * pdm's {@code dev_dependencies}: PEP 735 {@code [dependency-groups]} merged with
-     * {@code [tool.pdm.dev-dependencies]}, group names PEP 503-normalized, tool groups appended
-     * to any same-named PEP 735 group.
-     */
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> devDependencies(Map<String, Object> root, Map<String, Object> pdm) {
-        Map<String, Object> groups = new LinkedHashMap<>();
-        for (Map.Entry<String, Object> e : asMap(root.get("dependency-groups")).entrySet()) {
-            groups.put(Pep508Requirement.canonicalize(e.getKey()), e.getValue());
-        }
-        for (Map.Entry<String, Object> e : asMap(mapGet(pdm, "dev-dependencies")).entrySet()) {
-            String group = Pep508Requirement.canonicalize(e.getKey());
-            List<Object> merged = new ArrayList<>();
-            Object existing = groups.get(group);
-            if (existing instanceof List) {
-                merged.addAll((List<Object>) existing);
-            }
-            if (e.getValue() instanceof List) {
-                merged.addAll((List<Object>) e.getValue());
-            }
-            groups.put(group, merged);
-        }
-        return groups;
-    }
+  private static @Nullable Object mapGet(Map<String, Object> map, String key) {
+    return map.get(key);
+  }
 
-    private static @Nullable Object mapGet(Map<String, Object> map, String key) {
-        return map.get(key);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> asMap(@Nullable Object value) {
-        return value instanceof Map ? (Map<String, Object>) value : new LinkedHashMap<>();
-    }
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> asMap(@Nullable Object value) {
+    return value instanceof Map ? (Map<String, Object>) value : new LinkedHashMap<>();
+  }
 }

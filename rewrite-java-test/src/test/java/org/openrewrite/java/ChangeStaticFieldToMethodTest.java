@@ -26,384 +26,384 @@ import static org.openrewrite.java.Assertions.java;
 
 class ChangeStaticFieldToMethodTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangeStaticFieldToMethod(
-            "java.util.Collections",
-            "EMPTY_LIST",
-            "com.acme.Lists",
-            null,
-            "of"
-        ));
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangeStaticFieldToMethod(
+      "java.util.Collections",
+      "EMPTY_LIST",
+      "com.acme.Lists",
+      null,
+      "of"
+    ));
+  }
+
+  @Language("java")
+  String acmeLists = """
+    package com.acme;
+
+    import java.util.Collections;
+    import java.util.List;
+
+    class Lists {
+        static <E> List<E> of() {
+            return Collections.emptyList();
+        }
     }
+    """;
 
-    @Language("java")
-    String acmeLists = """
-      package com.acme;
+  @Language("java")
+  String staticStringClass = """
+    package com.acme;
 
-      import java.util.Collections;
-      import java.util.List;
+    public class Example {
+        public static final String EXAMPLE = "example";
+    }
+    """;
 
-      class Lists {
-          static <E> List<E> of() {
-              return Collections.emptyList();
+  @SuppressWarnings("unchecked")
+  @Test
+  void migratesQualifiedField() {
+    rewriteRun(
+      java(acmeLists),
+      java(
+        """
+          import java.util.Collections;
+          import java.util.List;
+
+          class A {
+              static List<String> empty() {
+                  return Collections.EMPTY_LIST;
+              }
           }
-      }
-      """;
+          """,
+        """
+          import com.acme.Lists;
 
-    @Language("java")
-    String staticStringClass = """
-      package com.acme;
+          import java.util.List;
 
-      public class Example {
-          public static final String EXAMPLE = "example";
-      }
-      """;
-
-    @SuppressWarnings("unchecked")
-    @Test
-    void migratesQualifiedField() {
-        rewriteRun(
-          java(acmeLists),
-          java(
-            """
-              import java.util.Collections;
-              import java.util.List;
-
-              class A {
-                  static List<String> empty() {
-                      return Collections.EMPTY_LIST;
-                  }
+          class A {
+              static List<String> empty() {
+                  return Lists.of();
               }
-              """,
-            """
-              import com.acme.Lists;
+          }
+          """
+      )
+    );
+  }
 
-              import java.util.List;
+  @Test
+  void migratesStaticImportedField() {
+    rewriteRun(
+      java(acmeLists),
+      java(
+        """
+          import static java.util.Collections.EMPTY_LIST;
 
-              class A {
-                  static List<String> empty() {
-                      return Lists.of();
-                  }
+          class A {
+              static Object empty() {
+                  return EMPTY_LIST;
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          import com.acme.Lists;
 
-    @Test
-    void migratesStaticImportedField() {
-        rewriteRun(
-          java(acmeLists),
-          java(
-            """
-              import static java.util.Collections.EMPTY_LIST;
-
-              class A {
-                  static Object empty() {
-                      return EMPTY_LIST;
-                  }
+          class A {
+              static Object empty() {
+                  return Lists.of();
               }
-              """,
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void migratesFieldStaticallyImportedThroughSubtype() {
+    rewriteRun(
+      // the recipe knows the method it calls only by name, not by type
+      spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
+        .recipe(new ChangeStaticFieldToMethod("example.Settings", "KEY", null, null, "key"))
+        .parser(JavaParser.fromJavaVersion().dependsOn(
+          """
+            package example;
+            public interface Settings {
+                String KEY = "key";
+                static String key() { return KEY; }
+            }
+            """,
+          """
+            package example;
+            public class Environment implements Settings {}
             """
-              import com.acme.Lists;
+        )),
+      java(
+        """
+          import static example.Environment.KEY;
 
-              class A {
-                  static Object empty() {
-                      return Lists.of();
-                  }
+          class A {
+              String key = KEY;
+          }
+          """,
+        """
+          import example.Settings;
+
+          class A {
+              String key = Settings.key();
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void migratesFullyQualifiedField() {
+    rewriteRun(
+      java(acmeLists),
+      java(
+        """
+          class A {
+              static Object empty() {
+                  return java.util.Collections.EMPTY_LIST;
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          import com.acme.Lists;
 
-    @Test
-    void migratesFieldStaticallyImportedThroughSubtype() {
-        rewriteRun(
-          // the recipe knows the method it calls only by name, not by type
-          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
-            .recipe(new ChangeStaticFieldToMethod("example.Settings", "KEY", null, null, "key"))
-            .parser(JavaParser.fromJavaVersion().dependsOn(
-              """
-                package example;
-                public interface Settings {
-                    String KEY = "key";
-                    static String key() { return KEY; }
-                }
-                """,
-              """
-                package example;
-                public class Environment implements Settings {}
-                """
-            )),
-          java(
-            """
-              import static example.Environment.KEY;
-
-              class A {
-                  String key = KEY;
+          class A {
+              static Object empty() {
+                  return Lists.of();
               }
-              """,
-            """
-              import example.Settings;
+          }
+          """
+      )
+    );
+  }
 
-              class A {
-                  String key = Settings.key();
+  @Test
+  void migratesFieldInitializer() {
+    rewriteRun(
+      java(acmeLists),
+      java(
+        """
+          import java.util.Collections;
+
+          class A {
+              private final Object collection = Collections.EMPTY_LIST;
+          }
+          """,
+        """
+          import com.acme.Lists;
+
+          class A {
+              private final Object collection = Lists.of();
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/4382")
+  @Test
+  void migratesNestedFieldInitializer() {
+    rewriteRun(
+      java(acmeLists),
+      java(
+        """
+          import java.util.Collections;
+
+          class Foo {
+              void bar() {
+                  final Object collection = java.util.Arrays.asList(Collections.EMPTY_LIST);
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          import com.acme.Lists;
 
-    @Test
-    void migratesFullyQualifiedField() {
-        rewriteRun(
-          java(acmeLists),
-          java(
-            """
-              class A {
-                  static Object empty() {
-                      return java.util.Collections.EMPTY_LIST;
-                  }
+          class Foo {
+              void bar() {
+                  final Object collection = java.util.Arrays.asList(Lists.of());
               }
-              """,
-            """
-              import com.acme.Lists;
+          }
+          """
+      )
+    );
+  }
 
-              class A {
-                  static Object empty() {
-                      return Lists.of();
-                  }
+  @Test
+  void ignoresUnrelatedFields() {
+    rewriteRun(
+      java(
+        """
+          import java.util.Collections;
+
+          class A {
+              static Object EMPTY_LIST = null;
+
+              static Object empty1() {
+                  return A.EMPTY_LIST;
               }
-              """
-          )
-        );
-    }
 
-    @Test
-    void migratesFieldInitializer() {
-        rewriteRun(
-          java(acmeLists),
-          java(
-            """
-              import java.util.Collections;
-
-              class A {
-                  private final Object collection = Collections.EMPTY_LIST;
+              static Object empty2() {
+                  return EMPTY_LIST;
               }
-              """,
-            """
-              import com.acme.Lists;
+          }
+          """
+      )
+    );
+  }
 
-              class A {
-                  private final Object collection = Lists.of();
+  @Issue("https://github.com/openrewrite/rewrite/issues/1156")
+  @Test
+  void migratesToJavaLangClass() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeStaticFieldToMethod(
+        "com.acme.Example",
+        "EXAMPLE",
+        "java.lang.System",
+        null,
+        "lineSeparator"
+      )),
+      java(staticStringClass),
+      java(
+        """
+          package example;
+
+          import com.acme.Example;
+
+          class A {
+              static String lineSeparator() {
+                  return Example.EXAMPLE;
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          package example;
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4382")
-    @Test
-    void migratesNestedFieldInitializer() {
-        rewriteRun(
-          java(acmeLists),
-          java(
-            """
-              import java.util.Collections;
-
-              class Foo {
-                  void bar() {
-                      final Object collection = java.util.Arrays.asList(Collections.EMPTY_LIST);
-                  }
+          class A {
+              static String lineSeparator() {
+                  return System.lineSeparator();
               }
-              """,
-            """
-              import com.acme.Lists;
+          }
+          """
+      )
+    );
+  }
 
-              class Foo {
-                  void bar() {
-                      final Object collection = java.util.Arrays.asList(Lists.of());
-                  }
+  @Test
+  void leavesOwnerAlone() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeStaticFieldToMethod(
+        "com.example.Test",
+        "EXAMPLE",
+        "com.doesntmatter.Foo",
+        null,
+        "BAR")),
+      java(
+        """
+          package com.example;
+
+          class Test {
+              public static Object EXAMPLE = null;
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/1626")
+  @Test
+  void constantToMethodOnStaticTarget() {
+    rewriteRun(
+      // the recipe knows the method it calls and its target only by name, not by type
+      spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
+        .recipe(new ChangeStaticFieldToMethod(
+          "constants.Constants",
+          "SUCCESS_CODE",
+          "io.netty.handler.codec.http.HttpResponseStatus",
+          "OK",
+          "codeAsText")),
+      java(
+        """
+          package constants;
+
+          public class Constants {
+              public static final String SUCCESS_CODE = "200";
+          }
+          """
+      ),
+      java(
+        """
+          package io.netty.handler.codec.http;
+
+          public class HttpResponseStatus {
+              public static final HttpResponseStatus OK = new HttpResponseStatus(200);
+
+              private final int code;
+              private HttpResponseStatus(int code) {
+                  this.code = code;
               }
-              """
-          )
-        );
-    }
 
-    @Test
-    void ignoresUnrelatedFields() {
-        rewriteRun(
-          java(
-            """
-              import java.util.Collections;
-
-              class A {
-                  static Object EMPTY_LIST = null;
-
-                  static Object empty1() {
-                      return A.EMPTY_LIST;
-                  }
-
-                  static Object empty2() {
-                      return EMPTY_LIST;
-                  }
+              public String codeAsText() {
+                  return String.valueOf(code);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      ),
+      java(
+        """
+          package com.example;
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1156")
-    @Test
-    void migratesToJavaLangClass() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeStaticFieldToMethod(
-            "com.acme.Example",
-            "EXAMPLE",
-            "java.lang.System",
-            null,
-            "lineSeparator"
-          )),
-          java(staticStringClass),
-          java(
-            """
-              package example;
+          import constants.Constants;
 
-              import com.acme.Example;
-
-              class A {
-                  static String lineSeparator() {
-                      return Example.EXAMPLE;
-                  }
+          class Test {
+              public static String testMe() {
+                  return Constants.SUCCESS_CODE;
               }
-              """,
-            """
-              package example;
+          }
+          """,
+        """
+          package com.example;
 
-              class A {
-                  static String lineSeparator() {
-                      return System.lineSeparator();
-                  }
+          import io.netty.handler.codec.http.HttpResponseStatus;
+
+          class Test {
+              public static String testMe() {
+                  return HttpResponseStatus.OK.codeAsText();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void leavesOwnerAlone() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeStaticFieldToMethod(
-            "com.example.Test",
-            "EXAMPLE",
-            "com.doesntmatter.Foo",
-            null,
-            "BAR")),
-          java(
-            """
-              package com.example;
+  @Issue("https://github.com/openrewrite/rewrite/issues/4390")
+  @Test
+  void migratesTernaryOperator() {
+    rewriteRun(
+      java(acmeLists),
+      java(
+        """
+          import java.util.Collections;
 
-              class Test {
-                  public static Object EXAMPLE = null;
+          class A {
+              static Object empty() {
+                  return (1 == 1) ? Collections.EMPTY_LIST : new RuntimeException("what universe is this?");
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          import com.acme.Lists;
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1626")
-    @Test
-    void constantToMethodOnStaticTarget() {
-        rewriteRun(
-          // the recipe knows the method it calls and its target only by name, not by type
-          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
-            .recipe(new ChangeStaticFieldToMethod(
-            "constants.Constants",
-            "SUCCESS_CODE",
-            "io.netty.handler.codec.http.HttpResponseStatus",
-            "OK",
-            "codeAsText")),
-          java(
-            """
-              package constants;
-
-              public class Constants {
-                  public static final String SUCCESS_CODE = "200";
+          class A {
+              static Object empty() {
+                  return (1 == 1) ? Lists.of() : new RuntimeException("what universe is this?");
               }
-              """
-          ),
-          java(
-            """
-              package io.netty.handler.codec.http;
-
-              public class HttpResponseStatus {
-                  public static final HttpResponseStatus OK = new HttpResponseStatus(200);
-
-                  private final int code;
-                  private HttpResponseStatus(int code) {
-                      this.code = code;
-                  }
-
-                  public String codeAsText() {
-                      return String.valueOf(code);
-                  }
-              }
-              """
-          ),
-          java(
-            """
-              package com.example;
-
-              import constants.Constants;
-
-              class Test {
-                  public static String testMe() {
-                      return Constants.SUCCESS_CODE;
-                  }
-              }
-              """,
-            """
-              package com.example;
-
-              import io.netty.handler.codec.http.HttpResponseStatus;
-
-              class Test {
-                  public static String testMe() {
-                      return HttpResponseStatus.OK.codeAsText();
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/4390")
-    @Test
-    void migratesTernaryOperator() {
-        rewriteRun(
-          java(acmeLists),
-          java(
-            """
-              import java.util.Collections;
-
-              class A {
-                  static Object empty() {
-                      return (1 == 1) ? Collections.EMPTY_LIST : new RuntimeException("what universe is this?");
-                  }
-              }
-              """,
-            """
-              import com.acme.Lists;
-
-              class A {
-                  static Object empty() {
-                      return (1 == 1) ? Lists.of() : new RuntimeException("what universe is this?");
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

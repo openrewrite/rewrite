@@ -22,55 +22,55 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class ArrayAccessTest implements RewriteTest {
 
-    @Test
-    void stringAccess() {
-        rewriteRun(
-          ruby(
-            """
-              s = 'hello'
-              s[0]
-              s[-1]
-              s[-s.length]
-              s[s.length-1]
-              """
-          )
-        );
-    }
+  @Test
+  void stringAccess() {
+    rewriteRun(
+      ruby(
+        """
+          s = 'hello'
+          s[0]
+          s[-1]
+          s[-s.length]
+          s[s.length-1]
+          """
+      )
+    );
+  }
 
-    @Test
-    void subarray() {
-        rewriteRun(
-          ruby(
-            """
-              a = [0, 1, 2]
-              a[0, 2]
-              """
-          )
-        );
-    }
+  @Test
+  void subarray() {
+    rewriteRun(
+      ruby(
+        """
+          a = [0, 1, 2]
+          a[0, 2]
+          """
+      )
+    );
+  }
 
-    @Test
-    void range() {
-        rewriteRun(
-          ruby(
-            """
-              a = [0, 1, 2]
-              a[0..1]
-              """
-          )
-        );
-    }
+  @Test
+  void range() {
+    rewriteRun(
+      ruby(
+        """
+          a = [0, 1, 2]
+          a[0..1]
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingComma() {
-        rewriteRun(
-          ruby(
-            """
-              a[0,]
-              a[0, 1,]
-              a[0, 1, 2,]
-              """
-          )
-        );
-    }
+  @Test
+  void trailingComma() {
+    rewriteRun(
+      ruby(
+        """
+          a[0,]
+          a[0, 1,]
+          a[0, 1, 2,]
+          """
+      )
+    );
+  }
 }

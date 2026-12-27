@@ -27,142 +27,142 @@ import static org.openrewrite.java.Assertions.java;
 @MinimumJava17
 class SwitchExpressionTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2550")
-    @Test
-    void switchExpressionsReturningEnums() {
-        rewriteRun(
-          java(
-            """
-              enum Answer {
-                  YES, MAYBE, NO
+  @Issue("https://github.com/openrewrite/rewrite/issues/2550")
+  @Test
+  void switchExpressionsReturningEnums() {
+    rewriteRun(
+      java(
+        """
+          enum Answer {
+              YES, MAYBE, NO
+          }
+          """
+      ),
+      java(
+        """
+          class Test {
+              private Answer run(String test) {
+                  return switch (test) {
+                      case "test1" -> Answer.NO;
+                      case "test2" -> Answer.YES;
+                      default -> Answer.MAYBE;
+                  };
               }
-              """
-          ),
-          java(
-            """
-              class Test {
-                  private Answer run(String test) {
-                      return switch (test) {
-                          case "test1" -> Answer.NO;
-                          case "test2" -> Answer.YES;
-                          default -> Answer.MAYBE;
-                      };
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2164")
-    @Test
-    void basicSyntax() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                int test(int i) {
-                    return switch (i) {
-                        case 1 -> 1;
-                        case 2 -> 2;
-                        default -> 3;
-                    };
-                }
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/2164")
+  @Test
+  void basicSyntax() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+            int test(int i) {
+                return switch (i) {
+                    case 1 -> 1;
+                    case 2 -> 2;
+                    default -> 3;
+                };
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2164")
-    @Test
-    void multipleExpressions() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                int test(int i) {
-                    return switch (i) {
-                        case 1, 2 -> 1;
-                        default -> 3;
-                    };
-                }
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/2164")
+  @Test
+  void multipleExpressions() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+            int test(int i) {
+                return switch (i) {
+                    case 1, 2 -> 1;
+                    default -> 3;
+                };
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2164")
-    @Test
-    void yieldFromStatement() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                int test(int i) {
-                    return switch (i) {
-                        case 1, 2:
-                            yield 1;
-                        default:
-                            yield 3;
-                    };
-                }
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/2164")
+  @Test
+  void yieldFromStatement() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+            int test(int i) {
+                return switch (i) {
+                    case 1, 2:
+                        yield 1;
+                    default:
+                        yield 3;
+                };
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2164")
-    @SuppressWarnings("RedundantLabeledSwitchRuleCodeBlock")
-    @Test
-    void yieldFromRule() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                int test(int i) {
-                    return switch (i) {
-                        case 1, 2 -> { yield 1; }
-                        default -> { yield 3; }
-                    };
-                }
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/2164")
+  @SuppressWarnings("RedundantLabeledSwitchRuleCodeBlock")
+  @Test
+  void yieldFromRule() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+            int test(int i) {
+                return switch (i) {
+                    case 1, 2 -> { yield 1; }
+                    default -> { yield 3; }
+                };
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2357")
-    @Test
-    void visitSwitchExpressionAndGetType() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(JavaIsoVisitor::new)),
-          java(
-            """
-              class Test {
-                int test(int i) {
-                    return switch (i) {
-                        case 1 -> 1;
-                        case 2 -> 2;
-                        default -> 3;
-                    };
-                }
-              }
-              """,
-              spec -> spec.afterRecipe(cu -> {
-                  var md = (J.MethodDeclaration) cu.getClasses().get(0).getBody().getStatements().get(0);
-                  assert md.getBody() != null;
+  @Issue("https://github.com/openrewrite/rewrite/issues/2357")
+  @Test
+  void visitSwitchExpressionAndGetType() {
+    rewriteRun(
+      spec -> spec.recipe(RewriteTest.toRecipe(JavaIsoVisitor::new)),
+      java(
+        """
+          class Test {
+            int test(int i) {
+                return switch (i) {
+                    case 1 -> 1;
+                    case 2 -> 2;
+                    default -> 3;
+                };
+            }
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+            var md = (J.MethodDeclaration) cu.getClasses().get(0).getBody().getStatements().get(0);
+            assert md.getBody() != null;
 
-                  var s = ((J.SwitchExpression) ((J.Return) md.getBody().getStatements().get(0)).getExpression());
-                  assert s != null;
+            var s = ((J.SwitchExpression) ((J.Return) md.getBody().getStatements().get(0)).getExpression());
+            assert s != null;
 
-                  JavaType type = s.getType();
-                  assertThat(type).isEqualTo(JavaType.Primitive.Int);
-              }
-            )
-          )
-        );
-    }
+            JavaType type = s.getType();
+            assertThat(type).isEqualTo(JavaType.Primitive.Int);
+          }
+        )
+      )
+    );
+  }
 }

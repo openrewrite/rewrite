@@ -22,83 +22,83 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class LabelTest implements RewriteTest {
 
-    @Test
-    void anonymousFunction() {
-        rewriteRun(
-          kotlin(
-            """
-              fun foo() {
-                  run loop@ {
-                      listOf ( 1 , 2 , 3 , 4 , 5 ) . forEach {
-                          if ( it == 3 ) return@loop
-                          println ( it )
-                      }
+  @Test
+  void anonymousFunction() {
+    rewriteRun(
+      kotlin(
+        """
+          fun foo() {
+              run loop@ {
+                  listOf ( 1 , 2 , 3 , 4 , 5 ) . forEach {
+                      if ( it == 3 ) return@loop
+                      println ( it )
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void breakFromLabeledWhileLoop() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                  labeled@ while ( true ) {
-                      break@labeled
-                  }
+  @Test
+  void breakFromLabeledWhileLoop() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+              labeled@ while ( true ) {
+                  break@labeled
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void continueFromLabeledWhileLoop() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun test ( ) {
-                      labeled@ while ( true ) continue@labeled
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doWhileLoop() {
-        rewriteRun(
-          kotlin(
-            """
+  @Test
+  void continueFromLabeledWhileLoop() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
               fun test ( ) {
-                  var i = 0
-                  labeled@ do {
-                      i ++
-                      break@labeled
-                  } while ( i < 10 )
+                  labeled@ while ( true ) continue@labeled
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void forLoop() {
-        rewriteRun(
-          kotlin(
-            """
-              fun test ( ) {
-                  labeled@ for ( i in 1 .. 10 ) {
-                      break@labeled
-                  }
+  @Test
+  void doWhileLoop() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test ( ) {
+              var i = 0
+              labeled@ do {
+                  i ++
+                  break@labeled
+              } while ( i < 10 )
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void forLoop() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test ( ) {
+              labeled@ for ( i in 1 .. 10 ) {
+                  break@labeled
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

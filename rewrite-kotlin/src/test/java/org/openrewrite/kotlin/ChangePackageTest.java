@@ -28,208 +28,208 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ChangePackageTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangePackage("a.b", "x.y", false));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangePackage("a.b", "x.y", false));
+  }
 
-    @DocumentExample
-    @Test
-    void changePackage() {
-        rewriteRun(
-          kotlin(
-            """
-              package a.b
-              class Original
-              """,
-            """
-              package x.y
-              class Original
-              """
-          ),
-          kotlin(
-            """
-              import a.b.Original
+  @DocumentExample
+  @Test
+  void changePackage() {
+    rewriteRun(
+      kotlin(
+        """
+          package a.b
+          class Original
+          """,
+        """
+          package x.y
+          class Original
+          """
+      ),
+      kotlin(
+        """
+          import a.b.Original
 
-              class A {
-                  val type = Original()
-              }
-              """,
-            """
-              import x.y.Original
+          class A {
+              val type = Original()
+          }
+          """,
+        """
+          import x.y.Original
 
-              class A {
-                  val type = Original()
-              }
-              """
-          )
-        );
-    }
+          class A {
+              val type = Original()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fullyQualified() {
-        rewriteRun(
-          kotlin(
-            """
-              package a.b
-              class Original
-              """,
-            """
-              package x.y
-              class Original
-              """
-          ),
-          kotlin(
-            """
-              class A {
-                  val type = a.b.Original()
-              }
-              """,
-            """
-              class A {
-                  val type = x.y.Original()
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fullyQualified() {
+    rewriteRun(
+      kotlin(
+        """
+          package a.b
+          class Original
+          """,
+        """
+          package x.y
+          class Original
+          """
+      ),
+      kotlin(
+        """
+          class A {
+              val type = a.b.Original()
+          }
+          """,
+        """
+          class A {
+              val type = x.y.Original()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void renamePackageRecursive() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePackage("org.foo", "org.foo.test", true)),
-          kotlin(
-            """
-              package org.foo.internal
-              class Test
-              """,
-            """
-              package org.foo.test.internal
-              class Test
-              """,
-            spec -> spec.path("org/foo/internal/Test.kt").afterRecipe(cu -> {
-                assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("org/foo/test/internal/Test.kt");
-                assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "org.foo.test.internal.Test")).isTrue();
-            })
-          )
-        );
-    }
+  @Test
+  void renamePackageRecursive() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePackage("org.foo", "org.foo.test", true)),
+      kotlin(
+        """
+          package org.foo.internal
+          class Test
+          """,
+        """
+          package org.foo.test.internal
+          class Test
+          """,
+        spec -> spec.path("org/foo/internal/Test.kt").afterRecipe(cu -> {
+          assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("org/foo/test/internal/Test.kt");
+          assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "org.foo.test.internal.Test")).isTrue();
+        })
+      )
+    );
+  }
 
-    @Test
-    void changeDefinition() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePackage("org.foo", "x.y.z", false)),
-          kotlin(
-            """
-              package org.foo
-              class Test
-              """,
-            """
-              package x.y.z
-              class Test
-              """,
-            spec -> spec.path("org/foo/Test.kt").afterRecipe(cu -> {
-                assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("x/y/z/Test.kt");
-                assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "x.y.z.Test")).isTrue();
-            })
-          )
-        );
-    }
+  @Test
+  void changeDefinition() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePackage("org.foo", "x.y.z", false)),
+      kotlin(
+        """
+          package org.foo
+          class Test
+          """,
+        """
+          package x.y.z
+          class Test
+          """,
+        spec -> spec.path("org/foo/Test.kt").afterRecipe(cu -> {
+          assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("x/y/z/Test.kt");
+          assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "x.y.z.Test")).isTrue();
+        })
+      )
+    );
+  }
 
-    @Test
-    void changePackageNameWithInheritance() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangePackage("org.a", "org.b", false)),
-          kotlin(
-            """
-              package org.a
+  @Test
+  void changePackageNameWithInheritance() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangePackage("org.a", "org.b", false)),
+      kotlin(
+        """
+          package org.a
 
-              open class Animal() {
-              }
+          open class Animal() {
+          }
 
-              class Dog : Animal() {
-              }
-              """,
-            """
-              package org.b
+          class Dog : Animal() {
+          }
+          """,
+        """
+          package org.b
 
-              open class Animal() {
-              }
+          open class Animal() {
+          }
 
-              class Dog : Animal() {
-              }
-              """,
-            spec -> spec.path("org/a/Dog.kt").afterRecipe(cu -> {
-                assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("org/b/Dog.kt");
-                assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "org.b.Animal")).isTrue();
-                assertThat(TypeUtils.isOfClassType(cu.getClasses().get(1).getType(), "org.b.Dog")).isTrue();
-            })
-          )
-        );
-    }
+          class Dog : Animal() {
+          }
+          """,
+        spec -> spec.path("org/a/Dog.kt").afterRecipe(cu -> {
+          assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("org/b/Dog.kt");
+          assertThat(TypeUtils.isOfClassType(cu.getClasses().getFirst().getType(), "org.b.Animal")).isTrue();
+          assertThat(TypeUtils.isOfClassType(cu.getClasses().get(1).getType(), "org.b.Dog")).isTrue();
+        })
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/433")
-    @Test
-    void changePackageSecondaryConstructor() {
-        rewriteRun(
-          kotlin(
-            """
-              package a.b
-              class Original
-              """,
-            """
-              package x.y
-              class Original
-              """
-          ),
-          kotlin(
-            """
-              import a.b.Original
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/433")
+  @Test
+  void changePackageSecondaryConstructor() {
+    rewriteRun(
+      kotlin(
+        """
+          package a.b
+          class Original
+          """,
+        """
+          package x.y
+          class Original
+          """
+      ),
+      kotlin(
+        """
+          import a.b.Original
 
-              class A() : Original() {
-                    constructor(s1: String): this()
-              }
-              """,
-            """
-              import x.y.Original
+          class A() : Original() {
+                constructor(s1: String): this()
+          }
+          """,
+        """
+          import x.y.Original
 
-              class A() : Original() {
-                    constructor(s1: String): this()
-              }
-              """
-          )
-        );
-    }
+          class A() : Original() {
+                constructor(s1: String): this()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void methodDeclarationWithTypeConstraints() {
-        rewriteRun(
-          kotlin(
-            """
-              package a.b
-              class Original
-              """,
-            """
-              package x.y
-              class Original
-              """
-          ),
-          kotlin(
-            """
-              import a.b.Original
+  @Test
+  void methodDeclarationWithTypeConstraints() {
+    rewriteRun(
+      kotlin(
+        """
+          package a.b
+          class Original
+          """,
+        """
+          package x.y
+          class Original
+          """
+      ),
+      kotlin(
+        """
+          import a.b.Original
 
-              class A {
-                  fun <T> foo(t: T): Original where T : CharSequence = Original()
-              }
-              """,
-            """
-              import x.y.Original
+          class A {
+              fun <T> foo(t: T): Original where T : CharSequence = Original()
+          }
+          """,
+        """
+          import x.y.Original
 
-              class A {
-                  fun <T> foo(t: T): Original where T : CharSequence = Original()
-              }
-              """
-          )
-        );
-    }
+          class A {
+              fun <T> foo(t: T): Original where T : CharSequence = Original()
+          }
+          """
+      )
+    );
+  }
 }

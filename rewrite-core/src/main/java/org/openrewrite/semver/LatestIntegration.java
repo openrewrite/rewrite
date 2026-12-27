@@ -20,34 +20,34 @@ import org.openrewrite.Validated;
 
 public class LatestIntegration extends LatestRelease {
 
-    @Nullable
-    String metadataPattern;
+  @Nullable
+  String metadataPattern;
 
-    public LatestIntegration(@Nullable String metadataPattern) {
-        super(metadataPattern);
+  public LatestIntegration(@Nullable String metadataPattern) {
+    super(metadataPattern);
+  }
+
+  @Override
+  public boolean isValid(@Nullable String currentVersion, String version) {
+    return VersionComparator.checkVersion(version, getMetadataPattern(), false);
+  }
+
+  @Override
+  public int compare(@Nullable String currentVersion, String v1, String v2) {
+    if (currentVersion == null) {
+      return new LatestRelease(null)
+        .compare(null, v1, v2);
     }
 
-    @Override
-    public boolean isValid(@Nullable String currentVersion, String version) {
-        return VersionComparator.checkVersion(version, getMetadataPattern(), false);
-    }
+    //noinspection ConstantConditions
+    return TildeRange.build("~" + Semver.majorVersion(currentVersion) + "." + Semver.minorVersion(currentVersion), metadataPattern)
+      .getValue()
+      .compare(currentVersion, v1, v2);
+  }
 
-    @Override
-    public int compare(@Nullable String currentVersion, String v1, String v2) {
-        if(currentVersion == null) {
-            return new LatestRelease(null)
-                    .compare(null, v1, v2);
-        }
-
-        //noinspection ConstantConditions
-        return TildeRange.build("~" + Semver.majorVersion(currentVersion) + "." + Semver.minorVersion(currentVersion), metadataPattern)
-                .getValue()
-                .compare(currentVersion, v1, v2);
-    }
-
-    public static Validated<LatestIntegration> build(String toVersion, @Nullable String metadataPattern) {
-        return ("latest.integration".equalsIgnoreCase(toVersion) || "latest.snapshot".equalsIgnoreCase(toVersion)) ?
-                Validated.valid("latestIntegration", new LatestIntegration(metadataPattern)) :
-                Validated.invalid("latestIntegration", toVersion, "not latest integration");
-    }
+  public static Validated<LatestIntegration> build(String toVersion, @Nullable String metadataPattern) {
+    return ("latest.integration".equalsIgnoreCase(toVersion) || "latest.snapshot".equalsIgnoreCase(toVersion)) ?
+      Validated.valid("latestIntegration", new LatestIntegration(metadataPattern)) :
+      Validated.invalid("latestIntegration", toVersion, "not latest integration");
+  }
 }

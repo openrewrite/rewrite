@@ -31,37 +31,37 @@ import static org.openrewrite.toml.Assertions.toml;
 
 class TomlVisitorTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-spring/issues/665")
-    @Test
-    void visitMarkupErrorMarkers() {
-        List<RuntimeException> exceptions = new ArrayList<>();
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new TreeVisitor<>() {
-              @Override
-              public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                  // Mimics what we do in the rewrite-gradle-plugin
-                  tree.getMarkers().findFirst(Markup.Error.class).ifPresent(e -> {
-                      Optional<SourceFile> sourceFile = Optional.ofNullable(getCursor().firstEnclosing(SourceFile.class));
-                      String sourcePath = sourceFile.map(SourceFile::getSourcePath).map(Path::toString).orElse("<unknown>");
-                      exceptions.add(new RuntimeException("Error while visiting " + sourcePath + ": " + e.getDetail()));
-                  });
-                  return tree;
-              }
-          })),
-          toml(
-            """
-              [versions]
-              jackson = '2.14.2'
+  @Issue("https://github.com/openrewrite/rewrite-spring/issues/665")
+  @Test
+  void visitMarkupErrorMarkers() {
+    List<RuntimeException> exceptions = new ArrayList<>();
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new TreeVisitor<>() {
+        @Override
+        public Tree preVisit(Tree tree, ExecutionContext ctx) {
+          // Mimics what we do in the rewrite-gradle-plugin
+          tree.getMarkers().findFirst(Markup.Error.class).ifPresent(e -> {
+            Optional<SourceFile> sourceFile = Optional.ofNullable(getCursor().firstEnclosing(SourceFile.class));
+            String sourcePath = sourceFile.map(SourceFile::getSourcePath).map(Path::toString).orElse("<unknown>");
+            exceptions.add(new RuntimeException("Error while visiting " + sourcePath + ": " + e.getDetail()));
+          });
+          return tree;
+        }
+      })),
+      toml(
+        """
+          [versions]
+          jackson = '2.14.2'
 
-              [libraries]
-              jackson-annotations = { module = 'com.fasterxml.jackson.core:jackson-annotations', version.ref = 'jackson' }
-              jackson-core = { module = 'com.fasterxml.jackson.core:jackson-core', version.ref = 'jackson' }
+          [libraries]
+          jackson-annotations = { module = 'com.fasterxml.jackson.core:jackson-annotations', version.ref = 'jackson' }
+          jackson-core = { module = 'com.fasterxml.jackson.core:jackson-core', version.ref = 'jackson' }
 
-              [bundles]
-              jackson = ['jackson-annotations', 'jackson-core']
-              """
-          )
-        );
-        assertThat(exceptions).isEmpty();
-    }
+          [bundles]
+          jackson = ['jackson-annotations', 'jackson-core']
+          """
+      )
+    );
+    assertThat(exceptions).isEmpty();
+  }
 }

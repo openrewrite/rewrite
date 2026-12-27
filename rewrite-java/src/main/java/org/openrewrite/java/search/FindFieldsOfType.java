@@ -38,110 +38,110 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class FindFieldsOfType extends Recipe {
 
-    @Option(displayName = "Fully-qualified type name",
-            description = "A fully-qualified Java type name, that is used to find matching fields.",
-            example = "org.slf4j.api.Logger")
-    String fullyQualifiedTypeName;
+  @Option(displayName = "Fully-qualified type name",
+    description = "A fully-qualified Java type name, that is used to find matching fields.",
+    example = "org.slf4j.api.Logger")
+  String fullyQualifiedTypeName;
 
-    @Option(displayName = "Match inherited",
-            description = "When enabled, find types that inherit from a deprecated type.",
-            required = false)
-    @Nullable
-    Boolean matchInherited;
+  @Option(displayName = "Match inherited",
+    description = "When enabled, find types that inherit from a deprecated type.",
+    required = false)
+  @Nullable
+  Boolean matchInherited;
 
-    private final transient FieldsOfTypeUses fieldsOfTypeUses = new FieldsOfTypeUses(this);
+  private final transient FieldsOfTypeUses fieldsOfTypeUses = new FieldsOfTypeUses(this);
 
-    String displayName = "Find fields of type";
+  String displayName = "Find fields of type";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return "on types `" + fullyQualifiedTypeName + "`";
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return "on types `" + fullyQualifiedTypeName + "`";
+  }
 
-    String description = "Finds declared fields matching a particular class name.";
+  String description = "Finds declared fields matching a particular class name.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
-                if (multiVariable.getTypeExpression() instanceof J.MultiCatch) {
-                    return multiVariable;
-                }
-                if (multiVariable.getTypeExpression() != null &&
-                    hasElementType(multiVariable.getTypeExpression().getType(), fullyQualifiedTypeName,
-                                Boolean.TRUE.equals(matchInherited)) &&
-                    isField(getCursor())) {
-
-                    // Populate the FieldsOfTypeUses DataTable
-                    for (J.VariableDeclarations.NamedVariable variable : multiVariable.getVariables()) {
-                        String varType = variable.getType().toString();
-                        if (variable.getInitializer() != null && variable.getInitializer().getType() != null) {
-                            varType = variable.getInitializer().getType().toString();
-                        }
-                        fieldsOfTypeUses.insertRow(ctx, new FieldsOfTypeUses.Row(
-                            getCursor().firstEnclosingOrThrow(JavaSourceFile.class).getSourcePath().toString(),
-                            variable.getSimpleName(),
-                            multiVariable.getTypeExpression().getType().toString(),
-                            varType,
-                            multiVariable.getModifiers().stream().map(J.Modifier::toString).reduce((m1, m2) -> m1 + " " + m2).orElse(""),
-                            multiVariable.printTrimmed(getCursor().getParentOrThrow())
-                        ));
-                    }
-                    return SearchResult.found(multiVariable);
-                }
-                return multiVariable;
-            }
-        };
-    }
-
-    public static Set<J.VariableDeclarations> find(J j, String fullyQualifiedTypeName) {
-        JavaIsoVisitor<Set<J.VariableDeclarations>> findVisitor = new JavaIsoVisitor<Set<J.VariableDeclarations>>() {
-            @Override
-            public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, Set<J.VariableDeclarations> vs) {
-                if (multiVariable.getTypeExpression() instanceof J.MultiCatch) {
-                    return multiVariable;
-                }
-                if (multiVariable.getTypeExpression() != null &&
-                        hasElementType(multiVariable.getTypeExpression().getType(), fullyQualifiedTypeName, true)  &&
-                        isField(getCursor())) {
-                    vs.add(multiVariable);
-                }
-                return multiVariable;
-            }
-        };
-
-        return findVisitor.reduce(j, new HashSet<>());
-    }
-
-    private static boolean isField(Cursor cursor) {
-        Iterator<Object> path = cursor.getPath();
-        while (path.hasNext()) {
-            Object o = path.next();
-            if (o instanceof J.MethodDeclaration) {
-                return false;
-            }
-            if (o instanceof J.ClassDeclaration) {
-                return true;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, ExecutionContext ctx) {
+        if (multiVariable.getTypeExpression() instanceof J.MultiCatch) {
+          return multiVariable;
         }
-        return true;
-    }
+        if (multiVariable.getTypeExpression() != null &&
+          hasElementType(multiVariable.getTypeExpression().getType(), fullyQualifiedTypeName,
+            Boolean.TRUE.equals(matchInherited)) &&
+          isField(getCursor())) {
 
-    private static boolean hasElementType(@Nullable JavaType type, String fullyQualifiedName,
-                                          boolean matchOverrides) {
-        if (type instanceof JavaType.Array) {
-            return hasElementType(((JavaType.Array) type).getElemType(), fullyQualifiedName, matchOverrides);
-        } else if (type instanceof JavaType.FullyQualified || type instanceof JavaType.Primitive) {
-            return new TypeMatcher(fullyQualifiedName, matchOverrides).matches(type);
-        } else if (type instanceof JavaType.GenericTypeVariable) {
-            JavaType.GenericTypeVariable generic = (JavaType.GenericTypeVariable) type;
-            for (JavaType bound : generic.getBounds()) {
-                if (hasElementType(bound, fullyQualifiedName, matchOverrides)) {
-                    return true;
-                }
+          // Populate the FieldsOfTypeUses DataTable
+          for (J.VariableDeclarations.NamedVariable variable : multiVariable.getVariables()) {
+            String varType = variable.getType().toString();
+            if (variable.getInitializer() != null && variable.getInitializer().getType() != null) {
+              varType = variable.getInitializer().getType().toString();
             }
+            fieldsOfTypeUses.insertRow(ctx, new FieldsOfTypeUses.Row(
+              getCursor().firstEnclosingOrThrow(JavaSourceFile.class).getSourcePath().toString(),
+              variable.getSimpleName(),
+              multiVariable.getTypeExpression().getType().toString(),
+              varType,
+              multiVariable.getModifiers().stream().map(J.Modifier::toString).reduce((m1, m2) -> m1 + " " + m2).orElse(""),
+              multiVariable.printTrimmed(getCursor().getParentOrThrow())
+            ));
+          }
+          return SearchResult.found(multiVariable);
         }
+        return multiVariable;
+      }
+    };
+  }
+
+  public static Set<J.VariableDeclarations> find(J j, String fullyQualifiedTypeName) {
+    JavaIsoVisitor<Set<J.VariableDeclarations>> findVisitor = new JavaIsoVisitor<Set<J.VariableDeclarations>>() {
+      @Override
+      public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, Set<J.VariableDeclarations> vs) {
+        if (multiVariable.getTypeExpression() instanceof J.MultiCatch) {
+          return multiVariable;
+        }
+        if (multiVariable.getTypeExpression() != null &&
+          hasElementType(multiVariable.getTypeExpression().getType(), fullyQualifiedTypeName, true) &&
+          isField(getCursor())) {
+          vs.add(multiVariable);
+        }
+        return multiVariable;
+      }
+    };
+
+    return findVisitor.reduce(j, new HashSet<>());
+  }
+
+  private static boolean isField(Cursor cursor) {
+    Iterator<Object> path = cursor.getPath();
+    while (path.hasNext()) {
+      Object o = path.next();
+      if (o instanceof J.MethodDeclaration) {
         return false;
+      }
+      if (o instanceof J.ClassDeclaration) {
+        return true;
+      }
     }
+    return true;
+  }
+
+  private static boolean hasElementType(@Nullable JavaType type, String fullyQualifiedName,
+    boolean matchOverrides) {
+    if (type instanceof JavaType.Array) {
+      return hasElementType(((JavaType.Array) type).getElemType(), fullyQualifiedName, matchOverrides);
+    } else if (type instanceof JavaType.FullyQualified || type instanceof JavaType.Primitive) {
+      return new TypeMatcher(fullyQualifiedName, matchOverrides).matches(type);
+    } else if (type instanceof JavaType.GenericTypeVariable) {
+      JavaType.GenericTypeVariable generic = (JavaType.GenericTypeVariable) type;
+      for (JavaType bound : generic.getBounds()) {
+        if (hasElementType(bound, fullyQualifiedName, matchOverrides)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 }

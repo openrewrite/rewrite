@@ -40,51 +40,51 @@ import org.openrewrite.trait.VisitFunction2;
 @Incubating(since = "8.65.0")
 @Value
 public class AndroidFindViewById implements Trait<J.MethodInvocation> {
-    Cursor cursor;
+  Cursor cursor;
 
-    /**
-     * The single argument expression (typically a {@code R.id.<name>} reference,
-     * but could be any int expression).
-     */
-    public Expression getResourceIdExpression() {
-        return getTree().getArguments().get(0);
+  /**
+   * The single argument expression (typically a {@code R.id.<name>} reference,
+   * but could be any int expression).
+   */
+  public Expression getResourceIdExpression() {
+    return getTree().getArguments().get(0);
+  }
+
+  public static class Matcher extends SimpleTraitMatcher<AndroidFindViewById> {
+
+    @Override
+    public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<AndroidFindViewById, P> visitor) {
+      return new JavaVisitor<P>() {
+        @Override
+        public J visitMethodInvocation(J.MethodInvocation method, P p) {
+          AndroidFindViewById trait = test(getCursor());
+          return trait != null ?
+            (J) visitor.visit(trait, p) :
+            super.visitMethodInvocation(method, p);
+        }
+      };
     }
 
-    public static class Matcher extends SimpleTraitMatcher<AndroidFindViewById> {
-
-        @Override
-        public <P> TreeVisitor<? extends Tree, P> asVisitor(VisitFunction2<AndroidFindViewById, P> visitor) {
-            return new JavaVisitor<P>() {
-                @Override
-                public J visitMethodInvocation(J.MethodInvocation method, P p) {
-                    AndroidFindViewById trait = test(getCursor());
-                    return trait != null ?
-                            (J) visitor.visit(trait, p) :
-                            super.visitMethodInvocation(method, p);
-                }
-            };
-        }
-
-        @Override
-        protected @Nullable AndroidFindViewById test(Cursor cursor) {
-            Object value = cursor.getValue();
-            if (!(value instanceof J.MethodInvocation)) {
-                return null;
-            }
-            J.MethodInvocation mi = (J.MethodInvocation) value;
-            if (!"findViewById".equals(mi.getSimpleName())) {
-                return null;
-            }
-            if (mi.getArguments().size() != 1) {
-                return null;
-            }
-            // Filter out cases where the single "argument" is actually an empty placeholder
-            // (J.Empty stand-in for `findViewById()` with zero args, which J still represents
-            // as a one-element list containing J.Empty).
-            if (mi.getArguments().get(0) instanceof J.Empty) {
-                return null;
-            }
-            return new AndroidFindViewById(cursor);
-        }
+    @Override
+    protected @Nullable AndroidFindViewById test(Cursor cursor) {
+      Object value = cursor.getValue();
+      if (!(value instanceof J.MethodInvocation)) {
+        return null;
+      }
+      J.MethodInvocation mi = (J.MethodInvocation) value;
+      if (!"findViewById".equals(mi.getSimpleName())) {
+        return null;
+      }
+      if (mi.getArguments().size() != 1) {
+        return null;
+      }
+      // Filter out cases where the single "argument" is actually an empty placeholder
+      // (J.Empty stand-in for `findViewById()` with zero args, which J still represents
+      // as a one-element list containing J.Empty).
+      if (mi.getArguments().get(0) instanceof J.Empty) {
+        return null;
+      }
+      return new AndroidFindViewById(cursor);
     }
+  }
 }

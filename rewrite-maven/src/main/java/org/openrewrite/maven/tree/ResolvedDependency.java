@@ -40,182 +40,182 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 @AllArgsConstructor(access = AccessLevel.PUBLIC)
 public class ResolvedDependency implements Heavyweight, Serializable {
 
-    /**
-     * This will be {@code null} when this is a project dependency.
-     */
-    @Nullable
-    MavenRepository repository;
+  /**
+   * This will be {@code null} when this is a project dependency.
+   */
+  @Nullable
+  MavenRepository repository;
 
-    ResolvedGroupArtifactVersion gav;
+  ResolvedGroupArtifactVersion gav;
 
-    Dependency requested;
+  Dependency requested;
 
-    /**
-     * Direct dependencies only that survived conflict resolution and exclusion.
-     */
-    @NonFinal
-    @EqualsAndHashCode.Exclude
-    @Builder.Default
-    List<ResolvedDependency> dependencies = emptyList();
+  /**
+   * Direct dependencies only that survived conflict resolution and exclusion.
+   */
+  @NonFinal
+  @EqualsAndHashCode.Exclude
+  @Builder.Default
+  List<ResolvedDependency> dependencies = emptyList();
 
-    @Builder.Default
-    List<License> licenses = emptyList();
+  @Builder.Default
+  List<License> licenses = emptyList();
 
-    @Nullable
-    String type;
+  @Nullable
+  String type;
 
-    @Nullable
-    String classifier;
+  @Nullable
+  String classifier;
 
-    @Nullable
-    Boolean optional;
+  @Nullable
+  Boolean optional;
 
-    int depth;
+  int depth;
 
-    @Nullable
-    @NonFinal
-    List<GroupArtifact> effectiveExclusions;
+  @Nullable
+  @NonFinal
+  List<GroupArtifact> effectiveExclusions;
 
-    public List<GroupArtifact> getEffectiveExclusions() {
-        return effectiveExclusions == null ? emptyList() : effectiveExclusions;
+  public List<GroupArtifact> getEffectiveExclusions() {
+    return effectiveExclusions == null ? emptyList() : effectiveExclusions;
+  }
+
+  public String getGroupId() {
+    return gav.getGroupId();
+  }
+
+  public String getArtifactId() {
+    return gav.getArtifactId();
+  }
+
+  public String getVersion() {
+    return gav.getVersion();
+  }
+
+  public String getType() {
+    return type == null ? "jar" : type;
+  }
+
+  public boolean isDirect() {
+    return depth == 0;
+  }
+
+  @SuppressWarnings("unused")
+  public boolean isTransitive() {
+    return depth != 0;
+  }
+
+  public @Nullable String getDatedSnapshotVersion() {
+    return gav.getDatedSnapshotVersion();
+  }
+
+  public List<ResolvedDependency> findDependencies(String groupId, String artifactId) {
+    List<ResolvedDependency> found = new ArrayList<>();
+    findDependencies0(groupId, artifactId, isExact(groupId), isExact(artifactId), null, found);
+    return found;
+  }
+
+  private void findDependencies0(@Nullable String groupId, @Nullable String artifactId, boolean groupExact,
+    boolean artifactExact, @Nullable Set<ResolvedDependency> visited,
+    List<ResolvedDependency> found) {
+    if (matches(getGroupId(), groupId, groupExact) && matches(getArtifactId(), artifactId, artifactExact)) {
+      found.add(this);
+    } else {
+      if (visited == null) {
+        visited = newSetFromMap(new IdentityHashMap<>());
+      }
+      if (!visited.add(this)) {
+        return;
+      }
     }
-
-    public String getGroupId() {
-        return gav.getGroupId();
+    List<ResolvedDependency> dependencies = this.dependencies;
+    if (dependencies.isEmpty()) {
+      return;
     }
-
-    public String getArtifactId() {
-        return gav.getArtifactId();
+    if (visited == null) {
+      // Reached only when this dependency matched (and so was not added above); allocate for the recursion.
+      visited = newSetFromMap(new IdentityHashMap<>());
     }
-
-    public String getVersion() {
-        return gav.getVersion();
+    List<GroupArtifact> exclusions = requested == null ? null : requested.getExclusions();
+    boolean hasExclusions = exclusions != null && !exclusions.isEmpty();
+    for (int i = 0, size = dependencies.size(); i < size; i++) {
+      ResolvedDependency dependency = dependencies.get(i);
+      if (hasExclusions) {
+        int start = found.size();
+        dependency.findDependencies0(groupId, artifactId, groupExact, artifactExact, visited, found);
+        for (int j = found.size() - 1; j >= start; j--) {
+          if (isExcluded(found.get(j), exclusions)) {
+            found.remove(j);
+          }
+        }
+      } else {
+        dependency.findDependencies0(groupId, artifactId, groupExact, artifactExact, visited, found);
+      }
     }
+  }
 
-    public String getType() {
-        return type == null ? "jar" : type;
+  public @Nullable ResolvedDependency findDependency(@Nullable String groupId, @Nullable String artifactId) {
+    return findDependency0(groupId, artifactId, isExact(groupId), isExact(artifactId), null);
+  }
+
+  private @Nullable ResolvedDependency findDependency0(@Nullable String groupId, @Nullable String artifactId,
+    boolean groupExact, boolean artifactExact,
+    @Nullable Set<ResolvedDependency> visited) {
+    if (matches(getGroupId(), groupId, groupExact) && matches(getArtifactId(), artifactId, artifactExact)) {
+      return this;
     }
-
-    public boolean isDirect() {
-        return depth == 0;
+    List<ResolvedDependency> dependencies = this.dependencies;
+    if (dependencies.isEmpty()) {
+      return null;
     }
-
-    @SuppressWarnings("unused")
-    public boolean isTransitive() {
-        return depth != 0;
+    if (visited == null) {
+      visited = newSetFromMap(new IdentityHashMap<>());
     }
-
-    public @Nullable String getDatedSnapshotVersion() {
-        return gav.getDatedSnapshotVersion();
+    if (!visited.add(this)) {
+      return null;
     }
-
-    public List<ResolvedDependency> findDependencies(String groupId, String artifactId) {
-        List<ResolvedDependency> found = new ArrayList<>();
-        findDependencies0(groupId, artifactId, isExact(groupId), isExact(artifactId), null, found);
+    List<GroupArtifact> exclusions = requested == null ? null : requested.getExclusions();
+    for (int i = 0, size = dependencies.size(); i < size; i++) {
+      ResolvedDependency found = dependencies.get(i).findDependency0(groupId, artifactId, groupExact, artifactExact, visited);
+      if (found != null && !isExcluded(found, exclusions)) {
         return found;
+      }
     }
+    return null;
+  }
 
-    private void findDependencies0(@Nullable String groupId, @Nullable String artifactId, boolean groupExact,
-                                   boolean artifactExact, @Nullable Set<ResolvedDependency> visited,
-                                   List<ResolvedDependency> found) {
-        if (matches(getGroupId(), groupId, groupExact) && matches(getArtifactId(), artifactId, artifactExact)) {
-            found.add(this);
-        } else {
-            if (visited == null) {
-                visited = newSetFromMap(new IdentityHashMap<>());
-            }
-            if (!visited.add(this)) {
-                return;
-            }
-        }
-        List<ResolvedDependency> dependencies = this.dependencies;
-        if (dependencies.isEmpty()) {
-            return;
-        }
-        if (visited == null) {
-            // Reached only when this dependency matched (and so was not added above); allocate for the recursion.
-            visited = newSetFromMap(new IdentityHashMap<>());
-        }
-        List<GroupArtifact> exclusions = requested == null ? null : requested.getExclusions();
-        boolean hasExclusions = exclusions != null && !exclusions.isEmpty();
-        for (int i = 0, size = dependencies.size(); i < size; i++) {
-            ResolvedDependency dependency = dependencies.get(i);
-            if (hasExclusions) {
-                int start = found.size();
-                dependency.findDependencies0(groupId, artifactId, groupExact, artifactExact, visited, found);
-                for (int j = found.size() - 1; j >= start; j--) {
-                    if (isExcluded(found.get(j), exclusions)) {
-                        found.remove(j);
-                    }
-                }
-            } else {
-                dependency.findDependencies0(groupId, artifactId, groupExact, artifactExact, visited, found);
-            }
-        }
-    }
-
-    public @Nullable ResolvedDependency findDependency(@Nullable String groupId, @Nullable String artifactId) {
-        return findDependency0(groupId, artifactId, isExact(groupId), isExact(artifactId), null);
-    }
-
-    private @Nullable ResolvedDependency findDependency0(@Nullable String groupId, @Nullable String artifactId,
-                                                         boolean groupExact, boolean artifactExact,
-                                                         @Nullable Set<ResolvedDependency> visited) {
-        if (matches(getGroupId(), groupId, groupExact) && matches(getArtifactId(), artifactId, artifactExact)) {
-            return this;
-        }
-        List<ResolvedDependency> dependencies = this.dependencies;
-        if (dependencies.isEmpty()) {
-            return null;
-        }
-        if (visited == null) {
-            visited = newSetFromMap(new IdentityHashMap<>());
-        }
-        if (!visited.add(this)) {
-            return null;
-        }
-        List<GroupArtifact> exclusions = requested == null ? null : requested.getExclusions();
-        for (int i = 0, size = dependencies.size(); i < size; i++) {
-            ResolvedDependency found = dependencies.get(i).findDependency0(groupId, artifactId, groupExact, artifactExact, visited);
-            if (found != null && !isExcluded(found, exclusions)) {
-                return found;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * @param pattern a groupId or artifactId glob pattern
-     * @return {@code true} when {@code pattern} contains no glob metacharacters and so can be compared with a
+  /**
+   * @param pattern a groupId or artifactId glob pattern
+   * @return {@code true} when {@code pattern} contains no glob metacharacters and so can be compared with a
      * case-insensitive {@link String#equalsIgnoreCase} rather than the more expensive
      * {@link org.openrewrite.internal.StringUtils#matchesGlob}.
      * {@code null} (matches everything) and patterns containing {@code *}/{@code ?} return {@code false}.
-     */
-    private static boolean isExact(@Nullable String pattern) {
-        return pattern != null && pattern.indexOf('*') < 0 && pattern.indexOf('?') < 0;
-    }
+   */
+  private static boolean isExact(@Nullable String pattern) {
+    return pattern != null && pattern.indexOf('*') < 0 && pattern.indexOf('?') < 0;
+  }
 
-    private static boolean matches(String value, @Nullable String pattern, boolean exact) {
-        return exact ? value.equalsIgnoreCase(pattern) : matchesGlob(value, pattern);
-    }
+  private static boolean matches(String value, @Nullable String pattern, boolean exact) {
+    return exact ? value.equalsIgnoreCase(pattern) : matchesGlob(value, pattern);
+  }
 
-    private static boolean isExcluded(ResolvedDependency found, @Nullable List<GroupArtifact> exclusions) {
-        if (exclusions != null) {
-            for (int i = 0, size = exclusions.size(); i < size; i++) {
-                if (exclusions.get(i).excludes(found.getGroupId(), found.getArtifactId())) {
-                    return true;
-                }
-            }
+  private static boolean isExcluded(ResolvedDependency found, @Nullable List<GroupArtifact> exclusions) {
+    if (exclusions != null) {
+      for (int i = 0, size = exclusions.size(); i < size; i++) {
+        if (exclusions.get(i).excludes(found.getGroupId(), found.getArtifactId())) {
+          return true;
         }
-        return false;
+      }
     }
+    return false;
+  }
 
-    @Override
-    public String toString() {
-        return (repository == null ? "" : repository.getUri() + "/") +
-                gav.getGroupId().replace('.', '/') + "/" +
-                gav.getArtifactId() + "/" + gav.getVersion() + "/" +
-                gav.getArtifactId() + "-" +
-                gav.getVersion() + ".pom";
-    }
+  @Override
+  public String toString() {
+    return (repository == null ? "" : repository.getUri() + "/") +
+      gav.getGroupId().replace('.', '/') + "/" +
+      gav.getArtifactId() + "/" + gav.getVersion() + "/" +
+      gav.getArtifactId() + "-" +
+      gav.getVersion() + ".pom";
+  }
 }

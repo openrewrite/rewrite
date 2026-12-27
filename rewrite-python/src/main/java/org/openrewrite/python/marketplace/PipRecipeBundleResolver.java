@@ -28,30 +28,30 @@ import java.nio.file.Paths;
 
 @RequiredArgsConstructor
 public class PipRecipeBundleResolver implements RecipeBundleResolver {
-    private final PythonRewriteRpc rpc;
+  private final PythonRewriteRpc rpc;
 
-    @Override
-    public String getEcosystem() {
-        return "pip";
-    }
+  @Override
+  public String getEcosystem() {
+    return "pip";
+  }
 
-    @Override
-    public RecipeBundleReader resolve(RecipeBundle bundle) {
-        Path pkgPath = Paths.get(bundle.getPackageName());
-        InstallRecipesResponse response;
-        RecipeBundle resolved = bundle;
-        if (Files.exists(pkgPath)) {
-            Path absolute = pkgPath.toAbsolutePath().normalize();
-            // Key the bundle on the absolute, normalized path so it matches the origin the server records for it.
-            resolved = new RecipeBundle(bundle.getPackageEcosystem(), absolute.toString(),
-                    bundle.getRequestedVersion(), bundle.getVersion(), bundle.getTeam());
-            response = rpc.installRecipes(absolute.toFile());
-        } else {
-            response = rpc.installRecipes(bundle.getPackageName(), bundle.getEffectiveVersion());
-        }
-        if (response.getVersion() != null) {
-            resolved = resolved.withVersion(response.getVersion());
-        }
-        return new PipRecipeBundleReader(resolved, rpc);
+  @Override
+  public RecipeBundleReader resolve(RecipeBundle bundle) {
+    Path pkgPath = Paths.get(bundle.getPackageName());
+    InstallRecipesResponse response;
+    RecipeBundle resolved = bundle;
+    if (Files.exists(pkgPath)) {
+      Path absolute = pkgPath.toAbsolutePath().normalize();
+      // Key the bundle on the absolute, normalized path so it matches the origin the server records for it.
+      resolved = new RecipeBundle(bundle.getPackageEcosystem(), absolute.toString(),
+        bundle.getRequestedVersion(), bundle.getVersion(), bundle.getTeam());
+      response = rpc.installRecipes(absolute.toFile());
+    } else {
+      response = rpc.installRecipes(bundle.getPackageName(), bundle.getEffectiveVersion());
     }
+    if (response.getVersion() != null) {
+      resolved = resolved.withVersion(response.getVersion());
+    }
+    return new PipRecipeBundleReader(resolved, rpc);
+  }
 }

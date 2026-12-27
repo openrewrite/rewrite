@@ -24,28 +24,28 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class DeimplementInterfaceTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void deimplementCloseable() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new DeimplementInterface<>("java.io.Closeable"))),
-          java(
-            """
-              import java.io.Closeable;
+  @DocumentExample
+  @Test
+  void deimplementCloseable() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new DeimplementInterface<>("java.io.Closeable"))),
+      java(
+        """
+          import java.io.Closeable;
 
-              class Test implements Closeable {
-                  public void test() {}
+          class Test implements Closeable {
+              public void test() {}
 
-                  @Override
-                  public void close() {}
-              }
-              """,
-            """
-              class Test {
-                  public void test() {}
-              }
-              """
-          )
-        );
-    }
+              @Override
+              public void close() {}
+          }
+          """,
+        """
+          class Test {
+              public void test() {}
+          }
+          """
+      )
+    );
+  }
 }

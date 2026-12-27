@@ -40,67 +40,67 @@ import java.util.function.Supplier;
  * output.
  */
 public class AutoFormatVisitor<P> extends ColdFusionIsoVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    private final List<NamedStyles> styles;
+  private final List<NamedStyles> styles;
 
-    public AutoFormatVisitor() {
-        this(null);
+  public AutoFormatVisitor() {
+    this(null);
+  }
+
+  /**
+   * @param styles Styles that take precedence, for each style class, over those attached to the file.
+   */
+  public AutoFormatVisitor(@Nullable Tree stopAfter, NamedStyles... styles) {
+    this.stopAfter = stopAfter;
+    this.styles = Arrays.asList(styles);
+  }
+
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p, Cursor cursor) {
+    if (tree == null) {
+      return null;
     }
+    JavaSourceFile cu = tree instanceof JavaSourceFile ? (JavaSourceFile) tree : cursor.firstEnclosingOrThrow(JavaSourceFile.class);
+    J t = new NormalizeFormatVisitor<P>(stopAfter).visit(tree, p, cursor.fork());
+    t = new MinimumViableSpacingVisitor<P>(stopAfter).visit(t, p, cursor.fork());
+    t = new WrappingAndBracesVisitor<P>(style(WrappingAndBracesStyle.class, cu, CFFormat::wrappingAndBraces), stopAfter).visit(t, p, cursor.fork());
+    t = new SpacesVisitor<P>(style(SpacesStyle.class, cu, CFFormat::spaces), stopAfter).visit(t, p, cursor.fork());
+    t = new BlankLinesVisitor<P>(style(BlankLinesStyle.class, cu, CFFormat::blankLines), stopAfter).visit(t, p, cursor.fork());
+    TabsAndIndentsStyle tabsAndIndents = style(TabsAndIndentsStyle.class, cu, CFFormat::tabsAndIndents);
+    t = new NormalizeTabsOrSpacesVisitor<P>(tabsAndIndents, stopAfter).visit(t, p, cursor.fork());
+    t = new TabsAndIndentsVisitor<P>(tabsAndIndents, stopAfter).visit(t, p, cursor.fork());
+    t = new NormalizeLineBreaksVisitor<P>(style(GeneralFormatStyle.class, cu, () -> GeneralFormatStyle.DEFAULT), stopAfter).visit(t, p, cursor.fork());
+    return new RemoveTrailingWhitespaceVisitor<P>(tabsAndIndents, stopAfter).visit(t, p, cursor.fork());
+  }
 
-    /**
-     * @param styles Styles that take precedence, for each style class, over those attached to the file.
-     */
-    public AutoFormatVisitor(@Nullable Tree stopAfter, NamedStyles... styles) {
-        this.stopAfter = stopAfter;
-        this.styles = Arrays.asList(styles);
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, P p) {
+    if (!(tree instanceof Cf.CompilationUnit)) {
+      //noinspection unchecked
+      return (J) tree;
     }
+    Cf.CompilationUnit cu = (Cf.CompilationUnit) tree;
+    FormattingListener.beforeFormat(cu, stopAfter, getCursor());
+    J t = new NormalizeFormatVisitor<P>(stopAfter).visit(cu, p);
+    t = new MinimumViableSpacingVisitor<P>(stopAfter).visit(t, p);
+    t = new WrappingAndBracesVisitor<P>(style(WrappingAndBracesStyle.class, cu, CFFormat::wrappingAndBraces), stopAfter).visit(t, p);
+    t = new SpacesVisitor<P>(style(SpacesStyle.class, cu, CFFormat::spaces), stopAfter).visit(t, p);
+    t = new BlankLinesVisitor<P>(style(BlankLinesStyle.class, cu, CFFormat::blankLines), stopAfter).visit(t, p);
+    TabsAndIndentsStyle tabsAndIndents = style(TabsAndIndentsStyle.class, cu, CFFormat::tabsAndIndents);
+    t = new NormalizeTabsOrSpacesVisitor<P>(tabsAndIndents, stopAfter).visit(t, p);
+    t = new TabsAndIndentsVisitor<P>(tabsAndIndents, stopAfter).visit(t, p);
+    t = new NormalizeLineBreaksVisitor<P>(style(GeneralFormatStyle.class, cu, () -> GeneralFormatStyle.DEFAULT), stopAfter).visit(t, p);
+    t = new RemoveTrailingWhitespaceVisitor<P>(tabsAndIndents, stopAfter).visit(t, p);
+    return t instanceof Cf.CompilationUnit ? StyleHelper.addStyleMarker((Cf.CompilationUnit) t, styles) : t;
+  }
 
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p, Cursor cursor) {
-        if (tree == null) {
-            return null;
-        }
-        JavaSourceFile cu = tree instanceof JavaSourceFile ? (JavaSourceFile) tree : cursor.firstEnclosingOrThrow(JavaSourceFile.class);
-        J t = new NormalizeFormatVisitor<P>(stopAfter).visit(tree, p, cursor.fork());
-        t = new MinimumViableSpacingVisitor<P>(stopAfter).visit(t, p, cursor.fork());
-        t = new WrappingAndBracesVisitor<P>(style(WrappingAndBracesStyle.class, cu, CFFormat::wrappingAndBraces), stopAfter).visit(t, p, cursor.fork());
-        t = new SpacesVisitor<P>(style(SpacesStyle.class, cu, CFFormat::spaces), stopAfter).visit(t, p, cursor.fork());
-        t = new BlankLinesVisitor<P>(style(BlankLinesStyle.class, cu, CFFormat::blankLines), stopAfter).visit(t, p, cursor.fork());
-        TabsAndIndentsStyle tabsAndIndents = style(TabsAndIndentsStyle.class, cu, CFFormat::tabsAndIndents);
-        t = new NormalizeTabsOrSpacesVisitor<P>(tabsAndIndents, stopAfter).visit(t, p, cursor.fork());
-        t = new TabsAndIndentsVisitor<P>(tabsAndIndents, stopAfter).visit(t, p, cursor.fork());
-        t = new NormalizeLineBreaksVisitor<P>(style(GeneralFormatStyle.class, cu, () -> GeneralFormatStyle.DEFAULT), stopAfter).visit(t, p, cursor.fork());
-        return new RemoveTrailingWhitespaceVisitor<P>(tabsAndIndents, stopAfter).visit(t, p, cursor.fork());
-    }
-
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, P p) {
-        if (!(tree instanceof Cf.CompilationUnit)) {
-            //noinspection unchecked
-            return (J) tree;
-        }
-        Cf.CompilationUnit cu = (Cf.CompilationUnit) tree;
-        FormattingListener.beforeFormat(cu, stopAfter, getCursor());
-        J t = new NormalizeFormatVisitor<P>(stopAfter).visit(cu, p);
-        t = new MinimumViableSpacingVisitor<P>(stopAfter).visit(t, p);
-        t = new WrappingAndBracesVisitor<P>(style(WrappingAndBracesStyle.class, cu, CFFormat::wrappingAndBraces), stopAfter).visit(t, p);
-        t = new SpacesVisitor<P>(style(SpacesStyle.class, cu, CFFormat::spaces), stopAfter).visit(t, p);
-        t = new BlankLinesVisitor<P>(style(BlankLinesStyle.class, cu, CFFormat::blankLines), stopAfter).visit(t, p);
-        TabsAndIndentsStyle tabsAndIndents = style(TabsAndIndentsStyle.class, cu, CFFormat::tabsAndIndents);
-        t = new NormalizeTabsOrSpacesVisitor<P>(tabsAndIndents, stopAfter).visit(t, p);
-        t = new TabsAndIndentsVisitor<P>(tabsAndIndents, stopAfter).visit(t, p);
-        t = new NormalizeLineBreaksVisitor<P>(style(GeneralFormatStyle.class, cu, () -> GeneralFormatStyle.DEFAULT), stopAfter).visit(t, p);
-        t = new RemoveTrailingWhitespaceVisitor<P>(tabsAndIndents, stopAfter).visit(t, p);
-        return t instanceof Cf.CompilationUnit ? StyleHelper.addStyleMarker((Cf.CompilationUnit) t, styles) : t;
-    }
-
-    private <S extends Style> S style(Class<S> styleClass, JavaSourceFile cu, Supplier<S> defaultStyle) {
-        // later styles take precedence
-        List<NamedStyles> all = new ArrayList<>(cu.getMarkers().findAll(NamedStyles.class));
-        all.addAll(styles);
-        S s = NamedStyles.merge(styleClass, all);
-        return s == null ? defaultStyle.get() : s;
-    }
+  private <S extends Style> S style(Class<S> styleClass, JavaSourceFile cu, Supplier<S> defaultStyle) {
+    // later styles take precedence
+    List<NamedStyles> all = new ArrayList<>(cu.getMarkers().findAll(NamedStyles.class));
+    all.addAll(styles);
+    S s = NamedStyles.merge(styleClass, all);
+    return s == null ? defaultStyle.get() : s;
+  }
 }

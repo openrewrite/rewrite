@@ -22,62 +22,62 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclCollectionValueTest implements RewriteTest {
 
-    @Test
-    void tupleValue() {
-        rewriteRun(
-          hcl("a = [ 1, 2 ]")
-        );
-    }
+  @Test
+  void tupleValue() {
+    rewriteRun(
+      hcl("a = [ 1, 2 ]")
+    );
+  }
 
-    @Test
-    void tupleValueNewline() {
-        rewriteRun(
-          hcl(
-            """
-              a = [
-              1]
-              """
-          )
-        );
-    }
+  @Test
+  void tupleValueNewline() {
+    rewriteRun(
+      hcl(
+        """
+          a = [
+          1]
+          """
+      )
+    );
+  }
 
-    @Test
-    void objectValue() {
-        rewriteRun(
-          hcl(
-            """
-              a = { k1 = 1, k2 = 2 }
-              b = { k1 = 1, k2 = 2, }
-              c = { k1: 1, k2: 2 }
-              d = { k1: 1, k2: 2, }
-              """
-          )
-        );
-    }
+  @Test
+  void objectValue() {
+    rewriteRun(
+      hcl(
+        """
+          a = { k1 = 1, k2 = 2 }
+          b = { k1 = 1, k2 = 2, }
+          c = { k1: 1, k2: 2 }
+          d = { k1: 1, k2: 2, }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyMapInTwoLines() {
-        rewriteRun(
-          hcl(
-            """
-              locals {
-                known_weird_cases = {
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyMapInTwoLines() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+            known_weird_cases = {
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyArrayWithNewLine() {
-        rewriteRun(
-          hcl(
-            """
-              default = [
-              ]
-              """
-          )
-        );
-    }
+  @Test
+  void emptyArrayWithNewLine() {
+    rewriteRun(
+      hcl(
+        """
+          default = [
+          ]
+          """
+      )
+    );
+  }
 }

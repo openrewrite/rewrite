@@ -32,37 +32,37 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class EmbeddedClasspathSourcesTest implements RewriteTest {
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void compiledDependencyWinsOverEmbeddedUnrelocatedSource(boolean sharedIndex, @TempDir Path temp) throws Exception {
-        Path source = temp.resolve("Dependency.java");
-        Files.write(source, "package fixture.shaded; public class Dependency { public static int answer() { return 42; } }".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null,
-          "-d", temp.toString(), source.toString())).isZero();
-        Path jarPath = temp.resolve("shaded.jar");
-        try (ZipOutputStream jar = new ZipOutputStream(Files.newOutputStream(jarPath))) {
-            ZipEntry binary = new ZipEntry("fixture/shaded/Dependency.class");
-            binary.setTime(1_500_000_000_000L);
-            jar.putNextEntry(binary);
-            Files.copy(temp.resolve("fixture/shaded/Dependency.class"), jar);
-            jar.closeEntry();
-            ZipEntry embeddedSource = new ZipEntry("fixture/shaded/Dependency.java");
-            embeddedSource.setTime(1_600_000_000_000L);
-            jar.putNextEntry(embeddedSource);
-            jar.write("package fixture; public class Dependency {}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            jar.closeEntry();
-        }
-        InMemoryExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.putMessage(JavaParser.SHARE_CLASSPATH_JAR_INDEX, sharedIndex);
-        rewriteRun(
-          spec -> spec.executionContext(ctx).parser(JavaParser.fromJavaVersion().classpath(Collections.singletonList(jarPath))),
-          java(
-            """
-              class UseDependency {
-                  int value = fixture.shaded.Dependency.answer();
-              }
-              """
-          )
-        );
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void compiledDependencyWinsOverEmbeddedUnrelocatedSource(boolean sharedIndex, @TempDir Path temp) throws Exception {
+    Path source = temp.resolve("Dependency.java");
+    Files.write(source, "package fixture.shaded; public class Dependency { public static int answer() { return 42; } }".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null,
+      "-d", temp.toString(), source.toString())).isZero();
+    Path jarPath = temp.resolve("shaded.jar");
+    try (ZipOutputStream jar = new ZipOutputStream(Files.newOutputStream(jarPath))) {
+      ZipEntry binary = new ZipEntry("fixture/shaded/Dependency.class");
+      binary.setTime(1_500_000_000_000L);
+      jar.putNextEntry(binary);
+      Files.copy(temp.resolve("fixture/shaded/Dependency.class"), jar);
+      jar.closeEntry();
+      ZipEntry embeddedSource = new ZipEntry("fixture/shaded/Dependency.java");
+      embeddedSource.setTime(1_600_000_000_000L);
+      jar.putNextEntry(embeddedSource);
+      jar.write("package fixture; public class Dependency {}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      jar.closeEntry();
     }
+    InMemoryExecutionContext ctx = new InMemoryExecutionContext();
+    ctx.putMessage(JavaParser.SHARE_CLASSPATH_JAR_INDEX, sharedIndex);
+    rewriteRun(
+      spec -> spec.executionContext(ctx).parser(JavaParser.fromJavaVersion().classpath(Collections.singletonList(jarPath))),
+      java(
+        """
+          class UseDependency {
+              int value = fixture.shaded.Dependency.answer();
+          }
+          """
+      )
+    );
+  }
 }

@@ -29,45 +29,45 @@ import java.util.Map;
  */
 @Value
 class ParseProject implements RpcRequest {
-    /**
-     * Path to the project directory to parse.
-     */
-    Path projectPath;
+  /**
+   * Path to the project directory to parse.
+   */
+  Path projectPath;
 
-    /**
-     * Optional glob patterns to exclude from parsing.
-     * If not provided, default exclusions (node_modules, dist, etc.) will be used.
-     */
-    @Nullable
-    List<String> exclusions;
+  /**
+   * Optional glob patterns to exclude from parsing.
+   * If not provided, default exclusions (node_modules, dist, etc.) will be used.
+   */
+  @Nullable
+  List<String> exclusions;
 
-    /**
-     * Optional path to make source file paths relative to.
-     * If not specified, paths are relative to projectPath.
-     * Use this when parsing a subdirectory but wanting paths relative to the repository root.
-     */
-    @Nullable
-    Path relativeTo;
+  /**
+   * Optional path to make source file paths relative to.
+   * If not specified, paths are relative to projectPath.
+   * Use this when parsing a subdirectory but wanting paths relative to the repository root.
+   */
+  @Nullable
+  Path relativeTo;
 
-    /**
-     * Parser options, as on {@link org.openrewrite.rpc.request.Parse#getOptions()}.
-     */
-    @Nullable
-    Map<String, String> options;
+  /**
+   * Parser options, as on {@link org.openrewrite.rpc.request.Parse#getOptions()}.
+   */
+  @Nullable
+  Map<String, String> options;
 
-    ParseProject(Path projectPath) {
-        this(projectPath, null, null, null);
-    }
+  ParseProject(Path projectPath) {
+    this(projectPath, null, null, null);
+  }
 
-    ParseProject(Path projectPath, @Nullable List<String> exclusions) {
-        this(projectPath, exclusions, null, null);
-    }
+  ParseProject(Path projectPath, @Nullable List<String> exclusions) {
+    this(projectPath, exclusions, null, null);
+  }
 
-    ParseProject(Path projectPath, @Nullable List<String> exclusions, @Nullable Path relativeTo,
-                 @Nullable Map<String, String> options) {
-        this.projectPath = projectPath;
-        this.exclusions = exclusions;
-        this.relativeTo = relativeTo;
-        this.options = options;
-    }
+  ParseProject(Path projectPath, @Nullable List<String> exclusions, @Nullable Path relativeTo,
+    @Nullable Map<String, String> options) {
+    this.projectPath = projectPath;
+    this.exclusions = exclusions;
+    this.relativeTo = relativeTo;
+    this.options = options;
+  }
 }

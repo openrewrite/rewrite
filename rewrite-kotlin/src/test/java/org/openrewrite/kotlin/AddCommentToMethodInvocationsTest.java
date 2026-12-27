@@ -29,53 +29,53 @@ class AddCommentToMethodInvocationsTest implements RewriteTest {
     spec.recipe(new AddCommentToMethodInvocations("TODO: review for migration", "Foo bar(..)"));
   }
 
-    @Test
-    void addCommentToKotlinMethodInvocation() {
-        rewriteRun(
-          kotlin(
-            """
-              class Foo {
-                  fun bar(arg: String) {
-                  }
+  @Test
+  void addCommentToKotlinMethodInvocation() {
+    rewriteRun(
+      kotlin(
+        """
+          class Foo {
+              fun bar(arg: String) {
               }
+          }
 
-              fun test(foo: Foo) {
-                  foo.bar("a")
+          fun test(foo: Foo) {
+              foo.bar("a")
+          }
+          """,
+        """
+          class Foo {
+              fun bar(arg: String) {
               }
-              """,
-            """
-              class Foo {
-                  fun bar(arg: String) {
-                  }
-              }
+          }
 
-              fun test(foo: Foo) {
-                  /* TODO: review for migration */
-                  foo.bar("a")
-              }
-              """
-          )
-        );
-    }
+          fun test(foo: Foo) {
+              /* TODO: review for migration */
+              foo.bar("a")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotAddCommentIfKotlinSourceAlreadyHasIt() {
-        rewriteRun(
-          kotlin(
-            """
-              class Foo {
-                  fun bar(arg: String) {
-                  }
+  @Test
+  void doesNotAddCommentIfKotlinSourceAlreadyHasIt() {
+    rewriteRun(
+      kotlin(
+        """
+          class Foo {
+              fun bar(arg: String) {
               }
+          }
 
-              fun test(foo: Foo) {
-                  // TODO: review for migration
-                  foo.bar("a")
-                  /* TODO: review for migration */
-                  foo.bar("b")
-              }
-              """
-          )
-        );
-    }
+          fun test(foo: Foo) {
+              // TODO: review for migration
+              foo.bar("a")
+              /* TODO: review for migration */
+              foo.bar("b")
+          }
+          """
+      )
+    );
+  }
 }

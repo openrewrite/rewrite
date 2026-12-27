@@ -27,45 +27,45 @@ import static org.openrewrite.javascript.internal.lock.npm.NpmTreeSupport.opts;
  */
 class FromPathTest {
 
-    @Test
-    void usePathIfNoResolvedSpec() {
-        assertThat(FromPath.fromPath(node(opts().path("/some/path")), null)).isEqualTo("/some/path");
-    }
+  @Test
+  void usePathIfNoResolvedSpec() {
+    assertThat(FromPath.fromPath(node(opts().path("/some/path")), null)).isEqualTo("/some/path");
+  }
 
-    @Test
-    void useTargetPathIfDirType() {
-        Node node = node(opts().path("/some/path/to/directory").resolved("file:/dont/use/this"));
-        assertThat(FromPath.fromPath(node, null)).isEqualTo("/some/path/to/directory");
-    }
+  @Test
+  void useTargetPathIfDirType() {
+    Node node = node(opts().path("/some/path/to/directory").resolved("file:/dont/use/this"));
+    assertThat(FromPath.fromPath(node, null)).isEqualTo("/some/path/to/directory");
+  }
 
-    @Test
-    void useDirnameOfResolvedIfFileType() {
-        Node node = node(opts().path("/some/path/to/install/target").resolved("file:/some/path/to/file.tgz"));
-        assertThat(FromPath.fromPath(node, null)).isEqualTo("/some/path/to");
-    }
+  @Test
+  void useDirnameOfResolvedIfFileType() {
+    Node node = node(opts().path("/some/path/to/install/target").resolved("file:/some/path/to/file.tgz"));
+    assertThat(FromPath.fromPath(node, null)).isEqualTo("/some/path/to");
+  }
 
-    @Test
-    void useDirnameIfNotDirOrFileType() {
-        Node node = node(opts().path("/some/path/to/install/target").resolved("https://registry.com/package.tgz"));
-        assertThat(FromPath.fromPath(node, null)).isEqualTo("/some/path/to/install/target");
-    }
+  @Test
+  void useDirnameIfNotDirOrFileType() {
+    Node node = node(opts().path("/some/path/to/install/target").resolved("https://registry.com/package.tgz"));
+    assertThat(FromPath.fromPath(node, null)).isEqualTo("/some/path/to/install/target");
+  }
 
-    @Test
-    void usesRootRealpathForOverriddenEdges() {
-        Node root = node(opts().path("/some/root"));
-        Node node = node(opts().pkg(obj("name", "x")).parent(root));
-        Edge edge = new Edge(node, Edge.Type.PROD, "foo", "*");
-        edge.setOverrides(new OverrideSet(obj("foo", "foo@2")).getChildren().get("foo"));
-        assertThat(FromPath.fromPath(node, edge)).isEqualTo("/some/root");
-    }
+  @Test
+  void usesRootRealpathForOverriddenEdges() {
+    Node root = node(opts().path("/some/root"));
+    Node node = node(opts().pkg(obj("name", "x")).parent(root));
+    Edge edge = new Edge(node, Edge.Type.PROD, "foo", "*");
+    edge.setOverrides(new OverrideSet(obj("foo", "foo@2")).getChildren().get("foo"));
+    assertThat(FromPath.fromPath(node, edge)).isEqualTo("/some/root");
+  }
 
-    @Test
-    void usesSourceReferencesRootRealpathForOverriddenEdges() {
-        Node root = node(opts().path("/some/root"));
-        Node reference = node(opts().pkg(obj("name", "x")).parent(root));
-        Node node = node(opts().path("/some/red/herring").sourceReference(reference));
-        Edge edge = new Edge(node, Edge.Type.PROD, "foo", "*");
-        edge.setOverrides(new OverrideSet(obj("foo", "foo@2")).getChildren().get("foo"));
-        assertThat(FromPath.fromPath(node, edge)).isEqualTo("/some/root");
-    }
+  @Test
+  void usesSourceReferencesRootRealpathForOverriddenEdges() {
+    Node root = node(opts().path("/some/root"));
+    Node reference = node(opts().pkg(obj("name", "x")).parent(root));
+    Node node = node(opts().path("/some/red/herring").sourceReference(reference));
+    Edge edge = new Edge(node, Edge.Type.PROD, "foo", "*");
+    edge.setOverrides(new OverrideSet(obj("foo", "foo@2")).getChildren().get("foo"));
+    assertThat(FromPath.fromPath(node, edge)).isEqualTo("/some/root");
+  }
 }

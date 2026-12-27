@@ -23,24 +23,24 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class HclLiteralTest implements RewriteTest {
 
-    @Test
-    void nullValue() {
-        rewriteRun(
-          hcl(
-            """
-              foo {
-                  default = null
-              }
-              """,
-            spec -> spec.afterRecipe(conf -> {
-                var block = (Hcl.Block) conf.getBody().getFirst();
-                var default_ = (Hcl.Attribute) block.getBody().getFirst();
-                Expression val = default_.getValue();
-                assertThat(val).isInstanceOf(Hcl.Literal.class);
-                assertThat(((Hcl.Literal) val).getValueSource()).isEqualTo("null");
-                assertThat(((Hcl.Literal) val).getValue()).isNull();
-            })
-          )
-        );
-    }
+  @Test
+  void nullValue() {
+    rewriteRun(
+      hcl(
+        """
+          foo {
+              default = null
+          }
+          """,
+        spec -> spec.afterRecipe(conf -> {
+          var block = (Hcl.Block) conf.getBody().getFirst();
+          var default_ = (Hcl.Attribute) block.getBody().getFirst();
+          Expression val = default_.getValue();
+          assertThat(val).isInstanceOf(Hcl.Literal.class);
+          assertThat(((Hcl.Literal) val).getValueSource()).isEqualTo("null");
+          assertThat(((Hcl.Literal) val).getValue()).isNull();
+        })
+      )
+    );
+  }
 }

@@ -22,39 +22,39 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class ImportTest implements RewriteTest {
 
-    @Test
-    void anImport() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              import 'org/openrewrite.proto';
-              """
-          )
-        );
-    }
+  @Test
+  void anImport() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          import 'org/openrewrite.proto';
+          """
+      )
+    );
+  }
 
-    @Test
-    void importPublic() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              import public "org/openrewrite.proto";
-              """
-          )
-        );
-    }
+  @Test
+  void importPublic() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          import public "org/openrewrite.proto";
+          """
+      )
+    );
+  }
 
-    @Test
-    void importWeak() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              import weak 'org/openrewrite.proto';
-              """
-          )
-        );
-    }
+  @Test
+  void importWeak() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          import weak 'org/openrewrite.proto';
+          """
+      )
+    );
+  }
 }

@@ -22,19 +22,19 @@ package org.openrewrite;
  * recipes may throw {@link RecipeException}.
  */
 public class RecipeException extends RuntimeException {
-    public RecipeException(Throwable cause) {
-        super(cause);
-    }
+  public RecipeException(Throwable cause) {
+    super(cause);
+  }
 
-    public RecipeException(String message) {
-        super(message);
-    }
+  public RecipeException(String message) {
+    super(message);
+  }
 
-    public RecipeException(String message, Object... args) {
-        super(String.format(message, args));
-    }
+  public RecipeException(String message, Object... args) {
+    super(String.format(message, args));
+  }
 
-    public RecipeException(Throwable cause, String message, Object... args) {
-        super(String.format(message, args), cause);
-    }
+  public RecipeException(Throwable cause, String message, Object... args) {
+    super(String.format(message, args), cause);
+  }
 }

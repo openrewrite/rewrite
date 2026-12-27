@@ -29,60 +29,60 @@ import org.openrewrite.properties.tree.Properties;
 @EqualsAndHashCode(callSuper = false)
 public class ChangePropertyKey extends Recipe {
 
-    @Option(displayName = "Old property key",
-            description = "The property key to rename.",
-            example = "management.metrics.binders.files.enabled")
-    String oldPropertyKey;
+  @Option(displayName = "Old property key",
+    description = "The property key to rename.",
+    example = "management.metrics.binders.files.enabled")
+  String oldPropertyKey;
 
-    @Option(displayName = "New property key",
-            description = "The new name for the key identified by `oldPropertyKey`.",
-            example = "management.metrics.enable.process.files")
-    String newPropertyKey;
+  @Option(displayName = "New property key",
+    description = "The new name for the key identified by `oldPropertyKey`.",
+    example = "management.metrics.enable.process.files")
+  String newPropertyKey;
 
-    @Option(displayName = "Use relaxed binding",
-            description = "Whether to match the `oldPropertyKey` using [relaxed binding](https://docs.spring.io/spring-boot/docs/2.5.6/reference/html/features.html#features.external-config.typesafe-configuration-properties.relaxed-binding) " +
-                    "rules. Default is `true`. Set to `false`  to use exact matching.",
-            required = false)
-    @Nullable
-    Boolean relaxedBinding;
+  @Option(displayName = "Use relaxed binding",
+    description = "Whether to match the `oldPropertyKey` using [relaxed binding](https://docs.spring.io/spring-boot/docs/2.5.6/reference/html/features.html#features.external-config.typesafe-configuration-properties.relaxed-binding) " +
+      "rules. Default is `true`. Set to `false`  to use exact matching.",
+    required = false)
+  @Nullable
+  Boolean relaxedBinding;
 
-    @Option(displayName = "Regex",
-            description = "Default false. If enabled, `oldPropertyKey` will be interpreted as a Regular Expression, and capture group contents will be available in `newPropertyKey`",
-            required = false)
-    @Nullable
-    Boolean regex;
+  @Option(displayName = "Regex",
+    description = "Default false. If enabled, `oldPropertyKey` will be interpreted as a Regular Expression, and capture group contents will be available in `newPropertyKey`",
+    required = false)
+  @Nullable
+  Boolean regex;
 
-    String displayName = "Change property key";
+  String displayName = "Change property key";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`", oldPropertyKey, newPropertyKey);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s` to `%s`", oldPropertyKey, newPropertyKey);
+  }
 
-    String description = "Change a property key leaving the value intact.";
+  String description = "Change a property key leaving the value intact.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
-                NameCaseConvention.LOWER_CAMEL :
-                NameCaseConvention.EXACT).compile(oldPropertyKey);
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    NameCaseConvention.Compiled keyMatcher = (!Boolean.FALSE.equals(relaxedBinding) ?
+      NameCaseConvention.LOWER_CAMEL :
+      NameCaseConvention.EXACT).compile(oldPropertyKey);
 
-        return new PropertiesVisitor<ExecutionContext>() {
-            @Override
-            public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-                if (Boolean.TRUE.equals(regex)) {
-                    if (keyMatcher.matchesRegex(entry.getKey())) {
-                        entry = entry.withKey(entry.getKey().replaceFirst(oldPropertyKey, newPropertyKey))
-                                .withPrefix(entry.getPrefix());
-                    }
-                } else {
-                    if (keyMatcher.matches(entry.getKey())) {
-                        entry = entry.withKey(newPropertyKey)
-                                .withPrefix(entry.getPrefix());
-                    }
-                }
-                return super.visitEntry(entry, ctx);
-            }
-        };
-    }
+    return new PropertiesVisitor<ExecutionContext>() {
+      @Override
+      public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
+        if (Boolean.TRUE.equals(regex)) {
+          if (keyMatcher.matchesRegex(entry.getKey())) {
+            entry = entry.withKey(entry.getKey().replaceFirst(oldPropertyKey, newPropertyKey))
+              .withPrefix(entry.getPrefix());
+          }
+        } else {
+          if (keyMatcher.matches(entry.getKey())) {
+            entry = entry.withKey(newPropertyKey)
+              .withPrefix(entry.getPrefix());
+          }
+        }
+        return super.visitEntry(entry, ctx);
+      }
+    };
+  }
 }

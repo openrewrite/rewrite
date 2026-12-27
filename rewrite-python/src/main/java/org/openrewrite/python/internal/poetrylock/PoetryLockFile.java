@@ -24,6 +24,6 @@ import lombok.With;
 @Value
 @With
 public class PoetryLockFile {
-    String file;
-    String hash;
+  String file;
+  String hash;
 }

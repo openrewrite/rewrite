@@ -23,14 +23,14 @@ import java.net.URI;
 @Value
 public class Maintainer {
 
-    /**
-     * The name of the organization or individual responsible for maintaining a recipe.
-     */
-    String maintainer;
+  /**
+   * The name of the organization or individual responsible for maintaining a recipe.
+   */
+  String maintainer;
 
-    /**
-     * The URL of an SVG format image which represents the maintainer's organization.
-     */
-    @Nullable
-    URI logo;
+  /**
+   * The URL of an SVG format image which represents the maintainer's organization.
+   */
+  @Nullable
+  URI logo;
 }

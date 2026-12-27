@@ -30,19 +30,19 @@ import java.util.UUID;
 @Value
 @With
 public class PatternCase implements Marker {
-    UUID id;
+  UUID id;
 
-    Operator operator;
+  Operator operator;
 
-    public enum Operator {
-        /**
-         * {@code in [x, y]}, both as a {@code case} clause and as a standalone boolean check.
-         */
-        In,
+  public enum Operator {
+    /**
+     * {@code in [x, y]}, both as a {@code case} clause and as a standalone boolean check.
+     */
+    In,
 
-        /**
-         * {@code config => {db:}}, the rightward assignment that spells the same match inline.
-         */
-        Rightward
-    }
+    /**
+     * {@code config => {db:}}, the rightward assignment that spells the same match inline.
+     */
+    Rightward
+  }
 }

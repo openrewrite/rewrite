@@ -22,19 +22,19 @@ import static org.openrewrite.java.Assertions.java;
 
 class ThrowTest implements RewriteTest {
 
-    @SuppressWarnings("RedundantThrows")
-    @Test
-    void throwException() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  public void test() throws Exception {
-                      throw new UnsupportedOperationException();
-                  }
+  @SuppressWarnings("RedundantThrows")
+  @Test
+  void throwException() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              public void test() throws Exception {
+                  throw new UnsupportedOperationException();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

@@ -36,134 +36,134 @@ import java.util.zip.GZIPInputStream;
  */
 final class ScenarioRegistry extends RecordedRegistry<PnpmScenarios.Scenario> implements RegistryMetadata {
 
-    /**
-     * A document the recording does not hold.
-     */
-    static final class RouteNotRecorded extends RuntimeException {
-        RouteNotRecorded(String route) {
-            super("not recorded: " + route);
-        }
+  /**
+   * A document the recording does not hold.
+   */
+  static final class RouteNotRecorded extends RuntimeException {
+    RouteNotRecorded(String route) {
+      super("not recorded: " + route);
     }
+  }
 
-    private final String phase;
+  private final String phase;
 
-    ScenarioRegistry(PnpmScenarios.Scenario scenario, String phase) {
-        super(scenario);
-        this.phase = phase;
+  ScenarioRegistry(PnpmScenarios.Scenario scenario, String phase) {
+    super(scenario);
+    this.phase = phase;
+  }
+
+  @Override
+  public @Nullable String packument(String registry, String name, boolean fullMetadata) {
+    Set<String> hosts = scenario.registryHosts(phase);
+    if (!hosts.contains(cacheDirectory(registry))) {
+      throw new RouteNotRecorded("GET " + registry + name + " (pnpm asked " + String.join(", ", hosts) + ")");
     }
-
-    @Override
-    public @Nullable String packument(String registry, String name, boolean fullMetadata) {
-        Set<String> hosts = scenario.registryHosts(phase);
-        if (!hosts.contains(cacheDirectory(registry))) {
-            throw new RouteNotRecorded("GET " + registry + name + " (pnpm asked " + String.join(", ", hosts) + ")");
-        }
-        String document = scenario.packument(name, fullMetadata, phase);
-        if (document == null) {
-            if (answered404(registry, name)) {
-                return null;
-            }
-            throw new RouteNotRecorded("GET " + registry + name + (fullMetadata ? " (full)" : ""));
-        }
-        return scenario.recordedWith() == null ? filled(name, document) : document;
-    }
-
-    // the recorder never saves this route; every request pnpm made for it answered 404
-    @Override
-    public @Nullable String attestations(String registry, String name, String version) {
+    String document = scenario.packument(name, fullMetadata, phase);
+    if (document == null) {
+      if (answered404(registry, name)) {
         return null;
+      }
+      throw new RouteNotRecorded("GET " + registry + name + (fullMetadata ? " (full)" : ""));
     }
+    return scenario.recordedWith() == null ? filled(name, document) : document;
+  }
 
-    // a document outside the registry, at http-url/<host><path> (gzipped when it ends .gz)
-    @Override
-    public @Nullable String document(String url) {
-        URI uri = URI.create(url);
-        Path file = scenario.getDir().resolve("http-url").resolve(uri.getHost() + uri.getPath());
-        Path gz = file.resolveSibling(file.getFileName() + ".gz");
-        try {
-            if (Files.isRegularFile(file)) {
-                return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-            }
-            if (Files.isRegularFile(gz)) {
-                try (InputStream in = new GZIPInputStream(Files.newInputStream(gz))) {
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = in.read(buf)) >= 0) {
-                        out.write(buf, 0, n);
-                    }
-                    return new String(out.toByteArray(), StandardCharsets.UTF_8);
-                }
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        throw new RouteNotRecorded("GET " + url);
-    }
+  // the recorder never saves this route; every request pnpm made for it answered 404
+  @Override
+  public @Nullable String attestations(String registry, String name, String version) {
+    return null;
+  }
 
-    private boolean answered404(String registry, String name) {
-        String route = "GET " + registry + (name.startsWith("@") ? name.replace("/", "%2F") : name) +
-                       ": Not Found - 404";
-        for (String file : scenario.files()) {
-            String log = file.startsWith("pnpm-") && file.endsWith(".log") ? scenario.file(file) : null;
-            if (log != null && log.contains(route)) {
-                return true;
-            }
+  // a document outside the registry, at http-url/<host><path> (gzipped when it ends .gz)
+  @Override
+  public @Nullable String document(String url) {
+    URI uri = URI.create(url);
+    Path file = scenario.getDir().resolve("http-url").resolve(uri.getHost() + uri.getPath());
+    Path gz = file.resolveSibling(file.getFileName() + ".gz");
+    try {
+      if (Files.isRegularFile(file)) {
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+      }
+      if (Files.isRegularFile(gz)) {
+        try (InputStream in = new GZIPInputStream(Files.newInputStream(gz))) {
+          ByteArrayOutputStream out = new ByteArrayOutputStream();
+          byte[] buf = new byte[8192];
+          int n;
+          while ((n = in.read(buf)) >= 0) {
+            out.write(buf, 0, n);
+          }
+          return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
-        return false;
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+    throw new RouteNotRecorded("GET " + url);
+  }
 
-    // an empty version entry a lock of the fixture names, and no document of it, is a route not recorded; the shared
-    // cache's packument serves it when there is one
-    @SuppressWarnings("unchecked")
-    private String filled(String name, String document) {
-        Object meta = Manifests.parseValue(document, name);
-        if (!(meta instanceof Map) || !(((Map<String, Object>) meta).get("versions") instanceof Map)) {
-            return document;
-        }
-        Map<String, Object> versions = (Map<String, Object>) ((Map<String, Object>) meta).get("versions");
-        for (Map.Entry<String, Object> version : versions.entrySet()) {
-            if (version.getValue() instanceof Map && ((Map<?, ?>) version.getValue()).isEmpty()) {
-                String manifest = scenario.http(name + "-" + version.getKey());
-                if (manifest != null) {
-                    version.setValue(Manifests.parseValue(manifest, name + "-" + version.getKey()));
-                } else if (named(name + "@" + version.getKey())) {
-                    String cached = cached(name);
-                    if (cached != null) {
-                        return cached;
-                    }
-                    throw new RouteNotRecorded("GET " + name + "/" + version.getKey());
-                }
-            }
-        }
-        return Js.jsonStringify(meta);
+  private boolean answered404(String registry, String name) {
+    String route = "GET " + registry + (name.startsWith("@") ? name.replace("/", "%2F") : name) +
+      ": Not Found - 404";
+    for (String file : scenario.files()) {
+      String log = file.startsWith("pnpm-") && file.endsWith(".log") ? scenario.file(file) : null;
+      if (log != null && log.contains(route)) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    private boolean named(String pkgId) {
-        for (String lock : new String[]{"before", "after"}) {
-            String text = scenario.file(lock);
-            if (text != null && (text.contains(pkgId + ":") || text.contains("'" + pkgId + "':"))) {
-                return true;
-            }
-        }
-        return false;
+  // an empty version entry a lock of the fixture names, and no document of it, is a route not recorded; the shared
+  // cache's packument serves it when there is one
+  @SuppressWarnings("unchecked")
+  private String filled(String name, String document) {
+    Object meta = Manifests.parseValue(document, name);
+    if (!(meta instanceof Map) || !(((Map<String, Object>) meta).get("versions") instanceof Map)) {
+      return document;
     }
+    Map<String, Object> versions = (Map<String, Object>) ((Map<String, Object>) meta).get("versions");
+    for (Map.Entry<String, Object> version : versions.entrySet()) {
+      if (version.getValue() instanceof Map && ((Map<?, ?>) version.getValue()).isEmpty()) {
+        String manifest = scenario.http(name + "-" + version.getKey());
+        if (manifest != null) {
+          version.setValue(Manifests.parseValue(manifest, name + "-" + version.getKey()));
+        } else if (named(name + "@" + version.getKey())) {
+          String cached = cached(name);
+          if (cached != null) {
+            return cached;
+          }
+          throw new RouteNotRecorded("GET " + name + "/" + version.getKey());
+        }
+      }
+    }
+    return Js.jsonStringify(meta);
+  }
 
-    private @Nullable String cached(String name) {
-        Path cache = scenario.getHttpCache();
-        if (cache == null || !Files.isRegularFile(cache.resolve(name))) {
-            return null;
-        }
-        try {
-            return new String(Files.readAllBytes(cache.resolve(name)), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  private boolean named(String pkgId) {
+    for (String lock : new String[]{"before", "after"}) {
+      String text = scenario.file(lock);
+      if (text != null && (text.contains(pkgId + ":") || text.contains("'" + pkgId + "':"))) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    // the directory pnpm's metadata cache keeps a registry's documents in: its host, a port after a +
-    private static String cacheDirectory(String registry) {
-        URI uri = URI.create(registry);
-        return uri.getPort() == -1 ? uri.getHost() : uri.getHost() + "+" + uri.getPort();
+  private @Nullable String cached(String name) {
+    Path cache = scenario.getHttpCache();
+    if (cache == null || !Files.isRegularFile(cache.resolve(name))) {
+      return null;
     }
+    try {
+      return new String(Files.readAllBytes(cache.resolve(name)), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  // the directory pnpm's metadata cache keeps a registry's documents in: its host, a port after a +
+  private static String cacheDirectory(String registry) {
+    URI uri = URI.create(registry);
+    return uri.getPort() == -1 ? uri.getHost() : uri.getHost() + "+" + uri.getPort();
+  }
 }

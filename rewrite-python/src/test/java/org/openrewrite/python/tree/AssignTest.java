@@ -24,59 +24,59 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.python.Assertions.python;
 
 class AssignTest implements RewriteTest {
-    @Test
-    void assignment() {
-        rewriteRun(
-          python(
-            """
-              j = 1
-              k = 2
-              """
-          )
-        );
-    }
+  @Test
+  void assignment() {
+    rewriteRun(
+      python(
+        """
+          j = 1
+          k = 2
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "+",
-      "-",
-      "*",
-      "/",
-      "%",
-      "&",
-      "|",
-      "^",
-      "<<",
-      ">>",
-      "@",
-      "**",
-      "//",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "&",
+    "|",
+    "^",
+    "<<",
+    ">>",
+    "@",
+    "**",
+    "//",
     })
-    void assignmentOp(String op) {
-        rewriteRun(
-          python(
-            """
-              a %s= 3
-              """.formatted(op)
-          )
-        );
-    }
+  void assignmentOp(String op) {
+    rewriteRun(
+      python(
+        """
+          a %s= 3
+          """.formatted(op)
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @Python3Only
-    @ValueSource(strings = {
-      "(a:=3)",
-      "(a :=3)",
-      "(a:= 3)",
-      "a[b:=1]",
+  @ParameterizedTest
+  @Python3Only
+  @ValueSource(strings = {
+    "(a:=3)",
+    "(a :=3)",
+    "(a:= 3)",
+    "a[b:=1]",
     })
-    void assignmentExpression(String expr) {
-        rewriteRun(
-          python(
-            """
-              %s
-              """.formatted(expr)
-          )
-        );
-    }
+  void assignmentExpression(String expr) {
+    rewriteRun(
+      python(
+        """
+          %s
+          """.formatted(expr)
+      )
+    );
+  }
 }

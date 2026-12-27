@@ -16,7 +16,7 @@
 package org.openrewrite.kotlin.internal;
 
 public class KotlinParsingException extends RuntimeException {
-    public KotlinParsingException(String message, Throwable t) {
-        super(message, t);
-    }
+  public KotlinParsingException(String message, Throwable t) {
+    super(message, t);
+  }
 }

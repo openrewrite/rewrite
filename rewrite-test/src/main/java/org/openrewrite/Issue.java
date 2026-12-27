@@ -24,11 +24,11 @@ import java.lang.annotation.*;
 @Retention(RetentionPolicy.SOURCE)
 @Repeatable(Issue.Issues.class)
 public @interface Issue {
-    String value();
+  String value();
 
-    @Target({ElementType.TYPE, ElementType.METHOD})
-    @Retention(RetentionPolicy.SOURCE)
-    @interface Issues {
-        Issue[] value();
-    }
+  @Target({ElementType.TYPE, ElementType.METHOD})
+  @Retention(RetentionPolicy.SOURCE)
+  @interface Issues {
+    Issue[] value();
+  }
 }

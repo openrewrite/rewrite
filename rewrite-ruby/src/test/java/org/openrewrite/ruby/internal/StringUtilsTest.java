@@ -23,20 +23,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StringUtilsTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"%[", "%s[", "%q[", "%Q["})
-    void percentDelimiters(String delimiter) {
-        assertThat(StringUtils.endDelimiter(delimiter)).isEqualTo("]");
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"%[", "%s[", "%q[", "%Q["})
+  void percentDelimiters(String delimiter) {
+    assertThat(StringUtils.endDelimiter(delimiter)).isEqualTo("]");
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"\"", "'", "`"})
-    void stringDelimiters(String delimiter) {
-        assertThat(StringUtils.endDelimiter(delimiter)).isEqualTo(delimiter);
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"\"", "'", "`"})
+  void stringDelimiters(String delimiter) {
+    assertThat(StringUtils.endDelimiter(delimiter)).isEqualTo(delimiter);
+  }
 
-    @Test
-    void empty() {
-        assertThat(StringUtils.endDelimiter("")).isEqualTo("");
-    }
+  @Test
+  void empty() {
+    assertThat(StringUtils.endDelimiter("")).isEqualTo("");
+  }
 }

@@ -29,39 +29,39 @@ import static org.openrewrite.marker.OperatingSystemProvenance.hostname;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class TravisBuildEnvironment implements BuildEnvironment {
-    @With
-    UUID id;
+  @With
+  UUID id;
 
-    String buildNumber;
-    String buildId;
-    String buildUrl;
-    String host;
-    String job;
-    String branch;
-    String commit;
+  String buildNumber;
+  String buildId;
+  String buildUrl;
+  String host;
+  String job;
+  String branch;
+  String commit;
 
-    String repoSlug;
+  String repoSlug;
 
-    String tag;
+  String tag;
 
-    public static TravisBuildEnvironment build(UnaryOperator<String> environment) {
-        return new TravisBuildEnvironment(
-                randomId(),
-                environment.apply("TRAVIS_BUILD_NUMBER"),
-                environment.apply("TRAVIS_BUILD_ID"),
-                environment.apply("TRAVIS_BUILD_WEB_URL"),
-                hostname(),
-                environment.apply("TRAVIS_REPO_SLUG"),
-                environment.apply("TRAVIS_BRANCH"),
-                environment.apply("TRAVIS_COMMIT"),
-                environment.apply("TRAVIS_REPO_SLUG"),
-                environment.apply("TRAVIS_TAG")
-        );
-    }
+  public static TravisBuildEnvironment build(UnaryOperator<String> environment) {
+    return new TravisBuildEnvironment(
+      randomId(),
+      environment.apply("TRAVIS_BUILD_NUMBER"),
+      environment.apply("TRAVIS_BUILD_ID"),
+      environment.apply("TRAVIS_BUILD_WEB_URL"),
+      hostname(),
+      environment.apply("TRAVIS_REPO_SLUG"),
+      environment.apply("TRAVIS_BRANCH"),
+      environment.apply("TRAVIS_COMMIT"),
+      environment.apply("TRAVIS_REPO_SLUG"),
+      environment.apply("TRAVIS_TAG")
+    );
+  }
 
-    @Override
-    public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
-        //travis generates the .config directory and it is not possible to obtain the clone URL from any env
-        throw new IncompleteGitConfigException();
-    }
+  @Override
+  public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
+    //travis generates the .config directory and it is not possible to obtain the clone URL from any env
+    throw new IncompleteGitConfigException();
+  }
 }

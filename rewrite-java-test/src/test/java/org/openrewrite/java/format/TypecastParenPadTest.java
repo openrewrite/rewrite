@@ -37,82 +37,82 @@ import static org.openrewrite.java.Assertions.java;
 
 @SuppressWarnings({"UnusedAssignment", "ConstantConditions"})
 class TypecastParenPadTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new TypecastParenPad());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new TypecastParenPad());
+  }
 
-    @DocumentExample
-    @Test
-    void addTypecastPadding() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new TypecastParenPadStyle(true))))),
-          java(
-            """
-              class Test {
-                  static void method() {
-                      long m = 0L;
-                      int n = (int) m;
-                      n = ( int) m;
-                      n = (int ) m;
-                      n = ( int ) m;
-                  }
+  @DocumentExample
+  @Test
+  void addTypecastPadding() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new TypecastParenPadStyle(true))))),
+      java(
+        """
+          class Test {
+              static void method() {
+                  long m = 0L;
+                  int n = (int) m;
+                  n = ( int) m;
+                  n = (int ) m;
+                  n = ( int ) m;
               }
-              """,
-            """
-              class Test {
-                  static void method() {
-                      long m = 0L;
-                      int n = ( int ) m;
-                      n = ( int ) m;
-                      n = ( int ) m;
-                      n = ( int ) m;
-                  }
+          }
+          """,
+        """
+          class Test {
+              static void method() {
+                  long m = 0L;
+                  int n = ( int ) m;
+                  n = ( int ) m;
+                  n = ( int ) m;
+                  n = ( int ) m;
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    private static Iterable<NamedStyles> namedStyles(Collection<Style> styles) {
-        return singletonList(new NamedStyles(Tree.randomId(), "Test", "test", "test", emptySet(), styles));
-    }
+  private static Iterable<NamedStyles> namedStyles(Collection<Style> styles) {
+    return singletonList(new NamedStyles(Tree.randomId(), "Test", "test", "test", emptySet(), styles));
+  }
 
-    @Test
-    void removeTypecastPadding() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new TypecastParenPadStyle(false))))),
-          java(
-            """
-              class Test {
-                  static void method() {
-                      long m = 0L;
-                      int n = (int) m;
-                      n = ( int) m;
-                      n = (int ) m;
-                      n = ( int ) m;
-                  }
+  @Test
+  void removeTypecastPadding() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(namedStyles(singletonList(new TypecastParenPadStyle(false))))),
+      java(
+        """
+          class Test {
+              static void method() {
+                  long m = 0L;
+                  int n = (int) m;
+                  n = ( int) m;
+                  n = (int ) m;
+                  n = ( int ) m;
               }
-              """,
-            """
-              class Test {
-                  static void method() {
-                      long m = 0L;
-                      int n = (int) m;
-                      n = (int) m;
-                      n = (int) m;
-                      n = (int) m;
-                  }
+          }
+          """,
+        """
+          class Test {
+              static void method() {
+                  long m = 0L;
+                  int n = (int) m;
+                  n = (int) m;
+                  n = (int) m;
+                  n = (int) m;
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
-        return spec -> spec.afterRecipe(cu ->
-          Assertions.assertThat(new AutoFormatVisitor<>().visit(cu, 0)).isEqualTo(cu));
-    }
+  private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
+    return spec -> spec.afterRecipe(cu ->
+      Assertions.assertThat(new AutoFormatVisitor<>().visit(cu, 0)).isEqualTo(cu));
+  }
 }

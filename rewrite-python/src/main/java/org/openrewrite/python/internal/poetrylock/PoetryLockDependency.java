@@ -28,6 +28,6 @@ import java.util.List;
 @Value
 @With
 public class PoetryLockDependency {
-    String name;
-    List<PoetryLockConstraint> constraints;
+  String name;
+  List<PoetryLockConstraint> constraints;
 }

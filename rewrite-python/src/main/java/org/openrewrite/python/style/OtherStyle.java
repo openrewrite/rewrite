@@ -24,18 +24,18 @@ import org.openrewrite.style.StyleHelper;
 @With
 public class OtherStyle implements PythonStyle {
 
-    UseContinuationIndent useContinuationIndent;
+  UseContinuationIndent useContinuationIndent;
 
-    @Value
-    @With
-    public static class UseContinuationIndent {
-        boolean methodCallArguments;
-        boolean methodDeclarationParameters;
-        boolean collectionsAndComprehensions;
-    }
+  @Value
+  @With
+  public static class UseContinuationIndent {
+    boolean methodCallArguments;
+    boolean methodDeclarationParameters;
+    boolean collectionsAndComprehensions;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.other(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.other(), this);
+  }
 }

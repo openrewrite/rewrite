@@ -23,18 +23,18 @@ import org.openrewrite.javascript.internal.lock.CannotKnow;
  */
 final class UnknownPath {
 
-    private final String subject;
+  private final String subject;
 
-    UnknownPath(String subject) {
-        this.subject = subject;
-    }
+  UnknownPath(String subject) {
+    this.subject = subject;
+  }
 
-    CannotKnow read() {
-        return new CannotKnow(subject);
-    }
+  CannotKnow read() {
+    return new CannotKnow(subject);
+  }
 
-    @Override
-    public String toString() {
-        return subject;
-    }
+  @Override
+  public String toString() {
+    return subject;
+  }
 }

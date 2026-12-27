@@ -26,76 +26,76 @@ import org.openrewrite.java.tree.TypeUtils;
 import static java.util.Collections.emptyList;
 
 public class GenerateGetterAndSetterVisitor<P> extends JavaIsoVisitor<P> {
-    private final String fieldName;
-    private final String capitalizedFieldName;
-    private final JavaTemplate getter = JavaTemplate
-            .builder("" + "public #{} #{}() {return #{any()};}").contextSensitive().build();
-    private final JavaTemplate setter = JavaTemplate
-            .builder("" + "public void set#{}(#{} #{}) {this.#{} = #{};}").contextSensitive().build();
+  private final String fieldName;
+  private final String capitalizedFieldName;
+  private final JavaTemplate getter = JavaTemplate
+    .builder("" + "public #{} #{}() {return #{any()};}").contextSensitive().build();
+  private final JavaTemplate setter = JavaTemplate
+    .builder("" + "public void set#{}(#{} #{}) {this.#{} = #{};}").contextSensitive().build();
 
-    public GenerateGetterAndSetterVisitor(String fieldName) {
-        this.fieldName = fieldName;
-        this.capitalizedFieldName = StringUtils.capitalize(fieldName);
+  public GenerateGetterAndSetterVisitor(String fieldName) {
+    this.fieldName = fieldName;
+    this.capitalizedFieldName = StringUtils.capitalize(fieldName);
+  }
+
+  @Override
+  public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, P p) {
+    if (variable.isField(getCursor()) && variable.getSimpleName().equals(fieldName)) {
+      getCursor().putMessageOnFirstEnclosing(J.ClassDeclaration.class, "varCursor", getCursor());
     }
+    return super.visitVariable(variable, p);
+  }
 
-    @Override
-    public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, P p) {
-        if (variable.isField(getCursor()) && variable.getSimpleName().equals(fieldName)) {
-            getCursor().putMessageOnFirstEnclosing(J.ClassDeclaration.class, "varCursor", getCursor());
-        }
-        return super.visitVariable(variable, p);
+  @Override
+  public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, P p) {
+    J.MethodDeclaration mi = super.visitMethodDeclaration(method, p);
+
+    if (mi.getSimpleName().equals("get" + capitalizedFieldName) || mi.getSimpleName().equals("is" + capitalizedFieldName)) {
+      getCursor().dropParentUntil(J.ClassDeclaration.class::isInstance).putMessage("getter-exists", true);
     }
-
-    @Override
-    public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, P p) {
-        J.MethodDeclaration mi = super.visitMethodDeclaration(method, p);
-
-        if (mi.getSimpleName().equals("get" + capitalizedFieldName) || mi.getSimpleName().equals("is" + capitalizedFieldName)) {
-            getCursor().dropParentUntil(J.ClassDeclaration.class::isInstance).putMessage("getter-exists", true);
-        }
-        if (mi.getSimpleName().equals("set" + capitalizedFieldName)) {
-            getCursor().dropParentUntil(J.ClassDeclaration.class::isInstance).putMessage("setter-exists", true);
-        }
-        return mi;
+    if (mi.getSimpleName().equals("set" + capitalizedFieldName)) {
+      getCursor().dropParentUntil(J.ClassDeclaration.class::isInstance).putMessage("setter-exists", true);
     }
+    return mi;
+  }
 
-    @Override
-    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
-        J.ClassDeclaration c = super.visitClassDeclaration(classDecl, p);
-        Cursor varCursor = getCursor().pollMessage("varCursor");
-        if (varCursor != null) {
-            J.VariableDeclarations.NamedVariable var = varCursor.getValue();
-            JavaType.FullyQualified fullyQualified = TypeUtils.asFullyQualified(var.getType());
-            JavaType.Primitive primitive = TypeUtils.asPrimitive(var.getType());
+  @Override
+  public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, P p) {
+    J.ClassDeclaration c = super.visitClassDeclaration(classDecl, p);
+    Cursor varCursor = getCursor().pollMessage("varCursor");
+    if (varCursor != null) {
+      J.VariableDeclarations.NamedVariable var = varCursor.getValue();
+      JavaType.FullyQualified fullyQualified = TypeUtils.asFullyQualified(var.getType());
+      JavaType.Primitive primitive = TypeUtils.asPrimitive(var.getType());
 
-            String getterPrefix = "get";
-            String fieldType = null;
+      String getterPrefix = "get";
+      String fieldType = null;
 
-            if (primitive != null) {
-                getterPrefix = primitive == JavaType.Primitive.Boolean ? "is" : "get";
-                fieldType = primitive.getKeyword();
-            } else if (fullyQualified != null) {
-                fieldType = fullyQualified.getClassName();
-            }
-            if (getCursor().pollMessage("getter-exists") == null) {
-                Statement getterStatement = maybeAutoFormat(c, c.withBody(
-                        getter.apply(
-                                new Cursor(getCursor(), c.getBody().withStatements(emptyList())),
-                                c.getBody().getCoordinates().lastStatement(),
-                                fieldType, getterPrefix + capitalizedFieldName, var.getName()
-                        )), p).getBody().getStatements().get(0);
-                c = c.withBody(c.getBody().withStatements(ListUtils.concat(c.getBody().getStatements(), getterStatement)));
-            }
-            if (getCursor().pollMessage("setter-exists") == null) {
-                Statement setterStatement = maybeAutoFormat(c, c.withBody(
-                        setter.apply(
-                                new Cursor(getCursor(), c.getBody().withStatements(emptyList())),
-                                c.getBody().getCoordinates().lastStatement(),
-                                capitalizedFieldName, fieldType, var.getSimpleName(), var.getSimpleName(), var.getSimpleName()
-                        )), p).getBody().getStatements().get(0);
-                c = c.withBody(c.getBody().withStatements(ListUtils.concat(c.getBody().getStatements(), setterStatement)));
-            }
-        }
-        return c;
+      if (primitive != null) {
+        getterPrefix = primitive == JavaType.Primitive.Boolean ? "is" : "get";
+        fieldType = primitive.getKeyword();
+      } else if (fullyQualified != null) {
+        fieldType = fullyQualified.getClassName();
+      }
+      if (getCursor().pollMessage("getter-exists") == null) {
+        Statement getterStatement = maybeAutoFormat(c, c.withBody(
+          getter.apply(
+            new Cursor(getCursor(), c.getBody().withStatements(emptyList())),
+            c.getBody().getCoordinates().lastStatement(),
+            fieldType, getterPrefix + capitalizedFieldName, var.getName()
+          )), p).getBody().getStatements().get(0);
+        c = c.withBody(c.getBody().withStatements(ListUtils.concat(c.getBody().getStatements(), getterStatement)));
+      }
+      if (getCursor().pollMessage("setter-exists") == null) {
+        Statement setterStatement = maybeAutoFormat(c, c.withBody(
+          setter.apply(
+            new Cursor(getCursor(), c.getBody().withStatements(emptyList())),
+            c.getBody().getCoordinates().lastStatement(),
+            capitalizedFieldName, fieldType, var.getSimpleName(), var.getSimpleName(), var.getSimpleName()
+          )), p).getBody().getStatements().get(0);
+        c = c.withBody(c.getBody().withStatements(ListUtils.concat(c.getBody().getStatements(), setterStatement)));
+      }
     }
+    return c;
+  }
 }

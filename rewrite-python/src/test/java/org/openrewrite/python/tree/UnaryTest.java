@@ -23,11 +23,11 @@ import static org.openrewrite.python.Assertions.python;
 
 class UnaryTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"not ", "+", "-", "~"})
-    void unary(String op) {
-        rewriteRun(
-          python("%sy".formatted(op))
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"not ", "+", "-", "~"})
+  void unary(String op) {
+    rewriteRun(
+      python("%sy".formatted(op))
+    );
+  }
 }

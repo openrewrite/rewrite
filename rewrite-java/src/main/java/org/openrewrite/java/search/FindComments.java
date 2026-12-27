@@ -36,98 +36,98 @@ import static org.openrewrite.Tree.randomId;
 @Value
 public class FindComments extends Recipe {
 
-    @Option(displayName = "Text patterns",
-            description = "A list of regular expressions to search for.",
-            example = "-----BEGIN RSA PRIVATE KEY-----")
-    List<String> patterns;
+  @Option(displayName = "Text patterns",
+    description = "A list of regular expressions to search for.",
+    example = "-----BEGIN RSA PRIVATE KEY-----")
+  List<String> patterns;
 
-    String displayName = "Find within comments and literals";
+  String displayName = "Find within comments and literals";
 
-    String description = "Find regular expression matches within comments and literals. \"Literals\" includes string literals, " +
-               "character literals, and numeric literals.";
+  String description = "Find regular expression matches within comments and literals. \"Literals\" includes string literals, " +
+    "character literals, and numeric literals.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(Validated.test(
-                "patterns",
-                "Patterns must be compilable regular expressions",
-                patterns, ps -> {
-                    for (String p : ps) {
-                        try {
-                            Pattern.compile(p);
-                        } catch (PatternSyntaxException e) {
-                            return false;
-                        }
-                    }
-                    return true;
-                })
-        );
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(Validated.test(
+      "patterns",
+      "Patterns must be compilable regular expressions",
+      patterns, ps -> {
+        for (String p : ps) {
+          try {
+            Pattern.compile(p);
+          } catch (PatternSyntaxException e) {
+            return false;
+          }
+        }
+        return true;
+      })
+    );
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        List<Pattern> compiledPatterns = patterns.stream()
-                .map(Pattern::compile)
-                .collect(toList());
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    List<Pattern> compiledPatterns = patterns.stream()
+      .map(Pattern::compile)
+      .collect(toList());
 
-        return new JavaIsoVisitor<ExecutionContext>() {
+    return new JavaIsoVisitor<ExecutionContext>() {
 
-            private final JavadocVisitor<ExecutionContext> javadocVisitor = new JavadocVisitor<ExecutionContext>(this) {
-                @Override
-                public Javadoc visitText(Javadoc.Text text, ExecutionContext ctx) {
-                    return match(text, text.getText());
-                }
-            };
+      private final JavadocVisitor<ExecutionContext> javadocVisitor = new JavadocVisitor<ExecutionContext>(this) {
+        @Override
+        public Javadoc visitText(Javadoc.Text text, ExecutionContext ctx) {
+          return match(text, text.getText());
+        }
+      };
 
-            @Override
-            protected JavadocVisitor<ExecutionContext> getJavadocVisitor() {
-                return javadocVisitor;
+      @Override
+      protected JavadocVisitor<ExecutionContext> getJavadocVisitor() {
+        return javadocVisitor;
+      }
+
+      @Override
+      public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
+        return space.withComments(ListUtils.map(space.getComments(), comment -> {
+          if (comment instanceof TextComment) {
+            for (Pattern p : compiledPatterns) {
+              if (p.matcher(((TextComment) comment).getText()).find()) {
+                return comment.withMarkers(comment.getMarkers().
+                  computeByType(new SearchResult(randomId(), null), (s1, s2) -> s1 == null ? s2 : s1));
+              }
             }
+          } else if (comment instanceof Javadoc.DocComment) {
+            return (Comment) getJavadocVisitor().visitDocComment((Javadoc.DocComment) comment, ctx);
+          }
+          return comment;
+        }));
+      }
 
-            @Override
-            public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
-                return space.withComments(ListUtils.map(space.getComments(), comment -> {
-                    if (comment instanceof TextComment) {
-                        for (Pattern p : compiledPatterns) {
-                            if (p.matcher(((TextComment) comment).getText()).find()) {
-                                return comment.withMarkers(comment.getMarkers().
-                                        computeByType(new SearchResult(randomId(), null), (s1, s2) -> s1 == null ? s2 : s1));
-                            }
-                        }
-                    } else if (comment instanceof Javadoc.DocComment) {
-                        return (Comment) getJavadocVisitor().visitDocComment((Javadoc.DocComment) comment, ctx);
-                    }
-                    return comment;
-                }));
-            }
+      @Override
+      public J.Literal visitLiteral(J.Literal literal, ExecutionContext ctx) {
+        if (literal.getType() == JavaType.Primitive.Null) {
+          return literal;
+        }
 
-            @Override
-            public J.Literal visitLiteral(J.Literal literal, ExecutionContext ctx) {
-                if (literal.getType() == JavaType.Primitive.Null) {
-                    return literal;
-                }
+        J.Literal matched = literal.getValue() != null ? match(literal, literal.getValue().toString()) : literal;
+        if (matched != literal) {
+          return matched;
+        }
 
-                J.Literal matched = literal.getValue() != null ? match(literal, literal.getValue().toString()) : literal;
-                if (matched != literal) {
-                    return matched;
-                }
+        return match(literal, literal.getValueSource());
+      }
 
-                return match(literal, literal.getValueSource());
-            }
+      private <T extends Tree> T match(T t, @Nullable String value) {
+        if (value == null) {
+          return t;
+        }
 
-            private <T extends Tree> T match(T t, @Nullable String value) {
-                if (value == null) {
-                    return t;
-                }
+        for (Pattern p : compiledPatterns) {
+          if (p.matcher(value).find()) {
+            return SearchResult.found(t);
+          }
+        }
 
-                for (Pattern p : compiledPatterns) {
-                    if (p.matcher(value).find()) {
-                        return SearchResult.found(t);
-                    }
-                }
-
-                return t;
-            }
-        };
-    }
+        return t;
+      }
+    };
+  }
 }

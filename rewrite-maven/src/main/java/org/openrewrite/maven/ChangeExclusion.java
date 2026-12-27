@@ -30,84 +30,84 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 @EqualsAndHashCode(callSuper = false)
 public class ChangeExclusion extends Recipe {
 
-    @Option(displayName = "Old groupId",
-            description = "The old groupId to replace. Supports glob expressions.",
-            example = "org.springframework")
-    String oldGroupId;
+  @Option(displayName = "Old groupId",
+    description = "The old groupId to replace. Supports glob expressions.",
+    example = "org.springframework")
+  String oldGroupId;
 
-    @Option(displayName = "Old artifactId",
-            description = "The old artifactId to replace. Supports glob expressions.",
-            example = "spring-web*")
-    String oldArtifactId;
+  @Option(displayName = "Old artifactId",
+    description = "The old artifactId to replace. Supports glob expressions.",
+    example = "spring-web*")
+  String oldArtifactId;
 
-    @Option(displayName = "New groupId",
-            description = "The new groupId to use. Defaults to the existing group id.",
-            example = "org.springframework.boot",
-            required = false)
-    @Nullable
-    String newGroupId;
+  @Option(displayName = "New groupId",
+    description = "The new groupId to use. Defaults to the existing group id.",
+    example = "org.springframework.boot",
+    required = false)
+  @Nullable
+  String newGroupId;
 
-    @Option(displayName = "New artifactId",
-            description = "The new artifactId to use. Defaults to the existing artifact id.",
-            example = "spring-boot-starter-web",
-            required = false)
-    @Nullable
-    String newArtifactId;
+  @Option(displayName = "New artifactId",
+    description = "The new artifactId to use. Defaults to the existing artifact id.",
+    example = "spring-boot-starter-web",
+    required = false)
+  @Nullable
+  String newArtifactId;
 
-    @Override
-    public String getDisplayName() {
-        return "Change Maven dependency exclusion";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Change Maven dependency exclusion";
+  }
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s`", oldGroupId, oldArtifactId);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s:%s`", oldGroupId, oldArtifactId);
+  }
 
-    @Override
-    public String getDescription() {
-        return "Modify Maven dependency exclusions, changing the group ID, artifact Id, or both. " +
-                "Useful when an excluded dependency has been renamed and references to it must be updated.";
-    }
+  @Override
+  public String getDescription() {
+    return "Modify Maven dependency exclusions, changing the group ID, artifact Id, or both. " +
+      "Useful when an excluded dependency has been renamed and references to it must be updated.";
+  }
 
-    @Override
-    public Validated<Object> validate() {
-        Validated<Object> validated = super.validate();
-        validated = validated.and(required("newGroupId", newGroupId).or(required("newArtifactId", newArtifactId)));
-        return validated.and(test(
-                "coordinates",
-                "newGroupId OR newArtifactId must be different from before",
-                this,
-                r -> {
-                    boolean sameGroupId = isBlank(r.newGroupId) || r.oldGroupId.equals(r.newGroupId);
-                    boolean sameArtifactId = isBlank(r.newArtifactId) || r.oldArtifactId.equals(r.newArtifactId);
-                    return !(sameGroupId && sameArtifactId);
-                }
-        ));
-    }
+  @Override
+  public Validated<Object> validate() {
+    Validated<Object> validated = super.validate();
+    validated = validated.and(required("newGroupId", newGroupId).or(required("newArtifactId", newArtifactId)));
+    return validated.and(test(
+      "coordinates",
+      "newGroupId OR newArtifactId must be different from before",
+      this,
+      r -> {
+        boolean sameGroupId = isBlank(r.newGroupId) || r.oldGroupId.equals(r.newGroupId);
+        boolean sameArtifactId = isBlank(r.newArtifactId) || r.oldArtifactId.equals(r.newArtifactId);
+        return !(sameGroupId && sameArtifactId);
+      }
+    ));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-                if ("exclusion".equals(t.getName())) {
-                    if (matchesGlob(t.getChildValue("groupId").orElse(null), oldGroupId) &&
-                        matchesGlob(t.getChildValue("artifactId").orElse(null), oldArtifactId)) {
-                        if (newGroupId != null) {
-                            t = changeChildTagValue(t, "groupId", newGroupId, ctx);
-                        }
-                        if (newArtifactId != null) {
-                            t = changeChildTagValue(t, "artifactId", newArtifactId, ctx);
-                        }
-                    }
-                }
-                if (t != tag) {
-                    maybeUpdateModel();
-                }
-                return t;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+        if ("exclusion".equals(t.getName())) {
+          if (matchesGlob(t.getChildValue("groupId").orElse(null), oldGroupId) &&
+            matchesGlob(t.getChildValue("artifactId").orElse(null), oldArtifactId)) {
+            if (newGroupId != null) {
+              t = changeChildTagValue(t, "groupId", newGroupId, ctx);
             }
-        };
-    }
+            if (newArtifactId != null) {
+              t = changeChildTagValue(t, "artifactId", newArtifactId, ctx);
+            }
+          }
+        }
+        if (t != tag) {
+          maybeUpdateModel();
+        }
+        return t;
+      }
+    };
+  }
 }

@@ -23,65 +23,65 @@ import static org.openrewrite.gradle.Assertions.settingsGradle;
 
 class RemoveExtensionTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveExtension("buildCache"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveExtension("buildCache"));
+  }
 
-    @Test
-    void removeBuildCacheFromSettingsGradle() {
-        rewriteRun(
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
+  @Test
+  void removeBuildCacheFromSettingsGradle() {
+    rewriteRun(
+      settingsGradle(
+        """
+          rootProject.name = 'my-project'
 
-              buildCache {
-                  local {
-                      enabled = true
-                  }
-                  remote(HttpBuildCache) {
-                      url = "https://example.com/cache"
-                      push = true
-                  }
+          buildCache {
+              local {
+                  enabled = true
               }
-
-              include 'subproject'
-              """,
-            """
-              rootProject.name = 'my-project'
-
-              include 'subproject'
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeBuildCacheFromSettingsGradleKts() {
-        rewriteRun(
-          settingsGradle(
-            """
-              rootProject.name = "my-project"
-
-              buildCache {
-                  local {
-                      isEnabled = true
-                  }
-                  remote<HttpBuildCache> {
-                      url = uri("https://example.com/cache")
-                      isPush = true
-                  }
+              remote(HttpBuildCache) {
+                  url = "https://example.com/cache"
+                  push = true
               }
+          }
 
-              include("subproject")
-              """,
-            """
-              rootProject.name = "my-project"
+          include 'subproject'
+          """,
+        """
+          rootProject.name = 'my-project'
 
-              include("subproject")
-              """,
-            spec -> spec.path("settings.gradle.kts")
-          )
-        );
-    }
+          include 'subproject'
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeBuildCacheFromSettingsGradleKts() {
+    rewriteRun(
+      settingsGradle(
+        """
+          rootProject.name = "my-project"
+
+          buildCache {
+              local {
+                  isEnabled = true
+              }
+              remote<HttpBuildCache> {
+                  url = uri("https://example.com/cache")
+                  isPush = true
+              }
+          }
+
+          include("subproject")
+          """,
+        """
+          rootProject.name = "my-project"
+
+          include("subproject")
+          """,
+        spec -> spec.path("settings.gradle.kts")
+      )
+    );
+  }
 }

@@ -39,66 +39,66 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @Timeout(60)
 class AwaitPrinterTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
-                .log(tempDir.resolve("python-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder()
+      .log(tempDir.resolve("python-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        PythonRewriteRpc.shutdownCurrent();
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
-    }
+  @AfterEach
+  void after() {
+    PythonRewriteRpc.shutdownCurrent();
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new PythonIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.Assert visitAssert(J.Assert assert_, ExecutionContext ctx) {
-                J.Assert a = super.visitAssert(assert_, ctx);
-                Expression condition = a.getCondition();
-                if (condition instanceof Py.Await) {
-                    return a;
-                }
-                return a.withCondition(new Py.Await(randomId(), condition.getPrefix(), Markers.EMPTY,
-                        condition.withPrefix(Space.EMPTY), condition.getType()));
-            }
-        })).validateRecipeSerialization(false);
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new PythonIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.Assert visitAssert(J.Assert assert_, ExecutionContext ctx) {
+        J.Assert a = super.visitAssert(assert_, ctx);
+        Expression condition = a.getCondition();
+        if (condition instanceof Py.Await) {
+          return a;
+        }
+        return a.withCondition(new Py.Await(randomId(), condition.getPrefix(), Markers.EMPTY,
+          condition.withPrefix(Space.EMPTY), condition.getType()));
+      }
+    })).validateRecipeSerialization(false);
+  }
 
-    @Test
-    void separateSynthesizedAwaitFromMethodCall() {
-        rewriteRun(
-                python(
-                        """
-                        async def test(session):
-                            assert session.ready()
-                        """,
-                        """
-                        async def test(session):
-                            assert await session.ready()
-                        """
-                )
-        );
-    }
+  @Test
+  void separateSynthesizedAwaitFromMethodCall() {
+    rewriteRun(
+      python(
+        """
+          async def test(session):
+              assert session.ready()
+          """,
+        """
+          async def test(session):
+              assert await session.ready()
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepSynthesizedAwaitGluedToParenthesizedOperand() {
-        rewriteRun(
-                python(
-                        """
-                        async def test(session):
-                            assert (session.ready())
-                        """,
-                        """
-                        async def test(session):
-                            assert await(session.ready())
-                        """
-                )
-        );
-    }
+  @Test
+  void keepSynthesizedAwaitGluedToParenthesizedOperand() {
+    rewriteRun(
+      python(
+        """
+          async def test(session):
+              assert (session.ready())
+          """,
+        """
+          async def test(session):
+              assert await(session.ready())
+          """
+      )
+    );
+  }
 }

@@ -36,23 +36,23 @@ import static java.util.Collections.emptyList;
 @AllArgsConstructor(onConstructor_ = {@JsonCreator})
 public class AndroidVariant implements Serializable {
 
-    String name;
+  String name;
 
-    String buildTypeName;
+  String buildTypeName;
 
-    List<String> flavorNames;
+  List<String> flavorNames;
 
-    /**
-     * Names of the source sets that contribute to this variant, ordered from most
-     * general (e.g., {@code main}) to most specific (e.g., {@code paidDebug}).
-     */
-    List<String> sourceSetNames;
+  /**
+   * Names of the source sets that contribute to this variant, ordered from most
+   * general (e.g., {@code main}) to most specific (e.g., {@code paidDebug}).
+   */
+  List<String> sourceSetNames;
 
-    public List<String> getFlavorNames() {
-        return flavorNames == null ? emptyList() : flavorNames;
-    }
+  public List<String> getFlavorNames() {
+    return flavorNames == null ? emptyList() : flavorNames;
+  }
 
-    public List<String> getSourceSetNames() {
-        return sourceSetNames == null ? emptyList() : sourceSetNames;
-    }
+  public List<String> getSourceSetNames() {
+    return sourceSetNames == null ? emptyList() : sourceSetNames;
+  }
 }

@@ -33,38 +33,38 @@ import static java.time.ZoneOffset.UTC;
 @EqualsAndHashCode(callSuper = false)
 public class FindDeserializationErrors extends Recipe {
 
-    String displayName = "Find deserialization errors";
+  String displayName = "Find deserialization errors";
 
-    String description = "Produces a data table collecting all deserialization errors of serialized LSTs.";
+  String description = "Produces a data table collecting all deserialization errors of serialized LSTs.";
 
-    transient DeserializationErrorTable dataTable = new DeserializationErrorTable(this);
+  transient DeserializationErrorTable dataTable = new DeserializationErrorTable(this);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                return tree.getMarkers().findFirst(DeserializationError.class)
-                        .map(error -> {
-                            Optional<OutdatedSerializer> outdatedSerializer = tree.getMarkers().findFirst(OutdatedSerializer.class);
-                            Optional<LstProvenance> lstProvenance = tree.getMarkers().findFirst(LstProvenance.class);
-                            dataTable.insertRow(ctx, new DeserializationErrorTable.Row(
-                                    tree instanceof SourceFile ? ((SourceFile) tree).getSourcePath().toString() : null,
-                                    error.getMessage(),
-                                    error.getDetail(),
-                                    outdatedSerializer.map(OutdatedSerializer::getLanguage).orElse(null),
-                                    outdatedSerializer.map(OutdatedSerializer::getMinimumVersion).orElse(null),
-                                    outdatedSerializer.map(OutdatedSerializer::getActualVersion)
-                                            .orElseGet(() -> lstProvenance.map(LstProvenance::getBuildToolVersion).orElse(null)),
-                                    lstProvenance.map(LstProvenance::getTimestampUtc).map(Instant::toEpochMilli).orElse(null),
-                                    lstProvenance.map(LstProvenance::getTimestampUtc).map(ts -> ts.atZone(UTC)).map(ZonedDateTime::toString).orElse(null)
-                            ));
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree preVisit(Tree tree, ExecutionContext ctx) {
+        stopAfterPreVisit();
+        return tree.getMarkers().findFirst(DeserializationError.class)
+          .map(error -> {
+            Optional<OutdatedSerializer> outdatedSerializer = tree.getMarkers().findFirst(OutdatedSerializer.class);
+            Optional<LstProvenance> lstProvenance = tree.getMarkers().findFirst(LstProvenance.class);
+            dataTable.insertRow(ctx, new DeserializationErrorTable.Row(
+              tree instanceof SourceFile ? ((SourceFile) tree).getSourcePath().toString() : null,
+              error.getMessage(),
+              error.getDetail(),
+              outdatedSerializer.map(OutdatedSerializer::getLanguage).orElse(null),
+              outdatedSerializer.map(OutdatedSerializer::getMinimumVersion).orElse(null),
+              outdatedSerializer.map(OutdatedSerializer::getActualVersion)
+                .orElseGet(() -> lstProvenance.map(LstProvenance::getBuildToolVersion).orElse(null)),
+              lstProvenance.map(LstProvenance::getTimestampUtc).map(Instant::toEpochMilli).orElse(null),
+              lstProvenance.map(LstProvenance::getTimestampUtc).map(ts -> ts.atZone(UTC)).map(ZonedDateTime::toString).orElse(null)
+            ));
 
-                            return Markup.info(tree, error.getMessage());
-                        })
-                        .orElse(tree);
-            }
-        };
-    }
+            return Markup.info(tree, error.getMessage());
+          })
+          .orElse(tree);
+      }
+    };
+  }
 }

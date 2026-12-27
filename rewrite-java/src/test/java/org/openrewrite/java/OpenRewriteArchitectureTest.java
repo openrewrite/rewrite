@@ -31,44 +31,44 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noCodeUnits;
 @AnalyzeClasses(packages = "org.openrewrite.java", importOptions = ImportOption.DoNotIncludeTests.class)
 public class OpenRewriteArchitectureTest {
 
-    @ArchTest
-    public static final ArchRule packageInfo =
-        all(packages("org.openrewrite.java"))
-          .that(doNot(name("org.openrewrite.java.internal.grammar")))
-          .should(containAnAnnotatedPackageInfo());
+  @ArchTest
+  public static final ArchRule packageInfo =
+    all(packages("org.openrewrite.java"))
+      .that(doNot(name("org.openrewrite.java.internal.grammar")))
+      .should(containAnAnnotatedPackageInfo());
 
-    @ArchTest
-    public static final ArchRule nullness =
-        noCodeUnits()
-          .should().beAnnotatedWith("org.jetbrains.annotations.NotNull")
-          .orShould().beAnnotatedWith("org.jetbrains.annotations.Nullable");
+  @ArchTest
+  public static final ArchRule nullness =
+    noCodeUnits()
+      .should().beAnnotatedWith("org.jetbrains.annotations.NotNull")
+      .orShould().beAnnotatedWith("org.jetbrains.annotations.Nullable");
 
-    private static ClassesTransformer<JavaPackage> packages(String basePackage) {
-        return new AbstractClassesTransformer<>("packages") {
-            @Override
-            public Iterable<JavaPackage> doTransform(JavaClasses classes) {
-                return classes.getPackage(basePackage).getSubpackagesInTree();
-            }
-        };
-    }
+  private static ClassesTransformer<JavaPackage> packages(String basePackage) {
+    return new AbstractClassesTransformer<>("packages") {
+      @Override
+      public Iterable<JavaPackage> doTransform(JavaClasses classes) {
+        return classes.getPackage(basePackage).getSubpackagesInTree();
+      }
+    };
+  }
 
-    private static ArchCondition<JavaPackage> containAnAnnotatedPackageInfo() {
-        return new ArchCondition<JavaPackage>("contain a package-info") {
-            @Override
-            public void check(JavaPackage javaPackage, ConditionEvents events) {
-                if (javaPackage.tryGetPackageInfo().isEmpty()) {
-                    String message = "Package '%s' does not contain a package-info".formatted(javaPackage.getName());
-                    events.add(SimpleConditionEvent.violated(javaPackage, message));
-                }
-            }
-        }.and(new ArchCondition<>("be annotated with @NullMarked") {
-            @Override
-            public void check(JavaPackage javaPackage, ConditionEvents events) {
-                javaPackage.tryGetPackageInfo()
-                        .filter(packageInfo -> !packageInfo.isAnnotatedWith(NullMarked.class))
-                        .ifPresent(packageInfo -> events.add(SimpleConditionEvent.violated(javaPackage,
-                        "Package '%s' is not annotated as @NullMarked".formatted(javaPackage.getName()))));
-            }
-        });
-    }
+  private static ArchCondition<JavaPackage> containAnAnnotatedPackageInfo() {
+    return new ArchCondition<JavaPackage>("contain a package-info") {
+      @Override
+      public void check(JavaPackage javaPackage, ConditionEvents events) {
+        if (javaPackage.tryGetPackageInfo().isEmpty()) {
+          String message = "Package '%s' does not contain a package-info".formatted(javaPackage.getName());
+          events.add(SimpleConditionEvent.violated(javaPackage, message));
+        }
+      }
+    }.and(new ArchCondition<>("be annotated with @NullMarked") {
+      @Override
+      public void check(JavaPackage javaPackage, ConditionEvents events) {
+        javaPackage.tryGetPackageInfo()
+          .filter(packageInfo -> !packageInfo.isAnnotatedWith(NullMarked.class))
+          .ifPresent(packageInfo -> events.add(SimpleConditionEvent.violated(javaPackage,
+            "Package '%s' is not annotated as @NullMarked".formatted(javaPackage.getName()))));
+      }
+    });
+  }
 }

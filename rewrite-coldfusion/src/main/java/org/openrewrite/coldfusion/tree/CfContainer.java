@@ -20,13 +20,13 @@ import lombok.RequiredArgsConstructor;
 
 public class CfContainer {
 
-    @RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
-    @Getter
-    public enum Location {
-        INVOCATION_ARGUMENTS(CfSpace.Location.INVOCATION_ARGUMENTS, CfRightPadded.Location.INVOCATION_ARGUMENT_SUFFIX),
-        STRUCT_LITERAL_ENTRIES(CfSpace.Location.STRUCT_LITERAL_ENTRIES, CfRightPadded.Location.STRUCT_LITERAL_ENTRY_SUFFIX);
+  @RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
+  @Getter
+  public enum Location {
+    INVOCATION_ARGUMENTS(CfSpace.Location.INVOCATION_ARGUMENTS, CfRightPadded.Location.INVOCATION_ARGUMENT_SUFFIX),
+    STRUCT_LITERAL_ENTRIES(CfSpace.Location.STRUCT_LITERAL_ENTRIES, CfRightPadded.Location.STRUCT_LITERAL_ENTRY_SUFFIX);
 
-        private final CfSpace.Location beforeLocation;
-        private final CfRightPadded.Location elementLocation;
-    }
+    private final CfSpace.Location beforeLocation;
+    private final CfRightPadded.Location elementLocation;
+  }
 }

@@ -23,64 +23,64 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class EntrypointTest implements RewriteTest {
 
-    @Test
-    void entrypointExecForm() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              ENTRYPOINT ["./app"]
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var entrypoint = (Docker.Entrypoint) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(entrypoint.getCommand()).isInstanceOf(Docker.ExecForm.class);
-                var execForm = (Docker.ExecForm) entrypoint.getCommand();
-                assertThat(execForm.getArguments()).hasSize(1);
-            })
-          )
-        );
-    }
+  @Test
+  void entrypointExecForm() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          ENTRYPOINT ["./app"]
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var entrypoint = (Docker.Entrypoint) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(entrypoint.getCommand()).isInstanceOf(Docker.ExecForm.class);
+          var execForm = (Docker.ExecForm) entrypoint.getCommand();
+          assertThat(execForm.getArguments()).hasSize(1);
+        })
+      )
+    );
+  }
 
-    @Test
-    void entrypointShellForm() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              ENTRYPOINT /bin/sh -c 'echo hello'
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                var entrypoint = (Docker.Entrypoint) doc.getStages().getFirst().getInstructions().getLast();
-                assertThat(entrypoint.getCommand()).isInstanceOf(Docker.ShellForm.class);
-                var shellForm = (Docker.ShellForm) entrypoint.getCommand();
-                assertThat(shellForm.getArgument()).isNotNull();
-            })
-          )
-        );
-    }
+  @Test
+  void entrypointShellForm() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          ENTRYPOINT /bin/sh -c 'echo hello'
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          var entrypoint = (Docker.Entrypoint) doc.getStages().getFirst().getInstructions().getLast();
+          assertThat(entrypoint.getCommand()).isInstanceOf(Docker.ShellForm.class);
+          var shellForm = (Docker.ShellForm) entrypoint.getCommand();
+          assertThat(shellForm.getArgument()).isNotNull();
+        })
+      )
+    );
+  }
 
-    @Test
-    void entrypointWithSpacesInJsonArray() {
-        // ENTRYPOINT with spaces inside JSON array
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              ENTRYPOINT [ "/entrypoint.sh" ]
-              """
-          )
-        );
-    }
+  @Test
+  void entrypointWithSpacesInJsonArray() {
+    // ENTRYPOINT with spaces inside JSON array
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          ENTRYPOINT [ "/entrypoint.sh" ]
+          """
+      )
+    );
+  }
 
-    @Test
-    void execFormWithSpaceBeforeComma() {
-        rewriteRun(
-          docker(
-            """
-              FROM x
-              ENTRYPOINT ["dlv" , "--accept-multiclient" , "--api-version=2"]
-              """
-          )
-        );
-    }
+  @Test
+  void execFormWithSpaceBeforeComma() {
+    rewriteRun(
+      docker(
+        """
+          FROM x
+          ENTRYPOINT ["dlv" , "--accept-multiclient" , "--api-version=2"]
+          """
+      )
+    );
+  }
 }

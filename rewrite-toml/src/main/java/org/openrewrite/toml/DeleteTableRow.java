@@ -34,73 +34,73 @@ import static java.util.Objects.requireNonNull;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class DeleteTableRow extends Recipe {
-    @Option(displayName = "Table name",
-            description = "The name of the TOML array table to delete (e.g., 'package.contributors').",
-            example = "package.contributors")
-    String tableName;
+  @Option(displayName = "Table name",
+    description = "The name of the TOML array table to delete (e.g., 'package.contributors').",
+    example = "package.contributors")
+  String tableName;
 
-    @Option(displayName = "Key",
-            description = "The key within a table row to match on.",
-            example = "name")
-    String identifyingKey;
+  @Option(displayName = "Key",
+    description = "The key within a table row to match on.",
+    example = "name")
+  String identifyingKey;
 
-    @Option(displayName = "Value",
-            description = "The value to match. Can be a regular expression if useRegex is true.",
-            example = "example-*")
-    String identifyingValue;
+  @Option(displayName = "Value",
+    description = "The value to match. Can be a regular expression if useRegex is true.",
+    example = "example-*")
+  String identifyingValue;
 
-    @Option(displayName = "Use regex",
-            description = "Whether to interpret the value as a regular expression. Default is false.",
-            required = false)
-    @Nullable
-    Boolean useRegex;
+  @Option(displayName = "Use regex",
+    description = "Whether to interpret the value as a regular expression. Default is false.",
+    required = false)
+  @Nullable
+  Boolean useRegex;
 
-    String displayName = "Delete TOML table row";
+  String displayName = "Delete TOML table row";
 
-    String description = "Delete a TOML table row when one of its values matches the specified matcher.";
+  String description = "Delete a TOML table row when one of its values matches the specified matcher.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TomlVisitor<ExecutionContext>() {
-            @Override
-            public Toml visitDocument(Toml.Document document, ExecutionContext ctx) {
-                Toml.Document doc = (Toml.Document) super.visitDocument(document, ctx);
-                doc = doc.withValues(withoutMatchingRows(doc.getValues()));
-                if (doc != document && !doc.getValues().isEmpty()) {
-                    doc = doc.withValues(ListUtils.mapFirst(doc.getValues(), first -> {
-                        TomlValue originalFirst = document.getValues().get(0);
-                        if (first != originalFirst) {
-                            return first.withPrefix(originalFirst.getPrefix());
-                        }
-                        return first;
-                    }));
-                }
-                return doc;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TomlVisitor<ExecutionContext>() {
+      @Override
+      public Toml visitDocument(Toml.Document document, ExecutionContext ctx) {
+        Toml.Document doc = (Toml.Document) super.visitDocument(document, ctx);
+        doc = doc.withValues(withoutMatchingRows(doc.getValues()));
+        if (doc != document && !doc.getValues().isEmpty()) {
+          doc = doc.withValues(ListUtils.mapFirst(doc.getValues(), first -> {
+            TomlValue originalFirst = document.getValues().get(0);
+            if (first != originalFirst) {
+              return first.withPrefix(originalFirst.getPrefix());
             }
+            return first;
+          }));
+        }
+        return doc;
+      }
 
-            /**
-             * Removes each matching row with the subtables that follow it, such as {@code [bin.meta]} after
-             * {@code [[bin]]}, up to the next row or a table that holds the rows.
-             */
-            private List<TomlValue> withoutMatchingRows(List<TomlValue> values) {
-                List<String> rowName = TomlKeyParts.split(tableName);
-                boolean[] inDeletedRow = {false};
-                return ListUtils.map(values, value -> {
-                    if (!(value instanceof Toml.Table) || ((Toml.Table) value).getName() == null) {
-                        return value;
-                    }
-                    Toml.Table table = (Toml.Table) value;
-                    List<String> name = TomlKeyParts.of(requireNonNull(table.getName()));
-                    if (name.equals(rowName)) {
-                        inDeletedRow[0] = TableRowMatcher.hasMatchingKeyValue(table, identifyingKey, identifyingValue, useRegex);
-                    } else if (TomlKeyParts.startsWith(rowName, name)) {
-                        inDeletedRow[0] = false;
-                    } else if (!TomlKeyParts.startsWith(name, rowName)) {
-                        return value;
-                    }
-                    return inDeletedRow[0] ? null : value;
-                });
-            }
-        };
-    }
+      /**
+       * Removes each matching row with the subtables that follow it, such as {@code [bin.meta]} after
+       * {@code [[bin]]}, up to the next row or a table that holds the rows.
+       */
+      private List<TomlValue> withoutMatchingRows(List<TomlValue> values) {
+        List<String> rowName = TomlKeyParts.split(tableName);
+        boolean[] inDeletedRow = {false};
+        return ListUtils.map(values, value -> {
+          if (!(value instanceof Toml.Table) || ((Toml.Table) value).getName() == null) {
+            return value;
+          }
+          Toml.Table table = (Toml.Table) value;
+          List<String> name = TomlKeyParts.of(requireNonNull(table.getName()));
+          if (name.equals(rowName)) {
+            inDeletedRow[0] = TableRowMatcher.hasMatchingKeyValue(table, identifyingKey, identifyingValue, useRegex);
+          } else if (TomlKeyParts.startsWith(rowName, name)) {
+            inDeletedRow[0] = false;
+          } else if (!TomlKeyParts.startsWith(name, rowName)) {
+            return value;
+          }
+          return inDeletedRow[0] ? null : value;
+        });
+      }
+    };
+  }
 }

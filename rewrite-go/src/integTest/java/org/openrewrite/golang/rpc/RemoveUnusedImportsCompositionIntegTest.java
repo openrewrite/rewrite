@@ -41,76 +41,40 @@ import static org.openrewrite.golang.Assertions.go;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class RemoveUnusedImportsCompositionIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-          .goBinaryPath(binaryPath)
-          .log(tempDir.resolve("go-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Override
-    public void defaults(org.openrewrite.test.RecipeSpec spec) {
-        spec.typeValidationOptions(TypeValidation.builder()
-          .identifiers(false)
-          .methodInvocations(false)
-          .build());
-    }
+  @Override
+  public void defaults(org.openrewrite.test.RecipeSpec spec) {
+    spec.typeValidationOptions(TypeValidation.builder()
+      .identifiers(false)
+      .methodInvocations(false)
+      .build());
+  }
 
-    /** One scheduler cycle, which is what batches both recipes into a single RPC. */
-    @Test
-    void importAddedByAnEarlierRecipeSurvivesTheComposite() {
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        rewriteRun(
-          spec -> spec.recipes(
-            rpc.prepareRecipe("org.openrewrite.golang.test.WrapErrorWithContext"),
-            rpc.prepareRecipe("org.openrewrite.golang.RemoveUnusedImports")),
-          go(
-            """
-              package main
-
-              import (
-              \t"errors"
-              )
-
-              func doWork() error {
-              \tif err := errors.New("boom"); err != nil {
-              \t\treturn err
-              \t}
-              \treturn nil
-              }
-              """,
-            """
-              package main
-
-              import (
-              \t"errors"
-              \t"fmt"
-              )
-
-              func doWork() error {
-              \tif err := errors.New("boom"); err != nil {
-              \t\treturn fmt.Errorf("doWork: %w", err)
-              \t}
-              \treturn nil
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void importAddedByAnEarlierRecipeSurvives() {
-        GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
-        String source = """
+  /** One scheduler cycle, which is what batches both recipes into a single RPC. */
+  @Test
+  void importAddedByAnEarlierRecipeSurvivesTheComposite() {
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    rewriteRun(
+      spec -> spec.recipes(
+        rpc.prepareRecipe("org.openrewrite.golang.test.WrapErrorWithContext"),
+        rpc.prepareRecipe("org.openrewrite.golang.RemoveUnusedImports")),
+      go(
+        """
           package main
 
           import (
@@ -123,21 +87,57 @@ class RemoveUnusedImportsCompositionIntegTest implements RewriteTest {
           \t}
           \treturn nil
           }
-          """;
-        SourceFile cu = GolangParser.builder().build().parse(source).findFirst().orElseThrow();
-        rpc.reset();
+          """,
+        """
+          package main
 
-        var ctx = new InMemoryExecutionContext();
-        Tree wrapped = rpc.prepareRecipe("org.openrewrite.golang.test.WrapErrorWithContext")
-          .getVisitor().visit(cu, ctx);
-        assertThat(rpc.print((SourceFile) wrapped))
-          .contains("fmt.Errorf(\"doWork: %w\", err)")
-          .contains("\"fmt\"");
+          import (
+          \t"errors"
+          \t"fmt"
+          )
 
-        Tree pruned = rpc.prepareRecipe("org.openrewrite.golang.RemoveUnusedImports")
-          .getVisitor().visit(wrapped, ctx);
-        assertThat(rpc.print((SourceFile) pruned))
-          .contains("fmt.Errorf(\"doWork: %w\", err)")
-          .contains("\"fmt\"");
-    }
+          func doWork() error {
+          \tif err := errors.New("boom"); err != nil {
+          \t\treturn fmt.Errorf("doWork: %w", err)
+          \t}
+          \treturn nil
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void importAddedByAnEarlierRecipeSurvives() {
+    GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
+    String source = """
+      package main
+
+      import (
+      \t"errors"
+      )
+
+      func doWork() error {
+      \tif err := errors.New("boom"); err != nil {
+      \t\treturn err
+      \t}
+      \treturn nil
+      }
+      """;
+    SourceFile cu = GolangParser.builder().build().parse(source).findFirst().orElseThrow();
+    rpc.reset();
+
+    var ctx = new InMemoryExecutionContext();
+    Tree wrapped = rpc.prepareRecipe("org.openrewrite.golang.test.WrapErrorWithContext")
+      .getVisitor().visit(cu, ctx);
+    assertThat(rpc.print((SourceFile) wrapped))
+      .contains("fmt.Errorf(\"doWork: %w\", err)")
+      .contains("\"fmt\"");
+
+    Tree pruned = rpc.prepareRecipe("org.openrewrite.golang.RemoveUnusedImports")
+      .getVisitor().visit(wrapped, ctx);
+    assertThat(rpc.print((SourceFile) pruned))
+      .contains("fmt.Errorf(\"doWork: %w\", err)")
+      .contains("\"fmt\"");
+  }
 }

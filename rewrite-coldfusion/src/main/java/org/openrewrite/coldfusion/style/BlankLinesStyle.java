@@ -26,39 +26,39 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class BlankLinesStyle implements Style {
-    KeepMaximum keepMaximum;
-    Minimum minimum;
+  KeepMaximum keepMaximum;
+  Minimum minimum;
 
-    @Value
-    @With
-    public static class KeepMaximum {
-        /**
-         * Between the functions and properties of a component.
-         */
-        Integer inDeclarations;
+  @Value
+  @With
+  public static class KeepMaximum {
+    /**
+     * Between the functions and properties of a component.
+     */
+    Integer inDeclarations;
 
-        /**
-         * Between statements.
-         */
-        Integer inCode;
+    /**
+     * Between statements.
+     */
+    Integer inCode;
 
-        /**
-         * Before the <code>}</code> or end tag that closes a body.
-         */
-        Integer beforeEndOfBlock;
-    }
+    /**
+     * Before the <code>}</code> or end tag that closes a body.
+     */
+    Integer beforeEndOfBlock;
+  }
 
-    @Value
-    @With
-    public static class Minimum {
-        /**
-         * Around a function declared among a component's other declarations.
-         */
-        Integer aroundFunction;
-    }
+  @Value
+  @With
+  public static class Minimum {
+    /**
+     * Around a function declared among a component's other declarations.
+     */
+    Integer aroundFunction;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(CFFormat.blankLines(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(CFFormat.blankLines(), this);
+  }
 }

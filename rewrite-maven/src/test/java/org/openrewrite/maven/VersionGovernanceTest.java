@@ -26,108 +26,108 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class VersionGovernanceTest implements RewriteTest {
 
-    private static final GroupArtifact JACKSON_CORE = new GroupArtifact("com.fasterxml.jackson.core", "jackson-core");
+  private static final GroupArtifact JACKSON_CORE = new GroupArtifact("com.fasterxml.jackson.core", "jackson-core");
 
-    @Test
-    void localManagedEntryIsGovernedBySelf() {
-        rewriteRun(
+  @Test
+  void localManagedEntryIsGovernedBySelf() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                          <version>2.12.5</version>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+          </project>
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          MavenResolutionResult mrr = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+          VersionGovernance governance = VersionGovernance.of(mrr, JACKSON_CORE);
+          assertThat(governance).isNotNull();
+          assertThat(governance.getKind()).isEqualTo(VersionGovernance.Kind.LOCAL_MANAGED);
+          assertThat(governance.getManagedVersion()).isEqualTo("2.12.5");
+          assertThat(governance.getBomGav()).isNull();
+          assertThat(governance.getGoverningPom().getArtifactId()).isEqualTo("demo");
+        })
+      )
+    );
+  }
+
+  @Test
+  void managedEntryInParentIsGovernedByTheParent() {
+    rewriteRun(
+      mavenProject("parent",
+        pomXml(
+          """
+            <project>
+                <groupId>com.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1.0.0</version>
+                <packaging>pom</packaging>
+                <modules>
+                    <module>child</module>
+                </modules>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>com.fasterxml.jackson.core</groupId>
+                            <artifactId>jackson-core</artifactId>
+                            <version>2.12.5</version>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """
+        ),
+        mavenProject("child",
           pomXml(
             """
               <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0.0</version>
-                  <dependencyManagement>
-                      <dependencies>
-                          <dependency>
-                              <groupId>com.fasterxml.jackson.core</groupId>
-                              <artifactId>jackson-core</artifactId>
-                              <version>2.12.5</version>
-                          </dependency>
-                      </dependencies>
-                  </dependencyManagement>
+                  <parent>
+                      <groupId>com.example</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                  </parent>
+                  <artifactId>child</artifactId>
               </project>
               """,
             spec -> spec.afterRecipe(doc -> {
-                MavenResolutionResult mrr = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-                VersionGovernance governance = VersionGovernance.of(mrr, JACKSON_CORE);
-                assertThat(governance).isNotNull();
-                assertThat(governance.getKind()).isEqualTo(VersionGovernance.Kind.LOCAL_MANAGED);
-                assertThat(governance.getManagedVersion()).isEqualTo("2.12.5");
-                assertThat(governance.getBomGav()).isNull();
-                assertThat(governance.getGoverningPom().getArtifactId()).isEqualTo("demo");
+              MavenResolutionResult mrr = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+              VersionGovernance governance = VersionGovernance.of(mrr, JACKSON_CORE);
+              assertThat(governance).isNotNull();
+              assertThat(governance.getKind()).isEqualTo(VersionGovernance.Kind.LOCAL_MANAGED);
+              assertThat(governance.getGoverningPom().getArtifactId()).isEqualTo("parent");
             })
           )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void managedEntryInParentIsGovernedByTheParent() {
-        rewriteRun(
-          mavenProject("parent",
-            pomXml(
-              """
-                <project>
-                    <groupId>com.example</groupId>
-                    <artifactId>parent</artifactId>
-                    <version>1.0.0</version>
-                    <packaging>pom</packaging>
-                    <modules>
-                        <module>child</module>
-                    </modules>
-                    <dependencyManagement>
-                        <dependencies>
-                            <dependency>
-                                <groupId>com.fasterxml.jackson.core</groupId>
-                                <artifactId>jackson-core</artifactId>
-                                <version>2.12.5</version>
-                            </dependency>
-                        </dependencies>
-                    </dependencyManagement>
-                </project>
-                """
-            ),
-            mavenProject("child",
-              pomXml(
-                """
-                  <project>
-                      <parent>
-                          <groupId>com.example</groupId>
-                          <artifactId>parent</artifactId>
-                          <version>1.0.0</version>
-                      </parent>
-                      <artifactId>child</artifactId>
-                  </project>
-                  """,
-                spec -> spec.afterRecipe(doc -> {
-                    MavenResolutionResult mrr = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-                    VersionGovernance governance = VersionGovernance.of(mrr, JACKSON_CORE);
-                    assertThat(governance).isNotNull();
-                    assertThat(governance.getKind()).isEqualTo(VersionGovernance.Kind.LOCAL_MANAGED);
-                    assertThat(governance.getGoverningPom().getArtifactId()).isEqualTo("parent");
-                })
-              )
-            )
-          )
-        );
-    }
-
-    @Test
-    void unmanagedCoordinateHasNoGovernance() {
-        rewriteRun(
-          pomXml(
-            """
-              <project>
-                  <groupId>com.example</groupId>
-                  <artifactId>demo</artifactId>
-                  <version>1.0.0</version>
-              </project>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                MavenResolutionResult mrr = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-                assertThat(VersionGovernance.of(mrr, JACKSON_CORE)).isNull();
-            })
-          )
-        );
-    }
+  @Test
+  void unmanagedCoordinateHasNoGovernance() {
+    rewriteRun(
+      pomXml(
+        """
+          <project>
+              <groupId>com.example</groupId>
+              <artifactId>demo</artifactId>
+              <version>1.0.0</version>
+          </project>
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          MavenResolutionResult mrr = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+          assertThat(VersionGovernance.of(mrr, JACKSON_CORE)).isNull();
+        })
+      )
+    );
+  }
 }

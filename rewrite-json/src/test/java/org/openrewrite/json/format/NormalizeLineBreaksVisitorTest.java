@@ -27,66 +27,66 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class NormalizeLineBreaksVisitorTest implements RewriteTest {
 
-    @Language("json")
-    final String windows =
-        "{\r\n" +
-        "  \"name\": \"John\",\r\n" +
-        "  \"age\": 30,\r\n" +
-        "  \"car\": null}";
+  @Language("json")
+  final String windows =
+    "{\r\n" +
+      "  \"name\": \"John\",\r\n" +
+      "  \"age\": 30,\r\n" +
+      "  \"car\": null}";
 
-    @Language("json")
-    final String linux =
-        "{\n" +
-        "  \"name\": \"John\",\n" +
-        "  \"age\": 30,\n" +
-        "  \"car\": null}";
+  @Language("json")
+  final String linux =
+    "{\n" +
+      "  \"name\": \"John\",\n" +
+      "  \"age\": 30,\n" +
+      "  \"car\": null}";
 
-    @Language("json")
-    final String mixedLinux =
-        "{\n" +
-        "  \"name\": \"John\",\n" +
-        "  \"age\": 30,\r\n" +
-        "  \"car\": null}";
+  @Language("json")
+  final String mixedLinux =
+    "{\n" +
+      "  \"name\": \"John\",\n" +
+      "  \"age\": 30,\r\n" +
+      "  \"car\": null}";
 
-    @Language("json")
-    final String mixedWindows =
-      "{\r\n" +
+  @Language("json")
+  final String mixedWindows =
+    "{\r\n" +
       "  \"name\": \"John\",\r\n" +
       "  \"age\": 30,\n" +
       "  \"car\": null}";
 
-    private TreeVisitor<?, ExecutionContext> LINUX_VISITOR = new NormalizeLineBreaksVisitor<>(new GeneralFormatStyle(false), null);
-    private TreeVisitor<?, ExecutionContext> WINDOWS_VISITOR = new NormalizeLineBreaksVisitor<>(new GeneralFormatStyle(true), null);
+  private TreeVisitor<?, ExecutionContext> LINUX_VISITOR = new NormalizeLineBreaksVisitor<>(new GeneralFormatStyle(false), null);
+  private TreeVisitor<?, ExecutionContext> WINDOWS_VISITOR = new NormalizeLineBreaksVisitor<>(new GeneralFormatStyle(true), null);
 
-    @Test
-    void windowsToLinux() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> LINUX_VISITOR)),
-          json(windows, linux)
-        );
-    }
+  @Test
+  void windowsToLinux() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> LINUX_VISITOR)),
+      json(windows, linux)
+    );
+  }
 
-    @Test
-    void linuxToWindows() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> WINDOWS_VISITOR)),
-          json(linux, windows)
-        );
-    }
+  @Test
+  void linuxToWindows() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> WINDOWS_VISITOR)),
+      json(linux, windows)
+    );
+  }
 
-    @Test
-    void fixLinux() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> LINUX_VISITOR)),
-          json(mixedLinux, linux)
-        );
-    }
+  @Test
+  void fixLinux() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> LINUX_VISITOR)),
+      json(mixedLinux, linux)
+    );
+  }
 
-    @Test
-    void fixtWindows() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> WINDOWS_VISITOR)),
-          json(mixedWindows, windows)
-        );
-    }
+  @Test
+  void fixtWindows() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> WINDOWS_VISITOR)),
+      json(mixedWindows, windows)
+    );
+  }
 }

@@ -29,76 +29,76 @@ import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.sort
  */
 class LockfileFormatConvertersTest {
 
-    private static String file(LockfileObject lockfile) {
-        return json(KeySorting.sortDeepKeys(LockfileFormatConverters.convertToLockfileFile(lockfile)));
-    }
+  private static String file(LockfileObject lockfile) {
+    return json(KeySorting.sortDeepKeys(LockfileFormatConverters.convertToLockfileFile(lockfile)));
+  }
 
-    @Test
-    void emptyOverridesAreRemovedDuringLockfileNormalization() {
-        assertThat(file(lockfile("{'lockfileVersion':'9.0','overrides':{},'patchedDependencies':{},'packages':{}," +
-                                 "'importers':{'foo':{'dependencies':{'bar':'link:../bar'}," +
-                                 "'specifiers':{'bar':'link:../bar'}}}}")))
-          .isEqualTo(sortedJson("{'lockfileVersion':'9.0','importers':{'foo':{'dependencies':{'bar':" +
-                                "{'version':'link:../bar','specifier':'link:../bar'}}}}}"));
-    }
+  @Test
+  void emptyOverridesAreRemovedDuringLockfileNormalization() {
+    assertThat(file(lockfile("{'lockfileVersion':'9.0','overrides':{},'patchedDependencies':{},'packages':{}," +
+      "'importers':{'foo':{'dependencies':{'bar':'link:../bar'}," +
+      "'specifiers':{'bar':'link:../bar'}}}}")))
+      .isEqualTo(sortedJson("{'lockfileVersion':'9.0','importers':{'foo':{'dependencies':{'bar':" +
+        "{'version':'link:../bar','specifier':'link:../bar'}}}}}"));
+  }
 
-    @Test
-    void redundantFieldsAreRemovedFromTime() {
-        assertThat(file(lockfile("{'lockfileVersion':'9.0','packages':{},'importers':{'foo':{" +
-                                 "'dependencies':{'bar':'1.0.0'},'devDependencies':{'foo':'1.0.0(react@18.0.0)'}," +
-                                 "'optionalDependencies':{'qar':'1.0.0'}," +
-                                 "'specifiers':{'bar':'1.0.0','foo':'1.0.0','qar':'1.0.0'}}}," +
-                                 "'time':{'bar@1.0.0':'2021-02-11T22:54:29.120Z'," +
-                                 "'foo@1.0.0':'2021-02-11T22:54:29.120Z','qar@1.0.0':'2021-02-11T22:54:29.120Z'," +
-                                 "'zoo@1.0.0':'2021-02-11T22:54:29.120Z'}}")))
-          .isEqualTo(sortedJson("{'lockfileVersion':'9.0','importers':{'foo':{" +
-                                "'dependencies':{'bar':{'version':'1.0.0','specifier':'1.0.0'}}," +
-                                "'devDependencies':{'foo':{'version':'1.0.0(react@18.0.0)','specifier':'1.0.0'}}," +
-                                "'optionalDependencies':{'qar':{'version':'1.0.0','specifier':'1.0.0'}}}}," +
-                                "'time':{'bar@1.0.0':'2021-02-11T22:54:29.120Z'," +
-                                "'foo@1.0.0':'2021-02-11T22:54:29.120Z','qar@1.0.0':'2021-02-11T22:54:29.120Z'}}"));
-    }
+  @Test
+  void redundantFieldsAreRemovedFromTime() {
+    assertThat(file(lockfile("{'lockfileVersion':'9.0','packages':{},'importers':{'foo':{" +
+      "'dependencies':{'bar':'1.0.0'},'devDependencies':{'foo':'1.0.0(react@18.0.0)'}," +
+      "'optionalDependencies':{'qar':'1.0.0'}," +
+      "'specifiers':{'bar':'1.0.0','foo':'1.0.0','qar':'1.0.0'}}}," +
+      "'time':{'bar@1.0.0':'2021-02-11T22:54:29.120Z'," +
+      "'foo@1.0.0':'2021-02-11T22:54:29.120Z','qar@1.0.0':'2021-02-11T22:54:29.120Z'," +
+      "'zoo@1.0.0':'2021-02-11T22:54:29.120Z'}}")))
+      .isEqualTo(sortedJson("{'lockfileVersion':'9.0','importers':{'foo':{" +
+        "'dependencies':{'bar':{'version':'1.0.0','specifier':'1.0.0'}}," +
+        "'devDependencies':{'foo':{'version':'1.0.0(react@18.0.0)','specifier':'1.0.0'}}," +
+        "'optionalDependencies':{'qar':{'version':'1.0.0','specifier':'1.0.0'}}}}," +
+        "'time':{'bar@1.0.0':'2021-02-11T22:54:29.120Z'," +
+        "'foo@1.0.0':'2021-02-11T22:54:29.120Z','qar@1.0.0':'2021-02-11T22:54:29.120Z'}}"));
+  }
 
-    private static final String LOCKFILE_OBJECT = "{'lockfileVersion':'9.0','importers':{'project1':{" +
-      "'specifiers':{'foo':'^1.0.0','bar':'^1.0.0','qar':'^1.0.0','tarball':'^1.0.0'}," +
-      "'dependencies':{'foo':'1.0.0','tarball':'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz'}," +
-      "'devDependencies':{'bar':'/@bar/bar@1.0.0(@babel/core@2.0.0)'}," +
-      "'optionalDependencies':{'qar':'reg.com/qar@1.0.0'}}}," +
-      "'packages':{'/foo@1.0.0':{'resolution':{'integrity':''}}," +
-      "'/@bar/bar@1.0.0(@babel/core@2.0.0)':{'resolution':{'integrity':''}}," +
-      "'reg.com/qar@1.0.0':{'resolution':{'integrity':''}}," +
-      "'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz':{'resolution':{'integrity':''}}}}";
+  private static final String LOCKFILE_OBJECT = "{'lockfileVersion':'9.0','importers':{'project1':{" +
+    "'specifiers':{'foo':'^1.0.0','bar':'^1.0.0','qar':'^1.0.0','tarball':'^1.0.0'}," +
+    "'dependencies':{'foo':'1.0.0','tarball':'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz'}," +
+    "'devDependencies':{'bar':'/@bar/bar@1.0.0(@babel/core@2.0.0)'}," +
+    "'optionalDependencies':{'qar':'reg.com/qar@1.0.0'}}}," +
+    "'packages':{'/foo@1.0.0':{'resolution':{'integrity':''}}," +
+    "'/@bar/bar@1.0.0(@babel/core@2.0.0)':{'resolution':{'integrity':''}}," +
+    "'reg.com/qar@1.0.0':{'resolution':{'integrity':''}}," +
+    "'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz':{'resolution':{'integrity':''}}}}";
 
-    private static final String LOCKFILE_FILE = "{'lockfileVersion':'9.0','importers':{'project1':{" +
-      "'dependencies':{'foo':{'specifier':'^1.0.0','version':'1.0.0'}," +
-      "'tarball':{'specifier':'^1.0.0','version':'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz'}}," +
-      "'devDependencies':{'bar':{'specifier':'^1.0.0','version':'/@bar/bar@1.0.0(@babel/core@2.0.0)'}}," +
-      "'optionalDependencies':{'qar':{'specifier':'^1.0.0','version':'reg.com/qar@1.0.0'}}}}," +
-      "'packages':{'/foo@1.0.0':{'resolution':{'integrity':''}},'/@bar/bar@1.0.0':{'resolution':{'integrity':''}}," +
-      "'reg.com/qar@1.0.0':{'resolution':{'integrity':''}}," +
-      "'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz':{'resolution':{'integrity':''}}}," +
-      "'snapshots':{'/foo@1.0.0':{},'/@bar/bar@1.0.0(@babel/core@2.0.0)':{},'reg.com/qar@1.0.0':{}," +
-      "'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz':{}}}";
+  private static final String LOCKFILE_FILE = "{'lockfileVersion':'9.0','importers':{'project1':{" +
+    "'dependencies':{'foo':{'specifier':'^1.0.0','version':'1.0.0'}," +
+    "'tarball':{'specifier':'^1.0.0','version':'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz'}}," +
+    "'devDependencies':{'bar':{'specifier':'^1.0.0','version':'/@bar/bar@1.0.0(@babel/core@2.0.0)'}}," +
+    "'optionalDependencies':{'qar':{'specifier':'^1.0.0','version':'reg.com/qar@1.0.0'}}}}," +
+    "'packages':{'/foo@1.0.0':{'resolution':{'integrity':''}},'/@bar/bar@1.0.0':{'resolution':{'integrity':''}}," +
+    "'reg.com/qar@1.0.0':{'resolution':{'integrity':''}}," +
+    "'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz':{'resolution':{'integrity':''}}}," +
+    "'snapshots':{'/foo@1.0.0':{},'/@bar/bar@1.0.0(@babel/core@2.0.0)':{},'reg.com/qar@1.0.0':{}," +
+    "'@registry.npmjs.org/is-positive/-/is-positive-1.0.0.tgz':{}}}";
 
-    @Test
-    void convertToLockfileFile() {
-        assertThat(file(lockfile(LOCKFILE_OBJECT))).isEqualTo(sortedJson(LOCKFILE_FILE));
-        assertThat(objectForm(LockfileFormatConverters.convertToLockfileObject(obj(LOCKFILE_FILE))))
-          .isEqualTo(objectForm(lockfile(LOCKFILE_OBJECT)));
-    }
+  @Test
+  void convertToLockfileFile() {
+    assertThat(file(lockfile(LOCKFILE_OBJECT))).isEqualTo(sortedJson(LOCKFILE_FILE));
+    assertThat(objectForm(LockfileFormatConverters.convertToLockfileObject(obj(LOCKFILE_FILE))))
+      .isEqualTo(objectForm(lockfile(LOCKFILE_OBJECT)));
+  }
 
-    @Test
-    void convertToLockfileObjectReconstructsADroppedDirectoryResolutionButNeverForATarball() {
-        LockfileObject lockfile = LockfileFormatConverters.convertToLockfileObject(obj(
-          "{'lockfileVersion':'9.0','importers':{},'snapshots':{'dir@file:packages/dir(peer@1.0.0)':{}," +
-          "'tar@file:vendor/tar-1.0.0.tgz(peer@1.0.0)':{},'upper@file:vendor/upper-1.0.0.TGZ(peer@1.0.0)':{}," +
-          "'mixed@file:vendor/mixed-1.0.0.Tar.Gz(peer@1.0.0)':{}}}"));
-        assertThat(json(lockfile.getPackages().get("dir@file:packages/dir(peer@1.0.0)").getResolution()))
-          .isEqualTo("{'directory':'packages/dir','type':'directory'}");
-        assertThat(lockfile.getPackages().get("tar@file:vendor/tar-1.0.0.tgz(peer@1.0.0)").getResolution()).isNull();
-        assertThat(lockfile.getPackages().get("upper@file:vendor/upper-1.0.0.TGZ(peer@1.0.0)").getResolution())
-          .isNull();
-        assertThat(lockfile.getPackages().get("mixed@file:vendor/mixed-1.0.0.Tar.Gz(peer@1.0.0)").getResolution())
-          .isNull();
-    }
+  @Test
+  void convertToLockfileObjectReconstructsADroppedDirectoryResolutionButNeverForATarball() {
+    LockfileObject lockfile = LockfileFormatConverters.convertToLockfileObject(obj(
+      "{'lockfileVersion':'9.0','importers':{},'snapshots':{'dir@file:packages/dir(peer@1.0.0)':{}," +
+        "'tar@file:vendor/tar-1.0.0.tgz(peer@1.0.0)':{},'upper@file:vendor/upper-1.0.0.TGZ(peer@1.0.0)':{}," +
+        "'mixed@file:vendor/mixed-1.0.0.Tar.Gz(peer@1.0.0)':{}}}"));
+    assertThat(json(lockfile.getPackages().get("dir@file:packages/dir(peer@1.0.0)").getResolution()))
+      .isEqualTo("{'directory':'packages/dir','type':'directory'}");
+    assertThat(lockfile.getPackages().get("tar@file:vendor/tar-1.0.0.tgz(peer@1.0.0)").getResolution()).isNull();
+    assertThat(lockfile.getPackages().get("upper@file:vendor/upper-1.0.0.TGZ(peer@1.0.0)").getResolution())
+      .isNull();
+    assertThat(lockfile.getPackages().get("mixed@file:vendor/mixed-1.0.0.Tar.Gz(peer@1.0.0)").getResolution())
+      .isNull();
+  }
 }

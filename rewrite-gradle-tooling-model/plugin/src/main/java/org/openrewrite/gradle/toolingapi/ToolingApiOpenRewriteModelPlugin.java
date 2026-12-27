@@ -36,59 +36,59 @@ import java.util.Map;
 
 @SuppressWarnings("unused")
 public class ToolingApiOpenRewriteModelPlugin implements Plugin<Project> {
-    private final ToolingModelBuilderRegistry registry;
+  private final ToolingModelBuilderRegistry registry;
 
-    @Inject
-    public ToolingApiOpenRewriteModelPlugin(ToolingModelBuilderRegistry registry) {
-        this.registry = registry;
+  @Inject
+  public ToolingApiOpenRewriteModelPlugin(ToolingModelBuilderRegistry registry) {
+    this.registry = registry;
+  }
+
+  @Override
+  public void apply(Project project) {
+    registry.register(new OpenRewriteModelBuilder());
+  }
+
+  private static final ObjectMapper mapper = new RecipeSerializer().getMapper().copy().addMixIn(MavenRepository.class, MavenRepositoryMixin.class);
+
+  private static class OpenRewriteModelBuilder implements ToolingModelBuilder {
+    @Override
+    public boolean canBuild(String modelName) {
+      return modelName.equals(OpenRewriteModelProxy.class.getName());
     }
 
     @Override
-    public void apply(Project project) {
-        registry.register(new OpenRewriteModelBuilder());
-    }
+    public Object buildAll(String modelName, Project project) {
+      try {
+        org.openrewrite.gradle.marker.GradleProject gradleProject = GradleProjectBuilder.gradleProject(project);
+        byte[] gradleProjectBytes = mapper.writeValueAsBytes(gradleProject);
 
-    private static final ObjectMapper mapper = new RecipeSerializer().getMapper().copy().addMixIn(MavenRepository.class, MavenRepositoryMixin.class);
-
-    private static class OpenRewriteModelBuilder implements ToolingModelBuilder {
-        @Override
-        public boolean canBuild(String modelName) {
-            return modelName.equals(OpenRewriteModelProxy.class.getName());
+        Map<String, byte[]> gradleProjectsByPath = new LinkedHashMap<>();
+        gradleProjectsByPath.put(project.getPath(), gradleProjectBytes);
+        for (Project p : project.getRootProject().getAllprojects()) {
+          if (!p.getPath().equals(project.getPath())) {
+            gradleProjectsByPath.put(p.getPath(), mapper.writeValueAsBytes(GradleProjectBuilder.gradleProject(p)));
+          }
         }
 
-        @Override
-        public Object buildAll(String modelName, Project project) {
-            try {
-                org.openrewrite.gradle.marker.GradleProject gradleProject = GradleProjectBuilder.gradleProject(project);
-                byte[] gradleProjectBytes = mapper.writeValueAsBytes(gradleProject);
-
-                Map<String, byte[]> gradleProjectsByPath = new LinkedHashMap<>();
-                gradleProjectsByPath.put(project.getPath(), gradleProjectBytes);
-                for (Project p : project.getRootProject().getAllprojects()) {
-                    if (!p.getPath().equals(project.getPath())) {
-                        gradleProjectsByPath.put(p.getPath(), mapper.writeValueAsBytes(GradleProjectBuilder.gradleProject(p)));
-                    }
-                }
-
-                byte[] gradleSettingsBytes = null;
-                if (GradleVersion.current().compareTo(GradleVersion.version("4.4")) >= 0 &&
-                    (new File(project.getProjectDir(), "settings.gradle").exists() ||
-                     new File(project.getProjectDir(), "settings.gradle.kts").exists())) {
-                    GradleSettings gradleSettings = GradleSettingsBuilder.gradleSettings(((DefaultGradle) project.getGradle()).getSettings());
-                    gradleSettingsBytes = mapper.writeValueAsBytes(gradleSettings);
-                }
-                return new OpenRewriteModelImpl(gradleProjectBytes, gradleProjectsByPath, gradleSettingsBytes);
-            } catch (Exception e) {
-                throw new RuntimeException("Failed to serialize Gradle model to JSON", e);
-            }
+        byte[] gradleSettingsBytes = null;
+        if (GradleVersion.current().compareTo(GradleVersion.version("4.4")) >= 0 &&
+          (new File(project.getProjectDir(), "settings.gradle").exists() ||
+            new File(project.getProjectDir(), "settings.gradle.kts").exists())) {
+          GradleSettings gradleSettings = GradleSettingsBuilder.gradleSettings(((DefaultGradle) project.getGradle()).getSettings());
+          gradleSettingsBytes = mapper.writeValueAsBytes(gradleSettings);
         }
+        return new OpenRewriteModelImpl(gradleProjectBytes, gradleProjectsByPath, gradleSettingsBytes);
+      } catch (Exception e) {
+        throw new RuntimeException("Failed to serialize Gradle model to JSON", e);
+      }
     }
+  }
 
-    interface MavenRepositoryMixin {
-        @JsonProperty(access = JsonProperty.Access.READ_WRITE)
-        String getUsername();
+  interface MavenRepositoryMixin {
+    @JsonProperty(access = JsonProperty.Access.READ_WRITE)
+    String getUsername();
 
-        @JsonProperty(access = JsonProperty.Access.READ_WRITE)
-        String getPassword();
-    }
+    @JsonProperty(access = JsonProperty.Access.READ_WRITE)
+    String getPassword();
+  }
 }

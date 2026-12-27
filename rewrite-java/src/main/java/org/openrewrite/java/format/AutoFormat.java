@@ -33,38 +33,38 @@ import java.util.Properties;
 @EqualsAndHashCode(callSuper = false)
 public class AutoFormat extends Recipe {
 
-    @Option(displayName = "Style YAML",
-            description = "An OpenRewrite [style](https://docs.openrewrite.org/concepts-and-explanations/styles) formatted in YAML.",
-            //language=yaml
-            example = "type: specs.openrewrite.org/v1beta/style\n" +
-                    "name: com.yourorg.YesTabsNoStarImports\n" +
-                    "styleConfigs:\n" +
-                    "  - org.openrewrite.java.style.TabsAndIndentsStyle:\n" +
-                    "      useTabCharacter: true",
-            required = false)
-    @Nullable
-    String style;
+  @Option(displayName = "Style YAML",
+    description = "An OpenRewrite [style](https://docs.openrewrite.org/concepts-and-explanations/styles) formatted in YAML.",
+    //language=yaml
+    example = "type: specs.openrewrite.org/v1beta/style\n" +
+      "name: com.yourorg.YesTabsNoStarImports\n" +
+      "styleConfigs:\n" +
+      "  - org.openrewrite.java.style.TabsAndIndentsStyle:\n" +
+      "      useTabCharacter: true",
+    required = false)
+  @Nullable
+  String style;
 
-    public AutoFormat(@Nullable String style) {
-        this.style = style;
+  public AutoFormat(@Nullable String style) {
+    this.style = style;
+  }
+
+  String displayName = "Format Java code";
+
+  String description = "Format Java code using a standard comprehensive set of Java formatting recipes.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new AutoFormatVisitor<>(null, computeNamedStyles());
+  }
+
+  private NamedStyles[] computeNamedStyles() {
+    if (style == null) {
+      return new NamedStyles[0];
     }
 
-    String displayName = "Format Java code";
-
-    String description = "Format Java code using a standard comprehensive set of Java formatting recipes.";
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new AutoFormatVisitor<>(null, computeNamedStyles());
-    }
-
-    private NamedStyles[] computeNamedStyles() {
-        if (style == null) {
-            return new NamedStyles[0];
-        }
-
-        return new YamlResourceLoader(new ByteArrayInputStream(style.getBytes()),
-                URI.create("AutoFormat$style"),
-                new Properties()).listStyles().toArray(new NamedStyles[0]);
-    }
+    return new YamlResourceLoader(new ByteArrayInputStream(style.getBytes()),
+      URI.create("AutoFormat$style"),
+      new Properties()).listStyles().toArray(new NamedStyles[0]);
+  }
 }

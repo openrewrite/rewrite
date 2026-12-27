@@ -26,13 +26,13 @@ import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.style.Style;
 
 public class SpacesFromCompilationUnitStyle extends KotlinIsoVisitor<ExecutionContext> {
-    @Override
-    public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-        if (!(tree instanceof K.CompilationUnit)) {
-            return (J) tree;
-        }
-        K.CompilationUnit cu = (K.CompilationUnit) tree;
-        SpacesStyle style = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
-        return new SpacesVisitor<>(style).visitNonNull(cu, getCursor().fork());
+  @Override
+  public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
+    if (!(tree instanceof K.CompilationUnit)) {
+      return (J) tree;
     }
+    K.CompilationUnit cu = (K.CompilationUnit) tree;
+    SpacesStyle style = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
+    return new SpacesVisitor<>(style).visitNonNull(cu, getCursor().fork());
+  }
 }

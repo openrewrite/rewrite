@@ -25,311 +25,311 @@ import static org.openrewrite.java.Assertions.java;
 
 class NoStaticImportTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void replaceWithNoStaticImports() {
-        rewriteRun(
-          spec -> spec.recipe(new NoStaticImport("java.util.Collections emptyList()")),
-          java(
-            """
-              import static java.util.Collections.emptyList;
-              class Test {
-                  void test() {
-                      Object o = emptyList();
-                  }
+  @DocumentExample
+  @Test
+  void replaceWithNoStaticImports() {
+    rewriteRun(
+      spec -> spec.recipe(new NoStaticImport("java.util.Collections emptyList()")),
+      java(
+        """
+          import static java.util.Collections.emptyList;
+          class Test {
+              void test() {
+                  Object o = emptyList();
               }
-              """,
-            """
-              import java.util.Collections;
+          }
+          """,
+        """
+          import java.util.Collections;
 
-              class Test {
-                  void test() {
-                      Object o = Collections.emptyList();
-                  }
+          class Test {
+              void test() {
+                  Object o = Collections.emptyList();
               }
-              """
-          )
-        );
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void removeLocalImports() {
+    rewriteRun(
+      spec -> spec.recipe(new NoStaticImport("*..* *(..)")),
+      java(
+        """
+          package org.openrewrite.java;
+
+          import static org.openrewrite.java.TestNoStaticImport.method0;
+
+          public class TestNoStaticImport {
+
+              public static void method0() {
+              }
+
+              public static void method1() {
+                  method0();
+              }
+          }
+          """,
+        """
+          package org.openrewrite.java;
+
+          public class TestNoStaticImport {
+
+              public static void method0() {
+              }
+
+              public static void method1() {
+                  method0();
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Nested
+  class Retain {
+
+    public static final NoStaticImport NO_STATIC_IMPORT = new NoStaticImport("*..* *(..)");
+
+    @Test
+    void getClassCallsNotChanged() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.openrewrite.java;
+
+            public class TestNoStaticImport0 {
+            }
+
+            public class TestNoStaticImport1 extends TestNoStaticImport0 {
+
+              public void method(Object obj) {
+                if (getClass() != obj.getClass()) {
+                }
+              }
+            }
+            """
+        ));
     }
 
     @Test
-    void removeLocalImports() {
-        rewriteRun(
-          spec -> spec.recipe(new NoStaticImport("*..* *(..)")),
-          java(
+    void interfaceDefaultMethodNotUpdated() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.springframework.data.domain;
+
+            public interface Window {
+                default boolean isLast() {
+                    return !hasNext();
+                }
+
+                boolean hasNext();
+            }
             """
-              package org.openrewrite.java;
-
-              import static org.openrewrite.java.TestNoStaticImport.method0;
-
-              public class TestNoStaticImport {
-
-                  public static void method0() {
-                  }
-
-                  public static void method1() {
-                      method0();
-                  }
-              }
-              """,
-            """
-              package org.openrewrite.java;
-
-              public class TestNoStaticImport {
-
-                  public static void method0() {
-                  }
-
-                  public static void method1() {
-                      method0();
-                  }
-              }
-              """
-          )
-        );
+        ));
     }
 
-    @Nested
-    class Retain {
+    @Test
+    void methodFromSuperClassNotUpdated() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.example;
 
-        public static final NoStaticImport NO_STATIC_IMPORT = new NoStaticImport("*..* *(..)");
+            public abstract class AbstractClass {
+                public static boolean foo() {
+                    return false;
+                }
+            }
+            """
+        ),
+        java(
+          """
+            package org.example;
 
-        @Test
-        void getClassCallsNotChanged() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.openrewrite.java;
+            public class SomeWindow extends AbstractClass {
+                boolean bar() {
+                    return foo();
+                }
+            }
+            """
+        ));
+    }
 
-                public class TestNoStaticImport0 {
+    @Test
+    void verifyInnerCallsAreNotUpdated() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.openrewrite.java;
+
+            public class TestNoStaticImport {
+
+                public static void method0() {
                 }
 
-                public class TestNoStaticImport1 extends TestNoStaticImport0 {
-
-                  public void method(Object obj) {
-                    if (getClass() != obj.getClass()) {
-                    }
-                  }
+                public static void method1() {
+                    method0();
                 }
-                """
-              ));
-        }
+            }
+            """
+        ));
+    }
 
-        @Test
-        void interfaceDefaultMethodNotUpdated() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.springframework.data.domain;
+    @Test
+    void superCallsNotChanged() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.openrewrite.java;
 
-                public interface Window {
-                    default boolean isLast() {
-                        return !hasNext();
-                    }
+            public class TestNoStaticImport {
 
-                    boolean hasNext();
+                public TestNoStaticImport() {
+                    super();
                 }
-                """
-              ));
-        }
+            }
+            """
+        ));
+    }
 
-        @Test
-        void methodFromSuperClassNotUpdated() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.example;
+    @Test
+    void innerClassCallingOuterClassMethod() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.openrewrite.java;
 
-                public abstract class AbstractClass {
-                    public static boolean foo() {
-                        return false;
-                    }
+            public class TestNoStaticImport {
+                public static void method0() {
                 }
-                """
-              ),
-              java(
-                    """
-                package org.example;
 
-                public class SomeWindow extends AbstractClass {
-                    boolean bar() {
-                        return foo();
-                    }
-                }
-                """
-              ));
-        }
-
-        @Test
-        void verifyInnerCallsAreNotUpdated() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.openrewrite.java;
-
-                public class TestNoStaticImport {
-
-                    public static void method0() {
-                    }
-
-                    public static void method1() {
+                public class InnerClass {
+                    public void method1() {
                         method0();
                     }
                 }
-                """
-              ));
-        }
-
-        @Test
-        void superCallsNotChanged() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.openrewrite.java;
-
-                public class TestNoStaticImport {
-
-                    public TestNoStaticImport() {
-                        super();
-                    }
-                }
-                """
-              ));
-        }
-
-        @Test
-        void innerClassCallingOuterClassMethod() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.openrewrite.java;
-
-                public class TestNoStaticImport {
-                    public static void method0() {
-                    }
-
-                    public class InnerClass {
-                        public void method1() {
-                            method0();
-                        }
-                    }
-                }
-                """
-              ));
-        }
-
-        @Test
-        void staticInnerClassCallingOuterClassMethod() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.openrewrite.java;
-
-                public class TestNoStaticImport {
-                    public static void method0() {
-                    }
-
-                    public static class InnerClass {
-                        public void method1() {
-                            method0();
-                        }
-                    }
-                }
-                """
-              ));
-        }
-
-        @Test
-        void outerClassCallingInnerClassMethod() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.openrewrite.java;
-
-                class TestNoStaticImport {
-                    public static void method0() {
-                        InnerClass.method1();
-                    }
-
-                    public class InnerClass {
-                        public static void method1() {
-                        }
-                    }
-                }
-                """
-              ));
-        }
-
-        @Test
-        void runnableCallingOuterMethod() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.openrewrite.java;
-
-                public class TestNoStaticImport {
-                    public static void method0() {
-                    }
-
-                    public void run() {
-                        new Runnable() {
-                            @Override
-                            public void run() {
-                                method0();
-                            }
-                        }.run();
-                    }
-                }
-                """
-              ));
-        }
-
-        @ExpectedToFail("static import not yet replaced with Nested.foo()")
-        @Test
-        void localImport() {
-            rewriteRun(
-              spec -> spec.recipe(NO_STATIC_IMPORT),
-              java(
-                    """
-                package org.openrewrite.java;
-
-                import static org.openrewrite.test.Test.Nested.foo;
-
-                public class Test {
-                    public static void m() {
-                        foo();
-                    }
-
-                    public static class Nested {
-                        public static void foo() {
-                        }
-                    }
-                }
-                """,
-                    """
-                package org.openrewrite.java;
-
-                public class Test {
-                    public static void m() {
-                        Nested.foo();
-                    }
-
-                    public static class Nested {
-                        public static void foo() {
-                        }
-                    }
-                }
-                """
-              ));
-        }
+            }
+            """
+        ));
     }
+
+    @Test
+    void staticInnerClassCallingOuterClassMethod() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.openrewrite.java;
+
+            public class TestNoStaticImport {
+                public static void method0() {
+                }
+
+                public static class InnerClass {
+                    public void method1() {
+                        method0();
+                    }
+                }
+            }
+            """
+        ));
+    }
+
+    @Test
+    void outerClassCallingInnerClassMethod() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.openrewrite.java;
+
+            class TestNoStaticImport {
+                public static void method0() {
+                    InnerClass.method1();
+                }
+
+                public class InnerClass {
+                    public static void method1() {
+                    }
+                }
+            }
+            """
+        ));
+    }
+
+    @Test
+    void runnableCallingOuterMethod() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.openrewrite.java;
+
+            public class TestNoStaticImport {
+                public static void method0() {
+                }
+
+                public void run() {
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            method0();
+                        }
+                    }.run();
+                }
+            }
+            """
+        ));
+    }
+
+    @ExpectedToFail("static import not yet replaced with Nested.foo()")
+    @Test
+    void localImport() {
+      rewriteRun(
+        spec -> spec.recipe(NO_STATIC_IMPORT),
+        java(
+          """
+            package org.openrewrite.java;
+
+            import static org.openrewrite.test.Test.Nested.foo;
+
+            public class Test {
+                public static void m() {
+                    foo();
+                }
+
+                public static class Nested {
+                    public static void foo() {
+                    }
+                }
+            }
+            """,
+          """
+            package org.openrewrite.java;
+
+            public class Test {
+                public static void m() {
+                    Nested.foo();
+                }
+
+                public static class Nested {
+                    public static void foo() {
+                    }
+                }
+            }
+            """
+        ));
+    }
+  }
 }

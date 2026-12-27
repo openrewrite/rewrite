@@ -40,96 +40,96 @@ import static org.openrewrite.gradle.GradleParser.requireParsed;
 @EqualsAndHashCode(callSuper = false)
 public class EnableDevelocityBuildCache extends Recipe {
 
-    String displayName = "Enable Develocity build cache";
+  String displayName = "Enable Develocity build cache";
 
-    String description = "Adds `buildCache` configuration to `develocity` where not yet present.";
+  String description = "Adds `buildCache` configuration to `develocity` where not yet present.";
 
-    @Option(displayName = "Enable remote build cache",
-            description = "Value for `//develocity/buildCache/remote/enabled`.",
-            example = "true",
-            required = false)
-    @Nullable
-    String remoteEnabled;
+  @Option(displayName = "Enable remote build cache",
+    description = "Value for `//develocity/buildCache/remote/enabled`.",
+    example = "true",
+    required = false)
+  @Nullable
+  String remoteEnabled;
 
-    @Option(displayName = "Enable remote build cache push",
-            description = "Value for `//develocity/buildCache/remote/storeEnabled`.",
-            example = "System.getenv(\"CI\") != null",
-            required = false)
-    @Nullable
-    String remotePushEnabled;
+  @Option(displayName = "Enable remote build cache push",
+    description = "Value for `//develocity/buildCache/remote/storeEnabled`.",
+    example = "System.getenv(\"CI\") != null",
+    required = false)
+  @Nullable
+  String remotePushEnabled;
 
-    @Override
-    public Validated<Object> validate(ExecutionContext ctx) {
-        return super.validate(ctx)
-                .and(Validated.notBlank("remoteEnabled", remoteEnabled)
-                        .or(Validated.notBlank("remotePushEnabled", remotePushEnabled)));
-    }
+  @Override
+  public Validated<Object> validate(ExecutionContext ctx) {
+    return super.validate(ctx)
+      .and(Validated.notBlank("remoteEnabled", remoteEnabled)
+        .or(Validated.notBlank("remotePushEnabled", remotePushEnabled)));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsSettingsGradle<>(), new GroovyIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                if ("develocity".equals(method.getSimpleName()) && !hasBuildCache(method)) {
-                    return method.withArguments(ListUtils.mapFirst(method.getArguments(), arg -> {
-                        if (!(arg instanceof J.Lambda)) {
-                            return arg;
-                        }
-                        J.Block body = (J.Block) ((J.Lambda) arg).getBody();
-                        return addBuildCache(new Cursor(getCursor(), arg), body.getCoordinates().lastStatement(), ctx);
-                    }));
-                }
-                return method;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new IsSettingsGradle<>(), new GroovyIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        if ("develocity".equals(method.getSimpleName()) && !hasBuildCache(method)) {
+          return method.withArguments(ListUtils.mapFirst(method.getArguments(), arg -> {
+            if (!(arg instanceof J.Lambda)) {
+              return arg;
             }
+            J.Block body = (J.Block) ((J.Lambda) arg).getBody();
+            return addBuildCache(new Cursor(getCursor(), arg), body.getCoordinates().lastStatement(), ctx);
+          }));
+        }
+        return method;
+      }
 
-            private boolean hasBuildCache(J.MethodInvocation m) {
-                return new GroovyIsoVisitor<AtomicBoolean>() {
-                    @Override
-                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean atomicBoolean) {
-                        if ("buildCache".equals(method.getSimpleName())) {
-                            atomicBoolean.set(true);
-                            return method;
-                        }
-                        return super.visitMethodInvocation(method, atomicBoolean);
-                    }
-                }.reduce(m, new AtomicBoolean(false), getCursor().getParentTreeCursor()).get();
+      private boolean hasBuildCache(J.MethodInvocation m) {
+        return new GroovyIsoVisitor<AtomicBoolean>() {
+          @Override
+          public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, AtomicBoolean atomicBoolean) {
+            if ("buildCache".equals(method.getSimpleName())) {
+              atomicBoolean.set(true);
+              return method;
             }
-        });
-    }
+            return super.visitMethodInvocation(method, atomicBoolean);
+          }
+        }.reduce(m, new AtomicBoolean(false), getCursor().getParentTreeCursor()).get();
+      }
+    });
+  }
 
-    private Expression addBuildCache(Cursor scope, JavaCoordinates coordinates, ExecutionContext ctx) {
-        StringBuilder template = new StringBuilder("buildCache {\n    remote(develocity.buildCache) {\n");
-        List<Expression> settings = new ArrayList<>(2);
-        if (!StringUtils.isBlank(remoteEnabled)) {
-            template.append("        enabled = #{any()}\n");
-            settings.add(parseExpression(remoteEnabled, ctx));
-        }
-        if (!StringUtils.isBlank(remotePushEnabled)) {
-            template.append("        push = #{any()}\n");
-            settings.add(parseExpression(remotePushEnabled, ctx));
-        }
-        template.append("    }\n}");
-        return GroovyTemplate.builder(template.toString())
-                .build()
-                .apply(scope, coordinates, settings.toArray());
+  private Expression addBuildCache(Cursor scope, JavaCoordinates coordinates, ExecutionContext ctx) {
+    StringBuilder template = new StringBuilder("buildCache {\n    remote(develocity.buildCache) {\n");
+    List<Expression> settings = new ArrayList<>(2);
+    if (!StringUtils.isBlank(remoteEnabled)) {
+      template.append("        enabled = #{any()}\n");
+      settings.add(parseExpression(remoteEnabled, ctx));
     }
+    if (!StringUtils.isBlank(remotePushEnabled)) {
+      template.append("        push = #{any()}\n");
+      settings.add(parseExpression(remotePushEnabled, ctx));
+    }
+    template.append("    }\n}");
+    return GroovyTemplate.builder(template.toString())
+      .build()
+      .apply(scope, coordinates, settings.toArray());
+  }
 
-    /**
-     * Parses an option's value on its own, so that the template receives the user's expression as a tree. Were it
-     * spliced into the template text instead, a value like {@code System.getenv("#{CI}") != null} would have its
-     * {@code #{...}} claimed by the template's own placeholder syntax.
-     */
-    private static Expression parseExpression(String source, ExecutionContext ctx) {
-        Statement statement = GradleParser.builder().build()
-                .parse(ctx, source)
-                .map(requireParsed(G.CompilationUnit.class))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Could not parse as Gradle: " + source))
-                .getStatements()
-                .get(0);
-        // A script's trailing statement carries an implicit return
-        return statement instanceof J.Return ?
-                requireNonNull(((J.Return) statement).getExpression()) :
-                (Expression) statement;
-    }
+  /**
+   * Parses an option's value on its own, so that the template receives the user's expression as a tree. Were it
+   * spliced into the template text instead, a value like {@code System.getenv("#{CI}") != null} would have its
+   * {@code #{...}} claimed by the template's own placeholder syntax.
+   */
+  private static Expression parseExpression(String source, ExecutionContext ctx) {
+    Statement statement = GradleParser.builder().build()
+      .parse(ctx, source)
+      .map(requireParsed(G.CompilationUnit.class))
+      .findFirst()
+      .orElseThrow(() -> new IllegalArgumentException("Could not parse as Gradle: " + source))
+      .getStatements()
+      .get(0);
+    // A script's trailing statement carries an implicit return
+    return statement instanceof J.Return ?
+      requireNonNull(((J.Return) statement).getExpression()) :
+      (Expression) statement;
+  }
 }

@@ -36,77 +36,77 @@ import java.util.concurrent.TimeUnit;
 @Threads(4)
 public class JavaTypeCacheBenchmark {
 
-    @Benchmark
-    public void writeSnappy(JavaCompilationUnitState state, Blackhole bh) {
-        JavaTypeCache typeCache = new JavaCompilationUnitState.SnappyJavaTypeCache();
-        for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
-            typeCache.put(entry.getKey(), entry.getValue());
-        }
+  @Benchmark
+  public void writeSnappy(JavaCompilationUnitState state, Blackhole bh) {
+    JavaTypeCache typeCache = new JavaCompilationUnitState.SnappyJavaTypeCache();
+    for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
+      typeCache.put(entry.getKey(), entry.getValue());
     }
+  }
 
 //    @Benchmark
-    public void writeHash(JavaCompilationUnitState state, Blackhole bh) {
-        JavaTypeCache typeCache = new JavaCompilationUnitState.MapJavaTypeCache();
-        for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
-            typeCache.put(new String(entry.getKey()), entry.getValue());
-        }
+  public void writeHash(JavaCompilationUnitState state, Blackhole bh) {
+    JavaTypeCache typeCache = new JavaCompilationUnitState.MapJavaTypeCache();
+    for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
+      typeCache.put(new String(entry.getKey()), entry.getValue());
     }
+  }
 
-    @Benchmark
-    public void writeAdaptiveRadix(JavaCompilationUnitState state, Blackhole bh) {
-        JavaTypeCache typeCache = new JavaTypeCache();
-        for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
-            typeCache.put(entry.getKey(), entry.getValue());
-        }
+  @Benchmark
+  public void writeAdaptiveRadix(JavaCompilationUnitState state, Blackhole bh) {
+    JavaTypeCache typeCache = new JavaTypeCache();
+    for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
+      typeCache.put(entry.getKey(), entry.getValue());
     }
+  }
 
-    @Benchmark
-    @Fork(value = 1, jvmArgsAppend = {"--add-opens", "java.base/java.lang=ALL-UNNAMED"})
-    public void writeAdaptiveRadixAddOpens(JavaCompilationUnitState state, Blackhole bh) {
-        JavaTypeCache typeCache = new JavaTypeCache();
-        for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
-            typeCache.put(entry.getKey(), entry.getValue());
-        }
+  @Benchmark
+  @Fork(value = 1, jvmArgsAppend = {"--add-opens", "java.base/java.lang=ALL-UNNAMED"})
+  public void writeAdaptiveRadixAddOpens(JavaCompilationUnitState state, Blackhole bh) {
+    JavaTypeCache typeCache = new JavaTypeCache();
+    for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
+      typeCache.put(entry.getKey(), entry.getValue());
     }
+  }
 
-    @Benchmark
-    public void readSnappy(JavaCompilationUnitState state, Blackhole bh) {
-        for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
-            bh.consume(state.snappyTypeCache.get(entry.getKey()));
-        }
+  @Benchmark
+  public void readSnappy(JavaCompilationUnitState state, Blackhole bh) {
+    for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
+      bh.consume(state.snappyTypeCache.get(entry.getKey()));
     }
+  }
 
 //    @Benchmark
-    public void readHash(JavaCompilationUnitState state, Blackhole bh) {
-        for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
-            bh.consume(state.typeCache.get(entry.getKey()));
-        }
+  public void readHash(JavaCompilationUnitState state, Blackhole bh) {
+    for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
+      bh.consume(state.typeCache.get(entry.getKey()));
     }
+  }
 
-    @Benchmark
-    public void readAdaptiveRadix(JavaCompilationUnitState state, Blackhole bh) {
-        for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
-            bh.consume(state.radixMapTypeCache.get(entry.getKey()));
-        }
+  @Benchmark
+  public void readAdaptiveRadix(JavaCompilationUnitState state, Blackhole bh) {
+    for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
+      bh.consume(state.radixMapTypeCache.get(entry.getKey()));
     }
+  }
 
-    @Benchmark
-    @Fork(value = 1, jvmArgsAppend = {"--add-opens", "java.base/java.lang=ALL-UNNAMED"})
-    public void readAdaptiveRadixAddOpens(JavaCompilationUnitState state, Blackhole bh) {
-        for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
-            bh.consume(state.radixMapTypeCache.get(entry.getKey()));
-        }
+  @Benchmark
+  @Fork(value = 1, jvmArgsAppend = {"--add-opens", "java.base/java.lang=ALL-UNNAMED"})
+  public void readAdaptiveRadixAddOpens(JavaCompilationUnitState state, Blackhole bh) {
+    for (Map.Entry<String, Object> entry : state.typeCache.map().entrySet()) {
+      bh.consume(state.radixMapTypeCache.get(entry.getKey()));
     }
+  }
 
-    public static void main(String[] args) throws RunnerException, URISyntaxException {
-        Options opt = new OptionsBuilder()
-                .include(JavaTypeCacheBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
-                .shouldFailOnError(true)
-                .build();
-        new Runner(opt).run();
-        JavaCompilationUnitState state = new JavaCompilationUnitState();
-        state.setup();
-        state.printMemory();
-    }
+  public static void main(String[] args) throws RunnerException, URISyntaxException {
+    Options opt = new OptionsBuilder()
+      .include(JavaTypeCacheBenchmark.class.getSimpleName())
+      .addProfiler(GCProfiler.class)
+      .shouldFailOnError(true)
+      .build();
+    new Runner(opt).run();
+    JavaCompilationUnitState state = new JavaCompilationUnitState();
+    state.setup();
+    state.printMemory();
+  }
 }

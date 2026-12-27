@@ -22,10 +22,10 @@ import org.jspecify.annotations.Nullable;
  */
 final class OverrideResolves {
 
-    private OverrideResolves() {
-    }
+  private OverrideResolves() {
+  }
 
-    static @Nullable Object overrideResolves(Object resolved, NpmOptions opts) {
-        return opts.isOmitLockfileRegistryResolved() ? null : resolved;
-    }
+  static @Nullable Object overrideResolves(Object resolved, NpmOptions opts) {
+    return opts.isOmitLockfileRegistryResolved() ? null : resolved;
+  }
 }

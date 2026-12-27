@@ -28,26 +28,26 @@ import org.eclipse.aether.RepositorySystemSession;
 @RequiredArgsConstructor
 public class RepositoryCacheModelCache implements ModelCache {
 
-    private final RepositoryCache cache;
-    private final RepositorySystemSession session;
-    private final ReactorWorkspace reactor;
+  private final RepositoryCache cache;
+  private final RepositorySystemSession session;
+  private final ReactorWorkspace reactor;
 
-    @Override
-    public void put(String groupId, String artifactId, String version, String tag, Object data) {
-        if (!reactor.isReactorMember(groupId, artifactId, version)) {
-            cache.put(session, key(groupId, artifactId, version, tag), data);
-        }
+  @Override
+  public void put(String groupId, String artifactId, String version, String tag, Object data) {
+    if (!reactor.isReactorMember(groupId, artifactId, version)) {
+      cache.put(session, key(groupId, artifactId, version, tag), data);
     }
+  }
 
-    @Override
-    public Object get(String groupId, String artifactId, String version, String tag) {
-        if (reactor.isReactorMember(groupId, artifactId, version)) {
-            return null;
-        }
-        return cache.get(session, key(groupId, artifactId, version, tag));
+  @Override
+  public Object get(String groupId, String artifactId, String version, String tag) {
+    if (reactor.isReactorMember(groupId, artifactId, version)) {
+      return null;
     }
+    return cache.get(session, key(groupId, artifactId, version, tag));
+  }
 
-    private static String key(String groupId, String artifactId, String version, String tag) {
-        return "modelcache:" + groupId + ':' + artifactId + ':' + version + ':' + tag;
-    }
+  private static String key(String groupId, String artifactId, String version, String tag) {
+    return "modelcache:" + groupId + ':' + artifactId + ':' + version + ':' + tag;
+  }
 }

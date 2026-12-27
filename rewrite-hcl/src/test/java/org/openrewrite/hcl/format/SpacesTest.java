@@ -34,262 +34,262 @@ import static org.openrewrite.hcl.Assertions.hcl;
 
 class SpacesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new Spaces());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new Spaces());
+  }
 
-    @DocumentExample
-    @Test
-    void columnarAlignment() {
-        rewriteRun(
-          hcl(
-            """
-              resource "aws_ebs_volume" {
-                size =1
-                encrypted =true
-              }
-              """,
-            """
-              resource "aws_ebs_volume" {
-                size      = 1
-                encrypted = true
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void columnarAlignment() {
+    rewriteRun(
+      hcl(
+        """
+          resource "aws_ebs_volume" {
+            size =1
+            encrypted =true
+          }
+          """,
+        """
+          resource "aws_ebs_volume" {
+            size      = 1
+            encrypted = true
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nonColumnarAlignment() {
-        rewriteRun(
-          spec -> spec.parser(HclParser.builder().styles(spaces(new SpacesStyle(new SpacesStyle.BodyContent(false))))),
-          hcl(
-            """
-              resource "aws_ebs_volume" {
-                size      = 1
-                encrypted = true
-              }
-              """,
-            """
-              resource "aws_ebs_volume" {
-                size = 1
-                encrypted = true
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void nonColumnarAlignment() {
+    rewriteRun(
+      spec -> spec.parser(HclParser.builder().styles(spaces(new SpacesStyle(new SpacesStyle.BodyContent(false))))),
+      hcl(
+        """
+          resource "aws_ebs_volume" {
+            size      = 1
+            encrypted = true
+          }
+          """,
+        """
+          resource "aws_ebs_volume" {
+            size = 1
+            encrypted = true
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void blockOpen() {
-        rewriteRun(
-          hcl(
-            """
-              resource "aws_ebs_volume"{
-                size = 1
-              }
-              """,
-            """
-              resource "aws_ebs_volume" {
-                size = 1
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void blockOpen() {
+    rewriteRun(
+      hcl(
+        """
+          resource "aws_ebs_volume"{
+            size = 1
+          }
+          """,
+        """
+          resource "aws_ebs_volume" {
+            size = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void attributeGroups() {
-        rewriteRun(
-          hcl(
-            """
-              resource "custom_resource" {
-                size = 1
-                x = 1
+  @Test
+  void attributeGroups() {
+    rewriteRun(
+      hcl(
+        """
+          resource "custom_resource" {
+            size = 1
+            x = 1
 
-                longerattribute = "long"
-                y = 2
-              }
-              """,
-            """
-              resource "custom_resource" {
-                size = 1
-                x    = 1
+            longerattribute = "long"
+            y = 2
+          }
+          """,
+        """
+          resource "custom_resource" {
+            size = 1
+            x    = 1
 
-                longerattribute = "long"
-                y               = 2
-              }
-              """
-          )
-        );
-    }
+            longerattribute = "long"
+            y               = 2
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void attributeGroupMultilineValue() {
-        rewriteRun(
-          hcl(
-            """
-              variable myvar {
-                description = "Sample Variable"
-                type = object({
-                  string_var = string
-                  string_var_2 = string
-                  multiline_var = object({
-                    x = string
-                    foo = string
+  @Test
+  void attributeGroupMultilineValue() {
+    rewriteRun(
+      hcl(
+        """
+          variable myvar {
+            description = "Sample Variable"
+            type = object({
+              string_var = string
+              string_var_2 = string
+              multiline_var = object({
+                x = string
+                foo = string
 
-                    y = string
-                  })
-                  another_string_var = string
-                  another_string_var_2 = string
-                })
-              }
-              """,
-            """
-              variable myvar {
-                description = "Sample Variable"
-                type = object({
-                  string_var   = string
-                  string_var_2 = string
-                  multiline_var = object({
-                    x   = string
-                    foo = string
-
-                    y = string
-                  })
-                  another_string_var   = string
-                  another_string_var_2 = string
-                })
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void objectAttributeGroupMultilineValue() {
-        rewriteRun(
-          hcl(
-            """
-              locals {
-                 myvar = {
-                   description = "Sample Variable"
-                   type = {
-                     string_var = "value"
-                     string_var_2 = "value"
-                     multiline_var = {
-                       x = "value"
-                       foo = "value"
-
-                       y = "value"
-                     }
-                     another_string_var = "value"
-                     another_string_var_2 = "value"
-                  }
-                }
-              }
-              """,
-            """
-              locals {
-                 myvar = {
-                   description = "Sample Variable"
-                   type = {
-                     string_var   = "value"
-                     string_var_2 = "value"
-                     multiline_var = {
-                       x   = "value"
-                       foo = "value"
-
-                       y = "value"
-                     }
-                     another_string_var   = "value"
-                     another_string_var_2 = "value"
-                  }
-                }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void noAttributeGroups() {
-        rewriteRun(
-          hcl(
-            """
-              resource "custom_resource" {
-                size   = 1
-
-                x = 1
-
-                longerattribute   = "long"
-
-                y = 2
-              }
-              """,
-            """
-              resource "custom_resource" {
-                size = 1
-
-                x = 1
-
-                longerattribute = "long"
-
-                y = 2
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/974")
-    @Test
-    void lineHashComment() {
-        rewriteRun(
-          hcl(
-            """
-              # a hash comment with inline # or // is still 1 line.
-              resource{}
-              """,
-            """
-              # a hash comment with inline # or // is still 1 line.
-              resource {}
-              """,
-            spec -> spec.afterRecipe(c -> {
-              assertThat(c.getPrefix().getComments().size()).isEqualTo(1);
-              assertThat(c.getPrefix().getComments().getFirst().getStyle()).isEqualTo(Comment.Style.LINE_HASH);
+                y = string
+              })
+              another_string_var = string
+              another_string_var_2 = string
             })
-          )
-        );
-    }
+          }
+          """,
+        """
+          variable myvar {
+            description = "Sample Variable"
+            type = object({
+              string_var   = string
+              string_var_2 = string
+              multiline_var = object({
+                x   = string
+                foo = string
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/974")
-    @Test
-    void lineSlashComment() {
-        rewriteRun(
-          hcl(
-            """
-              // a slash comment with inline # or // is still 1 line.
-              resource{}
-              """,
-            """
-              // a slash comment with inline # or // is still 1 line.
-              resource {}
-              """,
-            spec -> spec.afterRecipe(c -> {
-              assertThat(c.getPrefix().getComments().size()).isEqualTo(1);
-              assertThat(c.getPrefix().getComments().getFirst().getStyle()).isEqualTo(Comment.Style.LINE_SLASH);
+                y = string
+              })
+              another_string_var   = string
+              another_string_var_2 = string
             })
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    private List<NamedStyles> spaces(SpacesStyle style) {
-        return List.of(
-          new NamedStyles(
-            Tree.randomId(), "test", "test", "test", emptySet(), List.of(style)
-          )
-        );
-    }
+  @Test
+  void objectAttributeGroupMultilineValue() {
+    rewriteRun(
+      hcl(
+        """
+          locals {
+             myvar = {
+               description = "Sample Variable"
+               type = {
+                 string_var = "value"
+                 string_var_2 = "value"
+                 multiline_var = {
+                   x = "value"
+                   foo = "value"
+
+                   y = "value"
+                 }
+                 another_string_var = "value"
+                 another_string_var_2 = "value"
+              }
+            }
+          }
+          """,
+        """
+          locals {
+             myvar = {
+               description = "Sample Variable"
+               type = {
+                 string_var   = "value"
+                 string_var_2 = "value"
+                 multiline_var = {
+                   x   = "value"
+                   foo = "value"
+
+                   y = "value"
+                 }
+                 another_string_var   = "value"
+                 another_string_var_2 = "value"
+              }
+            }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void noAttributeGroups() {
+    rewriteRun(
+      hcl(
+        """
+          resource "custom_resource" {
+            size   = 1
+
+            x = 1
+
+            longerattribute   = "long"
+
+            y = 2
+          }
+          """,
+        """
+          resource "custom_resource" {
+            size = 1
+
+            x = 1
+
+            longerattribute = "long"
+
+            y = 2
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/974")
+  @Test
+  void lineHashComment() {
+    rewriteRun(
+      hcl(
+        """
+          # a hash comment with inline # or // is still 1 line.
+          resource{}
+          """,
+        """
+          # a hash comment with inline # or // is still 1 line.
+          resource {}
+          """,
+        spec -> spec.afterRecipe(c -> {
+          assertThat(c.getPrefix().getComments().size()).isEqualTo(1);
+          assertThat(c.getPrefix().getComments().getFirst().getStyle()).isEqualTo(Comment.Style.LINE_HASH);
+        })
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/974")
+  @Test
+  void lineSlashComment() {
+    rewriteRun(
+      hcl(
+        """
+          // a slash comment with inline # or // is still 1 line.
+          resource{}
+          """,
+        """
+          // a slash comment with inline # or // is still 1 line.
+          resource {}
+          """,
+        spec -> spec.afterRecipe(c -> {
+          assertThat(c.getPrefix().getComments().size()).isEqualTo(1);
+          assertThat(c.getPrefix().getComments().getFirst().getStyle()).isEqualTo(Comment.Style.LINE_SLASH);
+        })
+      )
+    );
+  }
+
+  private List<NamedStyles> spaces(SpacesStyle style) {
+    return List.of(
+      new NamedStyles(
+        Tree.randomId(), "test", "test", "test", emptySet(), List.of(style)
+      )
+    );
+  }
 }

@@ -24,23 +24,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CommentsTest {
 
-    @Test
-    void errorsOnSourceFileWithoutCommentService() {
-        SourceFile text = new PlainTextParser().parse("hello").findFirst().orElseThrow();
-        Comments comments = Comments.of(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), text));
-        assertThatThrownBy(comments::getComments)
-          .isInstanceOf(UnsupportedOperationException.class)
-          .hasMessageContaining("CommentService");
-        assertThatThrownBy(() -> comments.comment(" not supported here"))
-          .isInstanceOf(UnsupportedOperationException.class)
-          .hasMessageContaining("CommentService");
-    }
+  @Test
+  void errorsOnSourceFileWithoutCommentService() {
+    SourceFile text = new PlainTextParser().parse("hello").findFirst().orElseThrow();
+    Comments comments = Comments.of(new Cursor(new Cursor(null, Cursor.ROOT_VALUE), text));
+    assertThatThrownBy(comments::getComments)
+      .isInstanceOf(UnsupportedOperationException.class)
+      .hasMessageContaining("CommentService");
+    assertThatThrownBy(() -> comments.comment(" not supported here"))
+      .isInstanceOf(UnsupportedOperationException.class)
+      .hasMessageContaining("CommentService");
+  }
 
-    @Test
-    void requiresCursorRootedAtSourceFile() {
-        Comments comments = Comments.of(new Cursor(null, Cursor.ROOT_VALUE));
-        assertThatThrownBy(() -> comments.comment(" x"))
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessageContaining("SourceFile");
-    }
+  @Test
+  void requiresCursorRootedAtSourceFile() {
+    Comments comments = Comments.of(new Cursor(null, Cursor.ROOT_VALUE));
+    assertThatThrownBy(() -> comments.comment(" x"))
+      .isInstanceOf(IllegalStateException.class)
+      .hasMessageContaining("SourceFile");
+  }
 }

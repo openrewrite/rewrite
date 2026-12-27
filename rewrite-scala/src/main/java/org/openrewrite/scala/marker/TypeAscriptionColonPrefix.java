@@ -32,10 +32,10 @@ import java.util.UUID;
 @Value
 @With
 public class TypeAscriptionColonPrefix implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    public static TypeAscriptionColonPrefix create(Space prefix) {
-        return new TypeAscriptionColonPrefix(Tree.randomId(), prefix);
-    }
+  public static TypeAscriptionColonPrefix create(Space prefix) {
+    return new TypeAscriptionColonPrefix(Tree.randomId(), prefix);
+  }
 }

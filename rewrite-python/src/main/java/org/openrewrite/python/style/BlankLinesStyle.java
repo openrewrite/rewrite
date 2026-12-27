@@ -24,29 +24,29 @@ import org.openrewrite.style.StyleHelper;
 @With
 public class BlankLinesStyle implements PythonStyle {
 
-    KeepMaximum keepMaximum;
-    Minimum minimum;
+  KeepMaximum keepMaximum;
+  Minimum minimum;
 
-    @Value
-    @With
-    public static class KeepMaximum {
-        int inDeclarations;
-        int inCode;
-    }
+  @Value
+  @With
+  public static class KeepMaximum {
+    int inDeclarations;
+    int inCode;
+  }
 
-    @Value
-    @With
-    public static class Minimum {
-        int afterTopLevelImports;
-        int aroundClass;
-        int aroundMethod;
-        int aroundTopLevelClassesFunctions;
-        int afterLocalImports;
-        int beforeFirstMethod;
-    }
+  @Value
+  @With
+  public static class Minimum {
+    int afterTopLevelImports;
+    int aroundClass;
+    int aroundMethod;
+    int aroundTopLevelClassesFunctions;
+    int afterLocalImports;
+    int beforeFirstMethod;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.blankLines(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.blankLines(), this);
+  }
 }

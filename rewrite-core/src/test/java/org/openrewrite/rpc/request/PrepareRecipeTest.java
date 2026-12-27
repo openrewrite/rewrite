@@ -30,44 +30,44 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PrepareRecipeTest {
 
-    @Test
-    void causesAnotherCycleOmittedForHostsThatDidNotAskForIt() throws IOException {
-        assertThat(wire(PrepareRecipe.Handler.prepareTree(new CausesAnotherCycle(), new PreparedRecipeCache(), false)))
-          .doesNotContain("causesAnotherCycle");
+  @Test
+  void causesAnotherCycleOmittedForHostsThatDidNotAskForIt() throws IOException {
+    assertThat(wire(PrepareRecipe.Handler.prepareTree(new CausesAnotherCycle(), new PreparedRecipeCache(), false)))
+      .doesNotContain("causesAnotherCycle");
+  }
+
+  @Test
+  void causesAnotherCycleOmittedWhenFalse() throws IOException {
+    assertThat(wire(PrepareRecipe.Handler.prepareTree(new org.openrewrite.text.ChangeText("hi"), new PreparedRecipeCache(), true)))
+      .doesNotContain("causesAnotherCycle");
+  }
+
+  @Test
+  void causesAnotherCycleSentWhenRequested() throws IOException {
+    assertThat(wire(PrepareRecipe.Handler.prepareTree(new CausesAnotherCycle(), new PreparedRecipeCache(), true)))
+      .contains("\"causesAnotherCycle\":true");
+  }
+
+  private static String wire(PrepareRecipeResponse response) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    new JsonMessageFormatter(new SimpleModule()).serialize(JsonRpcRequest.newRequest("PrepareRecipe", response), out);
+    return out.toString(StandardCharsets.UTF_8.name());
+  }
+
+  static class CausesAnotherCycle extends Recipe {
+    @Override
+    public String getDisplayName() {
+      return "Causes another cycle";
     }
 
-    @Test
-    void causesAnotherCycleOmittedWhenFalse() throws IOException {
-        assertThat(wire(PrepareRecipe.Handler.prepareTree(new org.openrewrite.text.ChangeText("hi"), new PreparedRecipeCache(), true)))
-          .doesNotContain("causesAnotherCycle");
+    @Override
+    public String getDescription() {
+      return "Causes another cycle.";
     }
 
-    @Test
-    void causesAnotherCycleSentWhenRequested() throws IOException {
-        assertThat(wire(PrepareRecipe.Handler.prepareTree(new CausesAnotherCycle(), new PreparedRecipeCache(), true)))
-          .contains("\"causesAnotherCycle\":true");
+    @Override
+    public boolean causesAnotherCycle() {
+      return true;
     }
-
-    private static String wire(PrepareRecipeResponse response) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        new JsonMessageFormatter(new SimpleModule()).serialize(JsonRpcRequest.newRequest("PrepareRecipe", response), out);
-        return out.toString(StandardCharsets.UTF_8.name());
-    }
-
-    static class CausesAnotherCycle extends Recipe {
-        @Override
-        public String getDisplayName() {
-            return "Causes another cycle";
-        }
-
-        @Override
-        public String getDescription() {
-            return "Causes another cycle.";
-        }
-
-        @Override
-        public boolean causesAnotherCycle() {
-            return true;
-        }
-    }
+  }
 }

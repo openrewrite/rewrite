@@ -32,11 +32,11 @@ import org.openrewrite.marker.SearchResult;
  */
 public class GoFileChecker<P> extends TreeVisitor<Tree, P> {
 
-    @Override
-    public @Nullable Tree visit(@Nullable Tree tree, P p) {
-        if (tree instanceof Go.CompilationUnit) {
-            return SearchResult.found(tree);
-        }
-        return tree;
+  @Override
+  public @Nullable Tree visit(@Nullable Tree tree, P p) {
+    if (tree instanceof Go.CompilationUnit) {
+      return SearchResult.found(tree);
     }
+    return tree;
+  }
 }

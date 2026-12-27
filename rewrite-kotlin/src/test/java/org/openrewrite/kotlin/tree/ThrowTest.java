@@ -22,16 +22,16 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ThrowTest implements RewriteTest {
 
-    @Test
-    void returnValue() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method ( ) {
-                  throw IllegalArgumentException ( "42" )
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void returnValue() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method ( ) {
+              throw IllegalArgumentException ( "42" )
+          }
+          """
+      )
+    );
+  }
 }

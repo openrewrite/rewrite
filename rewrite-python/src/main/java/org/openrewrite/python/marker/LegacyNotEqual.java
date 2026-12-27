@@ -35,15 +35,15 @@ import java.util.UUID;
 @Value
 @With
 public class LegacyNotEqual implements Marker, RpcCodec<LegacyNotEqual> {
-    UUID id;
+  UUID id;
 
-    @Override
-    public void rpcSend(LegacyNotEqual after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-    }
+  @Override
+  public void rpcSend(LegacyNotEqual after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+  }
 
-    @Override
-    public LegacyNotEqual rpcReceive(LegacyNotEqual before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
-    }
+  @Override
+  public LegacyNotEqual rpcReceive(LegacyNotEqual before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.getId(), UUID::fromString));
+  }
 }

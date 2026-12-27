@@ -18,14 +18,14 @@ package org.openrewrite.hcl;
 import java.nio.file.Path;
 
 public class HclParsingException extends Exception {
-    private final Path sourcePath;
+  private final Path sourcePath;
 
-    public HclParsingException(Path sourcePath, String message, Throwable t) {
-        super(message, t);
-        this.sourcePath = sourcePath;
-    }
+  public HclParsingException(Path sourcePath, String message, Throwable t) {
+    super(message, t);
+    this.sourcePath = sourcePath;
+  }
 
-    public Path getSourcePath() {
-        return sourcePath;
-    }
+  public Path getSourcePath() {
+    return sourcePath;
+  }
 }

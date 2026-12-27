@@ -28,82 +28,82 @@ import java.util.Map;
  */
 final class PackageReference {
 
-    final PackageResolver resolver;
-    final Lockfile lockfile;
-    final List<PackageRequest> requests = new ArrayList<>();
-    final @Nullable String hint;
-    final @Nullable Object registry;
-    final @Nullable Object version;
-    final @Nullable Object name;
-    final @Nullable Object uid;
-    final PackageRemote remote;
+  final PackageResolver resolver;
+  final Lockfile lockfile;
+  final List<PackageRequest> requests = new ArrayList<>();
+  final @Nullable String hint;
+  final @Nullable Object registry;
+  final @Nullable Object version;
+  final @Nullable Object name;
+  final @Nullable Object uid;
+  final PackageRemote remote;
 
-    List<String> dependencies = new ArrayList<>();
-    final Map<String, @Nullable Object> permissions = new LinkedHashMap<>();
-    List<String> patterns = new ArrayList<>();
-    @Nullable
-    Boolean optional;
-    double level = Double.POSITIVE_INFINITY;
-    boolean fresh;
-    boolean ignore;
+  List<String> dependencies = new ArrayList<>();
+  final Map<String, @Nullable Object> permissions = new LinkedHashMap<>();
+  List<String> patterns = new ArrayList<>();
+  @Nullable
+  Boolean optional;
+  double level = Double.POSITIVE_INFINITY;
+  boolean fresh;
+  boolean ignore;
 
-    PackageReference(PackageRequest request, Manifest info, PackageRemote remote) {
-        this.resolver = request.resolver;
-        this.lockfile = request.lockfile;
-        this.hint = request.hint;
-        this.registry = remote.registry;
-        this.version = info.getVersion();
-        this.name = info.getName();
-        this.uid = info.getUid();
-        this.remote = remote;
-        addRequest(request);
+  PackageReference(PackageRequest request, Manifest info, PackageRemote remote) {
+    this.resolver = request.resolver;
+    this.lockfile = request.lockfile;
+    this.hint = request.hint;
+    this.registry = remote.registry;
+    this.version = info.getVersion();
+    this.name = info.getName();
+    this.uid = info.getUid();
+    this.remote = remote;
+    addRequest(request);
+  }
+
+  void setFresh(boolean fresh) {
+    this.fresh = fresh;
+  }
+
+  void addRequest(PackageRequest request) {
+    requests.add(request);
+    level = Math.min(level, request.parentNames.size());
+  }
+
+  void prune() {
+    for (String selfPattern : new ArrayList<>(patterns)) {
+      resolver.removePattern(selfPattern);
     }
+  }
 
-    void setFresh(boolean fresh) {
-        this.fresh = fresh;
+  void addDependencies(List<String> deps) {
+    List<String> concat = new ArrayList<>(dependencies);
+    concat.addAll(deps);
+    dependencies = concat;
+  }
+
+  void setPermission(String key, @Nullable Object val) {
+    permissions.put(key, val);
+  }
+
+  void addPattern(String pattern, Manifest manifest) {
+    resolver.addPattern(pattern, manifest);
+
+    patterns.add(pattern);
+
+    Map<String, @Nullable Object> shrunk = lockfile.getLocked(pattern);
+    if (shrunk != null && Js.truthy(shrunk.get("permissions"))) {
+      // misc.js entries: for..in, which walks a string's or an array's indices too
+      Object permissions = shrunk.get("permissions");
+      for (String key : Js.keys(permissions)) {
+        setPermission(key, Js.get(permissions, key));
+      }
     }
+  }
 
-    void addRequest(PackageRequest request) {
-        requests.add(request);
-        level = Math.min(level, request.parentNames.size());
+  void addOptional(boolean optional) {
+    if (this.optional == null) {
+      this.optional = optional;
+    } else if (!optional) {
+      this.optional = false;
     }
-
-    void prune() {
-        for (String selfPattern : new ArrayList<>(patterns)) {
-            resolver.removePattern(selfPattern);
-        }
-    }
-
-    void addDependencies(List<String> deps) {
-        List<String> concat = new ArrayList<>(dependencies);
-        concat.addAll(deps);
-        dependencies = concat;
-    }
-
-    void setPermission(String key, @Nullable Object val) {
-        permissions.put(key, val);
-    }
-
-    void addPattern(String pattern, Manifest manifest) {
-        resolver.addPattern(pattern, manifest);
-
-        patterns.add(pattern);
-
-        Map<String, @Nullable Object> shrunk = lockfile.getLocked(pattern);
-        if (shrunk != null && Js.truthy(shrunk.get("permissions"))) {
-            // misc.js entries: for..in, which walks a string's or an array's indices too
-            Object permissions = shrunk.get("permissions");
-            for (String key : Js.keys(permissions)) {
-                setPermission(key, Js.get(permissions, key));
-            }
-        }
-    }
-
-    void addOptional(boolean optional) {
-        if (this.optional == null) {
-            this.optional = optional;
-        } else if (!optional) {
-            this.optional = false;
-        }
-    }
+  }
 }

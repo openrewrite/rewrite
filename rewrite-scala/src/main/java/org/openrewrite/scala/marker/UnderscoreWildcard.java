@@ -30,9 +30,9 @@ import java.util.UUID;
 @Value
 @With
 public class UnderscoreWildcard implements Marker {
-    UUID id;
+  UUID id;
 
-    public static UnderscoreWildcard create() {
-        return new UnderscoreWildcard(Tree.randomId());
-    }
+  public static UnderscoreWildcard create() {
+    return new UnderscoreWildcard(Tree.randomId());
+  }
 }

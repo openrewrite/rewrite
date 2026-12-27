@@ -26,19 +26,19 @@ import java.util.UUID;
  * same line: {@code a = 1; b = 2}).
  */
 public class Semicolon implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public Semicolon(UUID id) {
-        this.id = id;
-    }
+  public Semicolon(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public Semicolon withId(UUID id) {
-        return new Semicolon(id);
-    }
+  @Override
+  public Semicolon withId(UUID id) {
+    return new Semicolon(id);
+  }
 }

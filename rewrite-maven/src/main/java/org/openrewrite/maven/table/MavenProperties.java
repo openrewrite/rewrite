@@ -25,19 +25,19 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 public class MavenProperties extends DataTable<MavenProperties.Row> {
 
-    public MavenProperties(Recipe recipe) {
-        super(recipe, "Maven properties", "Property and value.");
-    }
+  public MavenProperties(Recipe recipe) {
+    super(recipe, "Maven properties", "Property and value.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Property",
-                description = "The Maven property that was found.")
-        String property;
+  @Value
+  public static class Row {
+    @Column(displayName = "Property",
+      description = "The Maven property that was found.")
+    String property;
 
-        @Column(displayName = "Value",
-                description = "The value associated with the property.")
-        @Nullable
-        String value;
-    }
+    @Column(displayName = "Value",
+      description = "The value associated with the property.")
+    @Nullable
+    String value;
+  }
 }

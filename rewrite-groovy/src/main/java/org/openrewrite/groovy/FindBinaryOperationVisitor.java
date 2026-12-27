@@ -21,31 +21,31 @@ import org.codehaus.groovy.ast.expr.BinaryExpression;
 
 public class FindBinaryOperationVisitor extends CodeVisitorSupport {
 
-    private final int[] sourceLineNumberOffsets;
-    private final int index;
-    private final String tokenToFind;
+  private final int[] sourceLineNumberOffsets;
+  private final int index;
+  private final String tokenToFind;
 
-    @Getter
-    private boolean found = false;
+  @Getter
+  private boolean found = false;
 
-    public FindBinaryOperationVisitor(String tokenToFind, int index, int[] sourceLineNumberOffsets) {
-        this.index = index;
-        this.tokenToFind = tokenToFind;
-        this.sourceLineNumberOffsets = sourceLineNumberOffsets;
+  public FindBinaryOperationVisitor(String tokenToFind, int index, int[] sourceLineNumberOffsets) {
+    this.index = index;
+    this.tokenToFind = tokenToFind;
+    this.sourceLineNumberOffsets = sourceLineNumberOffsets;
+  }
+
+  @Override
+  public void visitBinaryExpression(BinaryExpression be) {
+    if (toSourceIndex(be.getRightExpression().getLineNumber(), be.getRightExpression().getColumnNumber()) <= index) {
+      be.getRightExpression().visit(this);
+    } else if (toSourceIndex(be.getLeftExpression().getLastLineNumber(), be.getLeftExpression().getLastColumnNumber()) > index) {
+      be.getLeftExpression().visit(this);
+    } else if (tokenToFind.equals(be.getOperation().getText())) {
+      found = true;
     }
+  }
 
-    @Override
-    public void visitBinaryExpression(BinaryExpression be) {
-        if (toSourceIndex(be.getRightExpression().getLineNumber(), be.getRightExpression().getColumnNumber()) <= index) {
-            be.getRightExpression().visit(this);
-        } else if (toSourceIndex(be.getLeftExpression().getLastLineNumber(), be.getLeftExpression().getLastColumnNumber()) > index) {
-            be.getLeftExpression().visit(this);
-        } else if (tokenToFind.equals(be.getOperation().getText())) {
-            found = true;
-        }
-    }
-
-    private int toSourceIndex(int lineNumber, int columnNumber) {
-        return sourceLineNumberOffsets[lineNumber - 1] + columnNumber - 1;
-    }
+  private int toSourceIndex(int lineNumber, int columnNumber) {
+    return sourceLineNumberOffsets[lineNumber - 1] + columnNumber - 1;
+  }
 }

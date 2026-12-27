@@ -26,86 +26,86 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ShortenFullyQualifiedTypeReferencesKotlinTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ShortenFullyQualifiedTypeReferences());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ShortenFullyQualifiedTypeReferences());
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8237")
-    @Test
-    void safeRecipeSkipsKotlin() {
-        rewriteRun(
-          spec -> spec.recipe(new ShortenFullyQualifiedTypeReferencesSafely()),
-          kotlin(
-            """
-              class T {
-                  val list: java.util.List<String>? = null
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/8237")
+  @Test
+  void safeRecipeSkipsKotlin() {
+    rewriteRun(
+      spec -> spec.recipe(new ShortenFullyQualifiedTypeReferencesSafely()),
+      kotlin(
+        """
+          class T {
+              val list: java.util.List<String>? = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotShortenNestedTypeReachedViaImportedOuter() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.Locale
+  @Test
+  void doesNotShortenNestedTypeReachedViaImportedOuter() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.Locale
 
-              val category = Locale.Category.DISPLAY
-              """
-          )
-        );
-    }
+          val category = Locale.Category.DISPLAY
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/8237")
-    @Test
-    void doesNotShortenNestedTypeReachedViaAliasedOuter() {
-        // The outer type is imported under an alias, so `Loc.Category` matches neither the
-        // fully-qualified nor the package-relative name of the nested `Category`. It must still
-        // keep its own nested type and be left unchanged.
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.Locale as Loc
+  @Issue("https://github.com/openrewrite/rewrite/issues/8237")
+  @Test
+  void doesNotShortenNestedTypeReachedViaAliasedOuter() {
+    // The outer type is imported under an alias, so `Loc.Category` matches neither the
+    // fully-qualified nor the package-relative name of the nested `Category`. It must still
+    // keep its own nested type and be left unchanged.
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.Locale as Loc
 
-              val category = Loc.Category.DISPLAY
-              """
-          )
-        );
-    }
+          val category = Loc.Category.DISPLAY
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepsJavaLangTypeThatKotlinShadowsQualified() {
-        rewriteRun(
-          kotlin(
-            """
-              @java.lang.Deprecated
-              fun f() {}
-              """
-          )
-        );
-    }
+  @Test
+  void keepsJavaLangTypeThatKotlinShadowsQualified() {
+    rewriteRun(
+      kotlin(
+        """
+          @java.lang.Deprecated
+          fun f() {}
+          """
+      )
+    );
+  }
 
-    @Test
-    void aliasedImportDoesNotBringSimpleNameIntoScope() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.Objects as JObjects
+  @Test
+  void aliasedImportDoesNotBringSimpleNameIntoScope() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.Objects as JObjects
 
-              val a = JObjects.hash(1)
-              val b = java.util.Objects.hash(2)
-              """,
-            """
-              import java.util.Objects as JObjects
-              import java.util.Objects
+          val a = JObjects.hash(1)
+          val b = java.util.Objects.hash(2)
+          """,
+        """
+          import java.util.Objects as JObjects
+          import java.util.Objects
 
-              val a = JObjects.hash(1)
-              val b = Objects.hash(2)
-              """
-          )
-        );
-    }
+          val a = JObjects.hash(1)
+          val b = Objects.hash(2)
+          """
+      )
+    );
+  }
 }

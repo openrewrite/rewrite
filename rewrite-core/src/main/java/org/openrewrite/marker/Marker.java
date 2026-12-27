@@ -26,21 +26,21 @@ import java.util.function.UnaryOperator;
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
 @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, property = "@c")
 public interface Marker {
-    /**
-     * An id that can be used to identify a particular marker, even after transformations have taken place on it
-     *
-     * @return A unique identifier
-     */
-    UUID getId();
+  /**
+   * An id that can be used to identify a particular marker, even after transformations have taken place on it
+   *
+   * @return A unique identifier
+   */
+  UUID getId();
 
-    <M extends Marker> M withId(UUID id);
+  <M extends Marker> M withId(UUID id);
 
-    /**
-     * @param cursor The cursor at the point where the marker is being visited.
-     * @param commentWrapper A function that wraps arbitrary text in a multi-line comment that is language-specific.
-     * @return The printed representation of the marker.
-     */
-    default String print(Cursor cursor, UnaryOperator<String> commentWrapper, boolean verbose) {
-        return "";
-    }
+  /**
+   * @param cursor The cursor at the point where the marker is being visited.
+   * @param commentWrapper A function that wraps arbitrary text in a multi-line comment that is language-specific.
+   * @return The printed representation of the marker.
+   */
+  default String print(Cursor cursor, UnaryOperator<String> commentWrapper, boolean verbose) {
+    return "";
+  }
 }

@@ -29,37 +29,37 @@ import java.util.List;
  */
 @Value
 public class ProjectRepositories {
-    List<MavenRepository> repositories;
+  List<MavenRepository> repositories;
 
-    /**
-     * The repositories of the buildscript classpath, which plugins resolve from.
-     */
-    List<MavenRepository> classpathRepositories;
+  /**
+   * The repositories of the buildscript classpath, which plugins resolve from.
+   */
+  List<MavenRepository> classpathRepositories;
 
-    /**
-     * The repositories a configuration resolves from.
-     */
-    public List<MavenRepository> forConfiguration(@Nullable String configuration) {
-        return "classpath".equals(configuration) ? classpathRepositories : repositories;
-    }
+  /**
+   * The repositories a configuration resolves from.
+   */
+  public List<MavenRepository> forConfiguration(@Nullable String configuration) {
+    return "classpath".equals(configuration) ? classpathRepositories : repositories;
+  }
 
-    /**
-     * Settings come first, as a settings script resolves everything from its own buildscript.
-     */
-    public static @Nullable ProjectRepositories of(@Nullable GradleProject gradleProject, @Nullable GradleSettings gradleSettings) {
-        return gradleSettings != null ? of(gradleSettings) : gradleProject != null ? of(gradleProject) : null;
-    }
+  /**
+   * Settings come first, as a settings script resolves everything from its own buildscript.
+   */
+  public static @Nullable ProjectRepositories of(@Nullable GradleProject gradleProject, @Nullable GradleSettings gradleSettings) {
+    return gradleSettings != null ? of(gradleSettings) : gradleProject != null ? of(gradleProject) : null;
+  }
 
-    public static ProjectRepositories of(GradleProject gradleProject) {
-        return new ProjectRepositories(gradleProject.getMavenRepositories(),
-                gradleProject.getBuildscript().getMavenRepositories());
-    }
+  public static ProjectRepositories of(GradleProject gradleProject) {
+    return new ProjectRepositories(gradleProject.getMavenRepositories(),
+      gradleProject.getBuildscript().getMavenRepositories());
+  }
 
-    /**
-     * The settings script's buildscript repositories, which it resolves everything from.
-     */
-    public static ProjectRepositories of(GradleSettings gradleSettings) {
-        List<MavenRepository> repositories = gradleSettings.getBuildscript().getMavenRepositories();
-        return new ProjectRepositories(repositories, repositories);
-    }
+  /**
+   * The settings script's buildscript repositories, which it resolves everything from.
+   */
+  public static ProjectRepositories of(GradleSettings gradleSettings) {
+    List<MavenRepository> repositories = gradleSettings.getBuildscript().getMavenRepositories();
+    return new ProjectRepositories(repositories, repositories);
+  }
 }

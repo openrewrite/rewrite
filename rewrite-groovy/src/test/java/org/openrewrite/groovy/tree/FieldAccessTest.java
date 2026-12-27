@@ -28,84 +28,84 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class FieldAccessTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"\n .", "\n ?.", "\n *.", "\r\n .", "\r\n ?.", "\r\n *."})
-    void propertyAccessAfterLineContinuation(String continuation) {
-        // given
-        String source = "foo \\" + continuation + "bar";
+  @ParameterizedTest
+  @ValueSource(strings = {"\n .", "\n ?.", "\n *.", "\r\n .", "\r\n ?.", "\r\n *."})
+  void propertyAccessAfterLineContinuation(String continuation) {
+    // given
+    String source = "foo \\" + continuation + "bar";
 
-        // when
-        SourceFile parsed = GroovyParser.builder().build().parse(source).findFirst().orElseThrow();
+    // when
+    SourceFile parsed = GroovyParser.builder().build().parse(source).findFirst().orElseThrow();
 
-        // then
-        assertThat(parsed).isInstanceOf(G.CompilationUnit.class);
-        assertThat(parsed.printAll()).isEqualTo(source);
-        G.CompilationUnit cu = (G.CompilationUnit) parsed;
-        assertThat(cu.getStatements()).singleElement().isInstanceOfSatisfying(J.FieldAccess.class,
-          access -> assertThat(access.getSimpleName()).isEqualTo("bar"));
-    }
+    // then
+    assertThat(parsed).isInstanceOf(G.CompilationUnit.class);
+    assertThat(parsed.printAll()).isEqualTo(source);
+    G.CompilationUnit cu = (G.CompilationUnit) parsed;
+    assertThat(cu.getStatements()).singleElement().isInstanceOfSatisfying(J.FieldAccess.class,
+      access -> assertThat(access.getSimpleName()).isEqualTo("bar"));
+  }
 
-    @Test
-    void starAccess() {
-        rewriteRun(
-          groovy(
-            """
-              all*.exclude group: 'com.netflix.archaius', module: 'archaius-core'
-              """
-          )
-        );
-    }
+  @Test
+  void starAccess() {
+    rewriteRun(
+      groovy(
+        """
+          all*.exclude group: 'com.netflix.archaius', module: 'archaius-core'
+          """
+      )
+    );
+  }
 
-    @Test
-    void starAccessInsideParenthesesFollowedByMethodCall() {
-        rewriteRun(
-          groovy(
-            """
-              def updates = (push*.remoteUpdates).flatten()
-              """
-          )
-        );
-    }
+  @Test
+  void starAccessInsideParenthesesFollowedByMethodCall() {
+    rewriteRun(
+      groovy(
+        """
+          def updates = (push*.remoteUpdates).flatten()
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldAccess() {
-        rewriteRun(
-          groovy(
-            """
-              class Test {
-                  public Test field = new Test()
-                  Test b = new Test() . field . field
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fieldAccess() {
+    rewriteRun(
+      groovy(
+        """
+          class Test {
+              public Test field = new Test()
+              Test b = new Test() . field . field
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nullSafeDereference() {
-        rewriteRun(
-          groovy(
-            """
-              class Test {
-                  Integer n
-              }
-              Test t = new Test()
-              t?.n
-              """
-          )
-        );
-    }
+  @Test
+  void nullSafeDereference() {
+    rewriteRun(
+      groovy(
+        """
+          class Test {
+              Integer n
+          }
+          Test t = new Test()
+          t?.n
+          """
+      )
+    );
+  }
 
-    @Test
-    void dynamicPropertyNameWithGString() {
-        rewriteRun(
-          groovy(
-            """
-              def f(node, key) {
-                  node."@$key"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void dynamicPropertyNameWithGString() {
+    rewriteRun(
+      groovy(
+        """
+          def f(node, key) {
+              node."@$key"
+          }
+          """
+      )
+    );
+  }
 }

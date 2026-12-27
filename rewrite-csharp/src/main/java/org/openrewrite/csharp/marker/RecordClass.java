@@ -36,42 +36,42 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class RecordClass implements Marker, RpcCodec<RecordClass> {
-    UUID id;
+  UUID id;
 
-    /**
-     * The space between {@code record} and {@code class}.
-     */
-    @Nullable
-    Space prefix;
+  /**
+   * The space between {@code record} and {@code class}.
+   */
+  @Nullable
+  Space prefix;
 
-    @JsonCreator
-    public RecordClass(@JsonProperty("id") UUID id, @JsonProperty("prefix") @Nullable Space prefix) {
-        this.id = id;
-        this.prefix = prefix;
-    }
+  @JsonCreator
+  public RecordClass(@JsonProperty("id") UUID id, @JsonProperty("prefix") @Nullable Space prefix) {
+    this.id = id;
+    this.prefix = prefix;
+  }
 
-    public RecordClass(UUID id) {
-        this(id, Space.EMPTY);
-    }
+  public RecordClass(UUID id) {
+    this(id, Space.EMPTY);
+  }
 
-    public Space getPrefix() {
-        return prefix == null ? Space.EMPTY : prefix;
-    }
+  public Space getPrefix() {
+    return prefix == null ? Space.EMPTY : prefix;
+  }
 
-    public RecordClass withPrefix(Space prefix) {
-        return getPrefix() == prefix ? this : new RecordClass(id, prefix);
-    }
+  public RecordClass withPrefix(Space prefix) {
+    return getPrefix() == prefix ? this : new RecordClass(id, prefix);
+  }
 
-    @Override
-    public void rpcSend(RecordClass after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(RecordClass after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public RecordClass rpcReceive(RecordClass before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withPrefix(q.receive(before.getPrefix(), space -> new CSharpReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public RecordClass rpcReceive(RecordClass before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withPrefix(q.receive(before.getPrefix(), space -> new CSharpReceiver().visitSpace(space, q)));
+  }
 }

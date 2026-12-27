@@ -22,13 +22,13 @@ import org.jspecify.annotations.Nullable;
  */
 final class JsrFetcher implements Fetcher {
 
-    @Override
-    public boolean supports(Locator locator, FetchOptions opts) {
-        return locator.reference.startsWith(JsrResolver.PROTOCOL);
-    }
+  @Override
+  public boolean supports(Locator locator, FetchOptions opts) {
+    return locator.reference.startsWith(JsrResolver.PROTOCOL);
+  }
 
-    @Override
-    public @Nullable String fetch(Locator locator, FetchOptions opts) {
-        return opts.getFetcher().fetch(JsrResolver.convertLocatorFromJsrToNpm(locator), opts);
-    }
+  @Override
+  public @Nullable String fetch(Locator locator, FetchOptions opts) {
+    return opts.getFetcher().fetch(JsrResolver.convertLocatorFromJsrToNpm(locator), opts);
+  }
 }

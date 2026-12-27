@@ -28,28 +28,28 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class AddImportLineEndingsTest implements RewriteTest {
 
-    @Test
-    void crlfFileKeepsCrlfWhenAutodetectedStyleSaysLf() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false))),
-          groovy(
-            """
-              package a
+  @Test
+  void crlfFileKeepsCrlfWhenAutodetectedStyleSaysLf() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false))),
+      groovy(
+        """
+          package a
 
-              import java.util.Set
+          import java.util.Set
 
-              class A {}
-              """.replace("\n", "\r\n"),
-            """
-              package a
+          class A {}
+          """.replace("\n", "\r\n"),
+        """
+          package a
 
-              import java.util.List
-              import java.util.Set
+          import java.util.List
+          import java.util.Set
 
-              class A {}
-              """.replace("\n", "\r\n"),
-            s -> s.markers(new Autodetect(randomId(), singletonList(new GeneralFormatStyle(false))))
-          )
-        );
-    }
+          class A {}
+          """.replace("\n", "\r\n"),
+        s -> s.markers(new Autodetect(randomId(), singletonList(new GeneralFormatStyle(false))))
+      )
+    );
+  }
 }

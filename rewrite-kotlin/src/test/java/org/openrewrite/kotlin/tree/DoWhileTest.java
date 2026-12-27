@@ -22,30 +22,30 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class DoWhileTest implements RewriteTest {
 
-    @Test
-    void doWhileLoop() {
-        rewriteRun(
-          kotlin(
-            """
-              fun test() {
-                  var i = 0
-                  do  {   i ++ } while  (   i < 10 )
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doWhileLoop() {
+    rewriteRun(
+      kotlin(
+        """
+          fun test() {
+              var i = 0
+              do  {   i ++ } while  (   i < 10 )
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyBody() {
-        rewriteRun(
-          kotlin(
-            """
-              fun infinite() {
-                  do   while (true)
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyBody() {
+    rewriteRun(
+      kotlin(
+        """
+          fun infinite() {
+              do   while (true)
+          }
+          """
+      )
+    );
+  }
 }

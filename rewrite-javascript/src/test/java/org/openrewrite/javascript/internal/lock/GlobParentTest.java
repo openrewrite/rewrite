@@ -32,20 +32,20 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class GlobParentTest {
 
-    static Stream<Arguments> calls() {
-        List<Arguments> out = new ArrayList<>();
-        for (GlobParent.Release release : GlobParent.Release.values()) {
-            String resource = "glob-parent-" + release.name().substring(1).replace('_', '.') + ".jsonl";
-            for (Call call : UpstreamCalls.read(resource)) {
-                out.add(Arguments.of(release, call));
-            }
-        }
-        return out.stream();
+  static Stream<Arguments> calls() {
+    List<Arguments> out = new ArrayList<>();
+    for (GlobParent.Release release : GlobParent.Release.values()) {
+      String resource = "glob-parent-" + release.name().substring(1).replace('_', '.') + ".jsonl";
+      for (Call call : UpstreamCalls.read(resource)) {
+        out.add(Arguments.of(release, call));
+      }
     }
+    return out.stream();
+  }
 
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("calls")
-    void answersAsTheReleaseDoes(GlobParent.Release release, Call call) {
-        assertThat(GlobParent.globParent((String) call.arg(0), release)).isEqualTo(call.getOut());
-    }
+  @ParameterizedTest(name = "{0} {1}")
+  @MethodSource("calls")
+  void answersAsTheReleaseDoes(GlobParent.Release release, Call call) {
+    assertThat(GlobParent.globParent((String) call.arg(0), release)).isEqualTo(call.getOut());
+  }
 }

@@ -18,11 +18,11 @@ package org.openrewrite;
 import java.util.List;
 
 public interface Changeset {
-    int size();
+  int size();
 
-    List<Result> getPage(int start, int count);
+  List<Result> getPage(int start, int count);
 
-    default List<Result> getAllResults() {
-        return getPage(0, size());
-    }
+  default List<Result> getAllResults() {
+    return getPage(0, size());
+  }
 }

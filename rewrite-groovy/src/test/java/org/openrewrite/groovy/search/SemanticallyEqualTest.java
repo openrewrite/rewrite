@@ -31,44 +31,44 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class SemanticallyEqualTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/953")
-    @Test
-    void fieldNotEqualToShadowedNameVariable() {
-        J.Assignment assignment = firstAssignment("""
-          class A {
-              private final boolean readOnly
-              A(boolean readOnly) {
-                  this.readOnly = readOnly
-              }
+  @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/953")
+  @Test
+  void fieldNotEqualToShadowedNameVariable() {
+    J.Assignment assignment = firstAssignment("""
+      class A {
+          private final boolean readOnly
+          A(boolean readOnly) {
+              this.readOnly = readOnly
           }
-          """);
-        assertThat(SemanticallyEqual.areEqual(assignment.getVariable(), assignment.getAssignment())).isFalse();
-        assertThat(SemanticallyEqual.areEqual(assignment.getAssignment(), assignment.getVariable())).isFalse();
-    }
+      }
+      """);
+    assertThat(SemanticallyEqual.areEqual(assignment.getVariable(), assignment.getAssignment())).isFalse();
+    assertThat(SemanticallyEqual.areEqual(assignment.getAssignment(), assignment.getVariable())).isFalse();
+  }
 
-    @Test
-    void identifiersWithSameNameRemainEqual() {
-        J.Assignment assignment = firstAssignment("""
-          class A {
-              void m(boolean readOnly) {
-                  readOnly = readOnly
-              }
+  @Test
+  void identifiersWithSameNameRemainEqual() {
+    J.Assignment assignment = firstAssignment("""
+      class A {
+          void m(boolean readOnly) {
+              readOnly = readOnly
           }
-          """);
-        assertThat(SemanticallyEqual.areEqual(assignment.getVariable(), assignment.getAssignment())).isTrue();
-    }
+      }
+      """);
+    assertThat(SemanticallyEqual.areEqual(assignment.getVariable(), assignment.getAssignment())).isTrue();
+  }
 
-    private J.Assignment firstAssignment(String source) {
-        G.CompilationUnit cu = GroovyParser.builder().build()
-          .parse(new InMemoryExecutionContext(), source)
-          .findFirst()
-          .map(G.CompilationUnit.class::cast)
-          .orElseThrow();
-        J.ClassDeclaration clazz = (J.ClassDeclaration) cu.getStatements().getFirst();
-        J.MethodDeclaration method = (J.MethodDeclaration) clazz.getBody().getStatements().stream()
-          .filter(J.MethodDeclaration.class::isInstance)
-          .findFirst()
-          .orElseThrow();
-        return (J.Assignment) method.getBody().getStatements().getFirst();
-    }
+  private J.Assignment firstAssignment(String source) {
+    G.CompilationUnit cu = GroovyParser.builder().build()
+      .parse(new InMemoryExecutionContext(), source)
+      .findFirst()
+      .map(G.CompilationUnit.class::cast)
+      .orElseThrow();
+    J.ClassDeclaration clazz = (J.ClassDeclaration) cu.getStatements().getFirst();
+    J.MethodDeclaration method = (J.MethodDeclaration) clazz.getBody().getStatements().stream()
+      .filter(J.MethodDeclaration.class::isInstance)
+      .findFirst()
+      .orElseThrow();
+    return (J.Assignment) method.getBody().getStatements().getFirst();
+  }
 }

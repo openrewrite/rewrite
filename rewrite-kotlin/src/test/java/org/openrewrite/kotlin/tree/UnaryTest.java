@@ -22,50 +22,50 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class UnaryTest implements RewriteTest {
 
-    @Test
-    void unary() {
-        rewriteRun(
-          kotlin(
-            """
-              var n = 0
-              val a =  n   --
-              val b =  --   n
-              """
-          )
-        );
-    }
+  @Test
+  void unary() {
+    rewriteRun(
+      kotlin(
+        """
+          var n = 0
+          val a =  n   --
+          val b =  --   n
+          """
+      )
+    );
+  }
 
-    @Test
-    void notNull() {
-        rewriteRun(
-          kotlin(
-            """
-              val l = listOf ( "x" )
-              val a = l [ 0 ] !!
-              """
-          )
-        );
-    }
+  @Test
+  void notNull() {
+    rewriteRun(
+      kotlin(
+        """
+          val l = listOf ( "x" )
+          val a = l [ 0 ] !!
+          """
+      )
+    );
+  }
 
-    @Test
-    void checkNotNull() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  fun method ( ) : Int ? {
-                      return 1
-                  }
+  @Test
+  void checkNotNull() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
+              fun method ( ) : Int ? {
+                  return 1
               }
-              """
-          ),
-          kotlin(
-            """
-              val a = A ( )
-              val b = a . method ( ) !!
-              val c = b !!
-              """
-          )
-        );
-    }
+          }
+          """
+      ),
+      kotlin(
+        """
+          val a = A ( )
+          val b = a . method ( ) !!
+          val c = b !!
+          """
+      )
+    );
+  }
 }

@@ -25,22 +25,22 @@ import org.openrewrite.xml.style.TabsAndIndentsStyle;
 import org.openrewrite.xml.tree.Xml;
 
 public class TabsAndIndents extends Recipe {
-    @Getter
-    final String displayName = "Tabs and indents";
+  @Getter
+  final String displayName = "Tabs and indents";
 
-    @Getter
-    final String description = "Format tabs and indents in XML code.";
+  @Getter
+  final String description = "Format tabs and indents in XML code.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TabsAndIndentsFromCompilationUnitStyle();
+  }
+
+  private static class TabsAndIndentsFromCompilationUnitStyle extends XmlIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TabsAndIndentsFromCompilationUnitStyle();
+    public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+      TabsAndIndentsStyle style = Style.from(TabsAndIndentsStyle.class, document, () -> TabsAndIndentsStyle.DEFAULT);
+      return (Xml.Document) new TabsAndIndentsVisitor<>(style).visitNonNull(document, ctx);
     }
-
-    private static class TabsAndIndentsFromCompilationUnitStyle extends XmlIsoVisitor<ExecutionContext> {
-        @Override
-        public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-            TabsAndIndentsStyle style = Style.from(TabsAndIndentsStyle.class, document, () -> TabsAndIndentsStyle.DEFAULT);
-            return (Xml.Document) new TabsAndIndentsVisitor<>(style).visitNonNull(document, ctx);
-        }
-    }
+  }
 }

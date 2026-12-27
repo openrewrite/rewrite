@@ -22,20 +22,20 @@ import static org.openrewrite.java.Assertions.java;
 
 class AssignmentTest implements RewriteTest {
 
-    @SuppressWarnings("UnusedAssignment")
-    @Test
-    void assignment() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      String s;
-                      s = "foo";
-                  }
+  @SuppressWarnings("UnusedAssignment")
+  @Test
+  void assignment() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  String s;
+                  s = "foo";
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

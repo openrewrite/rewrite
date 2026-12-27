@@ -31,455 +31,455 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings("All")
 class MinimumViableSpacingTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipes(
-          toRecipe(() -> new JavaIsoVisitor<>() {
-              @Override
-              public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
-                  if (ctx.getCycle() == 1) {
-                      return space.withWhitespace("");
-                  }
-                  return space;
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipes(
+      toRecipe(() -> new JavaIsoVisitor<>() {
+        @Override
+        public Space visitSpace(Space space, Space.Location loc, ExecutionContext ctx) {
+          if (ctx.getCycle() == 1) {
+            return space.withWhitespace("");
+          }
+          return space;
+        }
+      }),
+      toRecipe(() -> new MinimumViableSpacingVisitor<>(null))
+    );
+  }
+
+  @DocumentExample
+  @Test
+  void classDeclaration() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
+          }
+          """,
+        """
+          class A{}
+          """
+      )
+    );
+  }
+
+
+  @Test
+  void classDeclarationWithFinalModifier() {
+    rewriteRun(
+      kotlin(
+        """
+          private    final    class A {
+          }
+          """,
+        """
+          private final class A{}
+          """
+      )
+    );
+  }
+
+  @Test
+  void classDeclarationWithModifier() {
+    rewriteRun(
+      kotlin(
+        """
+          private    class A {
+          }
+          """,
+        """
+          private class A{}
+          """
+      )
+    );
+  }
+
+  @Test
+  void method() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
+              fun <T> foo() {
               }
-          }),
-          toRecipe(() -> new MinimumViableSpacingVisitor<>(null))
-        );
-    }
+          }
+          """,
+        """
+          class A{fun <T> foo(){}}
+          """
+      )
+    );
+  }
 
-    @DocumentExample
-    @Test
-    void classDeclaration() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
+  @Test
+  void returnExpression() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
+              fun foo() :   String {
+                  return "foo"
               }
-              """,
-            """
-              class A{}
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A{fun foo():String{return "foo"}}
+          """
+      )
+    );
+  }
 
+  @Test
+  void trailingLambda() {
+    rewriteRun(
+      kotlin(
+        """
+          val x = "foo".let {}
+          """,
+        """
+          val x="foo".let{}
+          """
+      )
+    );
+  }
 
-    @Test
-    void classDeclarationWithFinalModifier() {
-        rewriteRun(
-          kotlin(
-            """
-              private    final    class A {
-              }
-              """,
-            """
-              private final class A{}
-              """
-          )
-        );
-    }
+  @Test
+  void ifElse() {
+    rewriteRun(
+      kotlin(
+        """
+          fun method(a: Int, b: Int) {
+              val max = if (a > b) a else   b
+          }
+          """,
+        """
+          fun method(a:Int,b:Int){val max=if(a>b)a else b}
+          """
+      )
+    );
+  }
 
-    @Test
-    void classDeclarationWithModifier() {
-        rewriteRun(
-          kotlin(
-            """
-              private    class A {
-              }
-              """,
-            """
-              private class A{}
-              """
-          )
-        );
-    }
+  @Test
+  void variableDeclaration() {
+    rewriteRun(
+      kotlin(
+        """
+          val zero: Int = 0
+          """,
+        """
+          val zero:Int=0
+          """
+      )
+    );
+  }
 
-    @Test
-    void method() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  fun <T> foo() {
-                  }
-              }
-              """,
-            """
-              class A{fun <T> foo(){}}
-              """
-          )
-        );
-    }
+  @Test
+  void variableDeclarations() {
+    rewriteRun(
+      kotlin(
+        """
+          val zero: Int = 0
+              var one: Int = 1
+          """,
+        """
+          val zero:Int=0
+          var one:Int=1
+          """
+      )
+    );
+  }
 
-    @Test
-    void returnExpression() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  fun foo() :   String {
-                      return "foo"
-                  }
-              }
-              """,
-            """
-              class A{fun foo():String{return "foo"}}
-              """
-          )
-        );
-    }
-
-    @Test
-    void trailingLambda() {
-        rewriteRun(
-          kotlin(
-            """
-              val x = "foo".let {}
-              """,
-            """
-              val x="foo".let{}
-              """
-          )
-        );
-    }
-
-    @Test
-    void ifElse() {
-        rewriteRun(
-          kotlin(
-            """
-              fun method(a: Int, b: Int) {
-                  val max = if (a > b) a else   b
-              }
-              """,
-            """
-              fun method(a:Int,b:Int){val max=if(a>b)a else b}
-              """
-          )
-        );
-    }
-
-    @Test
-    void variableDeclaration() {
-        rewriteRun(
-          kotlin(
-            """
+  @Test
+  void variableDeclarationsInClass() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
               val zero: Int = 0
-              """,
-            """
-              val zero:Int=0
-              """
-          )
-        );
-    }
+              var one: Int = 1
+          }
+          """,
+        """
+          class A{val zero:Int=0
+          var one:Int=1}
+          """
+      )
+    );
+  }
 
-    @Test
-    void variableDeclarations() {
-        rewriteRun(
-          kotlin(
-            """
+  @Test
+  void variableDeclarationsInClass2() {
+    rewriteRun(
+      spec -> spec.recipes(
+        toRecipe(() -> new MinimumViableSpacingVisitor<>())
+      ),
+      kotlin(
+        """
+          class A {
               val zero: Int = 0
-                  var one: Int = 1
-              """,
-            """
-              val zero:Int=0
-              var one:Int=1
-              """
-          )
-        );
-    }
+              var one: Int = 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void variableDeclarationsInClass() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  val zero: Int = 0
-                  var one: Int = 1
+
+  @Test
+  void variableDeclarationsInMethod() {
+    rewriteRun(
+      kotlin(
+        """
+          class A {
+              fun foo(paramA : Int, paramB : Int) {
+                  val unassigned:Int
+                  var a = 1
+                  val b = 2
               }
-              """,
-            """
-              class A{val zero:Int=0
-              var one:Int=1}
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class A{fun foo(paramA:Int,paramB:Int){val unassigned:Int
+          var a=1
+          val b=2}}
+          """
+      )
+    );
+  }
 
-    @Test
-    void variableDeclarationsInClass2() {
-        rewriteRun(
-          spec -> spec.recipes(
-            toRecipe(() -> new MinimumViableSpacingVisitor<>())
-          ),
-          kotlin(
-            """
-              class A {
-                  val zero: Int = 0
-                  var one: Int = 1
+  @Test
+  void variableDeclarationsWithIn() {
+    rewriteRun(
+      kotlin(
+        """
+          fun foo(arr: IntArray) {
+              var x = 1 in arr
+          }
+          """,
+        """
+          fun foo(arr:IntArray){var x=1 in arr}
+          """
+      )
+    );
+  }
+
+  @Test
+  void forloop() {
+    rewriteRun(
+      kotlin(
+        """
+          fun foo(arr: IntArray) {
+              for (i in arr) {
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          fun foo(arr:IntArray){for(i in arr){}}
+          """
+      )
+    );
+  }
 
-
-    @Test
-    void variableDeclarationsInMethod() {
-        rewriteRun(
-          kotlin(
-            """
-              class A {
-                  fun foo(paramA : Int, paramB : Int) {
-                      val unassigned:Int
-                      var a = 1
-                      val b = 2
+  @Test
+  void variableDeclarationsInForLoops() {
+    rewriteRun(
+      kotlin(
+        """
+          class Test {
+              fun foo(arr: IntArray) {
+                  for (n in 0..arr.size) {
                   }
-              }
-              """,
-            """
-              class A{fun foo(paramA:Int,paramB:Int){val unassigned:Int
-              var a=1
-              val b=2}}
-              """
-          )
-        );
-    }
 
-    @Test
-    void variableDeclarationsWithIn() {
-        rewriteRun(
-          kotlin(
-            """
-              fun foo(arr: IntArray) {
-                  var x = 1 in arr
-              }
-              """,
-            """
-              fun foo(arr:IntArray){var x=1 in arr}
-              """
-          )
-        );
-    }
-
-    @Test
-    void forloop() {
-        rewriteRun(
-          kotlin(
-            """
-              fun foo(arr: IntArray) {
                   for (i in arr) {
                   }
-              }
-              """,
-            """
-              fun foo(arr:IntArray){for(i in arr){}}
-              """
-          )
-        );
-    }
 
-    @Test
-    void variableDeclarationsInForLoops() {
-        rewriteRun(
-          kotlin(
-            """
-              class Test {
-                  fun foo(arr: IntArray) {
-                      for (n in 0..arr.size) {
-                      }
-
-                      for (i in arr) {
-                      }
-
-                      for (i: Int in arr) {
-                      }
+                  for (i: Int in arr) {
                   }
               }
-              """,
-            """
-              class Test{fun foo(arr:IntArray){for(n in 0..arr.size){}
-              for(i in arr){}
-              for(i:Int in arr){}}}
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          class Test{fun foo(arr:IntArray){for(n in 0..arr.size){}
+          for(i in arr){}
+          for(i:Int in arr){}}}
+          """
+      )
+    );
+  }
 
-    @Test
-    void noSpaceAferAnnotation() {
-        rewriteRun(
-          spec -> spec.parser(KotlinParser.builder().classpath("junit-jupiter-api"))
-            .recipes(
-              toRecipe(() -> new MinimumViableSpacingVisitor<>())
-            ),
-          kotlin(
-            """
-              import org.junit.jupiter.api.Test
+  @Test
+  void noSpaceAferAnnotation() {
+    rewriteRun(
+      spec -> spec.parser(KotlinParser.builder().classpath("junit-jupiter-api"))
+        .recipes(
+          toRecipe(() -> new MinimumViableSpacingVisitor<>())
+        ),
+      kotlin(
+        """
+          import org.junit.jupiter.api.Test
 
-              class A {
-                  @Test
-                  fun testA() {
-                  }
+          class A {
+              @Test
+              fun testA() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/moderneinc/customer-requests/issues/2450")
-    @Test
-    void spaceBetweenParameterAnnotationAndName() {
-        rewriteRun(
-          kotlin(
-            """
-              annotation class Ann
+  @Issue("https://github.com/moderneinc/customer-requests/issues/2450")
+  @Test
+  void spaceBetweenParameterAnnotationAndName() {
+    rewriteRun(
+      kotlin(
+        """
+          annotation class Ann
 
-              class A {
-                  fun foo(@Ann param: Int) {
-                  }
+          class A {
+              fun foo(@Ann param: Int) {
               }
-              """,
-            """
-              annotation class Ann
-              class A{fun foo(@Ann param:Int){}}
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          annotation class Ann
+          class A{fun foo(@Ann param:Int){}}
+          """
+      )
+    );
+  }
 
-    @Test
-    void classConstructor() {
-        rewriteRun(
-          spec -> spec.recipes(
-            toRecipe(() -> new MinimumViableSpacingVisitor<>())
-          ),
-          kotlin(
-            """
-              package com.netflix.graphql.dgs.client.codegen
+  @Test
+  void classConstructor() {
+    rewriteRun(
+      spec -> spec.recipes(
+        toRecipe(() -> new MinimumViableSpacingVisitor<>())
+      ),
+      kotlin(
+        """
+          package com.netflix.graphql.dgs.client.codegen
 
-              class BaseProjectionNode (
-                      val type: Int = 1
-                      ) {
+          class BaseProjectionNode (
+                  val type: Int = 1
+                  ) {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void spaceAfterPublic() {
+    rewriteRun(
+      spec -> spec.recipes(
+        toRecipe(() -> new MinimumViableSpacingVisitor<>())
+      ),
+      kotlin(
+        """
+          class A {
+              public fun me() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void spaceAfterPublic() {
-        rewriteRun(
-          spec -> spec.recipes(
-            toRecipe(() -> new MinimumViableSpacingVisitor<>())
-          ),
-          kotlin(
-            """
-              class A {
-                  public fun me() {
-                  }
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/322")
+  @Test
+  void statementWithCommentInPrefix() {
+    rewriteRun(
+      spec -> spec.recipes(
+        toRecipe(() -> new MinimumViableSpacingVisitor<>())
+      ),
+      kotlin(
+        """
+          fun x() {
+              "s".length; "s".length
+              // c1
+              "s".length
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/322")
-    @Test
-    void statementWithCommentInPrefix() {
-        rewriteRun(
-          spec -> spec.recipes(
-            toRecipe(() -> new MinimumViableSpacingVisitor<>())
-          ),
-          kotlin(
-            """
-              fun x() {
-                  "s".length; "s".length
-                  // c1
-                  "s".length
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void compilationUnitDeclarations() {
+    rewriteRun(
+      spec -> spec.recipes(
+        toRecipe(() -> new MinimumViableSpacingVisitor<>())
+      ),
+      kotlin(
+        """
+          val one = 1
+          val two = 2
 
-    @Test
-    void compilationUnitDeclarations() {
-        rewriteRun(
-          spec -> spec.recipes(
-            toRecipe(() -> new MinimumViableSpacingVisitor<>())
-          ),
-          kotlin(
-            """
-              val one = 1
-              val two = 2
+          class Test
+          """
+      )
+    );
+  }
 
-              class Test
-              """
-          )
-        );
-    }
+  @Test
+  void blockWithImplicitReturn() {
+    rewriteRun(
+      spec -> spec.recipes(
+        toRecipe(() -> new MinimumViableSpacingVisitor<>())
+      ),
+      kotlin(
+        """
+          val maybeOne = listOf(1, 2).firstOrNull {
+              print("Found $it")
+              it == 1
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void blockWithImplicitReturn() {
-        rewriteRun(
-          spec -> spec.recipes(
-            toRecipe(() -> new MinimumViableSpacingVisitor<>())
-          ),
-          kotlin(
-            """
-              val maybeOne = listOf(1, 2).firstOrNull {
-                  print("Found $it")
-                  it == 1
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void infixOperator() {
+    rewriteRun(
+      kotlin(
+        """
+          val l = listOf('a'to 1)
+          """,
+        """
+          val l=listOf('a' to 1)
+          """
+      )
+    );
+  }
 
-    @Test
-    void infixOperator() {
-        rewriteRun(
-          kotlin(
-            """
-              val l = listOf('a'to 1)
-              """,
-            """
-              val l=listOf('a' to 1)
-              """
-          )
-        );
-    }
+  @Test
+  void doNotFoldImport() {
+    rewriteRun(
+      kotlin(
+        """
+          val a = when (5) {
+              null, !in listOf(1, 2) -> 3
+              else -> 4
+          }
+          """,
+        """
+          val a=when(5){null,!in listOf(1,2)->3
+          else->4}
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotFoldImport() {
-        rewriteRun(
-          kotlin(
-            """
-              val a = when (5) {
-                  null, !in listOf(1, 2) -> 3
-                  else -> 4
-              }
-              """,
-            """
-              val a=when(5){null,!in listOf(1,2)->3
-              else->4}
-              """
-          )
-        );
-    }
-
-    @Test
-    void propertyName() {
-        rewriteRun(
-          kotlin(
-            """
-              val containingFiles: Int
-                  get() = 1
-              """,
-            "val containingFiles:Int get()=1"
-          )
-        );
-    }
+  @Test
+  void propertyName() {
+    rewriteRun(
+      kotlin(
+        """
+          val containingFiles: Int
+              get() = 1
+          """,
+        "val containingFiles:Int get()=1"
+      )
+    );
+  }
 }

@@ -19,43 +19,43 @@ import org.openrewrite.json.tree.Json;
 
 public class JsonIsoVisitor<P> extends JsonVisitor<P> {
 
-    @Override
-    public Json.Array visitArray(Json.Array array, P p) {
-        return (Json.Array) super.visitArray(array, p);
-    }
+  @Override
+  public Json.Array visitArray(Json.Array array, P p) {
+    return (Json.Array) super.visitArray(array, p);
+  }
 
-    @Override
-    public Json.Document visitDocument(Json.Document document, P p) {
-        return (Json.Document) super.visitDocument(document, p);
-    }
+  @Override
+  public Json.Document visitDocument(Json.Document document, P p) {
+    return (Json.Document) super.visitDocument(document, p);
+  }
 
-    @Override
-    public Json.Lines visitLines(Json.Lines lines, P p) {
-        return (Json.Lines) super.visitLines(lines, p);
-    }
+  @Override
+  public Json.Lines visitLines(Json.Lines lines, P p) {
+    return (Json.Lines) super.visitLines(lines, p);
+  }
 
-    @Override
-    public Json.Empty visitEmpty(Json.Empty empty, P p) {
-        return (Json.Empty) super.visitEmpty(empty, p);
-    }
+  @Override
+  public Json.Empty visitEmpty(Json.Empty empty, P p) {
+    return (Json.Empty) super.visitEmpty(empty, p);
+  }
 
-    @Override
-    public Json.Identifier visitIdentifier(Json.Identifier identifier, P p) {
-        return (Json.Identifier) super.visitIdentifier(identifier, p);
-    }
+  @Override
+  public Json.Identifier visitIdentifier(Json.Identifier identifier, P p) {
+    return (Json.Identifier) super.visitIdentifier(identifier, p);
+  }
 
-    @Override
-    public Json.Literal visitLiteral(Json.Literal literal, P p) {
-        return (Json.Literal) super.visitLiteral(literal, p);
-    }
+  @Override
+  public Json.Literal visitLiteral(Json.Literal literal, P p) {
+    return (Json.Literal) super.visitLiteral(literal, p);
+  }
 
-    @Override
-    public Json.Member visitMember(Json.Member member, P p) {
-        return (Json.Member) super.visitMember(member, p);
-    }
+  @Override
+  public Json.Member visitMember(Json.Member member, P p) {
+    return (Json.Member) super.visitMember(member, p);
+  }
 
-    @Override
-    public Json.JsonObject visitObject(Json.JsonObject obj, P p) {
-        return (Json.JsonObject) super.visitObject(obj, p);
-    }
+  @Override
+  public Json.JsonObject visitObject(Json.JsonObject obj, P p) {
+    return (Json.JsonObject) super.visitObject(obj, p);
+  }
 }

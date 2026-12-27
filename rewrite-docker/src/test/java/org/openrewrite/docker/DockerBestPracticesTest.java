@@ -24,31 +24,31 @@ import static org.openrewrite.docker.Assertions.docker;
 
 class DockerBestPracticesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipeFromResources("org.openrewrite.docker.DockerBestPractices");
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipeFromResources("org.openrewrite.docker.DockerBestPractices");
+  }
 
-    @DocumentExample
-    @Test
-    void appliesBestPractices() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              ADD app.jar /app/
-              RUN apt-get update
-              RUN apt-get install -y curl
-              ENTRYPOINT /app/start.sh
-              """,
-            """
-              ~~(EOL: ubuntu:20.04 (ended 2025-05-31, suggest plucky (26.04)))~~>~~(Missing HEALTHCHECK instruction)~~>FROM ubuntu:20.04
-              COPY app.jar /app/
-              RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
-              ENTRYPOINT ["/app/start.sh"]
-              USER appuser
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void appliesBestPractices() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          ADD app.jar /app/
+          RUN apt-get update
+          RUN apt-get install -y curl
+          ENTRYPOINT /app/start.sh
+          """,
+        """
+          ~~(EOL: ubuntu:20.04 (ended 2025-05-31, suggest plucky (26.04)))~~>~~(Missing HEALTHCHECK instruction)~~>FROM ubuntu:20.04
+          COPY app.jar /app/
+          RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+          ENTRYPOINT ["/app/start.sh"]
+          USER appuser
+          """
+      )
+    );
+  }
 }

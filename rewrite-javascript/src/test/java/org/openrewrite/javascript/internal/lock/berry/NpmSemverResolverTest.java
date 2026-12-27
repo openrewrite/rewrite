@@ -26,14 +26,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class NpmSemverResolverTest {
 
-    @Test
-    void getSatisfyingMatchesWhenTheReferenceContainsAnArchiveUrl() {
-        Ident ident = StructUtils.makeIdent(null, "foo");
-        Descriptor descriptor = StructUtils.makeDescriptor(ident, "npm:*");
-        Locator locator = StructUtils.makeLocator(ident, "npm:1.0.0::__archiveUrl=foo.tgz");
-        Resolver.Satisfying results = new NpmSemverResolver().getSatisfying(descriptor, Collections.emptyMap(),
-                Collections.singletonList(locator), null);
-        assertThat(results.getLocators()).hasSize(1);
-        assertThat(results.getLocators().get(0).locatorHash).isEqualTo(locator.locatorHash);
-    }
+  @Test
+  void getSatisfyingMatchesWhenTheReferenceContainsAnArchiveUrl() {
+    Ident ident = StructUtils.makeIdent(null, "foo");
+    Descriptor descriptor = StructUtils.makeDescriptor(ident, "npm:*");
+    Locator locator = StructUtils.makeLocator(ident, "npm:1.0.0::__archiveUrl=foo.tgz");
+    Resolver.Satisfying results = new NpmSemverResolver().getSatisfying(descriptor, Collections.emptyMap(),
+      Collections.singletonList(locator), null);
+    assertThat(results.getLocators()).hasSize(1);
+    assertThat(results.getLocators().get(0).locatorHash).isEqualTo(locator.locatorHash);
+  }
 }

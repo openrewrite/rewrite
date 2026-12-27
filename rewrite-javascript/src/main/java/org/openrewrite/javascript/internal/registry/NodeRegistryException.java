@@ -25,36 +25,36 @@ import org.jspecify.annotations.Nullable;
 @Getter
 public class NodeRegistryException extends RuntimeException {
 
-    public enum Reason {
-        UNREACHABLE,
-        AUTH_FAILED,
-        PACKAGE_NOT_FOUND,
-        VERSION_NOT_FOUND
-    }
+  public enum Reason {
+    UNREACHABLE,
+    AUTH_FAILED,
+    PACKAGE_NOT_FOUND,
+    VERSION_NOT_FOUND
+  }
 
-    private final Reason reason;
-    private final String registryUrl;
+  private final Reason reason;
+  private final String registryUrl;
 
-    @Nullable
-    private final String packageName;
+  @Nullable
+  private final String packageName;
 
-    @Nullable
-    private final String version;
+  @Nullable
+  private final String version;
 
-    public NodeRegistryException(Reason reason, String registryUrl, String message) {
-        this(reason, registryUrl, null, null, message, null);
-    }
+  public NodeRegistryException(Reason reason, String registryUrl, String message) {
+    this(reason, registryUrl, null, null, message, null);
+  }
 
-    public NodeRegistryException(Reason reason, String registryUrl, String message, @Nullable Throwable cause) {
-        this(reason, registryUrl, null, null, message, cause);
-    }
+  public NodeRegistryException(Reason reason, String registryUrl, String message, @Nullable Throwable cause) {
+    this(reason, registryUrl, null, null, message, cause);
+  }
 
-    public NodeRegistryException(Reason reason, String registryUrl, @Nullable String packageName,
-                                 @Nullable String version, String message, @Nullable Throwable cause) {
-        super(message, cause);
-        this.reason = reason;
-        this.registryUrl = registryUrl;
-        this.packageName = packageName;
-        this.version = version;
-    }
+  public NodeRegistryException(Reason reason, String registryUrl, @Nullable String packageName,
+    @Nullable String version, String message, @Nullable Throwable cause) {
+    super(message, cause);
+    this.reason = reason;
+    this.registryUrl = registryUrl;
+    this.packageName = packageName;
+    this.version = version;
+  }
 }

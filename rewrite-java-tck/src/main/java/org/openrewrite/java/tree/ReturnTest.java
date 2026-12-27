@@ -22,34 +22,34 @@ import static org.openrewrite.java.Assertions.java;
 
 class ReturnTest implements RewriteTest {
 
-    @Test
-    void returnValue() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  public String string() {
-                      return "";
-                  }
-                }
-              """
-          )
-        );
-    }
-
-    @SuppressWarnings("UnnecessaryReturnStatement")
-    @Test
-    void returnVoid() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  public void nothing() {
-                      return ;
-                  }
+  @Test
+  void returnValue() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              public String string() {
+                  return "";
               }
-              """
-          )
-        );
-    }
+            }
+          """
+      )
+    );
+  }
+
+  @SuppressWarnings("UnnecessaryReturnStatement")
+  @Test
+  void returnVoid() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              public void nothing() {
+                  return ;
+              }
+          }
+          """
+      )
+    );
+  }
 }

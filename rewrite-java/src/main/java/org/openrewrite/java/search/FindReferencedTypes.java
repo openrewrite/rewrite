@@ -25,21 +25,21 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class FindReferencedTypes {
-    private FindReferencedTypes() {
-    }
+  private FindReferencedTypes() {
+  }
 
-    public static Set<JavaType.FullyQualified> find(J j) {
-        return new FindReferencedTypesVisitor().reduce(j, new HashSet<>());
-    }
+  public static Set<JavaType.FullyQualified> find(J j) {
+    return new FindReferencedTypesVisitor().reduce(j, new HashSet<>());
+  }
 
-    private static class FindReferencedTypesVisitor extends JavaIsoVisitor<Set<JavaType.FullyQualified>> {
-        @Override
-        public <N extends NameTree> N visitTypeName(N name, Set<JavaType.FullyQualified> ctx) {
-            JavaType.FullyQualified fullyQualified = TypeUtils.asFullyQualified(name.getType());
-            if (fullyQualified != null) {
-                ctx.add(fullyQualified);
-            }
-            return super.visitTypeName(name, ctx);
-        }
+  private static class FindReferencedTypesVisitor extends JavaIsoVisitor<Set<JavaType.FullyQualified>> {
+    @Override
+    public <N extends NameTree> N visitTypeName(N name, Set<JavaType.FullyQualified> ctx) {
+      JavaType.FullyQualified fullyQualified = TypeUtils.asFullyQualified(name.getType());
+      if (fullyQualified != null) {
+        ctx.add(fullyQualified);
+      }
+      return super.visitTypeName(name, ctx);
     }
+  }
 }

@@ -30,53 +30,53 @@ import java.util.regex.Pattern;
  */
 final class Extglob {
 
-    private static final Pattern REVERSED_NEGATION = Pattern.compile("!\\(([^\\w*()])");
-    private static final Pattern EXTENSION_NEGATION = Pattern.compile("([*/])\\.!\\([*]\\)");
-    private static final Pattern EXTGLOB = Pattern.compile("(\\\\?[@?!+*$]\\\\?)(\\(([^()]*?)\\))");
+  private static final Pattern REVERSED_NEGATION = Pattern.compile("!\\(([^\\w*()])");
+  private static final Pattern EXTENSION_NEGATION = Pattern.compile("([*/])\\.!\\([*]\\)");
+  private static final Pattern EXTGLOB = Pattern.compile("(\\\\?[@?!+*$]\\\\?)(\\(([^()]*?)\\))");
 
-    private Extglob() {
+  private Extglob() {
+  }
+
+  static String extglob(String str) {
+    str = V8RegExp.replace(str, REVERSED_NEGATION, true, m -> m.group(1) + "!(");
+    str = V8RegExp.replace(str, EXTENSION_NEGATION, true, m -> "/".equals(m.group(1)) ?
+      escape("\\/[^.]+") : escape("[^.]+"));
+
+    Map<String, String> o = new LinkedHashMap<>();
+    int i = 0;
+    Matcher m;
+    while ((m = EXTGLOB.matcher(str)).find()) {
+      String id = "__EXTGLOB_" + (i++) + "__";
+      o.put(id, wrap(m.group(3), m.group(1)));
+      str = Js.splitJoin(str, m.group(), id);
     }
 
-    static String extglob(String str) {
-        str = V8RegExp.replace(str, REVERSED_NEGATION, true, m -> m.group(1) + "!(");
-        str = V8RegExp.replace(str, EXTENSION_NEGATION, true, m -> "/".equals(m.group(1)) ?
-                escape("\\/[^.]+") : escape("[^.]+"));
-
-        Map<String, String> o = new LinkedHashMap<>();
-        int i = 0;
-        Matcher m;
-        while ((m = EXTGLOB.matcher(str)).find()) {
-            String id = "__EXTGLOB_" + (i++) + "__";
-            o.put(id, wrap(m.group(3), m.group(1)));
-            str = Js.splitJoin(str, m.group(), id);
-        }
-
-        List<String> keys = new ArrayList<>(o.keySet());
-        for (int k = keys.size() - 1; k >= 0; k--) {
-            str = Js.splitJoin(str, keys.get(k), o.get(keys.get(k)));
-        }
-        return Js.splitJoin(str, ".", "\\.");
+    List<String> keys = new ArrayList<>(o.keySet());
+    for (int k = keys.size() - 1; k >= 0; k--) {
+      str = Js.splitJoin(str, keys.get(k), o.get(keys.get(k)));
     }
+    return Js.splitJoin(str, ".", "\\.");
+  }
 
-    private static String wrap(String inner, String prefix) {
-        inner = escape(inner);
-        switch (prefix) {
-            case "!":
-                return "(?!" + inner + ")[^/]%%%~";
-            case "@":
-                return "(?:" + inner + ")";
-            case "+":
-                return "(?:" + inner + ")+";
-            case "*":
-                return "(?:" + inner + ")%%";
-            case "?":
-                return "(?:" + inner + "|)";
-            default:
-                return inner;
-        }
+  private static String wrap(String inner, String prefix) {
+    inner = escape(inner);
+    switch(prefix) {
+      case "!":
+        return "(?!" + inner + ")[^/]%%%~";
+      case "@":
+        return "(?:" + inner + ")";
+      case "+":
+        return "(?:" + inner + ")+";
+      case "*":
+        return "(?:" + inner + ")%%";
+      case "?":
+        return "(?:" + inner + "|)";
+      default:
+        return inner;
     }
+  }
 
-    private static String escape(String str) {
-        return Js.splitJoin(Js.splitJoin(str, "*", "[^/]%%%~"), ".", "\\.");
-    }
+  private static String escape(String str) {
+    return Js.splitJoin(Js.splitJoin(str, "*", "[^/]%%%~"), ".", "\\.");
+  }
 }

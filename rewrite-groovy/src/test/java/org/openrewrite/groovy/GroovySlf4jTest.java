@@ -22,94 +22,94 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class GroovySlf4jTest implements RewriteTest {
 
-    @Test
-    void slf4jWithoutArguments() {
-        rewriteRun(
-          groovy(
-            """
-              import groovy.util.logging.Slf4j
-              @Slf4j
-              class A {
-                void method() {
-                     log.info("Hello World")
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void slf4jWithoutArguments() {
+    rewriteRun(
+      groovy(
+        """
+          import groovy.util.logging.Slf4j
+          @Slf4j
+          class A {
+            void method() {
+                 log.info("Hello World")
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void slf4jWithConcatenation() {
-        rewriteRun(
-          groovy(
-            """
-              import groovy.util.logging.Slf4j
-              @Slf4j
-              class A {
-                void method() {
-                     def a = "A"
-                     log.info("Hello World" + A)
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void slf4jWithConcatenation() {
+    rewriteRun(
+      groovy(
+        """
+          import groovy.util.logging.Slf4j
+          @Slf4j
+          class A {
+            void method() {
+                 def a = "A"
+                 log.info("Hello World" + A)
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void slf4jWithStringTemplate() {
-        rewriteRun(
-          groovy(
-            """
-              import groovy.util.logging.Slf4j
-              @Slf4j
-              class A {
-                void method() {
-                     def a = "A"
-                     log.info("Hello World ${A}")
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void slf4jWithStringTemplate() {
+    rewriteRun(
+      groovy(
+        """
+          import groovy.util.logging.Slf4j
+          @Slf4j
+          class A {
+            void method() {
+                 def a = "A"
+                 log.info("Hello World ${A}")
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void slf4jWithDifferentLogLevel() {
-        rewriteRun(
-          groovy(
-            """
-              import groovy.util.logging.Slf4j
-              @Slf4j
-              class A {
-                void method() {
-                     def msg = "World"
-                     log.warn("Hello " + msg)
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void slf4jWithDifferentLogLevel() {
+    rewriteRun(
+      groovy(
+        """
+          import groovy.util.logging.Slf4j
+          @Slf4j
+          class A {
+            void method() {
+                 def msg = "World"
+                 log.warn("Hello " + msg)
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void slf4jWithMultipleCalls() {
-        rewriteRun(
-          groovy(
-            """
-              import groovy.util.logging.Slf4j
-              @Slf4j
-              class A {
-                void method() {
-                     def a = "A"
-                     log.info("Hello " + a)
-                     log.debug("World ${a}")
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void slf4jWithMultipleCalls() {
+    rewriteRun(
+      groovy(
+        """
+          import groovy.util.logging.Slf4j
+          @Slf4j
+          class A {
+            void method() {
+                 def a = "A"
+                 log.info("Hello " + a)
+                 log.debug("World ${a}")
+            }
+          }
+          """
+      )
+    );
+  }
 
 }

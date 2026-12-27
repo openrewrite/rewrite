@@ -26,27 +26,27 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindClassHierarchyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindClassHierarchy());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindClassHierarchy());
+  }
 
-    @Test
-    void basic() {
-        rewriteRun(
-          spec -> spec.dataTable(ClassHierarchy.Row.class, rows ->
-            assertThat(rows).containsExactly(
-              new ClassHierarchy.Row(separatorsToSystem("src/main/java/A.java"), "A", "java.lang.Object", "java.io.Serializable"))),
+  @Test
+  void basic() {
+    rewriteRun(
+      spec -> spec.dataTable(ClassHierarchy.Row.class, rows ->
+        assertThat(rows).containsExactly(
+          new ClassHierarchy.Row(separatorsToSystem("src/main/java/A.java"), "A", "java.lang.Object", "java.io.Serializable"))),
 
-          java(
-            //language=java
-            """
-              import java.io.Serializable;
+      java(
+        //language=java
+        """
+          import java.io.Serializable;
 
-              class A implements Serializable {
-              }
-              """,
-            spec -> spec.path("src/main/java/A.java"))
-        );
-    }
+          class A implements Serializable {
+          }
+          """,
+        spec -> spec.path("src/main/java/A.java"))
+    );
+  }
 }

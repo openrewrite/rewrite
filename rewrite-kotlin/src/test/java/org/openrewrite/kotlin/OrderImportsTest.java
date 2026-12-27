@@ -24,43 +24,43 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class OrderImportsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new OrderImports());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new OrderImports());
+  }
 
-    @DocumentExample
-    @Test
-    void orderImports() {
-        rewriteRun(
-          kotlin(
-            """
-              import r.core.Flux
-              import s.core.Flux
-              import com.fasterxml.jackson.databind.ObjectMapper
-              import org.apache.commons.logging.Log
-              import reactor.core.publisher.Mono
-              """,
-            """
-              import com.fasterxml.jackson.databind.ObjectMapper
-              import org.apache.commons.logging.Log
-              import r.core.Flux
-              import reactor.core.publisher.Mono
-              import s.core.Flux
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void orderImports() {
+    rewriteRun(
+      kotlin(
+        """
+          import r.core.Flux
+          import s.core.Flux
+          import com.fasterxml.jackson.databind.ObjectMapper
+          import org.apache.commons.logging.Log
+          import reactor.core.publisher.Mono
+          """,
+        """
+          import com.fasterxml.jackson.databind.ObjectMapper
+          import org.apache.commons.logging.Log
+          import r.core.Flux
+          import reactor.core.publisher.Mono
+          import s.core.Flux
+          """
+      )
+    );
+  }
 
-    @Test
-    void idempotent() {
-        rewriteRun(
-          kotlin(
-            """
-              import java.util.*
-              import java.util.regex.Pattern
-              """
-          )
-        );
-    }
+  @Test
+  void idempotent() {
+    rewriteRun(
+      kotlin(
+        """
+          import java.util.*
+          import java.util.regex.Pattern
+          """
+      )
+    );
+  }
 }

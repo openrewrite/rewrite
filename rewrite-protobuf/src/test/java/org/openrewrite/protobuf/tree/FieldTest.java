@@ -32,107 +32,107 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class FieldTest implements RewriteTest {
 
-    @Test
-    void primitive() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                optional uint32 age = 1;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void primitive() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            optional uint32 age = 1;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldNamedGroup() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                optional string group = 8;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fieldNamedGroup() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            optional string group = 8;
+          }
+          """
+      )
+    );
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "bool", "bytes", "double", "edition", "enum", "extend", "extensions",
-      "fixed32", "fixed64", "float", "group", "import", "int32", "int64", "map",
-      "max", "message", "oneof", "option", "optional", "package", "public",
-      "repeated", "required", "reserved", "returns", "rpc", "service", "sfixed32",
-      "sfixed64", "sint32", "sint64", "stream", "string", "syntax", "to",
-      "uint32", "uint64", "weak"
-    })
-    void keywordUsedAsIdentifier(String keyword) {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                optional bool %1$s = 1;
-              }
-              enum MyEnum {
-                %1$s = 1;
-              }
-              """.formatted(keyword)
-          )
-        );
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "bool", "bytes", "double", "edition", "enum", "extend", "extensions",
+    "fixed32", "fixed64", "float", "group", "import", "int32", "int64", "map",
+    "max", "message", "oneof", "option", "optional", "package", "public",
+    "repeated", "required", "reserved", "returns", "rpc", "service", "sfixed32",
+    "sfixed64", "sint32", "sint64", "stream", "string", "syntax", "to",
+    "uint32", "uint64", "weak"
+  })
+  void keywordUsedAsIdentifier(String keyword) {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            optional bool %1$s = 1;
+          }
+          enum MyEnum {
+            %1$s = 1;
+          }
+          """.formatted(keyword)
+      )
+    );
+  }
 
-    @Test
-    void hexadecimalFieldNumber() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                optional int32 f = 0x10;
-              }
-              """,
-            spec -> spec.beforeRecipe(protoDoc -> {
-                List<Object> numbers = TreeVisitor.collect(new ProtoVisitor<>() {
-                    @Override
-                    public Proto visitField(Proto.Field field, ExecutionContext ctx) {
-                        return SearchResult.found(field);
-                    }
-                }, protoDoc, new ArrayList<>(), Proto.Field.class, f -> f.getNumber().getValue());
+  @Test
+  void hexadecimalFieldNumber() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            optional int32 f = 0x10;
+          }
+          """,
+        spec -> spec.beforeRecipe(protoDoc -> {
+          List<Object> numbers = TreeVisitor.collect(new ProtoVisitor<>() {
+            @Override
+            public Proto visitField(Proto.Field field, ExecutionContext ctx) {
+              return SearchResult.found(field);
+            }
+          }, protoDoc, new ArrayList<>(), Proto.Field.class, f -> f.getNumber().getValue());
 
-                assertThat(numbers).containsExactly(16);
-            }))
-        );
-    }
+          assertThat(numbers).containsExactly(16);
+        }))
+    );
+  }
 
-    @Test
-    void fullIdent() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                optional MyMessage msg = 1;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fullIdent() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            optional MyMessage msg = 1;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void fieldOption() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message MyMessage {
-                repeated int32 samples = 4 [ packed = true ];
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void fieldOption() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message MyMessage {
+            repeated int32 samples = 4 [ packed = true ];
+          }
+          """
+      )
+    );
+  }
 }

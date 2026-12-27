@@ -32,31 +32,44 @@ import java.util.List;
 @With
 @Builder
 public class PoetryLockConstraint {
-    @Nullable String version;
-    @Nullable String path;
-    @Nullable String url;
+  @Nullable
+  String version;
+  @Nullable
+  String path;
+  @Nullable
+  String url;
 
-    /** VCS kind: one of {@code git}, {@code hg}, {@code bzr}, {@code svn}. */
-    @Nullable String vcs;
-    @Nullable String vcsUrl;
+  /** VCS kind: one of {@code git}, {@code hg}, {@code bzr}, {@code svn}. */
+  @Nullable
+  String vcs;
+  @Nullable
+  String vcsUrl;
 
-    @Nullable String branch;
-    @Nullable String tag;
-    @Nullable String rev;
-    @Nullable String subdirectory;
+  @Nullable
+  String branch;
+  @Nullable
+  String tag;
+  @Nullable
+  String rev;
+  @Nullable
+  String subdirectory;
 
-    @Nullable List<String> extras;
-    @Nullable Boolean optional;
-    @Nullable String markers;
-    @Nullable Boolean develop;
+  @Nullable
+  List<String> extras;
+  @Nullable
+  Boolean optional;
+  @Nullable
+  String markers;
+  @Nullable
+  Boolean develop;
 
-    /**
-     * Whether this constraint carries only a version, so poetry renders it as a bare string
-     * rather than an inline table.
-     */
-    public boolean isVersionOnly() {
-        return version != null && path == null && url == null && vcs == null &&
-                branch == null && tag == null && rev == null && subdirectory == null &&
-                extras == null && optional == null && markers == null && develop == null;
-    }
+  /**
+   * Whether this constraint carries only a version, so poetry renders it as a bare string
+   * rather than an inline table.
+   */
+  public boolean isVersionOnly() {
+    return version != null && path == null && url == null && vcs == null &&
+      branch == null && tag == null && rev == null && subdirectory == null &&
+      extras == null && optional == null && markers == null && develop == null;
+  }
 }

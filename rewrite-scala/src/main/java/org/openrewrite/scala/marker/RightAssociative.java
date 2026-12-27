@@ -37,9 +37,9 @@ import java.util.UUID;
 @Value
 @With
 public class RightAssociative implements Marker {
-    UUID id;
+  UUID id;
 
-    public static RightAssociative create() {
-        return new RightAssociative(Tree.randomId());
-    }
+  public static RightAssociative create() {
+    return new RightAssociative(Tree.randomId());
+  }
 }

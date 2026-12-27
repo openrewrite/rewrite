@@ -28,20 +28,24 @@ import java.lang.annotation.Target;
 @Target(ElementType.FIELD)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Option {
-    @Language("markdown") @NlsRewrite.DisplayName String displayName() default "";
+  @Language("markdown")
+  @NlsRewrite.DisplayName
+  String displayName() default "";
 
-    @Language("markdown") @NlsRewrite.Description String description() default "";
+  @Language("markdown")
+  @NlsRewrite.Description
+  String description() default "";
 
-    String example() default "";
+  String example() default "";
 
-    String[] valid() default "";
+  String[] valid() default "";
 
-    boolean required() default true;
+  boolean required() default true;
 
-    /**
-     * Whether the option's value is a secret, such as a password or token. A secret's value is still given
-     * to the recipe, but never shown in its instance name or recorded with what it changed, and tools that
-     * display, store or export a recipe's options mask it.
-     */
-    boolean secret() default false;
+  /**
+   * Whether the option's value is a secret, such as a password or token. A secret's value is still given
+   * to the recipe, but never shown in its instance name or recorded with what it changed, and tools that
+   * display, store or export a recipe's options mask it.
+   */
+  boolean secret() default false;
 }

@@ -42,116 +42,116 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class TabsAndIndentsStyleTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log")));
-    }
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log")));
+  }
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new TabsAndIndentsVisitor<>(null)))
-                .typeValidationOptions(TypeValidation.builder()
-                        .identifiers(false)
-                        .methodInvocations(false)
-                        .build());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new TabsAndIndentsVisitor<>(null)))
+      .typeValidationOptions(TypeValidation.builder()
+        .identifiers(false)
+        .methodInvocations(false)
+        .build());
+  }
 
-    @Test
-    void reindentsUsingDetectedSpaceUnit() {
-        // given a space-indented source with an over-indented body,
-        // when the formatter fixes the indentation,
-        // then it uses the source's four-space unit rather than a tab
-        rewriteRun(
-                go(
-                        """
-                        package main
+  @Test
+  void reindentsUsingDetectedSpaceUnit() {
+    // given a space-indented source with an over-indented body,
+    // when the formatter fixes the indentation,
+    // then it uses the source's four-space unit rather than a tab
+    rewriteRun(
+      go(
+        """
+          package main
 
-                        func a() {
-                            return
-                        }
+          func a() {
+              return
+          }
 
-                        func b() {
-                                return
-                        }
-                        """,
-                        """
-                        package main
+          func b() {
+                  return
+          }
+          """,
+        """
+          package main
 
-                        func a() {
-                            return
-                        }
+          func a() {
+              return
+          }
 
-                        func b() {
-                            return
-                        }
-                        """
-                )
-        );
-    }
+          func b() {
+              return
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void reindentsUsingDetectedTwoSpaceUnit() {
-        // given a two-space-indented source with an over-indented body,
-        // when the formatter fixes the indentation,
-        // then it uses the source's two-space unit
-        rewriteRun(
-                go(
-                        """
-                        package main
+  @Test
+  void reindentsUsingDetectedTwoSpaceUnit() {
+    // given a two-space-indented source with an over-indented body,
+    // when the formatter fixes the indentation,
+    // then it uses the source's two-space unit
+    rewriteRun(
+      go(
+        """
+          package main
 
-                        func a() {
-                          if x {
-                            return
-                          }
-                        }
+          func a() {
+            if x {
+              return
+            }
+          }
 
-                        func b() {
-                              return
-                        }
-                        """,
-                        """
-                        package main
+          func b() {
+                return
+          }
+          """,
+        """
+          package main
 
-                        func a() {
-                          if x {
-                            return
-                          }
-                        }
+          func a() {
+            if x {
+              return
+            }
+          }
 
-                        func b() {
-                          return
-                        }
-                        """
-                )
-        );
-    }
+          func b() {
+            return
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void keepsTabIndentedSourceOnTabs() {
-        // given a canonical tab-indented (gofmt) source,
-        // when the formatter runs,
-        // then it stays on tabs
-        rewriteRun(
-                go(
-                        """
-                        package main
+  @Test
+  void keepsTabIndentedSourceOnTabs() {
+    // given a canonical tab-indented (gofmt) source,
+    // when the formatter runs,
+    // then it stays on tabs
+    rewriteRun(
+      go(
+        """
+          package main
 
-                        func a() {
-                        \treturn
-                        }
-                        """
-                )
-        );
-    }
+          func a() {
+          \treturn
+          }
+          """
+      )
+    );
+  }
 }

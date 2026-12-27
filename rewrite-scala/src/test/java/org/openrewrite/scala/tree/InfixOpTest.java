@@ -22,191 +22,191 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class InfixOpTest implements RewriteTest {
 
-    @Test
-    void tripleEquals() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                implicit class StringOps(val s: String) {
-                  def ===(other: String): Boolean = s == other
-                }
-                val x = "a" === "b"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void tripleEqualsInFilter() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                implicit class StringOps(val s: String) {
-                  def ===(other: String): Boolean = s == other
-                }
-                val xs = List("a", "b").filter(_ === "a")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void customOperatorWithEqualsSuffix() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                class Box(val value: Int) {
-                  def :=(other: Int): Box = new Box(other)
-                }
-                val b = new Box(1)
-                val c = b := 5
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void notEquals() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                val x: Boolean = 1 != 2
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void matchCaseWithExpression() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val x = 1 match {
-                case 1 => 2 + 3
-                case _ => 0
-              }
+  @Test
+  void tripleEquals() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            implicit class StringOps(val s: String) {
+              def ===(other: String): Boolean = s == other
             }
-            """
-          )
-        );
-    }
+            val x = "a" === "b"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void ifThenExpressionBody() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val x = if (true) 1 + 2 else 3
+  @Test
+  void tripleEqualsInFilter() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            implicit class StringOps(val s: String) {
+              def ===(other: String): Boolean = s == other
             }
-            """
-          )
-        );
-    }
+            val xs = List("a", "b").filter(_ === "a")
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void whileBodyExpression() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def run(): Unit = while (false) 1 + 2
+  @Test
+  void customOperatorWithEqualsSuffix() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            class Box(val value: Int) {
+              def :=(other: Int): Box = new Box(other)
             }
-            """
-          )
-        );
-    }
+            val b = new Box(1)
+            val c = b := 5
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tryWithExpressionBody() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val x = try 1 + 2 catch { case _: Throwable => 0 }
+  @Test
+  void notEquals() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x: Boolean = 1 != 2
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void matchCaseWithExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = 1 match {
+              case 1 => 2 + 3
+              case _ => 0
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tryCatchCaseWithExpression() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val x = try { 1 } catch { case _: Throwable => 1 + 2 }
+  @Test
+  void ifThenExpressionBody() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = if (true) 1 + 2 else 3
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void whileBodyExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def run(): Unit = while (false) 1 + 2
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void tryWithExpressionBody() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = try 1 + 2 catch { case _: Throwable => 0 }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void tryCatchCaseWithExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = try { 1 } catch { case _: Throwable => 1 + 2 }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void tryFinallyWithExpression() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            val x = try { 1 } finally 1 + 2
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void stringInfixAsBlockStatement() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def run(): Int = {
+              1 + 2
+              3
             }
-            """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void tryFinallyWithExpression() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              val x = try { 1 } finally 1 + 2
+  @Test
+  void stringInfixInClassBody() {
+    rewriteRun(
+      scala(
+        """
+          class Test {
+            "name" - "x"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void compoundAssignPlus() {
+    rewriteRun(
+      scala(
+        """
+          object Test {
+            def run(): Unit = {
+              var x = 1
+              x += 2
             }
-            """
-          )
-        );
-    }
-
-    @Test
-    void stringInfixAsBlockStatement() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def run(): Int = {
-                1 + 2
-                3
-              }
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void stringInfixInClassBody() {
-        rewriteRun(
-          scala(
-            """
-            class Test {
-              "name" - "x"
-            }
-            """
-          )
-        );
-    }
-
-    @Test
-    void compoundAssignPlus() {
-        rewriteRun(
-          scala(
-            """
-              object Test {
-                def run(): Unit = {
-                  var x = 1
-                  x += 2
-                }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

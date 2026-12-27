@@ -23,95 +23,95 @@ import static org.openrewrite.java.Assertions.java;
 
 class ChangeMethodTargetToVariableTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangeMethodTargetToVariable("b.B foo()", "a", "a.A", null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangeMethodTargetToVariable("b.B foo()", "a", "a.A", null));
+  }
 
-    @Test
-    void explicitStaticToVariable() {
-        rewriteRun(
-          java(
-            """
-              package a;
-              public class A {
-                 public void foo() {}
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static void foo() {}
-              }
-              """
-          ),
-          java(
-            """
-              import a.*;
+  @Test
+  void explicitStaticToVariable() {
+    rewriteRun(
+      java(
+        """
+          package a;
+          public class A {
+             public void foo() {}
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static void foo() {}
+          }
+          """
+      ),
+      java(
+        """
+          import a.*;
 
-              import b.B;
-              public class C {
-                 A a;
-                 public void test() {
-                     B.foo();
-                 }
-              }
-              """,
-            """
-              import a.*;
-              public class C {
-                 A a;
-                 public void test() {
-                     a.foo();
-                 }
-              }
-              """
-          )
-        );
-    }
+          import b.B;
+          public class C {
+             A a;
+             public void test() {
+                 B.foo();
+             }
+          }
+          """,
+        """
+          import a.*;
+          public class C {
+             A a;
+             public void test() {
+                 a.foo();
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void staticImportToVariable() {
-        rewriteRun(
-          java(
-            """
-              package a;
-              public class A {
-                 public void foo() {}
-              }
-              """
-          ),
-          java(
-            """
-              package b;
-              public class B {
-                 public static void foo() {}
-              }
-              """
-          ),
-          java(
-            """
-              import a.*;
-              import static b.B.*;
-              public class C {
-                 A a;
-                 public void test() {
-                     foo();
-                 }
-              }
-              """,
-            """
-              import a.*;
-              public class C {
-                 A a;
-                 public void test() {
-                     a.foo();
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void staticImportToVariable() {
+    rewriteRun(
+      java(
+        """
+          package a;
+          public class A {
+             public void foo() {}
+          }
+          """
+      ),
+      java(
+        """
+          package b;
+          public class B {
+             public static void foo() {}
+          }
+          """
+      ),
+      java(
+        """
+          import a.*;
+          import static b.B.*;
+          public class C {
+             A a;
+             public void test() {
+                 foo();
+             }
+          }
+          """,
+        """
+          import a.*;
+          public class C {
+             A a;
+             public void test() {
+                 a.foo();
+             }
+          }
+          """
+      )
+    );
+  }
 }

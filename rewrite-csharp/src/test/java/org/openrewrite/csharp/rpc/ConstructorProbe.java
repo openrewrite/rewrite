@@ -23,32 +23,32 @@ import org.openrewrite.marker.SearchResult;
 
 /** Checks descriptors after their native producer sends them to Java. */
 public class ConstructorProbe extends CSharpVisitor<ExecutionContext> {
-    private int constructors;
+  private int constructors;
 
-    @Override
-    public J visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-        if (method.getReturnTypeExpression() == null && !method.getSimpleName().startsWith("~")) {
-            var type = method.getMethodType();
-            if (type == null || method.getName().getType() != type || type.getDeclaringType() == null) {
-                throw new IllegalStateException("Missing constructor descriptor: " + method.getSimpleName());
+  @Override
+  public J visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+    if (method.getReturnTypeExpression() == null && !method.getSimpleName().startsWith("~")) {
+      var type = method.getMethodType();
+      if (type == null || method.getName().getType() != type || type.getDeclaringType() == null) {
+        throw new IllegalStateException("Missing constructor descriptor: " + method.getSimpleName());
+      }
+      for (var statement : method.getParameters()) {
+        if (statement instanceof J.VariableDeclarations parameter) {
+          for (var variable : parameter.getVariables()) {
+            if (variable.getVariableType() == null || variable.getVariableType().getOwner() != type) {
+              throw new IllegalStateException("Missing constructor parameter owner");
             }
-            for (var statement : method.getParameters()) {
-                if (statement instanceof J.VariableDeclarations parameter) {
-                    for (var variable : parameter.getVariables()) {
-                        if (variable.getVariableType() == null || variable.getVariableType().getOwner() != type) {
-                            throw new IllegalStateException("Missing constructor parameter owner");
-                        }
-                    }
-                }
-            }
-            constructors++;
+          }
         }
-        return super.visitMethodDeclaration(method, ctx);
+      }
+      constructors++;
     }
+    return super.visitMethodDeclaration(method, ctx);
+  }
 
-    @Override
-    public J visitCompilationUnit(Cs.CompilationUnit cu, ExecutionContext ctx) {
-        cu = (Cs.CompilationUnit) super.visitCompilationUnit(cu, ctx);
-        return SearchResult.found(cu, "Attributed constructors: " + constructors);
-    }
+  @Override
+  public J visitCompilationUnit(Cs.CompilationUnit cu, ExecutionContext ctx) {
+    cu = (Cs.CompilationUnit) super.visitCompilationUnit(cu, ctx);
+    return SearchResult.found(cu, "Attributed constructors: " + constructors);
+  }
 }

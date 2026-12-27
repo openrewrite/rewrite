@@ -27,23 +27,23 @@ import org.openrewrite.yaml.style.YamlDefaultStyles;
 import org.openrewrite.yaml.tree.Yaml;
 
 public class Indents extends Recipe {
-    @Getter
-    final String displayName = "YAML indent";
+  @Getter
+  final String displayName = "YAML indent";
 
-    @Getter
-    final String description = "Format tabs and indents in YAML.";
+  @Getter
+  final String description = "Format tabs and indents in YAML.";
 
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new TabsAndIndentsFromCompilationUnitStyle();
+  }
+
+  private static class TabsAndIndentsFromCompilationUnitStyle extends YamlIsoVisitor<ExecutionContext> {
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new TabsAndIndentsFromCompilationUnitStyle();
+    public Yaml.Documents visitDocuments(Yaml.Documents docs, ExecutionContext ctx) {
+      IndentsStyle style = Style.from(IndentsStyle.class, docs, () -> Autodetect.tabsAndIndents(docs, YamlDefaultStyles.indents()));
+      doAfterVisit(new IndentsVisitor<>(style, null));
+      return docs;
     }
-
-    private static class TabsAndIndentsFromCompilationUnitStyle extends YamlIsoVisitor<ExecutionContext> {
-        @Override
-        public Yaml.Documents visitDocuments(Yaml.Documents docs, ExecutionContext ctx) {
-            IndentsStyle style = Style.from(IndentsStyle.class, docs, () -> Autodetect.tabsAndIndents(docs, YamlDefaultStyles.indents()));
-            doAfterVisit(new IndentsVisitor<>(style, null));
-            return docs;
-        }
-    }
+  }
 }

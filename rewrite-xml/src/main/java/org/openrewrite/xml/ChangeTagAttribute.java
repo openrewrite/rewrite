@@ -31,88 +31,88 @@ import java.util.regex.Pattern;
 @EqualsAndHashCode(callSuper = false)
 public class ChangeTagAttribute extends Recipe {
 
-    String displayName = "Change XML attribute";
+  String displayName = "Change XML attribute";
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return oldValue == null ?
-                String.format("`%s` of `%s` to `%s`", attributeName, elementName, newValue) :
-                String.format("`%s` of `%s` from `%s` to `%s`", attributeName, elementName, oldValue, newValue);
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return oldValue == null ?
+      String.format("`%s` of `%s` to `%s`", attributeName, elementName, newValue) :
+      String.format("`%s` of `%s` from `%s` to `%s`", attributeName, elementName, oldValue, newValue);
+  }
 
-    String description = "Alters XML attribute value on a specified element.";
+  String description = "Alters XML attribute value on a specified element.";
 
-    @Option(displayName = "Element name",
-            description = "The name of the element whose attribute's value is to be changed. Interpreted as an XPath expression.",
-            example = "property")
-    String elementName;
+  @Option(displayName = "Element name",
+    description = "The name of the element whose attribute's value is to be changed. Interpreted as an XPath expression.",
+    example = "property")
+  String elementName;
 
-    @Option(displayName = "Attribute name",
-            description = "The name of the attribute whose value is to be changed.",
-            example = "name")
-    String attributeName;
+  @Option(displayName = "Attribute name",
+    description = "The name of the attribute whose value is to be changed.",
+    example = "name")
+  String attributeName;
 
-    @Option(displayName = "New value",
-            description = "The new value to be used for key specified by `attributeName`, Set to null if you want to remove the attribute.",
-            example = "newfoo.bar.attribute.value.string")
-    @Nullable
-    String newValue;
+  @Option(displayName = "New value",
+    description = "The new value to be used for key specified by `attributeName`, Set to null if you want to remove the attribute.",
+    example = "newfoo.bar.attribute.value.string")
+  @Nullable
+  String newValue;
 
-    @Option(displayName = "Old value",
-            example = "foo.bar.attribute.value.string",
-            required = false,
-            description = "Only change the property value if it matches the configured `oldValue`.")
-    @Nullable
-    String oldValue;
+  @Option(displayName = "Old value",
+    example = "foo.bar.attribute.value.string",
+    required = false,
+    description = "Only change the property value if it matches the configured `oldValue`.")
+  @Nullable
+  String oldValue;
 
-    @Option(displayName = "Regex",
-            description = "Default false. If true, `oldValue` will be interpreted as a Regular Expression, and capture group contents will be available in `newValue`.",
-            required = false)
-    @Nullable
-    Boolean regex;
+  @Option(displayName = "Regex",
+    description = "Default false. If true, `oldValue` will be interpreted as a Regular Expression, and capture group contents will be available in `newValue`.",
+    required = false)
+  @Nullable
+  Boolean regex;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new XmlVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-                if (new XPathMatcher(elementName).matches(getCursor())) {
-                    t = t.withAttributes(ListUtils.map(t.getAttributes(), this::visitChosenElementAttribute));
-                }
-                return t;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new XmlVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+        if (new XPathMatcher(elementName).matches(getCursor())) {
+          t = t.withAttributes(ListUtils.map(t.getAttributes(), this::visitChosenElementAttribute));
+        }
+        return t;
+      }
 
-            public Xml.@Nullable Attribute visitChosenElementAttribute(Xml.Attribute attribute) {
-                if (!attribute.getKeyAsString().equals(attributeName)) {
-                    return attribute;
-                }
+      public Xml.@Nullable Attribute visitChosenElementAttribute(Xml.Attribute attribute) {
+        if (!attribute.getKeyAsString().equals(attributeName)) {
+          return attribute;
+        }
 
-                String stringValue = attribute.getValueAsString();
-                if (oldValue != null) {
-                    if (Boolean.TRUE.equals(regex) && !Pattern.matches(oldValue, stringValue)) {
-                        return attribute;
-                    }
-                    if ((regex == null || !regex) && !stringValue.startsWith(oldValue)) {
-                        return attribute;
-                    }
-                }
+        String stringValue = attribute.getValueAsString();
+        if (oldValue != null) {
+          if (Boolean.TRUE.equals(regex) && !Pattern.matches(oldValue, stringValue)) {
+            return attribute;
+          }
+          if ((regex == null || !regex) && !stringValue.startsWith(oldValue)) {
+            return attribute;
+          }
+        }
 
-                if (newValue == null) {
-                    return null;
-                }
+        if (newValue == null) {
+          return null;
+        }
 
-                String changedValue = oldValue != null ?
-                        (Boolean.TRUE.equals(regex) ? stringValue.replaceAll(oldValue, newValue) : stringValue.replace(oldValue, newValue)) :
-                        newValue;
+        String changedValue = oldValue != null ?
+          (Boolean.TRUE.equals(regex) ? stringValue.replaceAll(oldValue, newValue) : stringValue.replace(oldValue, newValue)) :
+          newValue;
 
-                // Check if the value is already set to the desired value (idempotency)
-                if (stringValue.equals(changedValue)) {
-                    return attribute;
-                }
+        // Check if the value is already set to the desired value (idempotency)
+        if (stringValue.equals(changedValue)) {
+          return attribute;
+        }
 
-                return attribute.withValue(attribute.getValue().withValue(changedValue));
-            }
-        };
-    }
+        return attribute.withValue(attribute.getValue().withValue(changedValue));
+      }
+    };
+  }
 }

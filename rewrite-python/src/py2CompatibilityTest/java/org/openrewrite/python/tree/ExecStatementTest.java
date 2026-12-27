@@ -24,33 +24,33 @@ import static org.openrewrite.python.Assertions.python;
 
 class ExecStatementTest implements RewriteTest {
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "exec code",
-      "exec  code",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "exec code",
+    "exec  code",
     })
-    void execStatement(@Language("py") String code) {
-        rewriteRun(python(code));
-    }
+  void execStatement(@Language("py") String code) {
+    rewriteRun(python(code));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "exec code in globals_dict",
-      "exec  code in globals_dict",
-      "exec code  in globals_dict",
-      "exec code in  globals_dict",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "exec code in globals_dict",
+    "exec  code in globals_dict",
+    "exec code  in globals_dict",
+    "exec code in  globals_dict",
     })
-    void execStatementWithGlobals(@Language("py") String code) {
-        rewriteRun(python(code));
-    }
+  void execStatementWithGlobals(@Language("py") String code) {
+    rewriteRun(python(code));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "exec code in globals_dict, locals_dict",
-      "exec code in globals_dict , locals_dict",
-      "exec code in globals_dict,  locals_dict",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "exec code in globals_dict, locals_dict",
+    "exec code in globals_dict , locals_dict",
+    "exec code in globals_dict,  locals_dict",
     })
-    void execStatementWithGlobalsAndLocals(@Language("py") String code) {
-        rewriteRun(python(code));
-    }
+  void execStatementWithGlobalsAndLocals(@Language("py") String code) {
+    rewriteRun(python(code));
+  }
 }

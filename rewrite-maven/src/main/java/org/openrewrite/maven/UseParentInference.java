@@ -27,46 +27,46 @@ import java.nio.file.Path;
 
 public class UseParentInference extends Recipe {
 
-    @Getter
-    final String displayName = "Use Maven 4 parent inference";
+  @Getter
+  final String displayName = "Use Maven 4 parent inference";
 
-    @Getter
-    final String description = "Maven 4.1.0 supports automatic parent version inference when using a relative path. " +
-        "This recipe simplifies parent declarations by using the shorthand `<parent/>` form " +
-        "when the parent is in the default location (`..`), removing the explicit `<relativePath>`, " +
-        "`<groupId>`, `<artifactId>`, and `<version>` elements. Maven automatically infers these " +
-        "values from the parent POM.";
+  @Getter
+  final String description = "Maven 4.1.0 supports automatic parent version inference when using a relative path. " +
+    "This recipe simplifies parent declarations by using the shorthand `<parent/>` form " +
+    "when the parent is in the default location (`..`), removing the explicit `<relativePath>`, " +
+    "`<groupId>`, `<artifactId>`, and `<version>` elements. Maven automatically infers these " +
+    "values from the parent POM.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenIsoVisitor<ExecutionContext>() {
-            private final MavenParent.Matcher parents = new MavenParent.Matcher();
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenIsoVisitor<ExecutionContext>() {
+      private final MavenParent.Matcher parents = new MavenParent.Matcher();
 
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                return parents.get(getCursor())
-                        .filter(this::isInDefaultLocation)
-                        .map(parent -> {
-                            maybeUpdateModel();
-                            return Xml.Tag.build("<parent/>").withPrefix(t.getPrefix());
-                        })
-                        .orElse(t);
-            }
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        return parents.get(getCursor())
+          .filter(this::isInDefaultLocation)
+          .map(parent -> {
+            maybeUpdateModel();
+            return Xml.Tag.build("<parent/>").withPrefix(t.getPrefix());
+          })
+          .orElse(t);
+      }
 
-            /**
-             * Whether Maven finds this parent at {@code ../pom.xml}. A parent from a repository can't be inferred.
-             */
-            private boolean isInDefaultLocation(MavenParent parent) {
-                String relativePath = parent.getRelativePath();
-                if (!"..".equals(relativePath) && !"../".equals(relativePath) && !"../pom.xml".equals(relativePath)) {
-                    return false;
-                }
-                MavenResolutionResult parentPom = getResolutionResult().getParent();
-                Path sourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
-                return parentPom != null && sourcePath != null &&
-                       sourcePath.resolveSibling("../pom.xml").normalize().equals(parentPom.getPom().getRequested().getSourcePath());
-            }
-        };
-    }
+      /**
+       * Whether Maven finds this parent at {@code ../pom.xml}. A parent from a repository can't be inferred.
+       */
+      private boolean isInDefaultLocation(MavenParent parent) {
+        String relativePath = parent.getRelativePath();
+        if (!"..".equals(relativePath) && !"../".equals(relativePath) && !"../pom.xml".equals(relativePath)) {
+          return false;
+        }
+        MavenResolutionResult parentPom = getResolutionResult().getParent();
+        Path sourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
+        return parentPom != null && sourcePath != null &&
+          sourcePath.resolveSibling("../pom.xml").normalize().equals(parentPom.getPom().getRequested().getSourcePath());
+      }
+    };
+  }
 }

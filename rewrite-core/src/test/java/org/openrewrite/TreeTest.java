@@ -43,111 +43,111 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class TreeTest implements RewriteTest {
 
-    @Test
-    void randomIdReturnsUuidV4WithIetfVariant() {
-        for (int i = 0; i < 1000; i++) {
-            UUID id = Tree.randomId();
-            assertThat(id.version()).isEqualTo(4);
-            assertThat(id.variant()).isEqualTo(2); // IETF (RFC 4122)
-        }
+  @Test
+  void randomIdReturnsUuidV4WithIetfVariant() {
+    for (int i = 0; i < 1000; i++) {
+      UUID id = Tree.randomId();
+      assertThat(id.version()).isEqualTo(4);
+      assertThat(id.variant()).isEqualTo(2); // IETF (RFC 4122)
     }
+  }
 
-    @Test
-    void randomIdProducesNoDuplicatesAcrossManyCalls() {
-        int n = 1_000_000;
-        Set<UUID> seen = new HashSet<>(n);
-        for (int i = 0; i < n; i++) {
-            seen.add(Tree.randomId());
-        }
-        assertThat(seen).hasSize(n);
+  @Test
+  void randomIdProducesNoDuplicatesAcrossManyCalls() {
+    int n = 1_000_000;
+    Set<UUID> seen = new HashSet<>(n);
+    for (int i = 0; i < n; i++) {
+      seen.add(Tree.randomId());
     }
+    assertThat(seen).hasSize(n);
+  }
 
-    @Test
-    void randomIdIsUniqueAcrossThreads() throws Exception {
-        int threads = 16;
-        int perThread = 100_000;
-        Set<UUID> ids = ConcurrentHashMap.newKeySet(threads * perThread);
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        CountDownLatch start = new CountDownLatch(1);
-        CountDownLatch done = new CountDownLatch(threads);
-        try {
-            for (int t = 0; t < threads; t++) {
-                pool.submit(() -> {
-                    try {
-                        start.await();
-                        for (int i = 0; i < perThread; i++) {
-                            ids.add(Tree.randomId());
-                        }
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    } finally {
-                        done.countDown();
-                    }
-                });
+  @Test
+  void randomIdIsUniqueAcrossThreads() throws Exception {
+    int threads = 16;
+    int perThread = 100_000;
+    Set<UUID> ids = ConcurrentHashMap.newKeySet(threads * perThread);
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    CountDownLatch start = new CountDownLatch(1);
+    CountDownLatch done = new CountDownLatch(threads);
+    try {
+      for (int t = 0; t < threads; t++) {
+        pool.submit(() -> {
+          try {
+            start.await();
+            for (int i = 0; i < perThread; i++) {
+              ids.add(Tree.randomId());
             }
-            start.countDown();
-            assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
-        } finally {
-            pool.shutdownNow();
-        }
-        assertThat(ids).hasSize(threads * perThread);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          } finally {
+            done.countDown();
+          }
+        });
+      }
+      start.countDown();
+      assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
+    } finally {
+      pool.shutdownNow();
     }
+    assertThat(ids).hasSize(threads * perThread);
+  }
 
-    @Test
-    void customMarkerPrinting() {
-        rewriteRun(
-          text("hello",
-            spec -> spec.afterRecipe(pt -> {
-                String printed = Markup.info(pt, "jon").printAll(new PrintOutputCapture<>(0,
-                  new PrintOutputCapture.MarkerPrinter() {
-                      @Override
-                      public String afterSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
-                          if (marker instanceof Markup.Info markup) {
-                              return " " + requireNonNull(markup.getMessage());
-                          }
-                          return "";
-                      }
-                  })
-                );
-                assertThat(printed).isEqualTo("hello jon");
+  @Test
+  void customMarkerPrinting() {
+    rewriteRun(
+      text("hello",
+        spec -> spec.afterRecipe(pt -> {
+          String printed = Markup.info(pt, "jon").printAll(new PrintOutputCapture<>(0,
+            new PrintOutputCapture.MarkerPrinter() {
+              @Override
+              public String afterSyntax(Marker marker, Cursor cursor, UnaryOperator<String> commentWrapper) {
+                if (marker instanceof Markup.Info markup) {
+                  return " " + requireNonNull(markup.getMessage());
+                }
+                return "";
+              }
             })
-          )
-        );
-    }
+          );
+          assertThat(printed).isEqualTo("hello jon");
+        })
+      )
+    );
+  }
 
-    @CsvSource({
-        "true, '\uFEFFHello World'",
-        "false, 'Hello World'"
-    })
-    @ParameterizedTest
-    void printBomHandling(boolean charsetBomMarked, String expected) {
-        var sourceFile = new PlainText(
-            Tree.randomId(),
-            Paths.get("test.txt"),
-            Markers.EMPTY,
-            "UTF-8",
-            charsetBomMarked,
-            null,
-            null,
-            "Hello World",
-            null
-        );
+  @CsvSource({
+    "true, '\uFEFFHello World'",
+    "false, 'Hello World'"
+  })
+  @ParameterizedTest
+  void printBomHandling(boolean charsetBomMarked, String expected) {
+    var sourceFile = new PlainText(
+      Tree.randomId(),
+      Paths.get("test.txt"),
+      Markers.EMPTY,
+      "UTF-8",
+      charsetBomMarked,
+      null,
+      null,
+      "Hello World",
+      null
+    );
 
-        String printed = sourceFile.printAll();
+    String printed = sourceFile.printAll();
 
-        assertThat(printed).isEqualTo(expected);
-    }
+    assertThat(printed).isEqualTo(expected);
+  }
 
-    @Test
-    void printQuarkDoesNotThrowOnBomRestoration() {
-        var quark = new Quark(
-            Tree.randomId(),
-            Paths.get("unknown.file"),
-            Markers.EMPTY,
-            null,
-            null
-        );
+  @Test
+  void printQuarkDoesNotThrowOnBomRestoration() {
+    var quark = new Quark(
+      Tree.randomId(),
+      Paths.get("unknown.file"),
+      Markers.EMPTY,
+      null,
+      null
+    );
 
-        assertThatCode(quark::printAll).doesNotThrowAnyException();
-    }
+    assertThatCode(quark::printAll).doesNotThrowAnyException();
+  }
 }

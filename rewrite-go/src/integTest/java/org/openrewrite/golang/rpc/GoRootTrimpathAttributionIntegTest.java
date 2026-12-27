@@ -47,65 +47,65 @@ import static org.openrewrite.golang.Assertions.go;
 @Timeout(value = 180, unit = TimeUnit.SECONDS)
 class GoRootTrimpathAttributionIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @BeforeEach
-    void before() throws Exception {
-        Path trimpathBinary = tempDir.resolve("rewrite-go-rpc-trimpath");
-        Process build = new ProcessBuilder("go", "build", "-trimpath",
-                "-o", trimpathBinary.toAbsolutePath().toString(), "./cmd/rpc")
-                .directory(new File(".").getAbsoluteFile())
-                .redirectErrorStream(true)
-                .start();
-        StringBuilder out = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(build.getInputStream(), StandardCharsets.UTF_8))) {
-            for (String line; (line = reader.readLine()) != null; ) {
-                out.append(line).append('\n');
-            }
-        }
-        assertThat(build.waitFor(150, TimeUnit.SECONDS)).as("go build -trimpath finished").isTrue();
-        assertThat(build.exitValue()).as("go build -trimpath succeeded:\n" + out).isZero();
-
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(trimpathBinary)
-                .log(tempDir.resolve("go-rpc.log")));
+  @BeforeEach
+  void before() throws Exception {
+    Path trimpathBinary = tempDir.resolve("rewrite-go-rpc-trimpath");
+    Process build = new ProcessBuilder("go", "build", "-trimpath",
+      "-o", trimpathBinary.toAbsolutePath().toString(), "./cmd/rpc")
+      .directory(new File(".").getAbsoluteFile())
+      .redirectErrorStream(true)
+      .start();
+    StringBuilder out = new StringBuilder();
+    try (BufferedReader reader = new BufferedReader(
+           new InputStreamReader(build.getInputStream(), StandardCharsets.UTF_8))) {
+      for (String line; (line = reader.readLine()) != null; ) {
+        out.append(line).append('\n');
+      }
     }
+    assertThat(build.waitFor(150, TimeUnit.SECONDS)).as("go build -trimpath finished").isTrue();
+    assertThat(build.exitValue()).as("go build -trimpath succeeded:\n" + out).isZero();
 
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(trimpathBinary)
+      .log(tempDir.resolve("go-rpc.log")));
+  }
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.typeValidationOptions(TypeValidation.builder()
-                .build());
-    }
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void methodTypesResolveDespiteTrimpath() {
-        rewriteRun(
-                go(
-                        """
-                                package main
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.typeValidationOptions(TypeValidation.builder()
+      .build());
+  }
 
-                                import "net/http"
+  @Test
+  void methodTypesResolveDespiteTrimpath() {
+    rewriteRun(
+      go(
+        """
+          package main
 
-                                func fetch() {
-                                \thttp.Get("http://example.com/api")
-                                }
+          import "net/http"
 
-                                func doIt(c *http.Client, req *http.Request) {
-                                \tc.Do(req)
-                                }
-                                """,
-                        spec -> spec.afterRecipe(cu -> {
-                            expectMethodType(cu, "Get", "net/http");
-                            expectMethodType(cu, "Do", "net/http.Client");
-                        })
-                )
-        );
-    }
+          func fetch() {
+          \thttp.Get("http://example.com/api")
+          }
+
+          func doIt(c *http.Client, req *http.Request) {
+          \tc.Do(req)
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          expectMethodType(cu, "Get", "net/http");
+          expectMethodType(cu, "Do", "net/http.Client");
+        })
+      )
+    );
+  }
 }

@@ -29,48 +29,48 @@ import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 
 public class FindGitProvenance extends ScanningRecipe<Set<GitProvenance>> {
-    // we are looking for substantive differences, not just ID differences
-    private static final UUID DONT_CONSIDER_ID_IN_HASH_CODE = UUID.randomUUID();
+  // we are looking for substantive differences, not just ID differences
+  private static final UUID DONT_CONSIDER_ID_IN_HASH_CODE = UUID.randomUUID();
 
-    private final DistinctGitProvenance distinct = new DistinctGitProvenance(this);
+  private final DistinctGitProvenance distinct = new DistinctGitProvenance(this);
 
-    @Getter
-    final String displayName = "Show Git source control metadata";
+  @Getter
+  final String displayName = "Show Git source control metadata";
 
-    @Getter
-    final String description = "List out the contents of each unique `GitProvenance` marker in the set of source files. " +
-        "When everything is working correctly, exactly one such marker should be printed as all source files are " +
-        "expected to come from the same repository / branch / commit hash.";
+  @Getter
+  final String description = "List out the contents of each unique `GitProvenance` marker in the set of source files. " +
+    "When everything is working correctly, exactly one such marker should be printed as all source files are " +
+    "expected to come from the same repository / branch / commit hash.";
 
-    @Override
-    public Set<GitProvenance> getInitialValue(ExecutionContext ctx) {
-        return new HashSet<>();
+  @Override
+  public Set<GitProvenance> getInitialValue(ExecutionContext ctx) {
+    return new HashSet<>();
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Set<GitProvenance> provenances) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        sourceFile.getMarkers().findFirst(GitProvenance.class).ifPresent(provenance ->
+          provenances.add(provenance.withId(DONT_CONSIDER_ID_IN_HASH_CODE)));
+        return sourceFile;
+      }
+    };
+  }
+
+  @Override
+  public Collection<SourceFile> generate(Set<GitProvenance> provenances, ExecutionContext ctx) {
+    for (GitProvenance provenance : provenances) {
+      distinct.insertRow(ctx, new DistinctGitProvenance.Row(
+        provenance.getOrigin(),
+        provenance.getBranch(),
+        provenance.getChange(),
+        provenance.getAutocrlf(),
+        provenance.getEol())
+      );
     }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Set<GitProvenance> provenances) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                sourceFile.getMarkers().findFirst(GitProvenance.class).ifPresent(provenance ->
-                        provenances.add(provenance.withId(DONT_CONSIDER_ID_IN_HASH_CODE)));
-                return sourceFile;
-            }
-        };
-    }
-
-    @Override
-    public Collection<SourceFile> generate(Set<GitProvenance> provenances, ExecutionContext ctx) {
-        for (GitProvenance provenance : provenances) {
-            distinct.insertRow(ctx, new DistinctGitProvenance.Row(
-                    provenance.getOrigin(),
-                    provenance.getBranch(),
-                    provenance.getChange(),
-                    provenance.getAutocrlf(),
-                    provenance.getEol())
-            );
-        }
-        return emptyList();
-    }
+    return emptyList();
+  }
 }

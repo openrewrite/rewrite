@@ -51,62 +51,62 @@ import java.util.function.UnaryOperator;
 @With
 public class JLeftPadded<T> {
 
-    Space before;
-    T element;
-    Markers markers;
+  Space before;
+  T element;
+  Markers markers;
 
-    public JLeftPadded<T> map(UnaryOperator<T> map) {
-        return withElement(map.apply(element));
+  public JLeftPadded<T> map(UnaryOperator<T> map) {
+    return withElement(map.apply(element));
+  }
+
+  public enum Location {
+    ASSERT_DETAIL(Space.Location.ASSERT_DETAIL_PREFIX),
+    ASSIGNMENT(Space.Location.ASSIGNMENT),
+    ASSIGNMENT_OPERATION_OPERATOR(Space.Location.ASSIGNMENT_OPERATION_OPERATOR),
+    BINARY_OPERATOR(Space.Location.BINARY_OPERATOR),
+    CLASS_KIND(Space.Location.CLASS_KIND),
+    EXTENDS(Space.Location.EXTENDS),
+    FIELD_ACCESS_NAME(Space.Location.FIELD_ACCESS_NAME),
+    IMPORT_ALIAS_PREFIX(Space.Location.IMPORT_ALIAS_PREFIX),
+    LANGUAGE_EXTENSION(Space.Location.LANGUAGE_EXTENSION),
+    MEMBER_REFERENCE_NAME(Space.Location.MEMBER_REFERENCE_NAME),
+    METHOD_DECLARATION_DEFAULT_VALUE(Space.Location.METHOD_DECLARATION_DEFAULT_VALUE),
+    STATIC_IMPORT(Space.Location.STATIC_IMPORT),
+    TERNARY_TRUE(Space.Location.TERNARY_TRUE),
+    TERNARY_FALSE(Space.Location.TERNARY_FALSE),
+    TRY_FINALLY(Space.Location.TRY_FINALLY),
+    UNARY_OPERATOR(Space.Location.UNARY_OPERATOR),
+    VARIABLE_INITIALIZER(Space.Location.VARIABLE_INITIALIZER),
+    WHILE_CONDITION(Space.Location.WHILE_CONDITION),
+    WILDCARD_BOUND(Space.Location.WILDCARD_BOUND);
+
+    private final Space.Location beforeLocation;
+
+    Location(Space.Location beforeLocation) {
+      this.beforeLocation = beforeLocation;
     }
 
-    public enum Location {
-        ASSERT_DETAIL(Space.Location.ASSERT_DETAIL_PREFIX),
-        ASSIGNMENT(Space.Location.ASSIGNMENT),
-        ASSIGNMENT_OPERATION_OPERATOR(Space.Location.ASSIGNMENT_OPERATION_OPERATOR),
-        BINARY_OPERATOR(Space.Location.BINARY_OPERATOR),
-        CLASS_KIND(Space.Location.CLASS_KIND),
-        EXTENDS(Space.Location.EXTENDS),
-        FIELD_ACCESS_NAME(Space.Location.FIELD_ACCESS_NAME),
-        IMPORT_ALIAS_PREFIX(Space.Location.IMPORT_ALIAS_PREFIX),
-        LANGUAGE_EXTENSION(Space.Location.LANGUAGE_EXTENSION),
-        MEMBER_REFERENCE_NAME(Space.Location.MEMBER_REFERENCE_NAME),
-        METHOD_DECLARATION_DEFAULT_VALUE(Space.Location.METHOD_DECLARATION_DEFAULT_VALUE),
-        STATIC_IMPORT(Space.Location.STATIC_IMPORT),
-        TERNARY_TRUE(Space.Location.TERNARY_TRUE),
-        TERNARY_FALSE(Space.Location.TERNARY_FALSE),
-        TRY_FINALLY(Space.Location.TRY_FINALLY),
-        UNARY_OPERATOR(Space.Location.UNARY_OPERATOR),
-        VARIABLE_INITIALIZER(Space.Location.VARIABLE_INITIALIZER),
-        WHILE_CONDITION(Space.Location.WHILE_CONDITION),
-        WILDCARD_BOUND(Space.Location.WILDCARD_BOUND);
-
-        private final Space.Location beforeLocation;
-
-        Location(Space.Location beforeLocation) {
-            this.beforeLocation = beforeLocation;
-        }
-
-        public Space.Location getBeforeLocation() {
-            return beforeLocation;
-        }
+    public Space.Location getBeforeLocation() {
+      return beforeLocation;
     }
+  }
 
-    public static <T> @Nullable JLeftPadded<T> withElement(@Nullable JLeftPadded<T> before, @Nullable T element) {
-        if (element == null) {
-            return null;
-        }
-        if (before == null) {
-            return new JLeftPadded<>(Space.EMPTY, element, Markers.EMPTY);
-        }
-        return before.withElement(element);
+  public static <T> @Nullable JLeftPadded<T> withElement(@Nullable JLeftPadded<T> before, @Nullable T element) {
+    if (element == null) {
+      return null;
     }
+    if (before == null) {
+      return new JLeftPadded<>(Space.EMPTY, element, Markers.EMPTY);
+    }
+    return before.withElement(element);
+  }
 
-    @Override
-    public String toString() {
-        return "JLeftPadded(before=" + before + ", element=" + element + ')';
-    }
+  @Override
+  public String toString() {
+    return "JLeftPadded(before=" + before + ", element=" + element + ')';
+  }
 
-    public static <T> JLeftPadded<T> build(T element) {
-        return new JLeftPadded<>(Space.EMPTY, element, Markers.EMPTY);
-    }
+  public static <T> JLeftPadded<T> build(T element) {
+    return new JLeftPadded<>(Space.EMPTY, element, Markers.EMPTY);
+  }
 }

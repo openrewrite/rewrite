@@ -39,92 +39,92 @@ import static org.openrewrite.python.Assertions.python;
  */
 class JavaEditBetweenPythonVisitsIntegTest implements RewriteTest {
 
-    @TempDir
-    Path tempDir;
+  @TempDir
+  Path tempDir;
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        // An RpcRecipe is not serializable to/from YAML.
-        spec.validateRecipeSerialization(false);
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    // An RpcRecipe is not serializable to/from YAML.
+    spec.validateRecipeSerialization(false);
+  }
 
-    @AfterEach
-    void after() {
-        PythonRewriteRpc.shutdownCurrent();
-        PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
-    }
+  @AfterEach
+  void after() {
+    PythonRewriteRpc.shutdownCurrent();
+    PythonRewriteRpc.setFactory(PythonRewriteRpc.builder());
+  }
 
-    @ParameterizedTest(name = "bundles behind children: {0}")
-    @ValueSource(booleans = {false, true})
-    @Timeout(value = 300, unit = TimeUnit.SECONDS)
-    void secondPythonVisitSeesJavaEdit(boolean behindChildren) throws IOException {
-        PythonRewriteRpc.Builder builder = PythonRewriteRpc.builder().log(tempDir.resolve("python-rpc.log"));
-        PythonRewriteRpc.setFactory(behindChildren ? builder.recipeInstallDir(tempDir.resolve("bundles")) : builder);
-        PythonRewriteRpc rpc = PythonRewriteRpc.getOrStart();
-        Recipe alphaToBeta = install(rpc, "alpha_pkg", "AlphaToBeta", "alpha", "beta");
-        Recipe betaToGamma = install(rpc, "beta_pkg", "BetaToGamma", "beta", "gamma");
+  @ParameterizedTest(name = "bundles behind children: {0}")
+  @ValueSource(booleans = {false, true})
+  @Timeout(value = 300, unit = TimeUnit.SECONDS)
+  void secondPythonVisitSeesJavaEdit(boolean behindChildren) throws IOException {
+    PythonRewriteRpc.Builder builder = PythonRewriteRpc.builder().log(tempDir.resolve("python-rpc.log"));
+    PythonRewriteRpc.setFactory(behindChildren ? builder.recipeInstallDir(tempDir.resolve("bundles")) : builder);
+    PythonRewriteRpc rpc = PythonRewriteRpc.getOrStart();
+    Recipe alphaToBeta = install(rpc, "alpha_pkg", "AlphaToBeta", "alpha", "beta");
+    Recipe betaToGamma = install(rpc, "beta_pkg", "BetaToGamma", "beta", "gamma");
 
-        rewriteRun(
-          spec -> spec
-            .recipes(alphaToBeta, new ChangeMethodName("str upper(..)", "toUpperCase", false, false), betaToGamma)
-            .cycles(1)
-            .expectedCyclesThatMakeChanges(1),
-          python(
-            """
-              alpha = "hello".upper()
-              """,
-            """
-              gamma = "hello".toUpperCase()
-              """
-          )
-        );
-    }
+    rewriteRun(
+      spec -> spec
+        .recipes(alphaToBeta, new ChangeMethodName("str upper(..)", "toUpperCase", false, false), betaToGamma)
+        .cycles(1)
+        .expectedCyclesThatMakeChanges(1),
+      python(
+        """
+          alpha = "hello".upper()
+          """,
+        """
+          gamma = "hello".toUpperCase()
+          """
+      )
+    );
+  }
 
-    /**
-     * Install a bundle holding one identifier-renaming recipe. The entry point is what scopes
-     * discovery to this distribution once it is behind a child.
-     */
-    private Recipe install(PythonRewriteRpc rpc, String dist, String recipe, String from, String to)
-      throws IOException {
-        Path pkgRoot = tempDir.resolve(dist);
-        Path module = pkgRoot.resolve(dist);
-        Files.createDirectories(module);
-        Files.writeString(pkgRoot.resolve("pyproject.toml"), """
-          [project]
-          name = "%s"
-          version = "0.0.0"
+  /**
+   * Install a bundle holding one identifier-renaming recipe. The entry point is what scopes
+   * discovery to this distribution once it is behind a child.
+   */
+  private Recipe install(PythonRewriteRpc rpc, String dist, String recipe, String from, String to)
+    throws IOException {
+    Path pkgRoot = tempDir.resolve(dist);
+    Path module = pkgRoot.resolve(dist);
+    Files.createDirectories(module);
+    Files.writeString(pkgRoot.resolve("pyproject.toml"), """
+      [project]
+      name = "%s"
+      version = "0.0.0"
 
-          [project.entry-points."openrewrite.recipes"]
-          %s = "%s:activate"
-          """.formatted(dist, dist, dist));
-        Files.writeString(module.resolve("__init__.py"), """
-          from rewrite import CategoryDescriptor, Recipe
-          from rewrite.python.visitor import PythonVisitor
-
-
-          class %s(Recipe):
-              @property
-              def name(self): return "org.openrewrite.python.test.%s"
-
-              @property
-              def display_name(self): return "%s"
-
-              @property
-              def description(self): return "Renames `%s` to `%s`."
-
-              def editor(self):
-                  class _V(PythonVisitor):
-                      def visit_identifier(self, ident, p):
-                          if ident.simple_name == "%s":
-                              return ident.replace(_simple_name="%s")
-                          return ident
-                  return _V()
+      [project.entry-points."openrewrite.recipes"]
+      %s = "%s:activate"
+      """.formatted(dist, dist, dist));
+    Files.writeString(module.resolve("__init__.py"), """
+      from rewrite import CategoryDescriptor, Recipe
+      from rewrite.python.visitor import PythonVisitor
 
 
-          def activate(marketplace):
-              marketplace.install(%s, [CategoryDescriptor(display_name="Test")])
-          """.formatted(recipe, recipe, recipe, from, to, from, to, recipe));
-        rpc.installRecipes(pkgRoot.toFile());
-        return rpc.prepareRecipe("org.openrewrite.python.test." + recipe, Map.of());
-    }
+      class %s(Recipe):
+          @property
+          def name(self): return "org.openrewrite.python.test.%s"
+
+          @property
+          def display_name(self): return "%s"
+
+          @property
+          def description(self): return "Renames `%s` to `%s`."
+
+          def editor(self):
+              class _V(PythonVisitor):
+                  def visit_identifier(self, ident, p):
+                      if ident.simple_name == "%s":
+                          return ident.replace(_simple_name="%s")
+                      return ident
+              return _V()
+
+
+      def activate(marketplace):
+          marketplace.install(%s, [CategoryDescriptor(display_name="Test")])
+      """.formatted(recipe, recipe, recipe, from, to, from, to, recipe));
+    rpc.installRecipes(pkgRoot.toFile());
+    return rpc.prepareRecipe("org.openrewrite.python.test." + recipe, Map.of());
+  }
 }

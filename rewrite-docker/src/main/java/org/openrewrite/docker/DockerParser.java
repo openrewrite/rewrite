@@ -37,91 +37,91 @@ import java.util.stream.Stream;
 import static java.lang.String.format;
 
 public class DockerParser implements Parser {
-    @Override
-    public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
-        ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
-        return acceptedInputs(sourceFiles).map(input -> {
-            parsingListener.startedParsing(input);
-            try (InputStream sourceStream = input.getSource(ctx)) {
-                DockerLexer lexer = new DockerLexer(CharStreams.fromStream(sourceStream));
-                lexer.removeErrorListeners();
-                lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+  @Override
+  public Stream<SourceFile> parseInputs(Iterable<Input> sourceFiles, @Nullable Path relativeTo, ExecutionContext ctx) {
+    ParsingEventListener parsingListener = ParsingExecutionContextView.view(ctx).getParsingListener();
+    return acceptedInputs(sourceFiles).map(input -> {
+      parsingListener.startedParsing(input);
+      try (InputStream sourceStream = input.getSource(ctx)) {
+        DockerLexer lexer = new DockerLexer(CharStreams.fromStream(sourceStream));
+        lexer.removeErrorListeners();
+        lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
 
-                org.openrewrite.docker.internal.grammar.DockerParser parser =
-                        new org.openrewrite.docker.internal.grammar.DockerParser(new CommonTokenStream(lexer));
-                parser.removeErrorListeners();
-                parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+        org.openrewrite.docker.internal.grammar.DockerParser parser =
+          new org.openrewrite.docker.internal.grammar.DockerParser(new CommonTokenStream(lexer));
+        parser.removeErrorListeners();
+        parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
 
-                Docker.File file = new DockerParserVisitor(
-                        input.getRelativePath(relativeTo),
-                        input.getFileAttributes(),
-                        input.getSource(ctx)
-                ).visitDockerfile(parser.dockerfile());
+        Docker.File file = new DockerParserVisitor(
+          input.getRelativePath(relativeTo),
+          input.getFileAttributes(),
+          input.getSource(ctx)
+        ).visitDockerfile(parser.dockerfile());
 
-                parsingListener.parsed(input, file);
-                return requirePrintEqualsInput(file, input, relativeTo, ctx);
-            } catch (Throwable t) {
-                ctx.getOnError().accept(t);
-                return ParseError.build(this, input, relativeTo, ctx, t);
-            }
-        });
+        parsingListener.parsed(input, file);
+        return requirePrintEqualsInput(file, input, relativeTo, ctx);
+      } catch (Throwable t) {
+        ctx.getOnError().accept(t);
+        return ParseError.build(this, input, relativeTo, ctx, t);
+      }
+    });
+  }
+
+  @Override
+  public Stream<SourceFile> parse(@Language("dockerfile") String... sources) {
+    return parse(new InMemoryExecutionContext(), sources);
+  }
+
+  private static final Pattern PATTERN = Pattern.compile(
+    "^dockerfile\\b.*|\\.dockerfile$|^containerfile\\b|\\.containerfile$",
+    Pattern.CASE_INSENSITIVE);
+
+  @Override
+  public boolean accept(Path path) {
+    return PATTERN.matcher(path.getFileName().toString().toLowerCase()).find();
+  }
+
+  @Override
+  public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
+    return prefix.resolve("Dockerfile");
+  }
+
+  private static class ForwardingErrorListener extends BaseErrorListener {
+    private final Path sourcePath;
+    private final ExecutionContext ctx;
+
+    private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx) {
+      this.sourcePath = sourcePath;
+      this.ctx = ctx;
     }
 
     @Override
-    public Stream<SourceFile> parse(@Language("dockerfile") String... sources) {
-        return parse(new InMemoryExecutionContext(), sources);
+    public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
+      int line, int charPositionInLine, String msg, RecognitionException e) {
+      ctx.getOnError().accept(new DockerParsingException(sourcePath, format(
+        "Syntax error in %s at line %d:%d %s.",
+        sourcePath, line, charPositionInLine, msg), e));
     }
+  }
 
-    private static final Pattern PATTERN = Pattern.compile(
-            "^dockerfile\\b.*|\\.dockerfile$|^containerfile\\b|\\.containerfile$",
-            Pattern.CASE_INSENSITIVE);
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static class Builder extends Parser.Builder {
+
+    public Builder() {
+      super(Docker.File.class);
+    }
 
     @Override
-    public boolean accept(Path path) {
-        return PATTERN.matcher(path.getFileName().toString().toLowerCase()).find();
+    public DockerParser build() {
+      return new DockerParser();
     }
 
     @Override
-    public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
-        return prefix.resolve("Dockerfile");
+    public String getDslName() {
+      return "dockerfile";
     }
-
-    private static class ForwardingErrorListener extends BaseErrorListener {
-        private final Path sourcePath;
-        private final ExecutionContext ctx;
-
-        private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx) {
-            this.sourcePath = sourcePath;
-            this.ctx = ctx;
-        }
-
-        @Override
-        public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
-                                int line, int charPositionInLine, String msg, RecognitionException e) {
-            ctx.getOnError().accept(new DockerParsingException(sourcePath, format(
-                    "Syntax error in %s at line %d:%d %s.",
-                    sourcePath, line, charPositionInLine, msg), e));
-        }
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder extends Parser.Builder {
-
-        public Builder() {
-            super(Docker.File.class);
-        }
-
-        @Override
-        public DockerParser build() {
-            return new DockerParser();
-        }
-
-        @Override
-        public String getDslName() {
-            return "dockerfile";
-        }
-    }
+  }
 }

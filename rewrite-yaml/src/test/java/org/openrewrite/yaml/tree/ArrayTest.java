@@ -22,24 +22,24 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 class ArrayTest implements RewriteTest {
 
-    @Test
-    void array() {
-        rewriteRun(
-          yaml(
-            """
-              root:
-                oauth2:
-                  isam:
-                    producer:
-                      tenants:
-                        - jwk-set-url: https://some.url.com
-                          audience:
-                            - myAudience
-                        - jwk-set-url: https://another.url.com
-                          audience:
-                            - otherAudience
-              """
-          )
-        );
-    }
+  @Test
+  void array() {
+    rewriteRun(
+      yaml(
+        """
+          root:
+            oauth2:
+              isam:
+                producer:
+                  tenants:
+                    - jwk-set-url: https://some.url.com
+                      audience:
+                        - myAudience
+                    - jwk-set-url: https://another.url.com
+                      audience:
+                        - otherAudience
+          """
+      )
+    );
+  }
 }

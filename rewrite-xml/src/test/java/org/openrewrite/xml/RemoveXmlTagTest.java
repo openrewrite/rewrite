@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
- package org.openrewrite.xml;
+package org.openrewrite.xml;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
@@ -23,183 +23,185 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.xml.Assertions.xml;
 
- class RemoveXmlTagTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {spec.recipe(new RemoveXmlTag("//bean", "**/beans.xml"));}
+class RemoveXmlTagTest implements RewriteTest {
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveXmlTag("//bean", "**/beans.xml"));
+  }
 
 
-    @DocumentExample
-    @Test
-    void removeMatchingElementInMatchingFile() {
-        rewriteRun(
-          xml(
-            """
-              <beans>
-                  <bean id='myBean.subpackage.subpackage2'/>
-                  <other id='myBean.subpackage.subpackage2'/>
-              </beans>
-              """,
-            """
-              <beans>
-                  <other id='myBean.subpackage.subpackage2'/>
-              </beans>
-              """,
-            documentSourceSpec -> documentSourceSpec.path("my/project/beans.xml")
+  @DocumentExample
+  @Test
+  void removeMatchingElementInMatchingFile() {
+    rewriteRun(
+      xml(
+        """
+          <beans>
+              <bean id='myBean.subpackage.subpackage2'/>
+              <other id='myBean.subpackage.subpackage2'/>
+          </beans>
+          """,
+        """
+          <beans>
+              <other id='myBean.subpackage.subpackage2'/>
+          </beans>
+          """,
+        documentSourceSpec -> documentSourceSpec.path("my/project/beans.xml")
 
-          )
-        );
-    }
+      )
+    );
+  }
 
-    @Test
-    void elementNotMatched() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveXmlTag("//notBean", null)),
-          xml(
-            """
-              <beans>
-                  <bean notBean='myBean.subpackage.subpackage2'/>
-                  <other id='myBean.subpackage.subpackage2'/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void elementNotMatched() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveXmlTag("//notBean", null)),
+      xml(
+        """
+          <beans>
+              <bean notBean='myBean.subpackage.subpackage2'/>
+              <other id='myBean.subpackage.subpackage2'/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void fileNotMatched() {
-        rewriteRun(
-          xml(
-            """
-              <beans>
-                  <bean id='myBean.subpackage.subpackage2'/>
-                  <other id='myBean.subpackage.subpackage2'/>
-              </beans>
-              """,
-            documentSourceSpec -> documentSourceSpec.path("my/project/notBeans.xml")
-          )
-        );
-    }
+  @Test
+  void fileNotMatched() {
+    rewriteRun(
+      xml(
+        """
+          <beans>
+              <bean id='myBean.subpackage.subpackage2'/>
+              <other id='myBean.subpackage.subpackage2'/>
+          </beans>
+          """,
+        documentSourceSpec -> documentSourceSpec.path("my/project/notBeans.xml")
+      )
+    );
+  }
 
-    @Test
-    void fileMatcherEmpty() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveXmlTag("//bean", null)),
-          xml(
-            """
-              <beans>
-                  <bean id='myBean.subpackage.subpackage2'/>
-                  <other id='myBean.subpackage.subpackage2'/>
-              </beans>
-              """,
-            """
-              <beans>
-                  <other id='myBean.subpackage.subpackage2'/>
-              </beans>
-              """,
-            documentSourceSpec -> documentSourceSpec.path("my/project/notBeans.xml")
-          )
-        );
-    }
+  @Test
+  void fileMatcherEmpty() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveXmlTag("//bean", null)),
+      xml(
+        """
+          <beans>
+              <bean id='myBean.subpackage.subpackage2'/>
+              <other id='myBean.subpackage.subpackage2'/>
+          </beans>
+          """,
+        """
+          <beans>
+              <other id='myBean.subpackage.subpackage2'/>
+          </beans>
+          """,
+        documentSourceSpec -> documentSourceSpec.path("my/project/notBeans.xml")
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/6314")
-    @Test
-    void removeOnlyElementMatchingTextPredicate() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveXmlTag("/test/foo[text()='bar']", null)),
-          xml(
-            """
-              <test>
-                  <foo>bar</foo>
-                  <foo>notBar</foo>
-                  <foo/>
-              </test>
-              """,
-            """
-              <test>
-                  <foo>notBar</foo>
-                  <foo/>
-              </test>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/6314")
+  @Test
+  void removeOnlyElementMatchingTextPredicate() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveXmlTag("/test/foo[text()='bar']", null)),
+      xml(
+        """
+          <test>
+              <foo>bar</foo>
+              <foo>notBar</foo>
+              <foo/>
+          </test>
+          """,
+        """
+          <test>
+              <foo>notBar</foo>
+              <foo/>
+          </test>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/6314")
-    @Test
-    void removeOnlyElementMatchingLocalNameAndTextPredicate() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveXmlTag("/test/*[local-name()='foo' and text()='bar']", null)),
-          xml(
-            """
-              <test>
-                  <foo>bar</foo>
-                  <foo>notBar</foo>
-                  <foo/>
-              </test>
-              """,
-            """
-              <test>
-                  <foo>notBar</foo>
-                  <foo/>
-              </test>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/6314")
+  @Test
+  void removeOnlyElementMatchingLocalNameAndTextPredicate() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveXmlTag("/test/*[local-name()='foo' and text()='bar']", null)),
+      xml(
+        """
+          <test>
+              <foo>bar</foo>
+              <foo>notBar</foo>
+              <foo/>
+          </test>
+          """,
+        """
+          <test>
+              <foo>notBar</foo>
+              <foo/>
+          </test>
+          """
+      )
+    );
+  }
 
-    @Test
-    void removeEmptyParentTag() {
-        rewriteRun(
-          spec -> spec.recipe(new RemoveXmlTag("//project/build/pluginManagement/plugins/plugin", null)),
-          xml(
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>sample-app</artifactId>
-                  <version>1.0-SNAPSHOT</version>
-                  <build>
-                      <pluginManagement>
-                          <plugins>
-                              <plugin>
-                                  <groupId>org.apache.maven.plugins</groupId>
-                                  <artifactId>maven-compiler-plugin</artifactId>
-                                  <version>3.8.1</version>
-                              </plugin>
-                          </plugins>
-                      </pluginManagement>
+  @Test
+  void removeEmptyParentTag() {
+    rewriteRun(
+      spec -> spec.recipe(new RemoveXmlTag("//project/build/pluginManagement/plugins/plugin", null)),
+      xml(
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>sample-app</artifactId>
+              <version>1.0-SNAPSHOT</version>
+              <build>
+                  <pluginManagement>
                       <plugins>
                           <plugin>
                               <groupId>org.apache.maven.plugins</groupId>
                               <artifactId>maven-compiler-plugin</artifactId>
-                              <configuration>
-                                  <release>11</release>
-                              </configuration>
+                              <version>3.8.1</version>
                           </plugin>
                       </plugins>
-                  </build>
-              </project>
-              """,
-            """
-              <project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>com.example</groupId>
-                  <artifactId>sample-app</artifactId>
-                  <version>1.0-SNAPSHOT</version>
-                  <build>
-                      <plugins>
-                          <plugin>
-                              <groupId>org.apache.maven.plugins</groupId>
-                              <artifactId>maven-compiler-plugin</artifactId>
-                              <configuration>
-                                  <release>11</release>
-                              </configuration>
-                          </plugin>
-                      </plugins>
-                  </build>
-              </project>
-              """
-          )
-        );
-    }
+                  </pluginManagement>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-compiler-plugin</artifactId>
+                          <configuration>
+                              <release>11</release>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """,
+        """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.example</groupId>
+              <artifactId>sample-app</artifactId>
+              <version>1.0-SNAPSHOT</version>
+              <build>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-compiler-plugin</artifactId>
+                          <configuration>
+                              <release>11</release>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          """
+      )
+    );
+  }
 }

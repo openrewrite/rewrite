@@ -28,73 +28,73 @@ import org.openrewrite.xml.tree.Xml;
 @EqualsAndHashCode(callSuper = false)
 public class EnableDevelocityBuildCache extends Recipe {
 
-    String displayName = "Enable Develocity build cache";
+  String displayName = "Enable Develocity build cache";
 
-    String description = "Add Develocity build cache configuration to any `.mvn/` Develocity configuration file that lack existing configuration.";
+  String description = "Add Develocity build cache configuration to any `.mvn/` Develocity configuration file that lack existing configuration.";
 
-    @Option(displayName = "Enable local build cache",
-            description = "Value for `//develocity/buildCache/local/enabled`.",
-            example = "true",
-            required = false)
-    @Nullable
-    String localEnabled;
+  @Option(displayName = "Enable local build cache",
+    description = "Value for `//develocity/buildCache/local/enabled`.",
+    example = "true",
+    required = false)
+  @Nullable
+  String localEnabled;
 
-    @Option(displayName = "Enable remote build cache",
-            description = "Value for `//develocity/buildCache/remote/enabled`.",
-            example = "true",
-            required = false)
-    @Nullable
-    String remoteEnabled;
+  @Option(displayName = "Enable remote build cache",
+    description = "Value for `//develocity/buildCache/remote/enabled`.",
+    example = "true",
+    required = false)
+  @Nullable
+  String remoteEnabled;
 
-    @Option(displayName = "Enable remote build cache store",
-            description = "Value for `//develocity/buildCache/remote/storeEnabled`.",
-            example = "#{isTrue(env['CI'])}",
-            required = false)
-    @Nullable
-    String remoteStoreEnabled;
+  @Option(displayName = "Enable remote build cache store",
+    description = "Value for `//develocity/buildCache/remote/storeEnabled`.",
+    example = "#{isTrue(env['CI'])}",
+    required = false)
+  @Nullable
+  String remoteStoreEnabled;
 
-    @Override
-    public Validated<Object> validate(ExecutionContext ctx) {
-        return super.validate(ctx)
-                .and(Validated.notBlank("localEnabled", localEnabled)
-                        .or(Validated.notBlank("remoteEnabled", remoteEnabled))
-                        .or(Validated.notBlank("remoteStoreEnabled", remoteStoreEnabled)));
-    }
+  @Override
+  public Validated<Object> validate(ExecutionContext ctx) {
+    return super.validate(ctx)
+      .and(Validated.notBlank("localEnabled", localEnabled)
+        .or(Validated.notBlank("remoteEnabled", remoteEnabled))
+        .or(Validated.notBlank("remoteStoreEnabled", remoteStoreEnabled)));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new FindSourceFiles(".mvn/*.xml"), new XmlVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
-                Xml.Tag rootTag = document.getRoot();
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new FindSourceFiles(".mvn/*.xml"), new XmlVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
+        Xml.Tag rootTag = document.getRoot();
 
-                if ("develocity".equals(rootTag.getName()) && !rootTag.getChild("buildCache").isPresent()) {
-                    Xml.Tag tag = Xml.Tag.build(buildCacheConfig());
-                    return document.withRoot(AddToTagVisitor.addToTag(rootTag, tag, getCursor()));
-                }
-                return document;
-            }
+        if ("develocity".equals(rootTag.getName()) && !rootTag.getChild("buildCache").isPresent()) {
+          Xml.Tag tag = Xml.Tag.build(buildCacheConfig());
+          return document.withRoot(AddToTagVisitor.addToTag(rootTag, tag, getCursor()));
+        }
+        return document;
+      }
 
-            private String buildCacheConfig() {
-                StringBuilder sb = new StringBuilder("<buildCache>");
-                if (!StringUtils.isBlank(localEnabled)) {
-                    sb.append("<local>");
-                    sb.append("<enabled>").append(localEnabled).append("</enabled>");
-                    sb.append("</local>");
-                }
-                if (!StringUtils.isBlank(remoteEnabled) || !StringUtils.isBlank(remoteStoreEnabled)) {
-                    sb.append("<remote>");
-                    if (!StringUtils.isBlank(remoteEnabled)) {
-                        sb.append("<enabled>").append(remoteEnabled).append("</enabled>");
-                    }
-                    if (!StringUtils.isBlank(remoteStoreEnabled)) {
-                        sb.append("<storeEnabled>").append(remoteStoreEnabled).append("</storeEnabled>");
-                    }
-                    sb.append("</remote>");
-                }
-                sb.append("</buildCache>");
-                return sb.toString();
-            }
-        });
-    }
+      private String buildCacheConfig() {
+        StringBuilder sb = new StringBuilder("<buildCache>");
+        if (!StringUtils.isBlank(localEnabled)) {
+          sb.append("<local>");
+          sb.append("<enabled>").append(localEnabled).append("</enabled>");
+          sb.append("</local>");
+        }
+        if (!StringUtils.isBlank(remoteEnabled) || !StringUtils.isBlank(remoteStoreEnabled)) {
+          sb.append("<remote>");
+          if (!StringUtils.isBlank(remoteEnabled)) {
+            sb.append("<enabled>").append(remoteEnabled).append("</enabled>");
+          }
+          if (!StringUtils.isBlank(remoteStoreEnabled)) {
+            sb.append("<storeEnabled>").append(remoteStoreEnabled).append("</storeEnabled>");
+          }
+          sb.append("</remote>");
+        }
+        sb.append("</buildCache>");
+        return sb.toString();
+      }
+    });
+  }
 }

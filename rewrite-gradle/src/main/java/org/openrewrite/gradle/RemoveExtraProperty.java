@@ -28,47 +28,47 @@ import org.openrewrite.java.tree.Statement;
 @EqualsAndHashCode(callSuper = false)
 public class RemoveExtraProperty extends Recipe {
 
-    String displayName = "Remove extra property";
+  String displayName = "Remove extra property";
 
-    String description = "Gradle's [ExtraPropertiesExtension](https://docs.gradle.org/current/dsl/org.gradle.api.plugins.ExtraPropertiesExtension.html) " +
-            "is a commonly used mechanism for setting arbitrary key/value pairs on a project. " +
-            "This recipe removes every assignment of the property with the given key, whatever its value, " +
-            "such as `ext.foo = 'bar'`, `ext['foo'] = 'bar'`, `ext.set('foo', 'bar')`, an assignment in an `ext { }` block, " +
-            "or Kotlin's `extra[\"foo\"] = \"bar\"` and `val foo by extra(\"bar\")`. An `ext { }` block left empty is removed as well. " +
-            "Reads of the property are left as they are.";
+  String description = "Gradle's [ExtraPropertiesExtension](https://docs.gradle.org/current/dsl/org.gradle.api.plugins.ExtraPropertiesExtension.html) " +
+    "is a commonly used mechanism for setting arbitrary key/value pairs on a project. " +
+    "This recipe removes every assignment of the property with the given key, whatever its value, " +
+    "such as `ext.foo = 'bar'`, `ext['foo'] = 'bar'`, `ext.set('foo', 'bar')`, an assignment in an `ext { }` block, " +
+    "or Kotlin's `extra[\"foo\"] = \"bar\"` and `val foo by extra(\"bar\")`. An `ext { }` block left empty is removed as well. " +
+    "Reads of the property are left as they are.";
 
-    @Option(displayName = "Key",
-            description = "The key of the property to remove.",
-            example = "foo")
-    String key;
+  @Option(displayName = "Key",
+    description = "The key of the property to remove.",
+    example = "foo")
+  String key;
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new RemoveStatementsVisitor<ExecutionContext>() {
-            @Override
-            public Statement visitStatement(Statement statement, ExecutionContext ctx) {
-                if (key.equals(ExtraProperty.Matcher.assignedProperty(getCursor()))) {
-                    remove(statement);
-                    return statement;
-                }
-                return super.visitStatement(statement, ctx);
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new IsBuildGradle<>(), new RemoveStatementsVisitor<ExecutionContext>() {
+      @Override
+      public Statement visitStatement(Statement statement, ExecutionContext ctx) {
+        if (key.equals(ExtraProperty.Matcher.assignedProperty(getCursor()))) {
+          remove(statement);
+          return statement;
+        }
+        return super.visitStatement(statement, ctx);
+      }
 
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (isEmptyExtBlock(m) && !isEmptyExtBlock(method)) {
-                    remove(m);
-                }
-                return m;
-            }
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+        if (isEmptyExtBlock(m) && !isEmptyExtBlock(method)) {
+          remove(m);
+        }
+        return m;
+      }
 
-            private boolean isEmptyExtBlock(J.MethodInvocation method) {
-                Expression body = method.getArguments().get(method.getArguments().size() - 1);
-                return ExtraProperty.Matcher.isExtBlock(method) && body instanceof J.Lambda &&
-                       ((J.Lambda) body).getBody() instanceof J.Block &&
-                       ((J.Block) ((J.Lambda) body).getBody()).getStatements().isEmpty();
-            }
-        });
-    }
+      private boolean isEmptyExtBlock(J.MethodInvocation method) {
+        Expression body = method.getArguments().get(method.getArguments().size() - 1);
+        return ExtraProperty.Matcher.isExtBlock(method) && body instanceof J.Lambda &&
+          ((J.Lambda) body).getBody() instanceof J.Block &&
+          ((J.Block) ((J.Lambda) body).getBody()).getStatements().isEmpty();
+      }
+    });
+  }
 }

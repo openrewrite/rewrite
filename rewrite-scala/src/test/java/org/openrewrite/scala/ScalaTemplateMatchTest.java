@@ -27,88 +27,88 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class ScalaTemplateMatchTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void matchBinary() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
-              @Override
-              public J visitBinary(J.Binary binary, ExecutionContext ctx) {
-                  return ScalaTemplate.matches("1 == #{any(int)}", getCursor()) ?
-                    SearchResult.found(binary) : super.visitBinary(binary, ctx);
-              }
-          })),
-          scala(
-            """
-              class Test {
-                  val b1 = 1 == 2
-                  val b2 = 1 == 3
+  @DocumentExample
+  @Test
+  void matchBinary() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+        @Override
+        public J visitBinary(J.Binary binary, ExecutionContext ctx) {
+          return ScalaTemplate.matches("1 == #{any(int)}", getCursor()) ?
+            SearchResult.found(binary) : super.visitBinary(binary, ctx);
+        }
+      })),
+      scala(
+        """
+          class Test {
+              val b1 = 1 == 2
+              val b2 = 1 == 3
 
-                  val b3 = 2 == 1
-              }
-              """,
-            """
-              class Test {
-                  val b1 = /*~~>*/1 == 2
-                  val b2 = /*~~>*/1 == 3
+              val b3 = 2 == 1
+          }
+          """,
+        """
+          class Test {
+              val b1 = /*~~>*/1 == 2
+              val b2 = /*~~>*/1 == 3
 
-                  val b3 = 2 == 1
-              }
-              """
-          ));
-    }
+              val b3 = 2 == 1
+          }
+          """
+      ));
+  }
 
-    @Test
-    void staticConvenienceMatch() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
-              @Override
-              public J visitBinary(J.Binary binary, ExecutionContext ctx) {
-                  if (ScalaTemplate.matches("#{any(int)} == 1", getCursor())) {
-                      return SearchResult.found(binary);
-                  }
-                  return super.visitBinary(binary, ctx);
-              }
-          })),
-          scala(
-            """
-              class Test {
-                  val a = 5 == 1
-                  val b = 1 == 5
-              }
-              """,
-            """
-              class Test {
-                  val a = /*~~>*/5 == 1
-                  val b = 1 == 5
-              }
-              """
-          ));
-    }
+  @Test
+  void staticConvenienceMatch() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+        @Override
+        public J visitBinary(J.Binary binary, ExecutionContext ctx) {
+          if (ScalaTemplate.matches("#{any(int)} == 1", getCursor())) {
+            return SearchResult.found(binary);
+          }
+          return super.visitBinary(binary, ctx);
+        }
+      })),
+      scala(
+        """
+          class Test {
+              val a = 5 == 1
+              val b = 1 == 5
+          }
+          """,
+        """
+          class Test {
+              val a = /*~~>*/5 == 1
+              val b = 1 == 5
+          }
+          """
+      ));
+  }
 
-    @Test
-    void matchUnqualifiedMethodInvocation() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
-              @Override
-              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                  return ScalaTemplate.matches("println(#{any(String)})", getCursor()) ?
-                    SearchResult.found(method) : super.visitMethodInvocation(method, ctx);
-              }
-          })),
-          scala(
-            """
-              class Test {
-                  def a = println("hi")
-                  def b = print("hi")
-              }
-              """,
-            """
-              class Test {
-                  def a = /*~~>*/println("hi")
-                  def b = print("hi")
-              }
-              """
-          ));
-    }
+  @Test
+  void matchUnqualifiedMethodInvocation() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new ScalaVisitor<>() {
+        @Override
+        public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+          return ScalaTemplate.matches("println(#{any(String)})", getCursor()) ?
+            SearchResult.found(method) : super.visitMethodInvocation(method, ctx);
+        }
+      })),
+      scala(
+        """
+          class Test {
+              def a = println("hi")
+              def b = print("hi")
+          }
+          """,
+        """
+          class Test {
+              def a = /*~~>*/println("hi")
+              def b = print("hi")
+          }
+          """
+      ));
+  }
 }

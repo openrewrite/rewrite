@@ -38,94 +38,94 @@ import java.util.regex.Pattern;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RemoveTrailingSemicolon extends Recipe {
-    String displayName = "Remove unnecessary trailing semicolon";
+  String displayName = "Remove unnecessary trailing semicolon";
 
-    String description = "Some Java programmers may mistakenly add semicolons at the end when writing Kotlin code, but in " +
-               "reality, they are not necessary.";
+  String description = "Some Java programmers may mistakenly add semicolons at the end when writing Kotlin code, but in " +
+    "reality, they are not necessary.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+
+    return new KotlinIsoVisitor<ExecutionContext>() {
+      @Nullable
+      Set<Marker> semiColonRemovable;
+
+      @Override
+      public K.CompilationUnit visitCompilationUnit(K.CompilationUnit cu, ExecutionContext ctx) {
+        semiColonRemovable = CollectSemicolonRemovableElements.collect(cu);
+        return super.visitCompilationUnit(cu, ctx);
+      }
+
+      @Override
+      @SuppressWarnings("DataFlowIssue")
+      public <M extends Marker> @Nullable M visitMarker(Marker marker, ExecutionContext ctx) {
+        return semiColonRemovable.remove(marker) ? null : super.visitMarker(marker, ctx);
+      }
+    };
+  }
+
+  @Value
+  @EqualsAndHashCode(callSuper = false)
+  private static class CollectSemicolonRemovableElements extends KotlinPrinter<Set<Marker>> {
+    Pattern WS = Pattern.compile("^\\s+");
+
+    private class MyKotlinJavaPrinter extends KotlinPrinter.KotlinJavaPrinter<Set<Marker>> {
+
+      @Nullable
+      private Integer mark;
+
+      @Nullable
+      private Marker semicolonMarker;
+
+      MyKotlinJavaPrinter(KotlinPrinter<Set<Marker>> kp) {
+        super(kp);
+      }
+
+      @SuppressWarnings("unchecked")
+      @Override
+      public <M extends Marker> M visitMarker(Marker marker, PrintOutputCapture<Set<Marker>> p) {
+        Marker m = super.visitMarker(marker, p);
+        if (marker instanceof Semicolon) {
+          mark(marker, p);
+        }
+        return (M) m;
+      }
+
+      @Override
+      public Space visitSpace(Space space, Space.Location loc, PrintOutputCapture<Set<Marker>> p) {
+        p.append(space.getWhitespace());
+        checkMark(p);
+        return space;
+      }
+
+      private void mark(Marker semicolonMarker, PrintOutputCapture<Set<Marker>> p) {
+        mark = p.out.length();
+        this.semicolonMarker = semicolonMarker;
+      }
+
+      private void checkMark(PrintOutputCapture<Set<Marker>> p) {
+        if (mark != null) {
+          String substring = p.out.substring(mark);
+          Matcher matcher = WS.matcher(substring);
+          if (matcher.find()) {
+            if (matcher.group().indexOf('\n') != -1) {
+              p.getContext().add(semicolonMarker);
+            }
+            mark = null;
+          }
+        }
+      }
+    }
+
+    public static Set<Marker> collect(J j) {
+      Set<Marker> removable = new HashSet<>();
+      new CollectSemicolonRemovableElements().visit(j, new PrintOutputCapture<>(removable));
+      return removable;
+    }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-
-        return new KotlinIsoVisitor<ExecutionContext>() {
-            @Nullable
-            Set<Marker> semiColonRemovable;
-
-            @Override
-            public K.CompilationUnit visitCompilationUnit(K.CompilationUnit cu, ExecutionContext ctx) {
-                semiColonRemovable = CollectSemicolonRemovableElements.collect(cu);
-                return super.visitCompilationUnit(cu, ctx);
-            }
-
-            @Override
-            @SuppressWarnings("DataFlowIssue")
-            public <M extends Marker> @Nullable M visitMarker(Marker marker, ExecutionContext ctx) {
-                return semiColonRemovable.remove(marker) ? null : super.visitMarker(marker, ctx);
-            }
-        };
+    protected KotlinJavaPrinter<Set<Marker>> delegate() {
+      return new MyKotlinJavaPrinter(this);
     }
-
-    @Value
-    @EqualsAndHashCode(callSuper = false)
-    private static class CollectSemicolonRemovableElements extends KotlinPrinter<Set<Marker>> {
-        Pattern WS = Pattern.compile("^\\s+");
-
-        private class MyKotlinJavaPrinter extends KotlinPrinter.KotlinJavaPrinter<Set<Marker>> {
-
-            @Nullable
-            private Integer mark;
-
-            @Nullable
-            private Marker semicolonMarker;
-
-            MyKotlinJavaPrinter(KotlinPrinter<Set<Marker>> kp) {
-                super(kp);
-            }
-
-            @SuppressWarnings("unchecked")
-            @Override
-            public <M extends Marker> M visitMarker(Marker marker, PrintOutputCapture<Set<Marker>> p) {
-                Marker m = super.visitMarker(marker, p);
-                if (marker instanceof Semicolon) {
-                    mark(marker, p);
-                }
-                return (M) m;
-            }
-
-            @Override
-            public Space visitSpace(Space space, Space.Location loc, PrintOutputCapture<Set<Marker>> p) {
-                p.append(space.getWhitespace());
-                checkMark(p);
-                return space;
-            }
-
-            private void mark(Marker semicolonMarker, PrintOutputCapture<Set<Marker>> p) {
-                mark = p.out.length();
-                this.semicolonMarker = semicolonMarker;
-            }
-
-            private void checkMark(PrintOutputCapture<Set<Marker>> p) {
-                if (mark != null) {
-                    String substring = p.out.substring(mark);
-                    Matcher matcher = WS.matcher(substring);
-                    if (matcher.find()) {
-                        if (matcher.group().indexOf('\n') != -1) {
-                            p.getContext().add(semicolonMarker);
-                        }
-                        mark = null;
-                    }
-                }
-            }
-        }
-
-        public static Set<Marker> collect(J j) {
-            Set<Marker> removable = new HashSet<>();
-            new CollectSemicolonRemovableElements().visit(j, new PrintOutputCapture<>(removable));
-            return removable;
-        }
-
-        @Override
-        protected KotlinJavaPrinter<Set<Marker>> delegate() {
-            return new MyKotlinJavaPrinter(this);
-        }
-    }
+  }
 }

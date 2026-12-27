@@ -35,73 +35,73 @@ import static java.util.stream.Collectors.toList;
 @EqualsAndHashCode(callSuper = false)
 public class CreateTextFile extends ScanningRecipe<AtomicBoolean> {
 
-    @Option(displayName = "File contents",
-            description = "Multiline text content for the file.",
-            example = "Some text.")
-    String fileContents;
+  @Option(displayName = "File contents",
+    description = "Multiline text content for the file.",
+    example = "Some text.")
+  String fileContents;
 
-    @Option(displayName = "Relative file path",
-            description = "File path of new file.",
-            example = "foo/bar/baz.txt")
-    String relativeFileName;
+  @Option(displayName = "Relative file path",
+    description = "File path of new file.",
+    example = "foo/bar/baz.txt")
+  String relativeFileName;
 
-    @Option(displayName = "Overwrite existing file",
-            description = "If there is an existing file, should it be overwritten.",
-            required = false)
-    @Nullable
-    Boolean overwriteExisting;
+  @Option(displayName = "Overwrite existing file",
+    description = "If there is an existing file, should it be overwritten.",
+    required = false)
+  @Nullable
+  Boolean overwriteExisting;
 
-    String displayName = "Create text file";
+  String displayName = "Create text file";
 
-    String description = "Creates a new plain text file.";
+  String description = "Creates a new plain text file.";
 
-    @Override
-    public AtomicBoolean getInitialValue(ExecutionContext ctx) {
-        return new AtomicBoolean(true);
+  @Override
+  public AtomicBoolean getInitialValue(ExecutionContext ctx) {
+    return new AtomicBoolean(true);
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(AtomicBoolean shouldCreate) {
+    return new CreateFileVisitor(Paths.get(relativeFileName), shouldCreate);
+  }
+
+  @Override
+  public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
+    if (shouldCreate.get()) {
+      return PlainTextParser.builder().build().parse(fileContents)
+        .map(brandNewFile -> (SourceFile) brandNewFile.withSourcePath(Paths.get(relativeFileName)))
+        .collect(toList());
     }
+    return emptyList();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(AtomicBoolean shouldCreate) {
-        return new CreateFileVisitor(Paths.get(relativeFileName), shouldCreate);
-    }
-
-    @Override
-    public Collection<SourceFile> generate(AtomicBoolean shouldCreate, ExecutionContext ctx) {
-        if (shouldCreate.get()) {
-            return PlainTextParser.builder().build().parse(fileContents)
-                    .map(brandNewFile -> (SourceFile) brandNewFile.withSourcePath(Paths.get(relativeFileName)))
-                    .collect(toList());
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(AtomicBoolean created) {
+    Path path = Paths.get(relativeFileName);
+    return new TreeVisitor<SourceFile, ExecutionContext>() {
+      @Override
+      public SourceFile visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        if (Boolean.TRUE.equals(overwriteExisting) && path.equals(sourceFile.getSourcePath())) {
+          if (sourceFile instanceof PlainText) {
+            return ((PlainText) sourceFile).withText(fileContents);
+          }
+          // the contents of a quark or a binary file have no charset to keep
+          boolean text = !(sourceFile instanceof Quark) && !(sourceFile instanceof Binary);
+          PlainText plainText = PlainText.builder()
+            .id(sourceFile.getId())
+            .sourcePath(sourceFile.getSourcePath())
+            .fileAttributes(sourceFile.getFileAttributes())
+            .charsetBomMarked(text && sourceFile.isCharsetBomMarked())
+            .text(fileContents)
+            .build();
+          if (text && sourceFile.getCharset() != null) {
+            return plainText.withCharset(sourceFile.getCharset());
+          }
+          return plainText;
         }
-        return emptyList();
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(AtomicBoolean created) {
-        Path path = Paths.get(relativeFileName);
-        return new TreeVisitor<SourceFile, ExecutionContext>() {
-            @Override
-            public SourceFile visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                if (Boolean.TRUE.equals(overwriteExisting) && path.equals(sourceFile.getSourcePath())) {
-                    if (sourceFile instanceof PlainText) {
-                        return ((PlainText) sourceFile).withText(fileContents);
-                    }
-                    // the contents of a quark or a binary file have no charset to keep
-                    boolean text = !(sourceFile instanceof Quark) && !(sourceFile instanceof Binary);
-                    PlainText plainText = PlainText.builder()
-                            .id(sourceFile.getId())
-                            .sourcePath(sourceFile.getSourcePath())
-                            .fileAttributes(sourceFile.getFileAttributes())
-                            .charsetBomMarked(text && sourceFile.isCharsetBomMarked())
-                            .text(fileContents)
-                            .build();
-                    if (text && sourceFile.getCharset() != null) {
-                        return plainText.withCharset(sourceFile.getCharset());
-                    }
-                    return plainText;
-                }
-                return sourceFile;
-            }
-        };
-    }
+        return sourceFile;
+      }
+    };
+  }
 }

@@ -30,117 +30,117 @@ import static java.util.Objects.requireNonNull;
  * for a node_modules install without workspaces. Files are not copied and links are not written.
  */
 final class PackageLinker {
-    private final PackageResolver resolver;
+  private final PackageResolver resolver;
 
-    PackageLinker(PackageResolver resolver) {
-        this.resolver = resolver;
-    }
+  PackageLinker(PackageResolver resolver) {
+    this.resolver = resolver;
+  }
 
-    void resolvePeerModules() {
-        for (Manifest pkg : resolver.getManifests()) {
-            Object peers = pkg.get("peerDependencies");
-            if (!Js.truthy(peers)) {
-                continue;
-            }
-            PackageReference ref = requireNonNull(pkg.reference);
-            List<String> refTree = Collections.emptyList();
-            int shortest = Integer.MAX_VALUE;
-            for (PackageRequest request : ref.requests) {
-                if (request.parentNames.size() < shortest) {
-                    shortest = request.parentNames.size();
-                    refTree = request.parentNames;
-                }
-            }
-            for (String name : Js.keys(peers)) {
-                Object range = Js.get(peers, name);
-                int resolvedDistance = Integer.MAX_VALUE;
-                PackageReference resolved = null;
-                for (Manifest peerPkg : resolver.getAllInfoForPackageName(name)) {
-                    PackageReference peerRef = peerPkg.reference;
-                    if (peerRef == null) {
-                        continue;
-                    }
-                    int distance = getLevelDistance(peerRef, refTree);
-                    if (distance < resolvedDistance && satisfiesPeerDependency(range, peerRef.version)) {
-                        resolvedDistance = distance;
-                        resolved = peerRef;
-                    }
-                }
-                if (resolved != null) {
-                    ref.addDependencies(resolved.patterns);
-                }
-            }
+  void resolvePeerModules() {
+    for (Manifest pkg : resolver.getManifests()) {
+      Object peers = pkg.get("peerDependencies");
+      if (!Js.truthy(peers)) {
+        continue;
+      }
+      PackageReference ref = requireNonNull(pkg.reference);
+      List<String> refTree = Collections.emptyList();
+      int shortest = Integer.MAX_VALUE;
+      for (PackageRequest request : ref.requests) {
+        if (request.parentNames.size() < shortest) {
+          shortest = request.parentNames.size();
+          refTree = request.parentNames;
         }
+      }
+      for (String name : Js.keys(peers)) {
+        Object range = Js.get(peers, name);
+        int resolvedDistance = Integer.MAX_VALUE;
+        PackageReference resolved = null;
+        for (Manifest peerPkg : resolver.getAllInfoForPackageName(name)) {
+          PackageReference peerRef = peerPkg.reference;
+          if (peerRef == null) {
+            continue;
+          }
+          int distance = getLevelDistance(peerRef, refTree);
+          if (distance < resolvedDistance && satisfiesPeerDependency(range, peerRef.version)) {
+            resolvedDistance = distance;
+            resolved = peerRef;
+          }
+        }
+        if (resolved != null) {
+          ref.addDependencies(resolved.patterns);
+        }
+      }
     }
+  }
 
-    private static int getLevelDistance(PackageReference ref, List<String> refTree) {
-        int min = Integer.MAX_VALUE;
-        for (PackageRequest request : ref.requests) {
-            int distance = refTree.size() - request.parentNames.size();
-            if (distance >= 0 && distance < min &&
-                refTree.subList(0, request.parentNames.size()).equals(request.parentNames)) {
-                min = distance;
-            }
-        }
-        return min;
+  private static int getLevelDistance(PackageReference ref, List<String> refTree) {
+    int min = Integer.MAX_VALUE;
+    for (PackageRequest request : ref.requests) {
+      int distance = refTree.size() - request.parentNames.size();
+      if (distance >= 0 && distance < min &&
+        refTree.subList(0, request.parentNames.size()).equals(request.parentNames)) {
+        min = distance;
+      }
     }
+    return min;
+  }
 
-    private boolean satisfiesPeerDependency(Object range, Object version) {
-        return "*".equals(range) || range instanceof String && version instanceof String &&
-                Semver.satisfiesWithPrereleases((String) version, (String) range, resolver.config.isLooseSemver());
-    }
+  private boolean satisfiesPeerDependency(Object range, Object version) {
+    return "*".equals(range) || range instanceof String && version instanceof String &&
+      Semver.satisfiesWithPrereleases((String) version, (String) range, resolver.config.isLooseSemver());
+  }
 
-    void copyModules(List<String> patterns, boolean ignoreOptional) {
-        resolvePeerModules();
-        PackageHoister hoister = new PackageHoister(resolver, ignoreOptional);
-        hoister.seed(patterns);
-        Map<String, Manifest> tree = hoister.init();
-        Map<PackageReference, List<String>> locations = new IdentityHashMap<>();
-        for (Map.Entry<String, Manifest> entry : tree.entrySet()) {
-            locations.computeIfAbsent(requireNonNull(entry.getValue().reference), k -> new ArrayList<>())
-                    .add(entry.getKey());
-        }
-        // copyModules links each installed package's dependency bins after recording all installed locations.
-        for (Map.Entry<String, Manifest> entry : tree.entrySet()) {
-            linkBinDependencies(entry.getValue(), entry.getKey() + "/node_modules", locations);
-        }
+  void copyModules(List<String> patterns, boolean ignoreOptional) {
+    resolvePeerModules();
+    PackageHoister hoister = new PackageHoister(resolver, ignoreOptional);
+    hoister.seed(patterns);
+    Map<String, Manifest> tree = hoister.init();
+    Map<PackageReference, List<String>> locations = new IdentityHashMap<>();
+    for (Map.Entry<String, Manifest> entry : tree.entrySet()) {
+      locations.computeIfAbsent(requireNonNull(entry.getValue().reference), k -> new ArrayList<>())
+        .add(entry.getKey());
     }
+    // copyModules links each installed package's dependency bins after recording all installed locations.
+    for (Map.Entry<String, Manifest> entry : tree.entrySet()) {
+      linkBinDependencies(entry.getValue(), entry.getKey() + "/node_modules", locations);
+    }
+  }
 
-    private void linkBinDependencies(Manifest pkg, String dir, Map<PackageReference, List<String>> locations) {
-        for (String pattern : requireNonNull(pkg.reference).dependencies) {
-            Manifest dep = resolver.getStrictResolvedPattern(pattern);
-            List<String> installed = locations.get(dep.reference);
-            if (installed != null && !installed.isEmpty() && Js.truthy(dep.get("bin")) &&
-                !Js.keys(dep.get("bin")).isEmpty()) {
-                findNearestInstalledVersionOfPackage(dep, dir, installed);
-            }
-        }
+  private void linkBinDependencies(Manifest pkg, String dir, Map<PackageReference, List<String>> locations) {
+    for (String pattern : requireNonNull(pkg.reference).dependencies) {
+      Manifest dep = resolver.getStrictResolvedPattern(pattern);
+      List<String> installed = locations.get(dep.reference);
+      if (installed != null && !installed.isEmpty() && Js.truthy(dep.get("bin")) &&
+        !Js.keys(dep.get("bin")).isEmpty()) {
+        findNearestInstalledVersionOfPackage(dep, dir, installed);
+      }
     }
+  }
 
-    private void findNearestInstalledVersionOfPackage(Manifest pkg, String binLoc, List<String> locations) {
-        String name = Js.string(pkg.getName());
-        for (String loc : locations) {
-            String current = binLoc;
-            while (true) {
-                if ((current + "/" + name).equals(loc) ||
-                    (current + "/node_modules/" + name).equals(loc)) {
-                    return;
-                }
-                int slash = current.lastIndexOf('/');
-                if (slash < 0) {
-                    // The lock directory is the common ancestor of the relative installed paths.
-                    if (loc.equals(name) || loc.equals("node_modules/" + name)) {
-                        return;
-                    }
-                    break;
-                }
-                current = current.substring(0, slash);
-            }
+  private void findNearestInstalledVersionOfPackage(Manifest pkg, String binLoc, List<String> locations) {
+    String name = Js.string(pkg.getName());
+    for (String loc : locations) {
+      String current = binLoc;
+      while (true) {
+        if ((current + "/" + name).equals(loc) ||
+          (current + "/node_modules/" + name).equals(loc)) {
+          return;
         }
-        if (!resolver.config.getRelease().checksForAnAccessibleBinLocation()) {
-            throw new JsError(JsError.TYPE_ERROR, "Reduce of empty array with no initial value");
+        int slash = current.lastIndexOf('/');
+        if (slash < 0) {
+          // The lock directory is the common ancestor of the relative installed paths.
+          if (loc.equals(name) || loc.equals("node_modules/" + name)) {
+            return;
+          }
+          break;
         }
-        throw new JsError(Js.INVARIANT_VIOLATION,
-                "could not find a copy of " + name + " to link in " + binLoc);
+        current = current.substring(0, slash);
+      }
     }
+    if (!resolver.config.getRelease().checksForAnAccessibleBinLocation()) {
+      throw new JsError(JsError.TYPE_ERROR, "Reduce of empty array with no initial value");
+    }
+    throw new JsError(Js.INVARIANT_VIOLATION,
+      "could not find a copy of " + name + " to link in " + binLoc);
+  }
 }

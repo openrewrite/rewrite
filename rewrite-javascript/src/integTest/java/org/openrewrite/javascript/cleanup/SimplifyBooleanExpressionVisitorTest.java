@@ -31,167 +31,167 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @Timeout(60)
 class SimplifyBooleanExpressionVisitorTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new SimplifyBooleanExpressionVisitor()));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new SimplifyBooleanExpressionVisitor()));
+  }
 
-    @AfterEach
-    void after() {
-        JavaScriptRewriteRpc.shutdownCurrent();
-    }
+  @AfterEach
+  void after() {
+    JavaScriptRewriteRpc.shutdownCurrent();
+  }
 
-    @Test
-    void doubleNegationPreservedForBooleanCoercion() {
-        rewriteRun(
-          javascript(
-            """
-              const x = "hello";
-              const y = !!x;
-              """
-          )
-        );
-    }
+  @Test
+  void doubleNegationPreservedForBooleanCoercion() {
+    rewriteRun(
+      javascript(
+        """
+          const x = "hello";
+          const y = !!x;
+          """
+      )
+    );
+  }
 
-    @Test
-    void doubleNegationWithParensPreservedForBooleanCoercion() {
-        rewriteRun(
-          javascript(
-            """
-              const x = "hello";
-              const y = !(!x);
-              """
-          )
-        );
-    }
+  @Test
+  void doubleNegationWithParensPreservedForBooleanCoercion() {
+    rewriteRun(
+      javascript(
+        """
+          const x = "hello";
+          const y = !(!x);
+          """
+      )
+    );
+  }
 
-    @Test
-    void orFalsePreservedForNonBooleanOperand() {
-        rewriteRun(
-          javascript(
-            """
-              function f(o) {
-                  o.withCredentials = o.value || false;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void orFalsePreservedForNonBooleanOperand() {
+    rewriteRun(
+      javascript(
+        """
+          function f(o) {
+              o.withCredentials = o.value || false;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void andTruePreservedForNonBooleanOperand() {
-        rewriteRun(
-          javascript(
-            """
-              function f(o) {
-                  o.value = o.value && true;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void andTruePreservedForNonBooleanOperand() {
+    rewriteRun(
+      javascript(
+        """
+          function f(o) {
+              o.value = o.value && true;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void orTruePreservedForNonBooleanOperand() {
-        rewriteRun(
-          javascript(
-            """
-              function f(o) {
-                  o.value = o.value || true;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void orTruePreservedForNonBooleanOperand() {
+    rewriteRun(
+      javascript(
+        """
+          function f(o) {
+              o.value = o.value || true;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void andFalsePreservedForNonBooleanOperand() {
-        rewriteRun(
-          javascript(
-            """
-              function f(o) {
-                  o.value = o.value && false;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void andFalsePreservedForNonBooleanOperand() {
+    rewriteRun(
+      javascript(
+        """
+          function f(o) {
+              o.value = o.value && false;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void orFalseSimplifiedForBooleanTypedOperand() {
-        rewriteRun(
-          typescript(
-            """
-              function f(b: boolean) {
-                  const c = b || false;
-              }
-              """,
-            """
-              function f(b: boolean) {
-                  const c = b;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void orFalseSimplifiedForBooleanTypedOperand() {
+    rewriteRun(
+      typescript(
+        """
+          function f(b: boolean) {
+              const c = b || false;
+          }
+          """,
+        """
+          function f(b: boolean) {
+              const c = b;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doubleNegationOfShortCircuitChainPreserved() {
-        rewriteRun(
-          javascript(
-            """
-              function isElement(sources) {
-                  return !!(sources && sources.nodeName && sources.nodeType === 1);
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doubleNegationOfShortCircuitChainPreserved() {
+    rewriteRun(
+      javascript(
+        """
+          function isElement(sources) {
+              return !!(sources && sources.nodeName && sources.nodeType === 1);
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void bitwiseComplementConditionNotTreatedAsNegation() {
-        rewriteRun(
-          javascript(
-            """
-              function f(s) {
-                  return ~s.indexOf('/') ? a() : b();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void bitwiseComplementConditionNotTreatedAsNegation() {
+    rewriteRun(
+      javascript(
+        """
+          function f(s) {
+              return ~s.indexOf('/') ? a() : b();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void logicalNotTernaryConditionStillInverted() {
-        rewriteRun(
-          javascript(
-            """
-              function f(s) {
-                  return !s.startsWith('/') ? a() : b();
-              }
-              """,
-            """
-              function f(s) {
-                  return s.startsWith('/') ? b() : a();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void logicalNotTernaryConditionStillInverted() {
+    rewriteRun(
+      javascript(
+        """
+          function f(s) {
+              return !s.startsWith('/') ? a() : b();
+          }
+          """,
+        """
+          function f(s) {
+              return s.startsWith('/') ? b() : a();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void simplifyBooleanLiterals() {
-        rewriteRun(
-          javascript(
-            """
-              const a = !false;
-              const b = !true;
-              """,
-            """
-              const a = true;
-              const b = false;
-              """
-          )
-        );
-    }
+  @Test
+  void simplifyBooleanLiterals() {
+    rewriteRun(
+      javascript(
+        """
+          const a = !false;
+          const b = !true;
+          """,
+        """
+          const a = true;
+          const b = false;
+          """
+      )
+    );
+  }
 }

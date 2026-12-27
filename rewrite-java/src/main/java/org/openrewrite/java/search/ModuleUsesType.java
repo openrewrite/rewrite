@@ -31,80 +31,80 @@ import java.util.Set;
 @EqualsAndHashCode(callSuper = false)
 public class ModuleUsesType extends ScanningRecipe<ModuleUsesType.Accumulator> {
 
-    @Option(displayName = "Type pattern",
-            description = "A fully-qualified type name, optionally with a `*` wildcard to match any type in a package " +
-                          "or `..` to match types in subpackages as well.",
-            example = "org.springframework..*")
-    String fullyQualifiedTypeName;
+  @Option(displayName = "Type pattern",
+    description = "A fully-qualified type name, optionally with a `*` wildcard to match any type in a package " +
+      "or `..` to match types in subpackages as well.",
+    example = "org.springframework..*")
+  String fullyQualifiedTypeName;
 
-    @Option(displayName = "Include implicit usages",
-            description = "When enabled, implicit usages of types (such as through method return types and parameter types) " +
-                          "will also be considered. Default is false.",
-            required = false)
-    @Nullable
-    Boolean includeImplicit;
+  @Option(displayName = "Include implicit usages",
+    description = "When enabled, implicit usages of types (such as through method return types and parameter types) " +
+      "will also be considered. Default is false.",
+    required = false)
+  @Nullable
+  Boolean includeImplicit;
 
-    String displayName = "Module uses type";
+  String displayName = "Module uses type";
 
-    String description = "Intended to be used primarily as a precondition for other recipes, this recipe checks if a module " +
-               "uses a specified type. Only files belonging to modules that use the specified type are marked with a " +
-               "`SearchResult` marker. This is more specific than `UsesType` which only marks the files that directly use the type.";
+  String description = "Intended to be used primarily as a precondition for other recipes, this recipe checks if a module " +
+    "uses a specified type. Only files belonging to modules that use the specified type are marked with a " +
+    "`SearchResult` marker. This is more specific than `UsesType` which only marks the files that directly use the type.";
 
-    Duration estimatedEffortPerOccurrence = Duration.ZERO;
+  Duration estimatedEffortPerOccurrence = Duration.ZERO;
 
-    public static class Accumulator {
-        Set<JavaProject> modulesUsingType = new HashSet<>();
-    }
+  public static class Accumulator {
+    Set<JavaProject> modulesUsingType = new HashSet<>();
+  }
 
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator();
-    }
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    return new Accumulator();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        UsesType<ExecutionContext> usesType = new UsesType<>(fullyQualifiedTypeName, includeImplicit);
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (!(tree instanceof SourceFile)) {
-                    return tree;
-                }
-                SourceFile sourceFile = (SourceFile) tree;
-                // Skip if this module is already known to use the type
-                if (sourceFile.getMarkers().findFirst(JavaProject.class)
-                        .filter(acc.modulesUsingType::contains)
-                        .isPresent()) {
-                    return tree;
-                }
-                if (usesType.isAcceptable(sourceFile, ctx) && usesType.visit(tree, ctx) != tree) {
-                    sourceFile.getMarkers().findFirst(JavaProject.class)
-                            .ifPresent(acc.modulesUsingType::add);
-                }
-                return tree;
-            }
-        };
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        if (acc.modulesUsingType.isEmpty()) {
-            return TreeVisitor.noop();
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    UsesType<ExecutionContext> usesType = new UsesType<>(fullyQualifiedTypeName, includeImplicit);
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (!(tree instanceof SourceFile)) {
+          return tree;
         }
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (!(tree instanceof SourceFile)) {
-                    return tree;
-                }
-                SourceFile sourceFile = (SourceFile) tree;
-                if (sourceFile.getMarkers().findFirst(JavaProject.class)
-                        .filter(acc.modulesUsingType::contains)
-                        .isPresent()) {
-                    return SearchResult.mergingFound(sourceFile, "Module uses type: " + fullyQualifiedTypeName);
-                }
-                return sourceFile;
-            }
-        };
+        SourceFile sourceFile = (SourceFile) tree;
+        // Skip if this module is already known to use the type
+        if (sourceFile.getMarkers().findFirst(JavaProject.class)
+          .filter(acc.modulesUsingType::contains)
+          .isPresent()) {
+          return tree;
+        }
+        if (usesType.isAcceptable(sourceFile, ctx) && usesType.visit(tree, ctx) != tree) {
+          sourceFile.getMarkers().findFirst(JavaProject.class)
+            .ifPresent(acc.modulesUsingType::add);
+        }
+        return tree;
+      }
+    };
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    if (acc.modulesUsingType.isEmpty()) {
+      return TreeVisitor.noop();
     }
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (!(tree instanceof SourceFile)) {
+          return tree;
+        }
+        SourceFile sourceFile = (SourceFile) tree;
+        if (sourceFile.getMarkers().findFirst(JavaProject.class)
+          .filter(acc.modulesUsingType::contains)
+          .isPresent()) {
+          return SearchResult.mergingFound(sourceFile, "Module uses type: " + fullyQualifiedTypeName);
+        }
+        return sourceFile;
+      }
+    };
+  }
 }

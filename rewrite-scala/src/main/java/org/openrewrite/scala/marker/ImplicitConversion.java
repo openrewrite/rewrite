@@ -31,23 +31,23 @@ import java.util.UUID;
 @Value
 @With
 public class ImplicitConversion implements Marker {
-    UUID id;
+  UUID id;
 
-    /**
-     * The implicit method, or the {@code apply} method of the {@code Conversion} instance,
-     * that converts the expression.
-     */
-    JavaType.@Nullable Method conversion;
+  /**
+   * The implicit method, or the {@code apply} method of the {@code Conversion} instance,
+   * that converts the expression.
+   */
+  JavaType.@Nullable Method conversion;
 
-    /**
-     * The type of the expression after the conversion.
-     */
-    @Nullable
-    JavaType type;
+  /**
+   * The type of the expression after the conversion.
+   */
+  @Nullable
+  JavaType type;
 
-    public ImplicitConversion(UUID id, JavaType.@Nullable Method conversion, @Nullable JavaType type) {
-        this.id = id;
-        this.conversion = conversion;
-        this.type = type;
-    }
+  public ImplicitConversion(UUID id, JavaType.@Nullable Method conversion, @Nullable JavaType type) {
+    this.id = id;
+    this.conversion = conversion;
+    this.type = type;
+  }
 }

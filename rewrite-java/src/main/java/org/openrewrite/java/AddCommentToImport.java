@@ -34,53 +34,53 @@ import static java.lang.System.lineSeparator;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddCommentToImport extends Recipe {
-    String displayName = "Add comment to import statement";
+  String displayName = "Add comment to import statement";
 
-    String description = "Add a comment to an import statement in a Java source file.";
+  String description = "Add a comment to an import statement in a Java source file.";
 
-    @Option(displayName = "Comment",
-            description = "The comment to add.",
-            example = "This is a comment.")
-    String comment;
+  @Option(displayName = "Comment",
+    description = "The comment to add.",
+    example = "This is a comment.")
+  String comment;
 
-    @Option(displayName = "Type pattern",
-            description = "A type pattern that is used to find matching imports uses.",
-            example = "org.springframework..*")
-    String typePattern;
+  @Option(displayName = "Type pattern",
+    description = "A type pattern that is used to find matching imports uses.",
+    example = "org.springframework..*")
+  String typePattern;
 
-    @Override
-    public String getInstanceNameSuffix() {
-        return "matching `" + typePattern + "`";
-    }
+  @Override
+  public String getInstanceNameSuffix() {
+    return "matching `" + typePattern + "`";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TypeMatcher typeMatcher = new TypeMatcher(typePattern);
-        return new JavaIsoVisitor<ExecutionContext>() {
-            private boolean foundImport = false;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TypeMatcher typeMatcher = new TypeMatcher(typePattern);
+    return new JavaIsoVisitor<ExecutionContext>() {
+      private boolean foundImport = false;
 
-            @Override
-            public J.Import visitImport(J.Import anImport, ExecutionContext ctx) {
-                if (foundImport) {
-                    return anImport;
-                }
-                if (typeMatcher.matchesPackage(anImport.getTypeName())) {
-                    foundImport = true;
-                    String prefixWhitespace = anImport.getPrefix().getWhitespace();
-                    Matcher newlineMatcher = Pattern.compile("\\R").matcher(comment.trim());
-                    String adjustedPrefixWhitespace = prefixWhitespace.isEmpty() ? lineSeparator() : prefixWhitespace;
-                    String newCommentText = comment.trim()
-                            .replaceAll("\\R", adjustedPrefixWhitespace + " * ")
-                            .replace("*/", "*");
-                    String formattedCommentText = newlineMatcher.find() ? lineSeparator() + " * " + newCommentText + lineSeparator() + " " : " " + newCommentText + " ";
-                    // The trait is idempotent (an equivalent existing comment is left alone) and
-                    // auto-formats the result. An empty import prefix (top of file) needs an explicit
-                    // line-separator suffix so the comment lands on its own line above.
-                    return Comments.of(new Cursor(getCursor().getParentOrThrow(), anImport))
-                            .multilineComment(formattedCommentText, Placement.BEFORE, adjustedPrefixWhitespace);
-                }
-                return super.visitImport(anImport, ctx);
-            }
-        };
-    }
+      @Override
+      public J.Import visitImport(J.Import anImport, ExecutionContext ctx) {
+        if (foundImport) {
+          return anImport;
+        }
+        if (typeMatcher.matchesPackage(anImport.getTypeName())) {
+          foundImport = true;
+          String prefixWhitespace = anImport.getPrefix().getWhitespace();
+          Matcher newlineMatcher = Pattern.compile("\\R").matcher(comment.trim());
+          String adjustedPrefixWhitespace = prefixWhitespace.isEmpty() ? lineSeparator() : prefixWhitespace;
+          String newCommentText = comment.trim()
+            .replaceAll("\\R", adjustedPrefixWhitespace + " * ")
+            .replace("*/", "*");
+          String formattedCommentText = newlineMatcher.find() ? lineSeparator() + " * " + newCommentText + lineSeparator() + " " : " " + newCommentText + " ";
+          // The trait is idempotent (an equivalent existing comment is left alone) and
+          // auto-formats the result. An empty import prefix (top of file) needs an explicit
+          // line-separator suffix so the comment lands on its own line above.
+          return Comments.of(new Cursor(getCursor().getParentOrThrow(), anImport))
+            .multilineComment(formattedCommentText, Placement.BEFORE, adjustedPrefixWhitespace);
+        }
+        return super.visitImport(anImport, ctx);
+      }
+    };
+  }
 }

@@ -28,28 +28,28 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class RecipeRunStatsTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void countsOnlyFilesWhoseTextChanged() {
-        rewriteRun(
-          spec -> spec
-            .recipes(recordGradleVersion("9.8.1"), new FindAndReplace("Hi", "Hello", null, null, null, null, null, null))
-            .dataTable(RecipeRunStats.Row.class, rows ->
-              assertThat(rows).extracting(RecipeRunStats.Row::getSourceFilesChanged).containsOnly(1)),
-          text("Hi", "Hello", spec -> builtWithGradle8(spec.path("hi.txt"))),
-          // Only its marker changes
-          text("Bye", spec -> builtWithGradle8(spec.path("bye.txt")))
-        );
-    }
+  @DocumentExample
+  @Test
+  void countsOnlyFilesWhoseTextChanged() {
+    rewriteRun(
+      spec -> spec
+        .recipes(recordGradleVersion("9.8.1"), new FindAndReplace("Hi", "Hello", null, null, null, null, null, null))
+        .dataTable(RecipeRunStats.Row.class, rows ->
+          assertThat(rows).extracting(RecipeRunStats.Row::getSourceFilesChanged).containsOnly(1)),
+      text("Hi", "Hello", spec -> builtWithGradle8(spec.path("hi.txt"))),
+      // Only its marker changes
+      text("Bye", spec -> builtWithGradle8(spec.path("bye.txt")))
+    );
+  }
 
-    @Test
-    void countsCreatedFiles() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new CreateTextFile("foo", "manifest.txt", false))
-            .dataTable(RecipeRunStats.Row.class, rows ->
-              assertThat(rows).extracting(RecipeRunStats.Row::getSourceFilesChanged).containsOnly(1)),
-          text(null, "foo", spec -> spec.path("manifest.txt"))
-        );
-    }
+  @Test
+  void countsCreatedFiles() {
+    rewriteRun(
+      spec -> spec
+        .recipe(new CreateTextFile("foo", "manifest.txt", false))
+        .dataTable(RecipeRunStats.Row.class, rows ->
+          assertThat(rows).extracting(RecipeRunStats.Row::getSourceFilesChanged).containsOnly(1)),
+      text(null, "foo", spec -> spec.path("manifest.txt"))
+    );
+  }
 }

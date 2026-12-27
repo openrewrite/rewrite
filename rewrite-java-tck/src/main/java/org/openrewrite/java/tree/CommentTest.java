@@ -23,152 +23,152 @@ import static org.openrewrite.java.Assertions.java;
 
 class CommentTest implements RewriteTest {
 
-    @Test
-    void backToBackMultilineComments() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  /*
-                      Comment 1
-                  *//*
-                      Comment 2
-                  */
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void backToBackMultilineComments() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              /*
+                  Comment 1
+              *//*
+                  Comment 2
+              */
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multilineNestedInsideSingleLine() {
-        rewriteRun(
-          java(
-            """
-              class Test {// /*
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void multilineNestedInsideSingleLine() {
+    rewriteRun(
+      java(
+        """
+          class Test {// /*
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multilineOpenerInsideSingleLineCommentBeforeMethodModifier() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  @Deprecated  //*not a block comment
-                  public String value() {
-                      return null;
-                  }
+  @Test
+  void multilineOpenerInsideSingleLineCommentBeforeMethodModifier() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              @Deprecated  //*not a block comment
+              public String value() {
+                  return null;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multilineOpenerInsideSingleLineCommentBeforeMultipleModifiers() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  @Deprecated  //*not a block comment
-                  public static String value() {
-                      return null;
-                  }
+  @Test
+  void multilineOpenerInsideSingleLineCommentBeforeMultipleModifiers() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              @Deprecated  //*not a block comment
+              public static String value() {
+                  return null;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void multilineOpenerLaterInSingleLineCommentBeforeFieldModifier() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  @Deprecated  //see /*.java
-                  public int value = 1;
+  @Test
+  void multilineOpenerLaterInSingleLineCommentBeforeFieldModifier() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              @Deprecated  //see /*.java
+              public int value = 1;
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void slashImmediatelyAfterMultilineOpenerBeforeModifier() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              @Deprecated /*/ not the end of the comment */ public String value() {
+                  return null;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void slashImmediatelyAfterMultilineOpenerBeforeModifier() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  @Deprecated /*/ not the end of the comment */ public String value() {
-                      return null;
-                  }
+  @Test
+  void singleLineOpenerInsideMultilineCommentBeforeModifiers() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              @Deprecated /* // */ public static String value() {
+                  return null;
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void singleLineOpenerInsideMultilineCommentBeforeModifiers() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  @Deprecated /* // */ public static String value() {
-                      return null;
-                  }
-              }
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/4995")
+  @Test
+  void trailingComment() {
+    rewriteRun(
+      java(
+        """
+          abstract class Test {
+            void alert(String msg) /*-{ $wnd.alert(msg); }-*/;
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4995")
-    @Test
-    void trailingComment() {
-        rewriteRun(
-          java(
-            """
-              abstract class Test {
-                void alert(String msg) /*-{ $wnd.alert(msg); }-*/;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void commentAsLastLine() {
+    rewriteRun(
+      java(
+        """
+          class A {
+          }
+          //
+          """
+      )
+    );
+  }
 
-    @Test
-    void commentAsLastLine() {
-        rewriteRun(
-          java(
-            """
-            class A {
+  @Issue("https://github.com/openrewrite/rewrite/pull/5090")
+  @Test
+  void multiLineCommentWithUrl() {
+    rewriteRun(
+      java(
+        """
+          package hello;
+          public class Test {
+            public static void test() {
+              /*addItem("Site A", "https://hello.com/A");*/
             }
-            //
-            """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/pull/5090")
-    @Test
-    void multiLineCommentWithUrl() {
-        rewriteRun(
-          java(
-            """
-              package hello;
-              public class Test {
-                public static void test() {
-                  /*addItem("Site A", "https://hello.com/A");*/
-                }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

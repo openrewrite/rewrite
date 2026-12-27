@@ -22,20 +22,20 @@ package org.openrewrite;
 @Incubating(since = "8.94.0")
 public interface RenamingRecipe {
 
-    /**
-     * @return The kind of name the recipe renames, such as "Java type or package". Only renames of the same kind of
+  /**
+   * @return The kind of name the recipe renames, such as "Java type or package". Only renames of the same kind of
      * name are compared.
-     */
-    String kindOfName();
+   */
+  String kindOfName();
 
-    /**
-     * @return The name the recipe looks for.
-     */
-    String oldName();
+  /**
+   * @return The name the recipe looks for.
+   */
+  String oldName();
 
-    /**
-     * @return What {@code name} becomes once the recipe has run, which is {@code name} itself when the recipe leaves
+  /**
+   * @return What {@code name} becomes once the recipe has run, which is {@code name} itself when the recipe leaves
      * it as it is.
-     */
-    String rename(String name);
+   */
+  String rename(String name);
 }

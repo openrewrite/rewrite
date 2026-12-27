@@ -31,22 +31,22 @@ import java.util.UUID;
 @Value
 @With
 public class TagSyntax implements Marker {
-    UUID id;
+  UUID id;
 
-    /**
-     * The tag's name as written, as {@code cffunction} or {@code CFFUNCTION}.
-     */
-    String name;
+  /**
+   * The tag's name as written, as {@code cffunction} or {@code CFFUNCTION}.
+   */
+  String name;
 
-    /**
-     * The space before the {@code >} or {@code />} that ends the start tag.
-     */
-    Space beforeEnd;
+  /**
+   * The space before the {@code >} or {@code />} that ends the start tag.
+   */
+  Space beforeEnd;
 
-    boolean selfClosing;
+  boolean selfClosing;
 
-    /**
-     * The end tag, or null for a tag that has none.
-     */
-    Cf.Tag.@Nullable Closing closing;
+  /**
+   * The end tag, or null for a tag that has none.
+   */
+  Cf.Tag.@Nullable Closing closing;
 }

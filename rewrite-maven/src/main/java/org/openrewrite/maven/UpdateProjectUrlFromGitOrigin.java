@@ -31,38 +31,38 @@ import java.util.regex.Pattern;
 @EqualsAndHashCode(callSuper = false)
 public class UpdateProjectUrlFromGitOrigin extends Recipe {
 
-    private static final Pattern PORT = Pattern.compile(":[0-9]+$");
+  private static final Pattern PORT = Pattern.compile(":[0-9]+$");
 
-    String displayName = "Update project URL with Git origin";
+  String displayName = "Update project URL with Git origin";
 
-    String description = "Updates the Maven project `<url>` based on the Git remote origin. " +
-               "Only POMs whose parent is not in the same repository are updated, as modules typically inherit or extend the parent's URL.";
+  String description = "Updates the Maven project `<url>` based on the Git remote origin. " +
+    "Only POMs whose parent is not in the same repository are updated, as modules typically inherit or extend the parent's URL.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
-                Xml.Tag project = document.getRoot();
-                String originalUrl = project.getChildValue("url").orElse(null);
-                String originUrl = document.getMarkers().findFirst(GitProvenance.class)
-                        .map(GitProvenance::getOrigin)
-                        .orElse(null);
-                if (originalUrl == null || originUrl == null || getResolutionResult().parentPomIsProjectPom()) {
-                    return document;
-                }
-                GitOrigin gitOrigin = GitOrigin.parseGitUrl(originUrl);
-                if (gitOrigin == null) {
-                    return document;
-                }
-                if (!originUrl.startsWith("http://") && !originUrl.startsWith("https://")) {
-                    // An SSH port does not apply to the web URL
-                    gitOrigin = new GitOrigin(PORT.matcher(gitOrigin.getHost()).replaceFirst(""), gitOrigin.getPath());
-                }
-                String updatedUrl = gitOrigin.replaceHostAndPath(originalUrl);
-                return originalUrl.equals(updatedUrl) ? document : (Xml.Document) ChangeTagValueVisitor
-                        .<ExecutionContext>escaping(project.getChild("url").get(), updatedUrl).visitNonNull(document, ctx);
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
+        Xml.Tag project = document.getRoot();
+        String originalUrl = project.getChildValue("url").orElse(null);
+        String originUrl = document.getMarkers().findFirst(GitProvenance.class)
+          .map(GitProvenance::getOrigin)
+          .orElse(null);
+        if (originalUrl == null || originUrl == null || getResolutionResult().parentPomIsProjectPom()) {
+          return document;
+        }
+        GitOrigin gitOrigin = GitOrigin.parseGitUrl(originUrl);
+        if (gitOrigin == null) {
+          return document;
+        }
+        if (!originUrl.startsWith("http://") && !originUrl.startsWith("https://")) {
+          // An SSH port does not apply to the web URL
+          gitOrigin = new GitOrigin(PORT.matcher(gitOrigin.getHost()).replaceFirst(""), gitOrigin.getPath());
+        }
+        String updatedUrl = gitOrigin.replaceHostAndPath(originalUrl);
+        return originalUrl.equals(updatedUrl) ? document : (Xml.Document) ChangeTagValueVisitor
+          .<ExecutionContext>escaping(project.getChild("url").get(), updatedUrl).visitNonNull(document, ctx);
+      }
+    };
+  }
 }

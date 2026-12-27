@@ -52,114 +52,114 @@ import static org.openrewrite.Tree.randomId;
  */
 class CSharpMarkerSpaceRpcTest {
 
-    private static final String SOURCE_FILE_TYPE = Cs.CompilationUnit.class.getName();
+  private static final String SOURCE_FILE_TYPE = Cs.CompilationUnit.class.getName();
 
-    @Test
-    void aCSharpTrailingCommaUsesTheCSharpCodec() {
-        TrailingComma trailingComma = new TrailingComma(randomId(), Space.EMPTY);
+  @Test
+  void aCSharpTrailingCommaUsesTheCSharpCodec() {
+    TrailingComma trailingComma = new TrailingComma(randomId(), Space.EMPTY);
 
-        assertThat(RpcCodec.forInstance(trailingComma, "org.openrewrite.python.tree.Py$CompilationUnit"))
-                .as("rewrite-python is on the classpath, as it is on the CLI's")
-                .extracting(codec -> codec.getClass().getName())
-                .isEqualTo("org.openrewrite.python.internal.rpc.PythonTrailingCommaRpcCodec");
-        assertThat(RpcCodec.forInstance(trailingComma, SOURCE_FILE_TYPE)).isInstanceOf(CSharpTrailingCommaRpcCodec.class);
+    assertThat(RpcCodec.forInstance(trailingComma, "org.openrewrite.python.tree.Py$CompilationUnit"))
+      .as("rewrite-python is on the classpath, as it is on the CLI's")
+      .extracting(codec -> codec.getClass().getName())
+      .isEqualTo("org.openrewrite.python.internal.rpc.PythonTrailingCommaRpcCodec");
+    assertThat(RpcCodec.forInstance(trailingComma, SOURCE_FILE_TYPE)).isInstanceOf(CSharpTrailingCommaRpcCodec.class);
+  }
+
+  @ParameterizedTest
+  @EnumSource(SpaceMarker.class)
+  void aDocCommentInTheSpaceOfAMarkerMakesTheRoundTrip(SpaceMarker kind) {
+    Space sent = docCommentThenLineComment();
+
+    Space received = kind.space.apply(roundTrip(kind.marker.apply(sent)));
+
+    assertThat(received.getComments()).hasSize(2);
+    assertThat(received.getComments().get(0)).isInstanceOf(CsDocComment.DocComment.class);
+    assertThat(received.getComments().get(1)).isInstanceOf(TextComment.class);
+    assertThat(print(received)).isEqualTo(print(sent));
+  }
+
+  enum SpaceMarker {
+    TRAILING_COMMA(s -> new TrailingComma(randomId(), s), m -> ((TrailingComma) m).getSuffix()),
+    NULL_SAFE(s -> new NullSafe(randomId(), s), m -> ((NullSafe) m).getDotPrefix()),
+    STRUCT(s -> new Struct(randomId(), s), m -> ((Struct) m).getPrefix()),
+    RECORD_CLASS(s -> new RecordClass(randomId(), s), m -> ((RecordClass) m).getPrefix()),
+    SEMICOLON_PREFIX(s -> new SemicolonPrefix(randomId(), s), m -> ((SemicolonPrefix) m).getPrefix()),
+    CONSTRAINT_PARENTHESES_PREFIX(s -> new ConstraintParentheses(randomId(), s, Space.EMPTY), m -> ((ConstraintParentheses) m).getPrefix()),
+    CONSTRAINT_PARENTHESES_INSIDE(s -> new ConstraintParentheses(randomId(), Space.EMPTY, s), m -> ((ConstraintParentheses) m).getInside());
+
+    final Function<Space, Marker> marker;
+    final Function<Marker, Space> space;
+
+    SpaceMarker(Function<Space, Marker> marker, Function<Marker, Space> space) {
+      this.marker = marker;
+      this.space = space;
     }
+  }
 
-    @ParameterizedTest
-    @EnumSource(SpaceMarker.class)
-    void aDocCommentInTheSpaceOfAMarkerMakesTheRoundTrip(SpaceMarker kind) {
-        Space sent = docCommentThenLineComment();
+  /**
+   * Sends a marker the way a tree sends its markers, and receives it back.
+   */
+  private static Marker roundTrip(Marker marker) {
+    Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
+    RpcSendQueue sq = new RpcSendQueue(1, e -> batches.addLast(encode(e)), new IdentityHashMap<>(), SOURCE_FILE_TYPE, false);
+    RpcReceiveQueue rq = new RpcReceiveQueue(new HashMap<>(), batches::removeFirst, SOURCE_FILE_TYPE, null);
 
-        Space received = kind.space.apply(roundTrip(kind.marker.apply(sent)));
+    sq.send(Markers.build(List.of(marker)), null, null);
+    sq.flush();
+    Markers received = rq.receive(null);
 
-        assertThat(received.getComments()).hasSize(2);
-        assertThat(received.getComments().get(0)).isInstanceOf(CsDocComment.DocComment.class);
-        assertThat(received.getComments().get(1)).isInstanceOf(TextComment.class);
-        assertThat(print(received)).isEqualTo(print(sent));
+    assertThat(batches).as("every message sent was read").isEmpty();
+    return received.getMarkers().get(0);
+  }
+
+  /**
+   * The whitespace after the trailing comma of:
+   * <pre>
+   * enum E
+   * {
+   *     A,
+   *     /// &lt;summary&gt;
+   *     /// B
+   *     /// &lt;/summary&gt;
+   *     //B
+   * }
+   * </pre>
+   */
+  private static Space docCommentThenLineComment() {
+    CsDocComment summary = new CsDocComment.XmlElement(randomId(), Markers.EMPTY, "summary",
+      List.of(), List.of(), List.of(lineBreak("\n    ///"), text(" B"), lineBreak("\n    ///"), text(" ")), List.of());
+    CsDocComment.DocComment doc = new CsDocComment.DocComment(randomId(), Markers.EMPTY,
+      List.of(text(" "), summary), "\n    ");
+    return Space.build("\n    ", List.of(doc, new TextComment(false, "B", "\n", Markers.EMPTY)));
+  }
+
+  private static CsDocComment.XmlText text(String value) {
+    return new CsDocComment.XmlText(randomId(), Markers.EMPTY, value);
+  }
+
+  private static CsDocComment.LineBreak lineBreak(String margin) {
+    return new CsDocComment.LineBreak(randomId(), margin, Markers.EMPTY);
+  }
+
+  private static String print(Space space) {
+    PrintOutputCapture<Integer> p = new PrintOutputCapture<>(0);
+    p.append(space.getWhitespace());
+    for (Comment comment : space.getComments()) {
+      comment.printComment(new Cursor(null, Cursor.ROOT_VALUE), p);
+      p.append(comment.getSuffix());
     }
+    return p.getOut();
+  }
 
-    enum SpaceMarker {
-        TRAILING_COMMA(s -> new TrailingComma(randomId(), s), m -> ((TrailingComma) m).getSuffix()),
-        NULL_SAFE(s -> new NullSafe(randomId(), s), m -> ((NullSafe) m).getDotPrefix()),
-        STRUCT(s -> new Struct(randomId(), s), m -> ((Struct) m).getPrefix()),
-        RECORD_CLASS(s -> new RecordClass(randomId(), s), m -> ((RecordClass) m).getPrefix()),
-        SEMICOLON_PREFIX(s -> new SemicolonPrefix(randomId(), s), m -> ((SemicolonPrefix) m).getPrefix()),
-        CONSTRAINT_PARENTHESES_PREFIX(s -> new ConstraintParentheses(randomId(), s, Space.EMPTY), m -> ((ConstraintParentheses) m).getPrefix()),
-        CONSTRAINT_PARENTHESES_INSIDE(s -> new ConstraintParentheses(randomId(), Space.EMPTY, s), m -> ((ConstraintParentheses) m).getInside());
-
-        final Function<Space, Marker> marker;
-        final Function<Marker, Space> space;
-
-        SpaceMarker(Function<Space, Marker> marker, Function<Marker, Space> space) {
-            this.marker = marker;
-            this.space = space;
-        }
+  private static List<RpcObjectData> encode(List<RpcObjectData> batch) {
+    List<RpcObjectData> encoded = new ArrayList<>();
+    for (RpcObjectData data : batch) {
+      if (data.getValue() instanceof UUID || data.getValue() instanceof Path) {
+        encoded.add(new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false));
+      } else {
+        encoded.add(data);
+      }
     }
-
-    /**
-     * Sends a marker the way a tree sends its markers, and receives it back.
-     */
-    private static Marker roundTrip(Marker marker) {
-        Deque<List<RpcObjectData>> batches = new ArrayDeque<>();
-        RpcSendQueue sq = new RpcSendQueue(1, e -> batches.addLast(encode(e)), new IdentityHashMap<>(), SOURCE_FILE_TYPE, false);
-        RpcReceiveQueue rq = new RpcReceiveQueue(new HashMap<>(), batches::removeFirst, SOURCE_FILE_TYPE, null);
-
-        sq.send(Markers.build(List.of(marker)), null, null);
-        sq.flush();
-        Markers received = rq.receive(null);
-
-        assertThat(batches).as("every message sent was read").isEmpty();
-        return received.getMarkers().get(0);
-    }
-
-    /**
-     * The whitespace after the trailing comma of:
-     * <pre>
-     * enum E
-     * {
-     *     A,
-     *     /// &lt;summary&gt;
-     *     /// B
-     *     /// &lt;/summary&gt;
-     *     //B
-     * }
-     * </pre>
-     */
-    private static Space docCommentThenLineComment() {
-        CsDocComment summary = new CsDocComment.XmlElement(randomId(), Markers.EMPTY, "summary",
-                List.of(), List.of(), List.of(lineBreak("\n    ///"), text(" B"), lineBreak("\n    ///"), text(" ")), List.of());
-        CsDocComment.DocComment doc = new CsDocComment.DocComment(randomId(), Markers.EMPTY,
-                List.of(text(" "), summary), "\n    ");
-        return Space.build("\n    ", List.of(doc, new TextComment(false, "B", "\n", Markers.EMPTY)));
-    }
-
-    private static CsDocComment.XmlText text(String value) {
-        return new CsDocComment.XmlText(randomId(), Markers.EMPTY, value);
-    }
-
-    private static CsDocComment.LineBreak lineBreak(String margin) {
-        return new CsDocComment.LineBreak(randomId(), margin, Markers.EMPTY);
-    }
-
-    private static String print(Space space) {
-        PrintOutputCapture<Integer> p = new PrintOutputCapture<>(0);
-        p.append(space.getWhitespace());
-        for (Comment comment : space.getComments()) {
-            comment.printComment(new Cursor(null, Cursor.ROOT_VALUE), p);
-            p.append(comment.getSuffix());
-        }
-        return p.getOut();
-    }
-
-    private static List<RpcObjectData> encode(List<RpcObjectData> batch) {
-        List<RpcObjectData> encoded = new ArrayList<>();
-        for (RpcObjectData data : batch) {
-            if (data.getValue() instanceof UUID || data.getValue() instanceof Path) {
-                encoded.add(new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false));
-            } else {
-                encoded.add(data);
-            }
-        }
-        return encoded;
-    }
+    return encoded;
+  }
 }

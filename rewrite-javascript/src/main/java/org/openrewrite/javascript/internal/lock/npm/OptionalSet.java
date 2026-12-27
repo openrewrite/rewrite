@@ -25,31 +25,31 @@ import java.util.Set;
  */
 final class OptionalSet {
 
-    private OptionalSet() {
-    }
+  private OptionalSet() {
+  }
 
-    static Set<Node> optionalSet(Node node) {
-        NpmRelease release = node.getRelease();
-        if (!release.gathersOptionalSetOfAnyNode() && !node.isOptional()) {
-            return new LinkedHashSet<>();
-        }
-        Set<Node> set = new LinkedHashSet<>();
-        set.add(node);
-        List<Node> walk = new ArrayList<>(set);
-        for (int i = 0; i < walk.size(); i++) {
-            for (Edge edge : walk.get(i).getEdgesIn()) {
-                if (!edge.isOptional() && set.add(edge.getFrom())) {
-                    walk.add(edge.getFrom());
-                }
-            }
-        }
-        if (!release.boundsOptionalSetByMembership()) {
-            return GatherDepSet.gatherDepSet(set, edge -> !edge.isOptional());
-        }
-        if (!release.leavesInertDependentsOutOfOptionalSet()) {
-            return GatherDepSet.gatherDepSet(set, edge -> !set.contains(edge.getTo()));
-        }
-        return GatherDepSet.gatherDepSet(set, edge ->
-                !set.contains(edge.getTo()) && !(edge.getFrom() != null && edge.getFrom().isInert()));
+  static Set<Node> optionalSet(Node node) {
+    NpmRelease release = node.getRelease();
+    if (!release.gathersOptionalSetOfAnyNode() && !node.isOptional()) {
+      return new LinkedHashSet<>();
     }
+    Set<Node> set = new LinkedHashSet<>();
+    set.add(node);
+    List<Node> walk = new ArrayList<>(set);
+    for (int i = 0; i < walk.size(); i++) {
+      for (Edge edge : walk.get(i).getEdgesIn()) {
+        if (!edge.isOptional() && set.add(edge.getFrom())) {
+          walk.add(edge.getFrom());
+        }
+      }
+    }
+    if (!release.boundsOptionalSetByMembership()) {
+      return GatherDepSet.gatherDepSet(set, edge -> !edge.isOptional());
+    }
+    if (!release.leavesInertDependentsOutOfOptionalSet()) {
+      return GatherDepSet.gatherDepSet(set, edge -> !set.contains(edge.getTo()));
+    }
+    return GatherDepSet.gatherDepSet(set, edge ->
+      !set.contains(edge.getTo()) && !(edge.getFrom() != null && edge.getFrom().isInert()));
+  }
 }

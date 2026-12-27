@@ -39,97 +39,97 @@ import static java.util.stream.Collectors.toSet;
 @AllArgsConstructor
 @With
 public class NamedStyles implements Marker {
-    UUID id;
+  UUID id;
 
-    @EqualsAndHashCode.Include
-    String name;
+  @EqualsAndHashCode.Include
+  String name;
 
-    @NlsRewrite.DisplayName
-    String displayName;
+  @NlsRewrite.DisplayName
+  String displayName;
 
-    @Nullable
-    @NlsRewrite.Description
-    String description;
+  @Nullable
+  @NlsRewrite.Description
+  String description;
 
-    Set<String> tags;
-    Collection<Style> styles;
+  Set<String> tags;
+  Collection<Style> styles;
 
-    /**
-     * Returns the effective style for a given style class.
-     * There may be multiple named styles which provide the same style class, in whole or in part.
-     * Consider the example of a formatting recipe which want so to know whether to use tabs or spaces for indentation.
-     * The build plugins will attach one or more NamedStyles which provide TabsAndIndents.
-     * Autodetect and Checkstyle may both provide some or all of TabsAndBraces.
-     * Autodetect is a weaker signal than explicit configuration so it is attached earlier in the parsing process.
-     * Therefore, this method gives precedence to non-null values from styles which appear later in the list.
-     *
-     * @param styleClass the style class whose effective value is being queried for.
-     * @param namedStyles the list of named styles to extract a specific effective style from.
-     * @return the effective style as computed from the list of named styles.
-     * @param <S> a style class.
-     */
-    @SuppressWarnings("unchecked")
-    public static <S extends Style> @Nullable S merge(Class<S> styleClass,
-                                            Iterable<? extends NamedStyles> namedStyles) {
-        S merged = null;
-        for (NamedStyles namedStyle : namedStyles) {
-            Collection<Style> styles = namedStyle.styles;
-            //noinspection ConstantValue
-            if (styles != null) {
-                for (Style style : styles) {
-                    if (styleClass.isInstance(style)) {
-                        style = style.applyDefaults();
-                        if (merged == null) {
-                            merged = (S) style;
-                        } else {
-                            merged = (S) merged.merge(style);
-                        }
-                    }
-                }
+  /**
+   * Returns the effective style for a given style class.
+   * There may be multiple named styles which provide the same style class, in whole or in part.
+   * Consider the example of a formatting recipe which want so to know whether to use tabs or spaces for indentation.
+   * The build plugins will attach one or more NamedStyles which provide TabsAndIndents.
+   * Autodetect and Checkstyle may both provide some or all of TabsAndBraces.
+   * Autodetect is a weaker signal than explicit configuration so it is attached earlier in the parsing process.
+   * Therefore, this method gives precedence to non-null values from styles which appear later in the list.
+   *
+   * @param styleClass the style class whose effective value is being queried for.
+   * @param namedStyles the list of named styles to extract a specific effective style from.
+   * @return the effective style as computed from the list of named styles.
+   * @param <S> a style class.
+   */
+  @SuppressWarnings("unchecked")
+  public static <S extends Style> @Nullable S merge(Class<S> styleClass,
+    Iterable<? extends NamedStyles> namedStyles) {
+    S merged = null;
+    for (NamedStyles namedStyle : namedStyles) {
+      Collection<Style> styles = namedStyle.styles;
+      //noinspection ConstantValue
+      if (styles != null) {
+        for (Style style : styles) {
+          if (styleClass.isInstance(style)) {
+            style = style.applyDefaults();
+            if (merged == null) {
+              merged = (S) style;
+            } else {
+              merged = (S) merged.merge(style);
             }
+          }
         }
-        return merged;
+      }
+    }
+    return merged;
+  }
+
+  /**
+   * Merge many NamedStyles into one NamedStyle.
+   *
+   * @param styles The styles to be merged. Styles earlier in the list take precedence over styles later in the list.
+   * @return A single merged style with the aggregate configuration of all inputs. null if the list is empty.
+   */
+  public static @Nullable NamedStyles merge(List<NamedStyles> styles) {
+    if (styles.isEmpty()) {
+      return null;
+    } else if (styles.size() == 1) {
+      return styles.get(0);
+    }
+    Set<Class<? extends Style>> styleClasses = new HashSet<>();
+    for (NamedStyles namedStyles : styles) {
+      for (Style style : namedStyles.getStyles()) {
+        styleClasses.add(style.getClass());
+      }
     }
 
-    /**
-     * Merge many NamedStyles into one NamedStyle.
-     *
-     * @param styles The styles to be merged. Styles earlier in the list take precedence over styles later in the list.
-     * @return A single merged style with the aggregate configuration of all inputs. null if the list is empty.
-     */
-    public static @Nullable NamedStyles merge(List<NamedStyles> styles) {
-        if (styles.isEmpty()) {
-            return null;
-        } else if (styles.size() == 1) {
-            return styles.get(0);
-        }
-        Set<Class<? extends Style>> styleClasses = new HashSet<>();
-        for (NamedStyles namedStyles : styles) {
-            for (Style style : namedStyles.getStyles()) {
-                styleClasses.add(style.getClass());
-            }
-        }
-
-        List<Style> mergedStyles = new ArrayList<>(styleClasses.size());
-        for (Class<? extends Style> styleClass : styleClasses) {
-            //noinspection DataFlowIssue
-            mergedStyles.add(NamedStyles.merge(styleClass, styles));
-        }
-
-        return new NamedStyles(Tree.randomId(), "MergedStyles",
-                "Merged styles",
-                "Merged Styles from " + styles.stream().map(NamedStyles::getName).collect(joining(", ")),
-                styles.stream().map(NamedStyles::getTags).flatMap(Set::stream).collect(toSet()),
-                mergedStyles);
+    List<Style> mergedStyles = new ArrayList<>(styleClasses.size());
+    for (Class<? extends Style> styleClass : styleClasses) {
+      //noinspection DataFlowIssue
+      mergedStyles.add(NamedStyles.merge(styleClass, styles));
     }
 
-    public Validated<Object> validate() {
-        return Validated.none();
-    }
+    return new NamedStyles(Tree.randomId(), "MergedStyles",
+      "Merged styles",
+      "Merged Styles from " + styles.stream().map(NamedStyles::getName).collect(joining(", ")),
+      styles.stream().map(NamedStyles::getTags).flatMap(Set::stream).collect(toSet()),
+      mergedStyles);
+  }
 
-    public <S extends Style> S getStyle(Class<S> styleClass) {
-        S ret = merge(styleClass, singletonList(this));
-        assert(ret != null);
-        return ret;
-    }
+  public Validated<Object> validate() {
+    return Validated.none();
+  }
+
+  public <S extends Style> S getStyle(Class<S> styleClass) {
+    S ret = merge(styleClass, singletonList(this));
+    assert(ret != null);
+    return ret;
+  }
 }

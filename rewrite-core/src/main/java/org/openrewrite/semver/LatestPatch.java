@@ -22,54 +22,54 @@ import org.openrewrite.internal.StringUtils;
 
 @Value
 public class LatestPatch implements VersionComparator {
-    @Nullable
-    String metadataPattern;
+  @Nullable
+  String metadataPattern;
 
-    @Override
-    public boolean isValid(@Nullable String currentVersion, String version) {
-        Validated<? extends VersionComparator> validated = currentVersion == null ?
-                LatestRelease.buildLatestRelease("latest.release", metadataPattern) :
-                TildeRange.build(buildTildeRange(currentVersion), metadataPattern, true);
+  @Override
+  public boolean isValid(@Nullable String currentVersion, String version) {
+    Validated<? extends VersionComparator> validated = currentVersion == null ?
+      LatestRelease.buildLatestRelease("latest.release", metadataPattern) :
+      TildeRange.build(buildTildeRange(currentVersion), metadataPattern, true);
 
-        if (validated.isValid()) {
-            VersionComparator comparator = validated.getValue();
-            if (comparator != null) {
-                return comparator.isValid(currentVersion, version);
-            }
-        }
-        return false;
+    if (validated.isValid()) {
+      VersionComparator comparator = validated.getValue();
+      if (comparator != null) {
+        return comparator.isValid(currentVersion, version);
+      }
+    }
+    return false;
+  }
+
+  @Override
+  public int compare(@Nullable String currentVersion, String v1, String v2) {
+    if (currentVersion == null) {
+      return new LatestRelease(null)
+        .compare(null, v1, v2);
     }
 
-    @Override
-    public int compare(@Nullable String currentVersion, String v1, String v2) {
-        if(currentVersion == null) {
-            return new LatestRelease(null)
-                    .compare(null, v1, v2);
-        }
+    //noinspection ConstantConditions
+    return TildeRange.build(buildTildeRange(currentVersion), metadataPattern)
+      .getValue()
+      .compare(currentVersion, v1, v2);
+  }
 
-        //noinspection ConstantConditions
-        return TildeRange.build(buildTildeRange(currentVersion), metadataPattern)
-                .getValue()
-                .compare(currentVersion, v1, v2);
+  private static String buildTildeRange(String currentVersion) {
+    String major = Semver.majorVersion(currentVersion);
+    String minor = Semver.versionSegment(currentVersion, 1);
+    if (StringUtils.isNumeric(minor)) {
+      return "~" + major + "." + minor;
     }
+    if (minor != null && XRange.isWildcard(minor)) {
+      // A wildcard minor (e.g. "2.x", "2.+") allows any minor within the major.
+      return "~" + major;
+    }
+    // An absent or non-numeric minor (e.g. "1", "1.Final") stays within the patch range.
+    return "~" + major + ".0";
+  }
 
-    private static String buildTildeRange(String currentVersion) {
-        String major = Semver.majorVersion(currentVersion);
-        String minor = Semver.versionSegment(currentVersion, 1);
-        if (StringUtils.isNumeric(minor)) {
-            return "~" + major + "." + minor;
-        }
-        if (minor != null && XRange.isWildcard(minor)) {
-            // A wildcard minor (e.g. "2.x", "2.+") allows any minor within the major.
-            return "~" + major;
-        }
-        // An absent or non-numeric minor (e.g. "1", "1.Final") stays within the patch range.
-        return "~" + major + ".0";
-    }
-
-    public static Validated<LatestPatch> build(String toVersion, @Nullable String metadataPattern) {
-        return "latest.patch".equalsIgnoreCase(toVersion) ?
-                Validated.valid("latestPatch", new LatestPatch(metadataPattern)) :
-                Validated.invalid("latestPatch", toVersion, "not latest patch");
-    }
+  public static Validated<LatestPatch> build(String toVersion, @Nullable String metadataPattern) {
+    return "latest.patch".equalsIgnoreCase(toVersion) ?
+      Validated.valid("latestPatch", new LatestPatch(metadataPattern)) :
+      Validated.invalid("latestPatch", toVersion, "not latest patch");
+  }
 }

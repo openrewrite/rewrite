@@ -26,12 +26,12 @@ import java.util.Comparator;
  */
 public class TagNameComparator implements Comparator<Content> {
 
-    @Override
-    public int compare(Content c1, Content c2) {
-        if (!(c1 instanceof Xml.Tag) || !(c2 instanceof Xml.Tag)) {
-            return 1;
-        }
-
-        return ((Xml.Tag) c1).getName().compareTo(((Xml.Tag) c2).getName());
+  @Override
+  public int compare(Content c1, Content c2) {
+    if (!(c1 instanceof Xml.Tag) || !(c2 instanceof Xml.Tag)) {
+      return 1;
     }
+
+    return ((Xml.Tag) c1).getName().compareTo(((Xml.Tag) c2).getName());
+  }
 }

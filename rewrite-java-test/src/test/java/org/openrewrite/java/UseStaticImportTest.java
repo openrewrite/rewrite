@@ -26,525 +26,525 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"UnnecessaryCallToStringValueOf", "UnnecessaryBoxing", "RedundantTypeArguments", "rawtypes"})
 class UseStaticImportTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void junit5Assertions() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
-            .recipe(new UseStaticImport("org.junit.jupiter.api.Assertions assert*(..)")),
-          java(
-            """
-              package org.openrewrite;
+  @DocumentExample
+  @Test
+  void junit5Assertions() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
+        .recipe(new UseStaticImport("org.junit.jupiter.api.Assertions assert*(..)")),
+      java(
+        """
+          package org.openrewrite;
 
-              import org.junit.jupiter.api.Test;
-              import org.junit.jupiter.api.Assertions;
+          import org.junit.jupiter.api.Test;
+          import org.junit.jupiter.api.Assertions;
 
-              class SampleTest {
-                  @Test
-                  void sample() {
-                      Assertions.assertEquals(42, 21*2);
-                  }
+          class SampleTest {
+              @Test
+              void sample() {
+                  Assertions.assertEquals(42, 21*2);
               }
-              """,
-            """
-              package org.openrewrite;
+          }
+          """,
+        """
+          package org.openrewrite;
 
-              import org.junit.jupiter.api.Test;
+          import org.junit.jupiter.api.Test;
 
-              import static org.junit.jupiter.api.Assertions.assertEquals;
+          import static org.junit.jupiter.api.Assertions.assertEquals;
 
-              class SampleTest {
-                  @Test
-                  void sample() {
-                      assertEquals(42, 21*2);
-                  }
+          class SampleTest {
+              @Test
+              void sample() {
+                  assertEquals(42, 21*2);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void replaceWithStaticImports() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("asserts.Assert assert*(..)")),
-          java(
-            """
-              package asserts;
+  @Test
+  void replaceWithStaticImports() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("asserts.Assert assert*(..)")),
+      java(
+        """
+          package asserts;
 
-              public class Assert {
-                  public static void assertTrue(boolean b) {}
-                  public static void assertFalse(boolean b) {}
-                  public static void assertEquals(int m, int n) {}
+          public class Assert {
+              public static void assertTrue(boolean b) {}
+              public static void assertFalse(boolean b) {}
+              public static void assertEquals(int m, int n) {}
+          }
+          """
+      ),
+      java(
+        """
+          package test;
+
+          import asserts.Assert;
+
+          class Test {
+              void test() {
+                  Assert.assertTrue(true);
+                  Assert.assertEquals(1, 2);
+                  Assert.assertFalse(false);
               }
-              """
-          ),
-          java(
-            """
-              package test;
+          }
+          """,
+        """
+          package test;
 
-              import asserts.Assert;
+          import static asserts.Assert.*;
 
-              class Test {
-                  void test() {
-                      Assert.assertTrue(true);
-                      Assert.assertEquals(1, 2);
-                      Assert.assertFalse(false);
-                  }
+          class Test {
+              void test() {
+                  assertTrue(true);
+                  assertEquals(1, 2);
+                  assertFalse(false);
               }
-              """,
-            """
-              package test;
+          }
+          """
+      )
+    );
+  }
 
-              import static asserts.Assert.*;
+  @Issue("https://github.com/openrewrite/rewrite/issues/3705")
+  @Test
+  void ignoreMethodsWithTypeParameter() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
+      java(
+        """
+          import java.util.Collections;
+          import java.util.List;
 
-              class Test {
-                  void test() {
-                      assertTrue(true);
-                      assertEquals(1, 2);
-                      assertFalse(false);
-                  }
+          public class Reproducer {
+              public void methodWithTypeParameter() {
+                  List<Object> list = Collections.<Object>emptyList();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3705")
-    @Test
-    void ignoreMethodsWithTypeParameter() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
-          java(
-            """
-              import java.util.Collections;
-              import java.util.List;
+  @Test
+  void sameMethodLocallyNoStaticImport() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
+      java(
+        """
+          package com.helloworld;
 
-              public class Reproducer {
-                  public void methodWithTypeParameter() {
-                      List<Object> list = Collections.<Object>emptyList();
-                  }
+          import java.util.Collections;
+          import java.util.List;
+
+          public class SameMethodNameLocally {
+              public void avoidCollision() {
+                  List<Object> list = Collections.emptyList();
               }
-              """
-          )
-        );
-    }
 
-    @Test
-    void sameMethodLocallyNoStaticImport() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
-          java(
-            """
-              package com.helloworld;
-
-              import java.util.Collections;
-              import java.util.List;
-
-              public class SameMethodNameLocally {
-                  public void avoidCollision() {
-                      List<Object> list = Collections.emptyList();
-                  }
-
-                  private int emptyList(String canHaveDifferentArguments) {
-                  }
+              private int emptyList(String canHaveDifferentArguments) {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4304")
-    @Test
-    void sameMethodImportedNoStaticImport() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.lang.String valueOf(..)")),
-          java(
-            """
-              package com.helloworld;
+  @Issue("https://github.com/openrewrite/rewrite/issues/4304")
+  @Test
+  void sameMethodImportedNoStaticImport() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.lang.String valueOf(..)")),
+      java(
+        """
+          package com.helloworld;
 
-              import static java.lang.Integer.valueOf;
+          import static java.lang.Integer.valueOf;
 
-              public class SameMethodNameImported {
-                  public void avoidCollision() {
-                      String a = String.valueOf("1");
-                      int b = valueOf("1");
-                  }
+          public class SameMethodNameImported {
+              public void avoidCollision() {
+                  String a = String.valueOf("1");
+                  int b = valueOf("1");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4304")
-    @Test
-    void sameMethodsNoStaticImport() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new UseStaticImport("java.lang.String valueOf(..)"),
-            new UseStaticImport("java.lang.Integer valueOf(..)")),
-          java(
-            """
-              package com.helloworld;
+  @Issue("https://github.com/openrewrite/rewrite/issues/4304")
+  @Test
+  void sameMethodsNoStaticImport() {
+    rewriteRun(
+      spec -> spec.recipes(
+        new UseStaticImport("java.lang.String valueOf(..)"),
+        new UseStaticImport("java.lang.Integer valueOf(..)")),
+      java(
+        """
+          package com.helloworld;
 
-              public class SameMethodNames {
-                  public void avoidCollision() {
-                      String a = String.valueOf("1");
-                      int b = Integer.valueOf("1");
-                  }
+          public class SameMethodNames {
+              public void avoidCollision() {
+                  String a = String.valueOf("1");
+                  int b = Integer.valueOf("1");
               }
-              """,
-            """
-              package com.helloworld;
+          }
+          """,
+        """
+          package com.helloworld;
 
-              import static java.lang.String.valueOf;
+          import static java.lang.String.valueOf;
 
-              public class SameMethodNames {
-                  public void avoidCollision() {
-                      String a = valueOf("1");
-                      int b = Integer.valueOf("1");
-                  }
+          public class SameMethodNames {
+              public void avoidCollision() {
+                  String a = valueOf("1");
+                  int b = Integer.valueOf("1");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doReplaceWhenWildcard() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.Collections *()")),
-          java(
-            """
-              import java.util.Collections;
-              import java.util.List;
+  @Test
+  void doReplaceWhenWildcard() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.Collections *()")),
+      java(
+        """
+          import java.util.Collections;
+          import java.util.List;
 
-              class SameMethodNameLocally {
-                  void avoidCollision() {
-                      List<Object> list = Collections.emptyList();
-                  }
+          class SameMethodNameLocally {
+              void avoidCollision() {
+                  List<Object> list = Collections.emptyList();
               }
-              """,
-            """
-              import java.util.List;
+          }
+          """,
+        """
+          import java.util.List;
 
-              import static java.util.Collections.emptyList;
+          import static java.util.Collections.emptyList;
 
-              class SameMethodNameLocally {
-                  void avoidCollision() {
-                      List<Object> list = emptyList();
-                  }
+          class SameMethodNameLocally {
+              void avoidCollision() {
+                  List<Object> list = emptyList();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3663")
-    @Test
-    void javadocLinkUnchanged() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
-          java(
-            """
-              import java.util.Collections;
-              import java.util.List;
+  @Issue("https://github.com/openrewrite/rewrite/issues/3663")
+  @Test
+  void javadocLinkUnchanged() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
+      java(
+        """
+          import java.util.Collections;
+          import java.util.List;
 
-              public class WithJavadoc {
-                  /**
-                   * This method uses {@link Collections#emptyList()}.
-                   */
-                  public void mustNotChangeTheJavadocAbove() {
-                      List<Object> list = Collections.emptyList();
-                  }
+          public class WithJavadoc {
+              /**
+               * This method uses {@link Collections#emptyList()}.
+               */
+              public void mustNotChangeTheJavadocAbove() {
+                  List<Object> list = Collections.emptyList();
               }
-              """,
-            """
-              import java.util.Collections;
-              import java.util.List;
+          }
+          """,
+        """
+          import java.util.Collections;
+          import java.util.List;
 
-              import static java.util.Collections.emptyList;
+          import static java.util.Collections.emptyList;
 
-              public class WithJavadoc {
-                  /**
-                   * This method uses {@link Collections#emptyList()}.
-                   */
-                  public void mustNotChangeTheJavadocAbove() {
-                      List<Object> list = emptyList();
-                  }
+          public class WithJavadoc {
+              /**
+               * This method uses {@link Collections#emptyList()}.
+               */
+              public void mustNotChangeTheJavadocAbove() {
+                  List<Object> list = emptyList();
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3661")
-    @Test
-    void staticCall() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.function.Predicate *(..)")),
-          //language=java
-          java(
-            """
-              import java.util.function.Predicate;
-              public class Reproducer {
-                  void reproduce() {
-                      Predicate<Object> predicate = x -> false;
-                      Predicate staticPredicate = Predicate.not(predicate);
-                  }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3661")
+  @Test
+  void staticCall() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.function.Predicate *(..)")),
+      //language=java
+      java(
+        """
+          import java.util.function.Predicate;
+          public class Reproducer {
+              void reproduce() {
+                  Predicate<Object> predicate = x -> false;
+                  Predicate staticPredicate = Predicate.not(predicate);
               }
-              """,
-            """
-              import java.util.function.Predicate;
+          }
+          """,
+        """
+          import java.util.function.Predicate;
 
-              import static java.util.function.Predicate.not;
+          import static java.util.function.Predicate.not;
 
-              public class Reproducer {
-                  void reproduce() {
-                      Predicate<Object> predicate = x -> false;
-                      Predicate staticPredicate = not(predicate);
-                  }
+          public class Reproducer {
+              void reproduce() {
+                  Predicate<Object> predicate = x -> false;
+                  Predicate staticPredicate = not(predicate);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3661")
-    @Test
-    void nonStaticCall() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.function.Predicate *(..)")),
-          //language=java
-          java(
-            """
-              import java.util.function.Predicate;
-              public class Reproducer {
-                  void reproduce() {
-                      Predicate<Object> predicate = x -> false;
-                      boolean nonStatic = predicate.test(null);
-                  }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3661")
+  @Test
+  void nonStaticCall() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.function.Predicate *(..)")),
+      //language=java
+      java(
+        """
+          import java.util.function.Predicate;
+          public class Reproducer {
+              void reproduce() {
+                  Predicate<Object> predicate = x -> false;
+                  boolean nonStatic = predicate.test(null);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noStaticImportOfMethodMatchingInstanceMethod() {
-        // Cannot do a static import of Arrays.toString() because it is ambiguous with Object.toString()
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java..* *(..)")),
-          java(
-            """
-              import java.util.Arrays;
+  @Test
+  void noStaticImportOfMethodMatchingInstanceMethod() {
+    // Cannot do a static import of Arrays.toString() because it is ambiguous with Object.toString()
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java..* *(..)")),
+      java(
+        """
+          import java.util.Arrays;
 
-              class A {
-                  String s(String[] strings) {
-                      return Arrays.toString(strings);
-                  }
+          class A {
+              String s(String[] strings) {
+                  return Arrays.toString(strings);
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/4776")
-    @Test
-    void shouldNotImportDuplicateMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("test.B *(..)")),
-          java(
-            """
-              package test;
+  @Issue("https://github.com/openrewrite/rewrite/issues/4776")
+  @Test
+  void shouldNotImportDuplicateMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("test.B *(..)")),
+      java(
+        """
+          package test;
 
-              public class A {
-                  public static void method() {}
+          public class A {
+              public static void method() {}
+          }
+          """
+      ),
+      java(
+        """
+          package test;
+
+          public class B {
+              public static void method() {}
+          }
+          """
+      ),
+      java(
+        """
+          package test;
+
+          import static test.A.method;
+
+          public class Test {
+              public static void test() {
+                  method();
+                  test.B.method();
               }
-              """
-          ),
-          java(
-            """
-              package test;
+          }
+          """
+      )
+    );
+  }
 
-              public class B {
-                  public static void method() {}
+  @Issue("https://github.com/openrewrite/rewrite/pull/5816")
+  @Test
+  void methodOverloads() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
+        .recipes(
+          new UseStaticImport("org.junit.jupiter.api.Assertions fail()"),
+          new UseStaticImport("org.junit.jupiter.api.Assertions fail(String)")
+        ),
+      java(
+        """
+          import org.junit.jupiter.api.Test;
+          import org.junit.jupiter.api.Assertions;
+
+          class SampleTest {
+              @Test
+              void sample() {
+                  Assertions.fail();
+                  Assertions.fail("Test failed");
               }
-              """
-          ),
-          java(
-            """
-              package test;
+          }
+          """,
+        """
+          import org.junit.jupiter.api.Test;
 
-              import static test.A.method;
+          import static org.junit.jupiter.api.Assertions.fail;
 
-              public class Test {
-                  public static void test() {
-                      method();
-                      test.B.method();
-                  }
+          class SampleTest {
+              @Test
+              void sample() {
+                  fail();
+                  fail("Test failed");
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/pull/5816")
-    @Test
-    void methodOverloads() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("junit-jupiter-api"))
-            .recipes(
-              new UseStaticImport("org.junit.jupiter.api.Assertions fail()"),
-              new UseStaticImport("org.junit.jupiter.api.Assertions fail(String)")
-            ),
-          java(
-            """
-              import org.junit.jupiter.api.Test;
-              import org.junit.jupiter.api.Assertions;
+  @Issue("https://github.com/openrewrite/rewrite/issues/6275")
+  @Test
+  void shouldNotRemoveUsedStaticImport() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.Collections *(..)"))
+        .typeValidationOptions(TypeValidation.all().identifiers(false).methodInvocations(false)),
+      java(
+        """
+          import java.util.Collections;
+          import java.util.Set;
 
-              class SampleTest {
-                  @Test
-                  void sample() {
-                      Assertions.fail();
-                      Assertions.fail("Test failed");
-                  }
+          class Test extends TypeNotFound {
+              void test() {
+                  Set<String> set = Collections.unmodifiableSet(newHashSetFromSuperType());
               }
-              """,
-            """
-              import org.junit.jupiter.api.Test;
+          }
+          """,
+        """
+          import java.util.Set;
 
-              import static org.junit.jupiter.api.Assertions.fail;
+          import static java.util.Collections.unmodifiableSet;
 
-              class SampleTest {
-                  @Test
-                  void sample() {
-                      fail();
-                      fail("Test failed");
-                  }
+          class Test extends TypeNotFound {
+              void test() {
+                  Set<String> set = unmodifiableSet(newHashSetFromSuperType());
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/6275")
-    @Test
-    void shouldNotRemoveUsedStaticImport() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.Collections *(..)"))
-            .typeValidationOptions(TypeValidation.all().identifiers(false).methodInvocations(false)),
-          java(
-            """
-              import java.util.Collections;
-              import java.util.Set;
+  @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/798")
+  @Test
+  void shouldAddStaticImportForSamePackageMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("de..* *(..)")),
+      java(
+        """
+          package de;
 
-              class Test extends TypeNotFound {
-                  void test() {
-                      Set<String> set = Collections.unmodifiableSet(newHashSetFromSuperType());
-                  }
+          public class ClassB {
+              public static String getSomething() {
+                  return "something";
               }
-              """,
-            """
-              import java.util.Set;
+          }
+          """
+      ),
+      java(
+        """
+          package de;
 
-              import static java.util.Collections.unmodifiableSet;
-
-              class Test extends TypeNotFound {
-                  void test() {
-                      Set<String> set = unmodifiableSet(newHashSetFromSuperType());
-                  }
+          public class ClassA {
+              static void methodA() {
+                  System.out.println(ClassB.getSomething());
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          package de;
 
-    @Issue("https://github.com/openrewrite/rewrite-static-analysis/issues/798")
-    @Test
-    void shouldAddStaticImportForSamePackageMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("de..* *(..)")),
-          java(
-            """
-              package de;
+          import static de.ClassB.getSomething;
 
-              public class ClassB {
-                  public static String getSomething() {
-                      return "something";
-                  }
+          public class ClassA {
+              static void methodA() {
+                  System.out.println(getSomething());
               }
-              """
-          ),
-          java(
-            """
-              package de;
+          }
+          """
+      )
+    );
+  }
 
-              public class ClassA {
-                  static void methodA() {
-                      System.out.println(ClassB.getSomething());
-                  }
+  @Test
+  void keepQualifiedWhereAnAnonymousClassDeclaresTheMethod() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
+      java(
+        """
+          import java.util.Collections;
+          import java.util.List;
+
+          class Test {
+              void m() {
+                  Object o = new Object() {
+                      List<Object> emptyList() {
+                          return null;
+                      }
+
+                      List<Object> list() {
+                          return Collections.emptyList();
+                      }
+                  };
               }
-              """,
-            """
-              package de;
+          }
+          """
+      )
+    );
+  }
 
-              import static de.ClassB.getSomething;
+  @Test
+  void keepQualifiedWhereAnEnumHasTheMethodWithoutDeclaringIt() {
+    rewriteRun(
+      spec -> spec.recipe(new UseStaticImport("java.util.concurrent.TimeUnit values()")),
+      java(
+        """
+          import java.util.concurrent.TimeUnit;
 
-              public class ClassA {
-                  static void methodA() {
-                      System.out.println(getSomething());
-                  }
+          enum Level {
+              LOW, HIGH;
+
+              static int units() {
+                  return TimeUnit.values().length;
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepQualifiedWhereAnAnonymousClassDeclaresTheMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.Collections emptyList()")),
-          java(
-            """
-              import java.util.Collections;
-              import java.util.List;
-
-              class Test {
-                  void m() {
-                      Object o = new Object() {
-                          List<Object> emptyList() {
-                              return null;
-                          }
-
-                          List<Object> list() {
-                              return Collections.emptyList();
-                          }
-                      };
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepQualifiedWhereAnEnumHasTheMethodWithoutDeclaringIt() {
-        rewriteRun(
-          spec -> spec.recipe(new UseStaticImport("java.util.concurrent.TimeUnit values()")),
-          java(
-            """
-              import java.util.concurrent.TimeUnit;
-
-              enum Level {
-                  LOW, HIGH;
-
-                  static int units() {
-                      return TimeUnit.values().length;
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

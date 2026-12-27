@@ -24,20 +24,20 @@ import java.time.Duration;
  */
 @Incubating(since = "8.93.0")
 public class SourceFileTimeoutException extends RuntimeException {
-    private final Recipe recipe;
-    private final Path sourcePath;
+  private final Recipe recipe;
+  private final Path sourcePath;
 
-    public SourceFileTimeoutException(Recipe recipe, Path sourcePath, Duration timeout) {
-        super("Recipe " + recipe.getName() + " exceeded the source file timeout of " + timeout + " on " + sourcePath + ".");
-        this.recipe = recipe;
-        this.sourcePath = sourcePath;
-    }
+  public SourceFileTimeoutException(Recipe recipe, Path sourcePath, Duration timeout) {
+    super("Recipe " + recipe.getName() + " exceeded the source file timeout of " + timeout + " on " + sourcePath + ".");
+    this.recipe = recipe;
+    this.sourcePath = sourcePath;
+  }
 
-    public Recipe getRecipe() {
-        return recipe;
-    }
+  public Recipe getRecipe() {
+    return recipe;
+  }
 
-    public Path getSourcePath() {
-        return sourcePath;
-    }
+  public Path getSourcePath() {
+    return sourcePath;
+  }
 }

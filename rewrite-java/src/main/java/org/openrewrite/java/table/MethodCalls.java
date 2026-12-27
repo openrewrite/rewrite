@@ -26,39 +26,39 @@ import org.openrewrite.Recipe;
 @JsonIgnoreType
 @Setter
 public class MethodCalls extends DataTable<MethodCalls.Row> {
-    private transient boolean enabled = true;
+  private transient boolean enabled = true;
 
-    public MethodCalls(Recipe recipe) {
-        super(recipe, "Method calls", "The text of matching method invocations.");
+  public MethodCalls(Recipe recipe) {
+    super(recipe, "Method calls", "The text of matching method invocations.");
+  }
+
+  @Value
+  public static class Row {
+    @Column(displayName = "Source file",
+      description = "The source file that the method call occurred in.")
+    String sourceFile;
+
+    @Column(displayName = "Method call",
+      description = "The text of the method call.")
+    String method;
+
+    @Column(displayName = "Class name",
+      description = "The class name of the method call.")
+    String className;
+
+    @Column(displayName = "Method name",
+      description = "The method name of the method call.")
+    String methodName;
+
+    @Column(displayName = "Argument types",
+      description = "The argument types of the method call.")
+    String argumentTypes;
+  }
+
+  @Override
+  public void insertRow(ExecutionContext ctx, Row row) {
+    if (enabled) {
+      super.insertRow(ctx, row);
     }
-
-    @Value
-    public static class Row {
-        @Column(displayName = "Source file",
-                description = "The source file that the method call occurred in.")
-        String sourceFile;
-
-        @Column(displayName = "Method call",
-                description = "The text of the method call.")
-        String method;
-
-        @Column(displayName = "Class name",
-                description = "The class name of the method call.")
-        String className;
-
-        @Column(displayName = "Method name",
-                description = "The method name of the method call.")
-        String methodName;
-
-        @Column(displayName = "Argument types",
-                description = "The argument types of the method call.")
-        String argumentTypes;
-    }
-
-    @Override
-    public void insertRow(ExecutionContext ctx, Row row) {
-        if (enabled) {
-            super.insertRow(ctx, row);
-        }
-    }
+  }
 }

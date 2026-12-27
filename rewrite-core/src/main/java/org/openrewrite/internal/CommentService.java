@@ -49,130 +49,130 @@ import java.util.List;
 @Incubating(since = "8.86.0")
 public abstract class CommentService {
 
-    /**
-     * @param cursor A cursor whose value is the element whose associated comments to read.
-     * @return The textual content of each associated comment, in source order. Comment kinds without
+  /**
+   * @param cursor A cursor whose value is the element whose associated comments to read.
+   * @return The textual content of each associated comment, in source order. Comment kinds without
      * simple textual content (e.g. structured Javadoc) may be omitted by an implementation.
-     */
-    public abstract List<String> getComments(Cursor cursor);
+   */
+  public abstract List<String> getComments(Cursor cursor);
 
-    /**
-     * @return The textual content of each comment at the given {@link Placement}, in source order.
-     */
-    public List<String> getComments(Cursor cursor, Placement placement) {
-        return getComments(cursor);
-    }
+  /**
+   * @return The textual content of each comment at the given {@link Placement}, in source order.
+   */
+  public List<String> getComments(Cursor cursor, Placement placement) {
+    return getComments(cursor);
+  }
 
-    /**
-     * @return {@code true} if a comment with exactly this text is already associated with the element.
-     */
-    public boolean hasComment(Cursor cursor, String text) {
-        return getComments(cursor).contains(text);
-    }
+  /**
+   * @return {@code true} if a comment with exactly this text is already associated with the element.
+   */
+  public boolean hasComment(Cursor cursor, String text) {
+    return getComments(cursor).contains(text);
+  }
 
-    /**
-     * @return {@code true} if a comment with exactly this text is at the given placement.
-     */
-    public boolean hasComment(Cursor cursor, String text, Placement placement) {
-        return getComments(cursor, placement).contains(text);
-    }
+  /**
+   * @return {@code true} if a comment with exactly this text is at the given placement.
+   */
+  public boolean hasComment(Cursor cursor, String text, Placement placement) {
+    return getComments(cursor, placement).contains(text);
+  }
 
-    /**
-     * @return {@code true} if the element already has a comment <em>equivalent</em> to {@code text},
+  /**
+   * @return {@code true} if the element already has a comment <em>equivalent</em> to {@code text},
      * ignoring surrounding whitespace, line-ending differences, and the line/block comment style. This
      * is the check the {@code addComment} methods use to stay idempotent, so that (for example) an
      * existing {@code // note} is treated as already satisfying a request to add {@code /* note *​/}.
-     */
-    public boolean hasEquivalentComment(Cursor cursor, String text) {
-        String normalized = normalizeForEquivalence(text);
-        for (String existing : getComments(cursor)) {
-            if (normalizeForEquivalence(existing).equals(normalized)) {
-                return true;
-            }
-        }
-        return false;
+   */
+  public boolean hasEquivalentComment(Cursor cursor, String text) {
+    String normalized = normalizeForEquivalence(text);
+    for (String existing : getComments(cursor)) {
+      if (normalizeForEquivalence(existing).equals(normalized)) {
+        return true;
+      }
     }
+    return false;
+  }
 
-    /**
-     * @return {@code true} if the two comment bodies are equivalent up to surrounding whitespace and
+  /**
+   * @return {@code true} if the two comment bodies are equivalent up to surrounding whitespace and
      * line-ending differences.
+   */
+  protected static boolean equivalent(String a, String b) {
+    return normalizeForEquivalence(a).equals(normalizeForEquivalence(b));
+  }
+
+  private static String normalizeForEquivalence(String text) {
+    return text.trim().replaceAll("\\R", "\n");
+  }
+
+  /**
+   * Add a comment immediately preceding the element at the cursor ({@link Placement#BEFORE}).
+   *
+   * @see #addComment(Cursor, String, boolean, Placement)
      */
-    protected static boolean equivalent(String a, String b) {
-        return normalizeForEquivalence(a).equals(normalizeForEquivalence(b));
-    }
+  public Tree addComment(Cursor cursor, String text, boolean multiline) {
+    return addComment(cursor, text, multiline, Placement.BEFORE);
+  }
 
-    private static String normalizeForEquivalence(String text) {
-        return text.trim().replaceAll("\\R", "\n");
-    }
-
-    /**
-     * Add a comment immediately preceding the element at the cursor ({@link Placement#BEFORE}).
-     *
-     * @see #addComment(Cursor, String, boolean, Placement)
-     */
-    public Tree addComment(Cursor cursor, String text, boolean multiline) {
-        return addComment(cursor, text, multiline, Placement.BEFORE);
-    }
-
-    /**
-     * Add a comment relative to the element at the cursor, at the given {@link Placement}. Idempotent:
-     * adding a comment {@link #hasEquivalentComment equivalent} to one that already exists (at that
-     * placement) returns the unchanged owner (same instance). Implementations that have no notion of
-     * children for the element treat {@link Placement#FIRST_CHILD} as {@link Placement#BEFORE}.
-     *
-     * @param cursor    A cursor whose value is the element to comment.
-     * @param text      The comment body (without language-specific comment delimiters).
-     * @param multiline Whether to render a block rather than a line comment, where the distinction is
+  /**
+   * Add a comment relative to the element at the cursor, at the given {@link Placement}. Idempotent:
+   * adding a comment {@link #hasEquivalentComment equivalent} to one that already exists (at that
+   * placement) returns the unchanged owner (same instance). Implementations that have no notion of
+   * children for the element treat {@link Placement#FIRST_CHILD} as {@link Placement#BEFORE}.
+   *
+   * @param cursor    A cursor whose value is the element to comment.
+   * @param text      The comment body (without language-specific comment delimiters).
+   * @param multiline Whether to render a block rather than a line comment, where the distinction is
      *                  meaningful for the language.
-     * @param placement Where to place the comment relative to the element.
-     * @return The comment's owner with the comment added, or the unchanged owner (same instance) if it
+   * @param placement Where to place the comment relative to the element.
+   * @return The comment's owner with the comment added, or the unchanged owner (same instance) if it
      * already had an equivalent comment or does not support comments.
-     */
-    public abstract Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement);
+   */
+  public abstract Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement);
 
-    /**
-     * Add a comment as {@link #addComment(Cursor, String, boolean, Placement)}, but control the
-     * whitespace placed between the inserted comment and the element it precedes.
-     * <p>
-     * This only has an effect for languages that store comments as prefix metadata of the element
-     * (Java, Kotlin, Groovy, JSON), where the suffix determines whether the comment lands on the line
-     * above (a suffix containing a newline) or inline (e.g. a single space). It is the caller's
-     * responsibility to supply a suffix that produces well-formed output; passing {@code null} keeps
-     * the default of reusing the element's own leading indentation. Languages whose comments are
-     * sibling nodes (XML) or embedded in prefix strings (YAML) ignore the suffix and behave as
-     * {@link #addComment(Cursor, String, boolean, Placement)}.
-     *
-     * @param suffix The whitespace to place after the comment and before the element, or {@code null}
+  /**
+   * Add a comment as {@link #addComment(Cursor, String, boolean, Placement)}, but control the
+   * whitespace placed between the inserted comment and the element it precedes.
+   * <p>
+   * This only has an effect for languages that store comments as prefix metadata of the element
+   * (Java, Kotlin, Groovy, JSON), where the suffix determines whether the comment lands on the line
+   * above (a suffix containing a newline) or inline (e.g. a single space). It is the caller's
+   * responsibility to supply a suffix that produces well-formed output; passing {@code null} keeps
+   * the default of reusing the element's own leading indentation. Languages whose comments are
+   * sibling nodes (XML) or embedded in prefix strings (YAML) ignore the suffix and behave as
+   * {@link #addComment(Cursor, String, boolean, Placement)}.
+   *
+   * @param suffix The whitespace to place after the comment and before the element, or {@code null}
      *               to use the element's own leading indentation.
-     */
-    public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement, @Nullable String suffix) {
-        return addComment(cursor, text, multiline, placement);
-    }
+   */
+  public Tree addComment(Cursor cursor, String text, boolean multiline, Placement placement, @Nullable String suffix) {
+    return addComment(cursor, text, multiline, placement);
+  }
 
-    /**
-     * Remove every comment associated with the element whose text exactly matches {@code text}.
-     *
-     * @return The owner with matching comments removed, or the unchanged owner (same instance) if there
+  /**
+   * Remove every comment associated with the element whose text exactly matches {@code text}.
+   *
+   * @return The owner with matching comments removed, or the unchanged owner (same instance) if there
      * were none.
-     */
-    public abstract Tree removeComment(Cursor cursor, String text);
+   */
+  public abstract Tree removeComment(Cursor cursor, String text);
 
-    /**
-     * Remove every comment at the given placement whose text exactly matches {@code text}.
-     *
-     * @return The owner with matching comments removed, or the unchanged owner (same instance) if there
+  /**
+   * Remove every comment at the given placement whose text exactly matches {@code text}.
+   *
+   * @return The owner with matching comments removed, or the unchanged owner (same instance) if there
      * were none.
-     */
-    public Tree removeComment(Cursor cursor, String text, Placement placement) {
-        return removeComment(cursor, text);
-    }
+   */
+  public Tree removeComment(Cursor cursor, String text, Placement placement) {
+    return removeComment(cursor, text);
+  }
 
-    /**
-     * Replace the text of every associated comment matching {@code existingText} with {@code newText},
-     * preserving the comment's position and style.
-     *
-     * @return The owner with matching comments edited, or the unchanged owner (same instance) if there
+  /**
+   * Replace the text of every associated comment matching {@code existingText} with {@code newText},
+   * preserving the comment's position and style.
+   *
+   * @return The owner with matching comments edited, or the unchanged owner (same instance) if there
      * were none.
-     */
-    public abstract Tree replaceComment(Cursor cursor, String existingText, String newText);
+   */
+  public abstract Tree replaceComment(Cursor cursor, String existingText, String newText);
 }

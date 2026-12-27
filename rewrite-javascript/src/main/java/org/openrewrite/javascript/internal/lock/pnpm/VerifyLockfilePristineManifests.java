@@ -30,50 +30,50 @@ import java.util.function.BiFunction;
  */
 final class VerifyLockfilePristineManifests {
 
-    private final Map<String, PackageSnapshot> packages;
-    private final PnpmRelease release;
-    private final BiFunction<String, String, PackageRequester.PackageResponse> requestPackage;
+  private final Map<String, PackageSnapshot> packages;
+  private final PnpmRelease release;
+  private final BiFunction<String, String, PackageRequester.PackageResponse> requestPackage;
 
-    /**
-     * {@code requestPackage}: what the registry gives for a name and an exact version.
-     */
-    VerifyLockfilePristineManifests(LockfileObject lockfile, PnpmRelease release,
-                                    BiFunction<String, String, PackageRequester.PackageResponse> requestPackage) {
-        this.packages = lockfile.getPackages() == null ? Collections.emptyMap() : lockfile.getPackages();
-        this.release = release;
-        this.requestPackage = requestPackage;
-    }
+  /**
+   * {@code requestPackage}: what the registry gives for a name and an exact version.
+   */
+  VerifyLockfilePristineManifests(LockfileObject lockfile, PnpmRelease release,
+    BiFunction<String, String, PackageRequester.PackageResponse> requestPackage) {
+    this.packages = lockfile.getPackages() == null ? Collections.emptyMap() : lockfile.getPackages();
+    this.release = release;
+    this.requestPackage = requestPackage;
+  }
 
-    /**
-     * {@code loadPristineCandidateManifest}: the manifest of a package, empty for a local one, which pnpm does not
-     * look at, and null where only its tarball or repository tells.
-     */
-    @Nullable
-    Map<String, @Nullable Object> load(Parent parent) {
-        for (Map.Entry<String, PackageSnapshot> entry : packages.entrySet()) {
-            if (!DepPath.removeSuffix(entry.getKey()).equals(parent.getBaseKey())) {
-                continue;
-            }
-            Map<String, @Nullable Object> resolution = entry.getValue().getResolution();
-            String nonSemverVersion = DepPath.parse(entry.getKey(), release).getNonSemverVersion();
-            if (VerifyLockfileShape.hasLocalFilesystemResolution(resolution) ||
-                VerifyLockfileShape.isLocalGitPackage(nonSemverVersion, resolution)) {
-                return Collections.emptyMap();
-            }
-            return nonSemverVersion != null || parent.getVersion() == null || resolution == null ||
-                   resolution.get("type") != null || !(resolution.get("integrity") instanceof String) ? null :
-                    requestManifest(parent.getName(), parent.getVersion(), resolution.get("integrity"));
-        }
+  /**
+   * {@code loadPristineCandidateManifest}: the manifest of a package, empty for a local one, which pnpm does not
+   * look at, and null where only its tarball or repository tells.
+   */
+  @Nullable
+  Map<String, @Nullable Object> load(Parent parent) {
+    for (Map.Entry<String, PackageSnapshot> entry : packages.entrySet()) {
+      if (!DepPath.removeSuffix(entry.getKey()).equals(parent.getBaseKey())) {
+        continue;
+      }
+      Map<String, @Nullable Object> resolution = entry.getValue().getResolution();
+      String nonSemverVersion = DepPath.parse(entry.getKey(), release).getNonSemverVersion();
+      if (VerifyLockfileShape.hasLocalFilesystemResolution(resolution) ||
+        VerifyLockfileShape.isLocalGitPackage(nonSemverVersion, resolution)) {
         return Collections.emptyMap();
+      }
+      return nonSemverVersion != null || parent.getVersion() == null || resolution == null ||
+        resolution.get("type") != null || !(resolution.get("integrity") instanceof String) ? null :
+        requestManifest(parent.getName(), parent.getVersion(), resolution.get("integrity"));
     }
+    return Collections.emptyMap();
+  }
 
-    // the registry's manifest only for the very tarball the lock names
-    private @Nullable Map<String, @Nullable Object> requestManifest(String name, String version, Object integrity) {
-        try {
-            PackageRequester.PackageResponse response = requestPackage.apply(name, version);
-            return integrity.equals(response.getResolution().get("integrity")) ? response.getManifest() : null;
-        } catch (PnpmError | JsError | CannotKnow e) {
-            return null;
-        }
+  // the registry's manifest only for the very tarball the lock names
+  private @Nullable Map<String, @Nullable Object> requestManifest(String name, String version, Object integrity) {
+    try {
+      PackageRequester.PackageResponse response = requestPackage.apply(name, version);
+      return integrity.equals(response.getResolution().get("integrity")) ? response.getManifest() : null;
+    } catch (PnpmError | JsError | CannotKnow e) {
+      return null;
     }
+  }
 }

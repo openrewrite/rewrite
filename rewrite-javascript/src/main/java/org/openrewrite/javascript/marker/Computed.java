@@ -37,23 +37,23 @@ import static org.openrewrite.rpc.Reference.getValueNonNull;
 @Value
 @With
 public class Computed implements Marker, RpcCodec<Computed> {
-    UUID id;
+  UUID id;
 
-    /**
-     * The space before the closing bracket.
-     */
-    Space suffix;
+  /**
+   * The space before the closing bracket.
+   */
+  Space suffix;
 
-    @Override
-    public void rpcSend(Computed after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getSuffix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
-    }
+  @Override
+  public void rpcSend(Computed after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, x -> spaceRef(x.getSuffix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+  }
 
-    @Override
-    public Computed rpcReceive(Computed before, RpcReceiveQueue q) {
-        return before
-                .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withSuffix(q.receive(before.getSuffix(), space -> new JavaReceiver().visitSpace(space, q)));
-    }
+  @Override
+  public Computed rpcReceive(Computed before, RpcReceiveQueue q) {
+    return before
+      .withId(q.receiveAndGet(before.getId(), UUID::fromString))
+      .withSuffix(q.receive(before.getSuffix(), space -> new JavaReceiver().visitSpace(space, q)));
+  }
 }

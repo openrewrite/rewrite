@@ -20,12 +20,12 @@ import lombok.RequiredArgsConstructor;
 
 public class CfRightPadded {
 
-    @RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
-    @Getter
-    public enum Location {
-        INVOCATION_ARGUMENT_SUFFIX(CfSpace.Location.INVOCATION_ARGUMENT_SUFFIX),
-        STRUCT_LITERAL_ENTRY_SUFFIX(CfSpace.Location.STRUCT_LITERAL_ENTRY_SUFFIX);
+  @RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
+  @Getter
+  public enum Location {
+    INVOCATION_ARGUMENT_SUFFIX(CfSpace.Location.INVOCATION_ARGUMENT_SUFFIX),
+    STRUCT_LITERAL_ENTRY_SUFFIX(CfSpace.Location.STRUCT_LITERAL_ENTRY_SUFFIX);
 
-        private final CfSpace.Location afterLocation;
-    }
+    private final CfSpace.Location afterLocation;
+  }
 }

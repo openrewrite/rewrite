@@ -31,56 +31,56 @@ import java.util.StringJoiner;
  * name, once they arrive from C#.
  */
 public class CrefProbe extends CSharpVisitor<ExecutionContext> {
-    private final StringJoiner found = new StringJoiner(", ");
+  private final StringJoiner found = new StringJoiner(", ");
 
-    @Override
-    public Space visitSpace(@Nullable Space space, Space.Location loc, ExecutionContext ctx) {
-        if (space != null) {
-            for (Comment comment : space.getComments()) {
-                if (comment instanceof CsDocComment.DocComment) {
-                    collect(((CsDocComment.DocComment) comment).getBody());
-                }
-            }
+  @Override
+  public Space visitSpace(@Nullable Space space, Space.Location loc, ExecutionContext ctx) {
+    if (space != null) {
+      for (Comment comment : space.getComments()) {
+        if (comment instanceof CsDocComment.DocComment) {
+          collect(((CsDocComment.DocComment) comment).getBody());
         }
-        return super.visitSpace(space, loc, ctx);
+      }
     }
+    return super.visitSpace(space, loc, ctx);
+  }
 
-    private void collect(List<CsDocComment> nodes) {
-        for (CsDocComment node : nodes) {
-            if (node instanceof CsDocComment.XmlCrefAttribute) {
-                found.add(describe(((CsDocComment.XmlCrefAttribute) node).getReference()));
-            } else if (node instanceof CsDocComment.XmlElement) {
-                collect(((CsDocComment.XmlElement) node).getAttributes());
-                collect(((CsDocComment.XmlElement) node).getContent());
-            } else if (node instanceof CsDocComment.XmlEmptyElement) {
-                collect(((CsDocComment.XmlEmptyElement) node).getAttributes());
-            }
-        }
+  private void collect(List<CsDocComment> nodes) {
+    for (CsDocComment node : nodes) {
+      if (node instanceof CsDocComment.XmlCrefAttribute) {
+        found.add(describe(((CsDocComment.XmlCrefAttribute) node).getReference()));
+      } else if (node instanceof CsDocComment.XmlElement) {
+        collect(((CsDocComment.XmlElement) node).getAttributes());
+        collect(((CsDocComment.XmlElement) node).getContent());
+      } else if (node instanceof CsDocComment.XmlEmptyElement) {
+        collect(((CsDocComment.XmlEmptyElement) node).getAttributes());
+      }
     }
+  }
 
-    private static String describe(@Nullable J reference) {
-        if (reference instanceof J.MethodInvocation) {
-            return method(((J.MethodInvocation) reference).getMethodType());
-        } else if (reference instanceof J.MemberReference) {
-            return method(((J.MemberReference) reference).getMethodType());
-        } else if (reference instanceof J.Identifier) {
-            J.Identifier identifier = (J.Identifier) reference;
-            return identifier.getFieldType() != null ?
-                    identifier.getFieldType().getName() :
-                    String.valueOf(TypeUtils.asFullyQualified(identifier.getType()) == null ? null :
-                            TypeUtils.asFullyQualified(identifier.getType()).getFullyQualifiedName());
-        }
-        return String.valueOf(reference);
+  private static String describe(@Nullable J reference) {
+    if (reference instanceof J.MethodInvocation) {
+      return method(((J.MethodInvocation) reference).getMethodType());
+    } else if (reference instanceof J.MemberReference) {
+      return method(((J.MemberReference) reference).getMethodType());
+    } else if (reference instanceof J.Identifier) {
+      J.Identifier identifier = (J.Identifier) reference;
+      return identifier.getFieldType() != null ?
+        identifier.getFieldType().getName() :
+        String.valueOf(TypeUtils.asFullyQualified(identifier.getType()) == null ? null :
+          TypeUtils.asFullyQualified(identifier.getType()).getFullyQualifiedName());
     }
+    return String.valueOf(reference);
+  }
 
-    private static String method(JavaType.@Nullable Method method) {
-        return method == null || method.getDeclaringType() == null ? "null" :
-                method.getDeclaringType().getFullyQualifiedName() + "." + method.getName();
-    }
+  private static String method(JavaType.@Nullable Method method) {
+    return method == null || method.getDeclaringType() == null ? "null" :
+      method.getDeclaringType().getFullyQualifiedName() + "." + method.getName();
+  }
 
-    @Override
-    public J visitCompilationUnit(Cs.CompilationUnit cu, ExecutionContext ctx) {
-        cu = (Cs.CompilationUnit) super.visitCompilationUnit(cu, ctx);
-        return SearchResult.found(cu, "Crefs: " + found);
-    }
+  @Override
+  public J visitCompilationUnit(Cs.CompilationUnit cu, ExecutionContext ctx) {
+    cu = (Cs.CompilationUnit) super.visitCompilationUnit(cu, ctx);
+    return SearchResult.found(cu, "Crefs: " + found);
+  }
 }

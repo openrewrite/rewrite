@@ -25,19 +25,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class CommentOnlyLineBeforeStarImportTest {
-    @ParameterizedTest
-    @ValueSource(strings = {"//", "////", "////////////"})
-    void eraseCommentOnlyLines(String comment) {
-        assertEquals("\nvalue\n", GroovyParserVisitor.eraseComments(comment + "\nvalue\n"));
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"//", "////", "////////////"})
+  void eraseCommentOnlyLines(String comment) {
+    assertEquals("\nvalue\n", GroovyParserVisitor.eraseComments(comment + "\nvalue\n"));
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"import java.util.concurrent.*", "import static java.util.Collections.*"})
-    void parseStarImportsAfterCommentOnlyLine(String anImport) {
-        String source = "////\n" + anImport + "\n\ndef value = []\n";
-        SourceFile parsed = GroovyParser.builder().build()
-          .parse(new InMemoryExecutionContext(), source).findFirst().orElseThrow();
-        assertInstanceOf(G.CompilationUnit.class, parsed);
-        assertEquals(source, parsed.printAll());
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"import java.util.concurrent.*", "import static java.util.Collections.*"})
+  void parseStarImportsAfterCommentOnlyLine(String anImport) {
+    String source = "////\n" + anImport + "\n\ndef value = []\n";
+    SourceFile parsed = GroovyParser.builder().build()
+      .parse(new InMemoryExecutionContext(), source).findFirst().orElseThrow();
+    assertInstanceOf(G.CompilationUnit.class, parsed);
+    assertEquals(source, parsed.printAll());
+  }
 }

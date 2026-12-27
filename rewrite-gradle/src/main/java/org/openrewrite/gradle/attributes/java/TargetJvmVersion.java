@@ -28,19 +28,19 @@ import static java.lang.Integer.parseInt;
  */
 @Value
 public class TargetJvmVersion implements Attribute {
-    /**
-     * The minimal target version for a Java library. Any consumer below this version would not be able to consume it.
-     */
-    int version;
+  /**
+   * The minimal target version for a Java library. Any consumer below this version would not be able to consume it.
+   */
+  int version;
 
-    public static String key() {
-        return "org.gradle.jvm.version";
-    }
+  public static String key() {
+    return "org.gradle.jvm.version";
+  }
 
-    public static @Nullable TargetJvmVersion from(@Nullable String value) {
-        if (value == null) {
-            return null;
-        }
-        return new TargetJvmVersion(parseInt(value));
+  public static @Nullable TargetJvmVersion from(@Nullable String value) {
+    if (value == null) {
+      return null;
     }
+    return new TargetJvmVersion(parseInt(value));
+  }
 }

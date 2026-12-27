@@ -47,47 +47,47 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class GoModSerializationTest {
 
-    private static final ObjectMapper MAPPER = ObjectMappers.propertyBasedMapper(null);
+  private static final ObjectMapper MAPPER = ObjectMappers.propertyBasedMapper(null);
 
-    @Test
-    void statementElementsSurviveLstRoundTrip() throws Exception {
-        // given: a parsed-shape GoMod with two directive statements (module, go)
-        GoMod before = goModWithModuleAndGo();
-        assertThat(before.getStatements()).allSatisfy(rp ->
-                assertThat(rp.getElement()).as("element non-null before serialization").isNotNull());
+  @Test
+  void statementElementsSurviveLstRoundTrip() throws Exception {
+    // given: a parsed-shape GoMod with two directive statements (module, go)
+    GoMod before = goModWithModuleAndGo();
+    assertThat(before.getStatements()).allSatisfy(rp ->
+      assertThat(rp.getElement()).as("element non-null before serialization").isNotNull());
 
-        // when: round-tripped through the LST serializer (mirrors mod build -> mod run)
-        byte[] bytes = MAPPER.writeValueAsBytes(before);
-        GoMod after = MAPPER.readValue(bytes, GoMod.class);
+    // when: round-tripped through the LST serializer (mirrors mod build -> mod run)
+    byte[] bytes = MAPPER.writeValueAsBytes(before);
+    GoMod after = MAPPER.readValue(bytes, GoMod.class);
 
-        // then: every statement still has its concrete element (no null JRightPadded element)
-        assertThat(after.getStatements()).hasSize(before.getStatements().size());
-        assertThat(after.getStatements()).allSatisfy(rp ->
-                assertThat(rp.getElement())
-                        .as("statement element must survive the .lst round-trip")
-                        .isNotNull());
-    }
+    // then: every statement still has its concrete element (no null JRightPadded element)
+    assertThat(after.getStatements()).hasSize(before.getStatements().size());
+    assertThat(after.getStatements()).allSatisfy(rp ->
+      assertThat(rp.getElement())
+        .as("statement element must survive the .lst round-trip")
+        .isNotNull());
+  }
 
-    private static GoMod goModWithModuleAndGo() {
-        List<JRightPadded<GoModStatement>> stmts = new ArrayList<>();
-        stmts.add(directive("module", "example.com/two"));
-        stmts.add(directive("go", "1.21"));
-        return new GoMod(
-                Tree.randomId(),
-                Space.EMPTY,
-                Markers.EMPTY,
-                Paths.get("go.mod"),
-                "UTF-8",
-                false,
-                null,
-                null,
-                stmts,
-                Space.EMPTY);
-    }
+  private static GoMod goModWithModuleAndGo() {
+    List<JRightPadded<GoModStatement>> stmts = new ArrayList<>();
+    stmts.add(directive("module", "example.com/two"));
+    stmts.add(directive("go", "1.21"));
+    return new GoMod(
+      Tree.randomId(),
+      Space.EMPTY,
+      Markers.EMPTY,
+      Paths.get("go.mod"),
+      "UTF-8",
+      false,
+      null,
+      null,
+      stmts,
+      Space.EMPTY);
+  }
 
-    private static JRightPadded<GoModStatement> directive(String keyword, String value) {
-        GoMod.Value v = new GoMod.Value(Tree.randomId(), Space.format(" "), Markers.EMPTY, value);
-        GoMod.Directive d = new GoMod.Directive(Tree.randomId(), Space.EMPTY, Markers.EMPTY, keyword, List.of(v));
-        return new JRightPadded<>(d, Space.format("\n"), Markers.EMPTY);
-    }
+  private static JRightPadded<GoModStatement> directive(String keyword, String value) {
+    GoMod.Value v = new GoMod.Value(Tree.randomId(), Space.format(" "), Markers.EMPTY, value);
+    GoMod.Directive d = new GoMod.Directive(Tree.randomId(), Space.EMPTY, Markers.EMPTY, keyword, List.of(v));
+    return new JRightPadded<>(d, Space.format("\n"), Markers.EMPTY);
+  }
 }

@@ -37,8 +37,8 @@ var javaVisitorSources = []string{
 }
 
 var (
-	javaMethodStart = regexp.MustCompile(`(?m)^    (?:public|protected|private) [^\n]*\(`)
-	javaVisitMethod = regexp.MustCompile(`^    public (?:<[^>]+> )?[\w.<>?]+ visit\w+\((J|Go)\.([\w.]+)(?:<[^>]*>)? \w+, P p\)`)
+	javaMethodStart = regexp.MustCompile(`(?m)^[ \t]+(?:public|protected|private) [^\n]*\(`)
+	javaVisitMethod = regexp.MustCompile(`^[ \t]+public (?:<[^>]+> )?[\w.<>?]+ visit\w+\((J|Go)\.([\w.]+)(?:<[^>]*>)? \w+, P p\)`)
 	javaTreeOuter   = map[string]string{"J": "org.openrewrite.java.tree.J", "Go": "org.openrewrite.golang.tree.Go"}
 )
 

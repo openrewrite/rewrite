@@ -21,17 +21,17 @@ import org.openrewrite.RecipeScheduler;
 import org.openrewrite.scheduling.RecipeRunCycle;
 
 final class MarkupAttribution {
-    private MarkupAttribution() {
-    }
+  private MarkupAttribution() {
+  }
 
-    static Markup attribute(Markup markup) {
-        if (markup.getRecipeName() != null) {
-            return markup;
-        }
-        // Not CURRENT_RECIPE: putting a message on the context counts as a change by the running recipe
-        ExecutionContext ctx = RecipeScheduler.currentContext();
-        RecipeRunCycle<?> cycle = ctx == null ? null : ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
-        Recipe recipe = cycle == null ? null : cycle.getCurrentRecipe();
-        return recipe == null ? markup : markup.withRecipeName(recipe.getName()).withRecipeInstanceName(recipe.getInstanceName());
+  static Markup attribute(Markup markup) {
+    if (markup.getRecipeName() != null) {
+      return markup;
     }
+    // Not CURRENT_RECIPE: putting a message on the context counts as a change by the running recipe
+    ExecutionContext ctx = RecipeScheduler.currentContext();
+    RecipeRunCycle<?> cycle = ctx == null ? null : ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
+    Recipe recipe = cycle == null ? null : cycle.getCurrentRecipe();
+    return recipe == null ? markup : markup.withRecipeName(recipe.getName()).withRecipeInstanceName(recipe.getInstanceName());
+  }
 }

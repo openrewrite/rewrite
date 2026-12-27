@@ -47,87 +47,87 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class TarballFetcherTest {
 
-    private static final String URL = "<url>";
+  private static final String URL = "<url>";
 
-    static Stream<Arguments> rows() throws IOException {
-        List<Arguments> out = new ArrayList<>();
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(requireNonNull(
-                TarballFetcherTest.class.getResourceAsStream("tarball-rows.tsv")), StandardCharsets.UTF_8))) {
-            for (String line; (line = in.readLine()) != null; ) {
-                String[] cells = line.split("\t", 2);
-                out.add(Arguments.of(cells[0], cells[1]));
-            }
+  static Stream<Arguments> rows() throws IOException {
+    List<Arguments> out = new ArrayList<>();
+    try (BufferedReader in = new BufferedReader(new InputStreamReader(requireNonNull(
+           TarballFetcherTest.class.getResourceAsStream("tarball-rows.tsv")), StandardCharsets.UTF_8))) {
+      for (String line; (line = in.readLine()) != null; ) {
+        String[] cells = line.split("\t", 2);
+        out.add(Arguments.of(cells[0], cells[1]));
+      }
+    }
+    return out.stream();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("rows")
+  void readsWhatYarnReads(String archive, String outcome) throws IOException {
+    String actual = read(bytes("tarballs/" + archive + ".tgz"));
+    if (outcome.startsWith("SyntaxError ")) {
+      assertThat(actual).startsWith(outcome.substring(0, outcome.indexOf(':') + 1));
+    } else {
+      assertThat(actual).isEqualTo(outcome);
+    }
+  }
+
+  /**
+   * yarn creates a hash for every algorithm the integrity names; beyond these six, Node's OpenSSL build answers.
+   */
+  @Test
+  void cannotKnowAnIntegrityAlgorithmBeyondTheSixEveryNodeDigests() {
+    PackageRemote remote = new PackageRemote();
+    remote.type = "tarball";
+    remote.registry = "npm";
+    remote.reference = "https://registry.npmjs.org/x/-/x-1.0.0.tgz";
+    remote.integrity = "sha512-AAAA whirlpool-AAAA";
+    RegistrySource tarballs = new RegistrySource() {
+      @Override
+      public @Nullable String packument(String r, String name, boolean full, @Nullable String authorization) {
+        return null;
+      }
+
+      @Override
+      public byte[] tarball(String url, String name, String version, @Nullable String authorization) {
+        return new byte[0];
+      }
+    };
+    assertThatThrownBy(() -> new TarballFetcher(remote, "x", "1.0.0", "dest", tarballs,
+      YarnClassicScenarios.defaults()).fetch())
+      .isInstanceOf(CannotKnow.class)
+      .hasMessageContaining("the whirlpool digest the integrity of x@1.0.0 names");
+  }
+
+  private static String read(byte[] tarball) {
+    try {
+      Object pkg = TarballFetcher.manifest(TarballFetcher.untar(URL, tarball), "", "npm", "fallback", "9.9.9",
+        true);
+      Map<String, @Nullable Object> data = pkg instanceof Manifest ? ((Manifest) pkg).data : null;
+      Map<String, @Nullable Object> shown = new LinkedHashMap<>();
+      if (data != null) {
+        for (String key : Arrays.asList("name", "version", "dependencies", "optionalDependencies")) {
+          if (data.get(key) != null) {
+            shown.put(key, data.get(key));
+          }
         }
-        return out.stream();
+      }
+      return "ok " + (data == null ? Js.jsonStringify(pkg) : Js.jsonStringify(shown));
+    } catch (MessageError e) {
+      return "MessageError " + e.getMessage();
+    } catch (JsError e) {
+      return e.getName().replaceFirst(" \\[.*", "") + " " + e.getMessage();
     }
+  }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("rows")
-    void readsWhatYarnReads(String archive, String outcome) throws IOException {
-        String actual = read(bytes("tarballs/" + archive + ".tgz"));
-        if (outcome.startsWith("SyntaxError ")) {
-            assertThat(actual).startsWith(outcome.substring(0, outcome.indexOf(':') + 1));
-        } else {
-            assertThat(actual).isEqualTo(outcome);
-        }
+  private static byte[] bytes(String resource) throws IOException {
+    try (InputStream in = requireNonNull(TarballFetcherTest.class.getResourceAsStream(resource))) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buffer = new byte[8192];
+      for (int n; (n = in.read(buffer)) > 0; ) {
+        out.write(buffer, 0, n);
+      }
+      return out.toByteArray();
     }
-
-    /**
-     * yarn creates a hash for every algorithm the integrity names; beyond these six, Node's OpenSSL build answers.
-     */
-    @Test
-    void cannotKnowAnIntegrityAlgorithmBeyondTheSixEveryNodeDigests() {
-        PackageRemote remote = new PackageRemote();
-        remote.type = "tarball";
-        remote.registry = "npm";
-        remote.reference = "https://registry.npmjs.org/x/-/x-1.0.0.tgz";
-        remote.integrity = "sha512-AAAA whirlpool-AAAA";
-        RegistrySource tarballs = new RegistrySource() {
-            @Override
-            public @Nullable String packument(String r, String name, boolean full, @Nullable String authorization) {
-                return null;
-            }
-
-            @Override
-            public byte[] tarball(String url, String name, String version, @Nullable String authorization) {
-                return new byte[0];
-            }
-        };
-        assertThatThrownBy(() -> new TarballFetcher(remote, "x", "1.0.0", "dest", tarballs,
-                YarnClassicScenarios.defaults()).fetch())
-                .isInstanceOf(CannotKnow.class)
-                .hasMessageContaining("the whirlpool digest the integrity of x@1.0.0 names");
-    }
-
-    private static String read(byte[] tarball) {
-        try {
-            Object pkg = TarballFetcher.manifest(TarballFetcher.untar(URL, tarball), "", "npm", "fallback", "9.9.9",
-                    true);
-            Map<String, @Nullable Object> data = pkg instanceof Manifest ? ((Manifest) pkg).data : null;
-            Map<String, @Nullable Object> shown = new LinkedHashMap<>();
-            if (data != null) {
-                for (String key : Arrays.asList("name", "version", "dependencies", "optionalDependencies")) {
-                    if (data.get(key) != null) {
-                        shown.put(key, data.get(key));
-                    }
-                }
-            }
-            return "ok " + (data == null ? Js.jsonStringify(pkg) : Js.jsonStringify(shown));
-        } catch (MessageError e) {
-            return "MessageError " + e.getMessage();
-        } catch (JsError e) {
-            return e.getName().replaceFirst(" \\[.*", "") + " " + e.getMessage();
-        }
-    }
-
-    private static byte[] bytes(String resource) throws IOException {
-        try (InputStream in = requireNonNull(TarballFetcherTest.class.getResourceAsStream(resource))) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            for (int n; (n = in.read(buffer)) > 0; ) {
-                out.write(buffer, 0, n);
-            }
-            return out.toByteArray();
-        }
-    }
+  }
 }

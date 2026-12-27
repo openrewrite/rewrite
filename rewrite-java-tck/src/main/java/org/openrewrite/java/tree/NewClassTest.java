@@ -25,256 +25,256 @@ import static org.openrewrite.java.Assertions.java;
 
 class NewClassTest implements RewriteTest {
 
-    @Test
-    void anonymousInnerClass() {
-        rewriteRun(
-          java(
-            """
-              class A { static class B {} }
-              class C {
-                  A.B anonB = new A.B() {};
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void anonymousInnerClass() {
+    rewriteRun(
+      java(
+        """
+          class A { static class B {} }
+          class C {
+              A.B anonB = new A.B() {};
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void concreteInnerClass() {
-        rewriteRun(
-          java(
-            """
-              class A { static class B {} }
-              class C {
-                  A.B anonB = new A.B();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void concreteInnerClass() {
+    rewriteRun(
+      java(
+        """
+          class A { static class B {} }
+          class C {
+              A.B anonB = new A.B();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void concreteClassWithParams() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              class Test {
-                  Object l = new ArrayList < String > ( 0 ) { };
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void concreteClassWithParams() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          class Test {
+              Object l = new ArrayList < String > ( 0 ) { };
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void rawType() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              class Test {
-                  List<String> l = new ArrayList < > ();
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void rawType() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          class Test {
+              List<String> l = new ArrayList < > ();
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void delegate() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  private String name;
-                  A() {
-                    this("ABC");
+  @Test
+  void delegate() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              private String name;
+              A() {
+                this("ABC");
+              }
+              A(String name) {
+                this.name = name;
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void parameterizedTypeAttribution() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          class Test {
+              List<String> l = new ArrayList<>();
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          J.VariableDeclarations.NamedVariable l =
+            ((J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0)).getVariables().get(0);
+          var arrayList = (J.NewClass) l.getInitializer();
+          var javaType = (JavaType.Parameterized) arrayList.getType();
+          assertThat(javaType.getType().getFullyQualifiedName()).isEqualTo("java.util.ArrayList");
+          assertThat(javaType.getTypeParameters()).satisfiesExactly(
+            p -> assertThat(((JavaType.Class) p).getFullyQualifiedName()).isEqualTo("java.lang.String")
+          );
+        })
+      )
+    );
+  }
+
+  @MinimumJava11
+  @Test
+  void anonymousTypeAttribution() {
+    rewriteRun(
+      java(
+        """
+          import java.util.*;
+          class Test {
+              List<String> l = new ArrayList<>() {};
+          }
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          J.VariableDeclarations.NamedVariable l =
+            ((J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0)).getVariables().get(0);
+          var arrayList = (J.NewClass) l.getInitializer();
+          var javaType = (JavaType.Class) arrayList.getType();
+          var arrayListType = (JavaType.Parameterized) javaType.getSupertype();
+          assertThat(arrayListType.getType().getFullyQualifiedName()).isEqualTo("java.util.ArrayList");
+          assertThat(arrayListType.getTypeParameters()).satisfiesExactly(
+            p -> assertThat(((JavaType.Class) p).getFullyQualifiedName()).isEqualTo("java.lang.String")
+          );
+        })
+      )
+    );
+  }
+
+  @Test
+  void anonymousClass() {
+    rewriteRun(
+      java(
+        """
+          import java.util.ArrayList;
+          import java.util.List;
+
+          class Test {
+              List<Integer> l = new ArrayList<Integer>() {
+                  /* Javadoc */
+                  @Override
+                  public boolean isEmpty() {
+                      return false;
                   }
-                  A(String name) {
-                    this.name = name;
+              };
+          }
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/2367")
+  @Test
+  void anonymousClassWithMultipleVariableDeclarations() {
+    rewriteRun(
+      java(
+        """
+          import java.io.File;
+          import java.util.ArrayList;
+          import java.util.Arrays;
+          import java.util.Comparator;
+
+          class Test {
+              void method() {
+                  Arrays.sort(new ArrayList[]{new ArrayList<File>()}, new Comparator<Object>() {
+                      long time1, time2;
+
+                      @Override
+                      public int compare(Object o1, Object o2) {
+                          time1 = ((File) o1).lastModified();
+                          time2 = ((File) o2).lastModified();
+                          return time1 > time2 ? 1 : 0;
+                      }
+                  });
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @SuppressWarnings("UnnecessarySemicolon")
+  @Test
+  void unnecessarySemicolonInBody1() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              Object o = new Object() {;;;;;
+                  @Override
+                  public String toString() {
+                      return super.toString();
                   }
-              }
-              """
-          )
-        );
-    }
+              };
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void parameterizedTypeAttribution() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              class Test {
-                  List<String> l = new ArrayList<>();
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                J.VariableDeclarations.NamedVariable l =
-                  ((J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0)).getVariables().get(0);
-                var arrayList = (J.NewClass) l.getInitializer();
-                var javaType = (JavaType.Parameterized) arrayList.getType();
-                assertThat(javaType.getType().getFullyQualifiedName()).isEqualTo("java.util.ArrayList");
-                assertThat(javaType.getTypeParameters()).satisfiesExactly(
-                  p -> assertThat(((JavaType.Class) p).getFullyQualifiedName()).isEqualTo("java.lang.String")
-                );
-            })
-          )
-        );
-    }
-
-    @MinimumJava11
-    @Test
-    void anonymousTypeAttribution() {
-        rewriteRun(
-          java(
-            """
-              import java.util.*;
-              class Test {
-                  List<String> l = new ArrayList<>() {};
-              }
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                J.VariableDeclarations.NamedVariable l =
-                  ((J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0)).getVariables().get(0);
-                var arrayList = (J.NewClass) l.getInitializer();
-                var javaType = (JavaType.Class) arrayList.getType();
-                var arrayListType = (JavaType.Parameterized) javaType.getSupertype();
-                assertThat(arrayListType.getType().getFullyQualifiedName()).isEqualTo("java.util.ArrayList");
-                assertThat(arrayListType.getTypeParameters()).satisfiesExactly(
-                  p -> assertThat(((JavaType.Class) p).getFullyQualifiedName()).isEqualTo("java.lang.String")
-                );
-            })
-          )
-        );
-    }
-
-    @Test
-    void anonymousClass() {
-        rewriteRun(
-          java(
-            """
-              import java.util.ArrayList;
-              import java.util.List;
-
-              class Test {
-                  List<Integer> l = new ArrayList<Integer>() {
-                      /* Javadoc */
-                      @Override
-                      public boolean isEmpty() {
-                          return false;
-                      }
-                  };
-              }
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/2367")
-    @Test
-    void anonymousClassWithMultipleVariableDeclarations() {
-        rewriteRun(
-          java(
-            """
-              import java.io.File;
-              import java.util.ArrayList;
-              import java.util.Arrays;
-              import java.util.Comparator;
-
-              class Test {
-                  void method() {
-                      Arrays.sort(new ArrayList[]{new ArrayList<File>()}, new Comparator<Object>() {
-                          long time1, time2;
-
-                          @Override
-                          public int compare(Object o1, Object o2) {
-                              time1 = ((File) o1).lastModified();
-                              time2 = ((File) o2).lastModified();
-                              return time1 > time2 ? 1 : 0;
-                          }
-                      });
+  @SuppressWarnings("UnnecessarySemicolon")
+  @Test
+  void unnecessarySemicolonInBody1WithComment() {
+    rewriteRun(
+      java(
+        """
+          class A {
+              Object o = new Object() {    /*~~>*/    ; /*<~~*/
+                  @Override
+                  public String toString() {
+                      return super.toString();
                   }
-              }
-              """
-          )
-        );
-    }
+              };
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("UnnecessarySemicolon")
-    @Test
-    void unnecessarySemicolonInBody1() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  Object o = new Object() {;;;;;
-                      @Override
-                      public String toString() {
-                          return super.toString();
-                      }
-                  };
-              }
-              """
-          )
-        );
-    }
+  @SuppressWarnings("UnnecessarySemicolon")
+  @Test
+  void unnecessarySemicolonInBody2() {
+    rewriteRun(
+      java(
+        """
+          class B {
+              Object o = new Object() {
+                  @Override
+                  public String toString() {
+                      return super.toString();
+                  };;;;
+              };
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("UnnecessarySemicolon")
-    @Test
-    void unnecessarySemicolonInBody1WithComment() {
-        rewriteRun(
-          java(
-            """
-              class A {
-                  Object o = new Object() {    /*~~>*/    ; /*<~~*/
-                      @Override
-                      public String toString() {
-                          return super.toString();
-                      }
-                  };
-              }
-              """
-          )
-        );
-    }
-
-    @SuppressWarnings("UnnecessarySemicolon")
-    @Test
-    void unnecessarySemicolonInBody2() {
-        rewriteRun(
-          java(
-            """
-              class B {
-                  Object o = new Object() {
-                      @Override
-                      public String toString() {
-                          return super.toString();
-                      };;;;
-                  };
-              }
-              """
-          )
-        );
-    }
-
-    @SuppressWarnings("UnnecessarySemicolon")
-    @Test
-    void unnecessarySemicolonInBody2WithComment() {
-        rewriteRun(
-          java(
-            """
-              class B {
-                  Object o = new Object() {
-                      @Override
-                      public String toString() {
-                          return super.toString();
-                      }     /*~~>*/    ; /*<~~*/
-                  };
-              }
-              """
-          )
-        );
-    }
+  @SuppressWarnings("UnnecessarySemicolon")
+  @Test
+  void unnecessarySemicolonInBody2WithComment() {
+    rewriteRun(
+      java(
+        """
+          class B {
+              Object o = new Object() {
+                  @Override
+                  public String toString() {
+                      return super.toString();
+                  }     /*~~>*/    ; /*<~~*/
+              };
+          }
+          """
+      )
+    );
+  }
 }

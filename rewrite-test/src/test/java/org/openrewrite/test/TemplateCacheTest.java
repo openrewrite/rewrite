@@ -31,78 +31,78 @@ import static org.openrewrite.java.Assertions.java;
 
 class TemplateCacheTest implements RewriteTest {
 
-    @Test
-    void compilesTemplateOnceAcrossCyclesRerunsAndProbes() {
-        FindSizeComparedToZero.COMPILES.set(0);
-        rewriteRun(
-          spec -> spec.recipe(new FindSizeComparedToZero()),
-          java(
-            """
-              import java.util.Collections;
-              class A {
-                  boolean empty() {
-                      return Collections.emptyList().size() == 0;
-                  }
+  @Test
+  void compilesTemplateOnceAcrossCyclesRerunsAndProbes() {
+    FindSizeComparedToZero.COMPILES.set(0);
+    rewriteRun(
+      spec -> spec.recipe(new FindSizeComparedToZero()),
+      java(
+        """
+          import java.util.Collections;
+          class A {
+              boolean empty() {
+                  return Collections.emptyList().size() == 0;
               }
-              """,
-            """
-              import java.util.Collections;
-              class A {
-                  boolean empty() {
-                      return /*~~>*/Collections.emptyList().size() == 0;
-                  }
+          }
+          """,
+        """
+          import java.util.Collections;
+          class A {
+              boolean empty() {
+                  return /*~~>*/Collections.emptyList().size() == 0;
               }
-              """
-          ),
-          java(
-            """
-              import java.util.List;
-              class B {
-                  boolean none(List<String> names) {
-                      return names.size() == 0;
-                  }
+          }
+          """
+      ),
+      java(
+        """
+          import java.util.List;
+          class B {
+              boolean none(List<String> names) {
+                  return names.size() == 0;
               }
-              """,
-            """
-              import java.util.List;
-              class B {
-                  boolean none(List<String> names) {
-                      return /*~~>*/names.size() == 0;
-                  }
+          }
+          """,
+        """
+          import java.util.List;
+          class B {
+              boolean none(List<String> names) {
+                  return /*~~>*/names.size() == 0;
               }
-              """
-          )
-        );
-        assertThat(FindSizeComparedToZero.COMPILES).hasValue(1);
-    }
+          }
+          """
+      )
+    );
+    assertThat(FindSizeComparedToZero.COMPILES).hasValue(1);
+  }
 }
 
 /**
  * Top level, because the harness reruns no recipe declared inside a test class.
  */
 class FindSizeComparedToZero extends Recipe {
-    static final AtomicInteger COMPILES = new AtomicInteger();
+  static final AtomicInteger COMPILES = new AtomicInteger();
 
-    @Override
-    public String getDisplayName() {
-        return "Find a list's size compared to zero";
-    }
+  @Override
+  public String getDisplayName() {
+    return "Find a list's size compared to zero";
+  }
 
-    @Override
-    public String getDescription() {
-        return "Marks `size() == 0` on a list.";
-    }
+  @Override
+  public String getDescription() {
+    return "Marks `size() == 0` on a list.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        JavaTemplate sizeIsZero = JavaTemplate.builder("#{any(java.util.List)}.size() == 0")
-          .doBeforeParseTemplate(stub -> COMPILES.incrementAndGet())
-          .build();
-        return new JavaIsoVisitor<ExecutionContext>() {
-            @Override
-            public J.Binary visitBinary(J.Binary binary, ExecutionContext ctx) {
-                return sizeIsZero.matches(getCursor()) ? SearchResult.found(binary) : binary;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    JavaTemplate sizeIsZero = JavaTemplate.builder("#{any(java.util.List)}.size() == 0")
+      .doBeforeParseTemplate(stub -> COMPILES.incrementAndGet())
+      .build();
+    return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.Binary visitBinary(J.Binary binary, ExecutionContext ctx) {
+        return sizeIsZero.matches(getCursor()) ? SearchResult.found(binary) : binary;
+      }
+    };
+  }
 }

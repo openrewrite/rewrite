@@ -31,48 +31,48 @@ import static org.openrewrite.marker.OperatingSystemProvenance.hostname;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class DroneBuildEnvironment implements BuildEnvironment {
-    @With
-    UUID id;
+  @With
+  UUID id;
 
-    String buildId;
-    String host;
-    String job;
+  String buildId;
+  String host;
+  String job;
 
-    String branch;
+  String branch;
 
-    String tag;
+  String tag;
 
-    String remoteURL;
+  String remoteURL;
 
-    String commitSha;
+  String commitSha;
 
 
-    public static DroneBuildEnvironment build(UnaryOperator<String> environment) {
-        return new DroneBuildEnvironment(
-                randomId(),
-                environment.apply("DRONE_BUILD_NUMBER"),
-                hostname(),
-                environment.apply("DRONE_REPO"),
-                environment.apply("DRONE_BRANCH"),
-                environment.apply("DRONE_TAG"),
-                environment.apply("DRONE_REMOTE_URL"),
-                environment.apply("DRONE_COMMIT_SHA")
-        );
+  public static DroneBuildEnvironment build(UnaryOperator<String> environment) {
+    return new DroneBuildEnvironment(
+      randomId(),
+      environment.apply("DRONE_BUILD_NUMBER"),
+      hostname(),
+      environment.apply("DRONE_REPO"),
+      environment.apply("DRONE_BRANCH"),
+      environment.apply("DRONE_TAG"),
+      environment.apply("DRONE_REMOTE_URL"),
+      environment.apply("DRONE_COMMIT_SHA")
+    );
+  }
+
+  @Override
+  public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
+    if (StringUtils.isBlank(remoteURL) ||
+      (StringUtils.isBlank(branch) && StringUtils.isBlank(tag)) ||
+      StringUtils.isBlank(commitSha)) {
+      throw new IncompleteGitConfigException();
     }
+    return new GitProvenance(UUID.randomUUID(), remoteURL,
+      StringUtils.isBlank(branch) ? tag : branch, commitSha,
+      null, null, emptyList());
+  }
 
-    @Override
-    public GitProvenance buildGitProvenance() throws IncompleteGitConfigException {
-        if (StringUtils.isBlank(remoteURL) ||
-            (StringUtils.isBlank(branch) && StringUtils.isBlank(tag)) ||
-            StringUtils.isBlank(commitSha)) {
-            throw new IncompleteGitConfigException();
-        }
-        return new GitProvenance(UUID.randomUUID(), remoteURL,
-                StringUtils.isBlank(branch) ? tag : branch, commitSha,
-                null, null, emptyList());
-    }
-
-    public String getBuildUrl() {
-        return "http://" + host + "/build/" + buildId;
-    }
+  public String getBuildUrl() {
+    return "http://" + host + "/build/" + buildId;
+  }
 }

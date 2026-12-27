@@ -33,129 +33,129 @@ import static java.util.Objects.requireNonNull;
 @EqualsAndHashCode(callSuper = false)
 public class FindAndReplace extends Recipe {
 
-    String displayName = "Find and replace";
+  String displayName = "Find and replace";
 
-    String description = "Textual find and replace, optionally interpreting the search query as a Regular Expression (regex). " +
-               "When operating on source files that are language-specific Lossless Semantic " +
-               "Tree, such as Java or XML, this operation converts the source file to plain text for the rest of the recipe run. " +
-               "So if you are combining this recipe with language-specific recipes in a single recipe run put all the language-specific recipes before this recipe.";
+  String description = "Textual find and replace, optionally interpreting the search query as a Regular Expression (regex). " +
+    "When operating on source files that are language-specific Lossless Semantic " +
+    "Tree, such as Java or XML, this operation converts the source file to plain text for the rest of the recipe run. " +
+    "So if you are combining this recipe with language-specific recipes in a single recipe run put all the language-specific recipes before this recipe.";
 
-    @Option(displayName = "Find",
-            description = "The text to find (and replace). This snippet can be multiline.",
-            example = "blacklist")
-    String find;
+  @Option(displayName = "Find",
+    description = "The text to find (and replace). This snippet can be multiline.",
+    example = "blacklist")
+  String find;
 
-    @Option(displayName = "Replace",
-            description = "The replacement text for `find`. This snippet can be multiline.",
-            example = "denylist",
-            required = false)
-    @Nullable
-    String replace;
+  @Option(displayName = "Replace",
+    description = "The replacement text for `find`. This snippet can be multiline.",
+    example = "denylist",
+    required = false)
+  @Nullable
+  String replace;
 
-    @Option(displayName = "Regex",
-            description = "Default false. If true, `find` will be interpreted as a [Regular Expression](https://en.wikipedia.org/wiki/Regular_expression), and capture group contents will be available in `replace`.",
-            required = false)
-    @Nullable
-    Boolean regex;
+  @Option(displayName = "Regex",
+    description = "Default false. If true, `find` will be interpreted as a [Regular Expression](https://en.wikipedia.org/wiki/Regular_expression), and capture group contents will be available in `replace`.",
+    required = false)
+  @Nullable
+  Boolean regex;
 
-    @Option(displayName = "Case sensitive",
-            description = "If `true` the search will be sensitive to case. Default `false`.",
-            required = false)
-    @Nullable
-    Boolean caseSensitive;
+  @Option(displayName = "Case sensitive",
+    description = "If `true` the search will be sensitive to case. Default `false`.",
+    required = false)
+  @Nullable
+  Boolean caseSensitive;
 
-    @Option(displayName = "Regex multiline mode",
-            description = "When performing a regex search setting this to `true` allows \"^\" and \"$\" to match the beginning and end of lines, respectively. " +
-                          "When performing a regex search when this is `false` \"^\" and \"$\" will match only the beginning and ending of the entire source file, respectively." +
-                          "Has no effect when not performing a regex search. Default `false`.",
-            required = false)
-    @Nullable
-    Boolean multiline;
+  @Option(displayName = "Regex multiline mode",
+    description = "When performing a regex search setting this to `true` allows \"^\" and \"$\" to match the beginning and end of lines, respectively. " +
+      "When performing a regex search when this is `false` \"^\" and \"$\" will match only the beginning and ending of the entire source file, respectively." +
+      "Has no effect when not performing a regex search. Default `false`.",
+    required = false)
+  @Nullable
+  Boolean multiline;
 
-    @Option(displayName = "Regex dot all",
-            description = "When performing a regex search setting this to `true` allows \".\" to match line terminators." +
-                          "Has no effect when not performing a regex search. Default `false`.",
-            required = false)
-    @Nullable
-    Boolean dotAll;
+  @Option(displayName = "Regex dot all",
+    description = "When performing a regex search setting this to `true` allows \".\" to match line terminators." +
+      "Has no effect when not performing a regex search. Default `false`.",
+    required = false)
+  @Nullable
+  Boolean dotAll;
 
-    @Option(displayName = "File pattern",
-            description = "A glob expression that can be used to constrain which directories or source files should be searched. " +
-                          "Multiple patterns may be specified, separated by a semicolon `;`. " +
-                          "If multiple patterns are supplied any of the patterns matching will be interpreted as a match. " +
-                          "When not set, all source files are searched.",
-            required = false,
-            example = "**/*.java")
-    @Nullable
-    String filePattern;
+  @Option(displayName = "File pattern",
+    description = "A glob expression that can be used to constrain which directories or source files should be searched. " +
+      "Multiple patterns may be specified, separated by a semicolon `;`. " +
+      "If multiple patterns are supplied any of the patterns matching will be interpreted as a match. " +
+      "When not set, all source files are searched.",
+    required = false,
+    example = "**/*.java")
+  @Nullable
+  String filePattern;
 
-    @Option(displayName = "Plaintext only", description = "Only alter files that are parsed as plaintext to prevent language-specific LST information loss. Defaults to false.",
-            required = false)
-    @Nullable
-    Boolean plaintextOnly;
+  @Option(displayName = "Plaintext only", description = "Only alter files that are parsed as plaintext to prevent language-specific LST information loss. Defaults to false.",
+    required = false)
+  @Nullable
+  Boolean plaintextOnly;
 
-    @Override
-    public int maxCycles() {
-        return 1;
-    }
+  @Override
+  public int maxCycles() {
+    return 1;
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        TreeVisitor<?, ExecutionContext> visitor = new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) requireNonNull(tree);
-                if (sourceFile instanceof Quark || sourceFile instanceof Remote || sourceFile instanceof Binary) {
-                    return sourceFile;
-                }
-                PlainText plainText = PlainTextParser.convert(sourceFile);
-                String replacement = replace == null ? "" : replace;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    TreeVisitor<?, ExecutionContext> visitor = new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        SourceFile sourceFile = (SourceFile) requireNonNull(tree);
+        if (sourceFile instanceof Quark || sourceFile instanceof Remote || sourceFile instanceof Binary) {
+          return sourceFile;
+        }
+        PlainText plainText = PlainTextParser.convert(sourceFile);
+        String replacement = replace == null ? "" : replace;
 
-                String newText;
-                if (!Boolean.TRUE.equals(regex) && Boolean.TRUE.equals(caseSensitive)) {
-                    // optimize the case when doing case-sensitive string replacements
-                    newText = plainText.getText().replace(find, replacement);
-                } else {
-                    if (!Boolean.TRUE.equals(regex)) {
-                        replacement = Matcher.quoteReplacement(replacement);
-                    }
-                    int patternOptions = 0;
-                    if (!Boolean.TRUE.equals(regex)) {
-                        patternOptions |= Pattern.LITERAL;
-                    }
-                    if (!Boolean.TRUE.equals(caseSensitive)) {
-                        patternOptions |= Pattern.CASE_INSENSITIVE;
-                    }
-                    if (Boolean.TRUE.equals(multiline)) {
-                        patternOptions |= Pattern.MULTILINE;
-                    }
-                    if (Boolean.TRUE.equals(dotAll)) {
-                        patternOptions |= Pattern.DOTALL;
-                    }
-                    Pattern pattern = Pattern.compile(find, patternOptions);
-                    newText = pattern.matcher(plainText.getText()).replaceAll(replacement);
-                }
-
-                if (newText.equals(plainText.getText())) {
-                    return sourceFile;
-                }
-
-                return plainText.withText(newText);
-            }
-        };
-
-        if (filePattern != null) {
-            visitor = Preconditions.check(new FindSourceFiles(filePattern), visitor);
+        String newText;
+        if (!Boolean.TRUE.equals(regex) && Boolean.TRUE.equals(caseSensitive)) {
+          // optimize the case when doing case-sensitive string replacements
+          newText = plainText.getText().replace(find, replacement);
+        } else {
+          if (!Boolean.TRUE.equals(regex)) {
+            replacement = Matcher.quoteReplacement(replacement);
+          }
+          int patternOptions = 0;
+          if (!Boolean.TRUE.equals(regex)) {
+            patternOptions |= Pattern.LITERAL;
+          }
+          if (!Boolean.TRUE.equals(caseSensitive)) {
+            patternOptions |= Pattern.CASE_INSENSITIVE;
+          }
+          if (Boolean.TRUE.equals(multiline)) {
+            patternOptions |= Pattern.MULTILINE;
+          }
+          if (Boolean.TRUE.equals(dotAll)) {
+            patternOptions |= Pattern.DOTALL;
+          }
+          Pattern pattern = Pattern.compile(find, patternOptions);
+          newText = pattern.matcher(plainText.getText()).replaceAll(replacement);
         }
 
-        if (Boolean.TRUE.equals(plaintextOnly)) {
-            visitor = Preconditions.check(new PlainTextVisitor<ExecutionContext>() {
-                @Override
-                public PlainText visitText(PlainText text, ExecutionContext ctx) {
-                    return SearchResult.found(text);
-                }
-            }, visitor);
+        if (newText.equals(plainText.getText())) {
+          return sourceFile;
         }
-        return visitor;
+
+        return plainText.withText(newText);
+      }
+    };
+
+    if (filePattern != null) {
+      visitor = Preconditions.check(new FindSourceFiles(filePattern), visitor);
     }
+
+    if (Boolean.TRUE.equals(plaintextOnly)) {
+      visitor = Preconditions.check(new PlainTextVisitor<ExecutionContext>() {
+        @Override
+        public PlainText visitText(PlainText text, ExecutionContext ctx) {
+          return SearchResult.found(text);
+        }
+      }, visitor);
+    }
+    return visitor;
+  }
 }

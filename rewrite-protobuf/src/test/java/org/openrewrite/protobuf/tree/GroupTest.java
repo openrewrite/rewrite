@@ -22,96 +22,96 @@ import static org.openrewrite.protobuf.Assertions.proto;
 
 class GroupTest implements RewriteTest {
 
-    @Test
-    void group() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message Test {
-                 optional group OptionalGroup = 4 {
-                   required string RequiredField = 5;
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void group() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message Test {
+             optional group OptionalGroup = 4 {
+               required string RequiredField = 5;
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void groupWithoutSyntax() {
-        rewriteRun(
-          proto(
-            """
-              message Test {
-                 required string label = 1;
-                 optional int32 type = 2[default=77];
-                 repeated int64 reps = 3;
-                 optional group OptionalGroup = 4{
-                   required string RequiredField = 5;
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void groupWithoutSyntax() {
+    rewriteRun(
+      proto(
+        """
+          message Test {
+             required string label = 1;
+             optional int32 type = 2[default=77];
+             repeated int64 reps = 3;
+             optional group OptionalGroup = 4{
+               required string RequiredField = 5;
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("ProtoFileSyntax")
-    @Test
-    void protoExample() {
-        // The exact source that previously failed print idempotency (proto2 group field)
-        rewriteRun(
-          proto(
-            """
-              package protoexample;
+  @SuppressWarnings("ProtoFileSyntax")
+  @Test
+  void protoExample() {
+    // The exact source that previously failed print idempotency (proto2 group field)
+    rewriteRun(
+      proto(
+        """
+          package protoexample;
 
-              enum FOO {X=17;};
+          enum FOO {X=17;};
 
-              message Test {
-                 required string label = 1;
-                 optional int32 type = 2[default=77];
-                 repeated int64 reps = 3;
-                 optional group OptionalGroup = 4{
-                   required string RequiredField = 5;
-                 }
-              }
-              """
-          )
-        );
-    }
+          message Test {
+             required string label = 1;
+             optional int32 type = 2[default=77];
+             repeated int64 reps = 3;
+             optional group OptionalGroup = 4{
+               required string RequiredField = 5;
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void repeatedGroup() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message Test {
-                 repeated group Result = 1 {
-                   required string url = 2;
-                   optional string title = 3;
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void repeatedGroup() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message Test {
+             repeated group Result = 1 {
+               required string url = 2;
+               optional string title = 3;
+             }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void nestedGroup() {
-        rewriteRun(
-          proto(
-            """
-              syntax = 'proto2';
-              message Test {
-                 optional group Outer = 1 {
-                   optional group Inner = 2 {
-                     required int32 value = 3;
-                   }
-                 }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void nestedGroup() {
+    rewriteRun(
+      proto(
+        """
+          syntax = 'proto2';
+          message Test {
+             optional group Outer = 1 {
+               optional group Inner = 2 {
+                 required int32 value = 3;
+               }
+             }
+          }
+          """
+      )
+    );
+  }
 }

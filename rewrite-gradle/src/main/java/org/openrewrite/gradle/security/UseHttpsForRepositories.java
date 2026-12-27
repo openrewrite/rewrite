@@ -35,57 +35,57 @@ import static java.util.Collections.singleton;
 
 public class UseHttpsForRepositories extends Recipe {
 
-    @Getter
-    final String displayName = "Use HTTPS for repositories";
+  @Getter
+  final String displayName = "Use HTTPS for repositories";
 
-    @Getter
-    final String description = "Use HTTPS for repository URLs.";
+  @Getter
+  final String description = "Use HTTPS for repository URLs.";
 
-    @Getter
-    final Set<String> tags = singleton("security");
+  @Getter
+  final Set<String> tags = singleton("security");
 
-    @Getter
-    final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
+  @Getter
+  final Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
-            private J.Literal fixupLiteralIfNeeded(J.Literal arg) {
-                String url = (String) arg.getValue();
-                //noinspection HttpUrlsUsage
-                if (url != null && url.startsWith("http://")) {
-                    String newUrl = url.replaceAll("^http://(.*)", "https://$1");
-                    return ChangeStringLiteral.withStringValue(arg, newUrl);
-                }
-                return arg;
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
+      private J.Literal fixupLiteralIfNeeded(J.Literal arg) {
+        String url = (String) arg.getValue();
+        //noinspection HttpUrlsUsage
+        if (url != null && url.startsWith("http://")) {
+          String newUrl = url.replaceAll("^http://(.*)", "https://$1");
+          return ChangeStringLiteral.withStringValue(arg, newUrl);
+        }
+        return arg;
+      }
 
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if ("url".equals(m.getSimpleName()) || "uri".equals(m.getSimpleName())) {
-                    try {
-                        getCursor()
-                                .dropParentUntil(e -> e instanceof J.MethodInvocation && "maven".equals(((J.MethodInvocation) e).getSimpleName()))
-                                .dropParentUntil(e -> e instanceof J.MethodInvocation && "repositories".equals(((J.MethodInvocation) e).getSimpleName()));
-                        m = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> {
-                            if (arg instanceof J.Literal) {
-                                return fixupLiteralIfNeeded((J.Literal) arg);
-                            } else if (arg instanceof G.GString) {
-                                G.GString garg = (G.GString) arg;
-                                return garg.withStrings(ListUtils.mapFirst(garg.getStrings(),
-                                        lit -> lit instanceof J.Literal ? fixupLiteralIfNeeded((J.Literal) lit) : lit));
-                            } else if (arg instanceof K.StringTemplate) {
-                                K.StringTemplate karg = (K.StringTemplate) arg;
-                                return karg.withStrings(ListUtils.mapFirst(karg.getStrings(),
-                                        lit -> lit instanceof J.Literal ? fixupLiteralIfNeeded((J.Literal) lit) : lit));
-                            }
-                            return arg;
-                        }));
-                    } catch (Exception ignored) {}
-                }
-                return m;
-            }
-        });
-    }
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+        if ("url".equals(m.getSimpleName()) || "uri".equals(m.getSimpleName())) {
+          try {
+            getCursor()
+              .dropParentUntil(e -> e instanceof J.MethodInvocation && "maven".equals(((J.MethodInvocation) e).getSimpleName()))
+              .dropParentUntil(e -> e instanceof J.MethodInvocation && "repositories".equals(((J.MethodInvocation) e).getSimpleName()));
+            m = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> {
+              if (arg instanceof J.Literal) {
+                return fixupLiteralIfNeeded((J.Literal) arg);
+              } else if (arg instanceof G.GString) {
+                G.GString garg = (G.GString) arg;
+                return garg.withStrings(ListUtils.mapFirst(garg.getStrings(),
+                  lit -> lit instanceof J.Literal ? fixupLiteralIfNeeded((J.Literal) lit) : lit));
+              } else if (arg instanceof K.StringTemplate) {
+                K.StringTemplate karg = (K.StringTemplate) arg;
+                return karg.withStrings(ListUtils.mapFirst(karg.getStrings(),
+                  lit -> lit instanceof J.Literal ? fixupLiteralIfNeeded((J.Literal) lit) : lit));
+              }
+              return arg;
+            }));
+          } catch (Exception ignored) {}
+        }
+        return m;
+      }
+    });
+  }
 }

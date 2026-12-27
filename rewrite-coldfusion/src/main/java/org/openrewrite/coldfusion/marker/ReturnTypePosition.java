@@ -28,6 +28,6 @@ import java.util.UUID;
 @Value
 @With
 public class ReturnTypePosition implements Marker {
-    UUID id;
-    int position;
+  UUID id;
+  int position;
 }

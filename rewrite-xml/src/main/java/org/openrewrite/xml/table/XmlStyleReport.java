@@ -22,56 +22,56 @@ import org.openrewrite.Recipe;
 
 public class XmlStyleReport extends DataTable<XmlStyleReport.Row> {
 
-    public XmlStyleReport(Recipe recipe) {
-        super(recipe, "XML style report",
-                "Records style information about XML documents. Used for debugging style auto-detection issues.");
-    }
+  public XmlStyleReport(Recipe recipe) {
+    super(recipe, "XML style report",
+      "Records style information about XML documents. Used for debugging style auto-detection issues.");
+  }
 
-    @Value
-    public static class Row {
+  @Value
+  public static class Row {
 
-        @Column(displayName = "File name",
-                description = "The name of the file that was analyzed.")
-        String name;
+    @Column(displayName = "File name",
+      description = "The name of the file that was analyzed.")
+    String name;
 
-        @Column(displayName = "Use tabs",
-                description = "When 'true', tabs are used for indentation. When 'false', spaces are used.")
-        boolean useTabCharacter;
+    @Column(displayName = "Use tabs",
+      description = "When 'true', tabs are used for indentation. When 'false', spaces are used.")
+    boolean useTabCharacter;
 
-        @Column(displayName = "Indent size",
-                description = "The number of spaces that are used for each level of indentation.")
-        int indentSize;
+    @Column(displayName = "Indent size",
+      description = "The number of spaces that are used for each level of indentation.")
+    int indentSize;
 
-        @Column(displayName = "Tab size",
-                description = "The number of spaces that a tab character represents.")
-        int tabSize;
+    @Column(displayName = "Tab size",
+      description = "The number of spaces that a tab character represents.")
+    int tabSize;
 
-        @Column(displayName = "Continuation indent size",
-                description = "The number of spaces that are used to indent an attribute that is on its own line.")
-        int continuationIndentSize;
+    @Column(displayName = "Continuation indent size",
+      description = "The number of spaces that are used to indent an attribute that is on its own line.")
+    int continuationIndentSize;
 
-        @Column(displayName = "Indent count",
-                description = "Count of tags in the file whose prefixes were evaluated.")
-        int indentCount;
+    @Column(displayName = "Indent count",
+      description = "Count of tags in the file whose prefixes were evaluated.")
+    int indentCount;
 
-        @Column(displayName = "Indents matching own style",
-                description = "Count of tags in the file whose prefix match the style of the file itself.")
-        int indentsMatchingOwnStyle;
+    @Column(displayName = "Indents matching own style",
+      description = "Count of tags in the file whose prefix match the style of the file itself.")
+    int indentsMatchingOwnStyle;
 
-        @Column(displayName = "Indents matching project style",
-                description = "Count of tags in the file whose prefix match the overall style of the project.")
-        int indentsMatchingProjectStyle;
+    @Column(displayName = "Indents matching project style",
+      description = "Count of tags in the file whose prefix match the overall style of the project.")
+    int indentsMatchingProjectStyle;
 
-        @Column(displayName = "Continuation indent count",
-                description = "Count of attributes in the file whose prefixes were evaluated.")
-        int continuationIndentCount;
+    @Column(displayName = "Continuation indent count",
+      description = "Count of attributes in the file whose prefixes were evaluated.")
+    int continuationIndentCount;
 
-        @Column(displayName = "Continuation indents matching own style",
-                description = "CCount of attributes in the file whose prefix matches  the style of the file itself.")
-        int continuationIndentsMatchingOwnStyle;
+    @Column(displayName = "Continuation indents matching own style",
+      description = "CCount of attributes in the file whose prefix matches  the style of the file itself.")
+    int continuationIndentsMatchingOwnStyle;
 
-        @Column(displayName = "Continuation indents matching project style",
-                description = "Count of attributes in the file whose prefix matches the overall style of the project.")
-        int continuationIndentsMatchingProjectStyle;
-    }
+    @Column(displayName = "Continuation indents matching project style",
+      description = "Count of attributes in the file whose prefix matches the overall style of the project.")
+    int continuationIndentsMatchingProjectStyle;
+  }
 }

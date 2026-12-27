@@ -21,27 +21,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MarkerParserTest {
 
-    private final MarkerInterner interner = new MarkerInterner();
+  private final MarkerInterner interner = new MarkerInterner();
 
-    private String render(String marker) throws MarkerParser.MarkerSyntaxException {
-        return MarkerTree.parse(interner, marker).toString();
-    }
+  private String render(String marker) throws MarkerParser.MarkerSyntaxException {
+    return MarkerTree.parse(interner, marker).toString();
+  }
 
-    @Test
-    void starPatternsFollowUvsVersionGrammar() throws Exception {
-        assertThat(render("python_version == ' 3.8.*'")).isEqualTo("python_full_version == '3.8.*'");
-        assertThat(render("python_version == 'V3.8.*'")).isEqualTo("python_full_version == '3.8.*'");
-        assertThat(render("python_full_version == '1!3.8.*'")).isEqualTo("python_full_version == '3.8.*'");
-        assertThat(render("python_version != ' 3.8.*'")).isEqualTo("python_full_version != '3.8.*'");
+  @Test
+  void starPatternsFollowUvsVersionGrammar() throws Exception {
+    assertThat(render("python_version == ' 3.8.*'")).isEqualTo("python_full_version == '3.8.*'");
+    assertThat(render("python_version == 'V3.8.*'")).isEqualTo("python_full_version == '3.8.*'");
+    assertThat(render("python_full_version == '1!3.8.*'")).isEqualTo("python_full_version == '3.8.*'");
+    assertThat(render("python_version != ' 3.8.*'")).isEqualTo("python_full_version != '3.8.*'");
 
-        assertThat(render("python_version == '3.8.* '")).isEqualTo("true");
-    }
+    assertThat(render("python_version == '3.8.* '")).isEqualTo("true");
+  }
 
-    @Test
-    void releaseSegmentAtLongMaxIsIgnoredRatherThanOverflowing() throws Exception {
-        assertThat(render("python_version > '3.9223372036854775806'")).isEqualTo("python_full_version >= '3.9223372036854775807'");
+  @Test
+  void releaseSegmentAtLongMaxIsIgnoredRatherThanOverflowing() throws Exception {
+    assertThat(render("python_version > '3.9223372036854775806'")).isEqualTo("python_full_version >= '3.9223372036854775807'");
 
-        // uv keeps this clause, its segments being u64, but its successor does not fit a long
-        assertThat(render("python_version > '3.9223372036854775807'")).isEqualTo("true");
-    }
+    // uv keeps this clause, its segments being u64, but its successor does not fit a long
+    assertThat(render("python_version > '3.9223372036854775807'")).isEqualTo("true");
+  }
 }

@@ -38,209 +38,209 @@ import static java.util.stream.Collectors.toList;
 
 @RequiredArgsConstructor
 public class RpcRecipe extends ScanningRecipe<Integer> {
-    @Getter
-    private final transient RewriteRpc rpc;
+  @Getter
+  private final transient RewriteRpc rpc;
 
-    private transient @Nullable List<Recipe> recipeList;
+  private transient @Nullable List<Recipe> recipeList;
 
-    /**
-     * The ID that the remote is using to refer to this recipe.
-     */
-    private final String remoteId;
+  /**
+   * The ID that the remote is using to refer to this recipe.
+   */
+  private final String remoteId;
 
-    private final RecipeDescriptor descriptor;
+  private final RecipeDescriptor descriptor;
 
-    @Getter
-    private final String editVisitor;
+  @Getter
+  private final String editVisitor;
 
-    /**
-     * Composite of all editPreconditions resolved during PrepareRecipe.
-     */
-    @Getter
-    private final @Nullable TreeVisitor<?, ExecutionContext> editPreconditionVisitor;
+  /**
+   * Composite of all editPreconditions resolved during PrepareRecipe.
+   */
+  @Getter
+  private final @Nullable TreeVisitor<?, ExecutionContext> editPreconditionVisitor;
 
-    @Getter
-    private final @Nullable String scanVisitor;
+  @Getter
+  private final @Nullable String scanVisitor;
 
-    @Getter
-    private final @Nullable TreeVisitor<?, ExecutionContext> scanPreconditionVisitor;
+  @Getter
+  private final @Nullable TreeVisitor<?, ExecutionContext> scanPreconditionVisitor;
 
-    /**
-     * The prepared child recipe responses returned by the server as part of the whole-tree
-     * prepare response. {@link #getRecipeList()} builds the children locally from these. Every
-     * RPC server populates this (an empty list for a leaf), so it is effectively required.
-     */
-    private final @Nullable List<PrepareRecipeResponse> childResponses;
+  /**
+   * The prepared child recipe responses returned by the server as part of the whole-tree
+   * prepare response. {@link #getRecipeList()} builds the children locally from these. Every
+   * RPC server populates this (an empty list for a leaf), so it is effectively required.
+   */
+  private final @Nullable List<PrepareRecipeResponse> childResponses;
 
-    private final boolean causesAnotherCycle;
+  private final boolean causesAnotherCycle;
 
-    @Override
-    public String getName() {
-        return descriptor.getName();
+  @Override
+  public String getName() {
+    return descriptor.getName();
+  }
+
+  @Override
+  public String getDisplayName() {
+    return descriptor.getDisplayName();
+  }
+
+  @Override
+  public String getInstanceName() {
+    // Not every peer sends an instance name (Python doesn't)
+    //noinspection ConstantValue
+    return descriptor.getInstanceName() != null ? descriptor.getInstanceName() : super.getInstanceName();
+  }
+
+  @Override
+  public String getDescription() {
+    return descriptor.getDescription();
+  }
+
+  @Override
+  public Set<String> getTags() {
+    return descriptor.getTags();
+  }
+
+  @Override
+  public @Nullable Duration getEstimatedEffortPerOccurrence() {
+    return descriptor.getEstimatedEffortPerOccurrence();
+  }
+
+  @Override
+  public List<RecipeExample> getExamples() {
+    return descriptor.getExamples();
+  }
+
+  @Override
+  public List<Contributor> getContributors() {
+    // This is deprecated in RecipeDescriptor
+    return emptyList();
+  }
+
+  @Override
+  public List<Maintainer> getMaintainers() {
+    return descriptor.getMaintainers();
+  }
+
+  @Override
+  public boolean causesAnotherCycle() {
+    return causesAnotherCycle;
+  }
+
+  @Override
+  public Integer getInitialValue(ExecutionContext ctx) {
+    return 0;
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Integer acc) {
+    return scanVisitor == null ? TreeVisitor.noop() : scanner(new RpcVisitor(rpc, scanVisitor));
+  }
+
+  @Override
+  public Collection<? extends SourceFile> generate(Integer acc, ExecutionContext ctx) {
+    return rpc.generate(remoteId, ctx);
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Integer acc) {
+    return editor(new RpcVisitor(rpc, editVisitor));
+  }
+
+  private TreeVisitor<?, ExecutionContext> scanner(RpcVisitor remote) {
+    return Preconditions.check(scanPreconditionVisitor, remote);
+  }
+
+  private TreeVisitor<?, ExecutionContext> editor(RpcVisitor remote) {
+    return Preconditions.check(editPreconditionVisitor, remote);
+  }
+
+  /**
+   * Whether {@link #getScanner} would send {@code source} to {@link #getScanVisitor()}. A batch
+   * request names the remote visitor directly, so a batch asks this to send exactly the files the
+   * scanner would.
+   */
+  public boolean reachesScanVisitor(SourceFile source, ExecutionContext ctx, Cursor cursor) {
+    return scanVisitor != null && reachesRemote(this::scanner, scanVisitor, source, ctx, cursor);
+  }
+
+  /**
+   * Whether {@link #getVisitor()} would send {@code source} to {@link #getEditVisitor()}.
+   */
+  public boolean reachesEditVisitor(SourceFile source, ExecutionContext ctx, Cursor cursor) {
+    return reachesRemote(this::editor, editVisitor, source, ctx, cursor);
+  }
+
+  /**
+   * Whether an earlier recipe's edit can change what the edit precondition decides.
+   * A lone language gate only checks the file's class, which edits keep.
+   */
+  public boolean editPreconditionReadsContent() {
+    return editPreconditionVisitor != null && !isLanguageGate(editPreconditionVisitor);
+  }
+
+  /**
+   * A peer's {@link FindTreesOfType}, or an "or" of them from a peer whose visitor handles several tree types.
+   */
+  private static boolean isLanguageGate(TreeVisitor<?, ExecutionContext> precondition) {
+    return precondition instanceof FindTreesOfType ||
+      precondition instanceof Preconditions.Or &&
+        Arrays.stream(((Preconditions.Or) precondition).getVisitors()).allMatch(RpcRecipe::isLanguageGate);
+  }
+
+  /**
+   * Runs {@code gate}, the method {@link #getScanner} or {@link #getVisitor} builds its visitor with,
+   * around a visitor that records being reached in place of the remote call.
+   */
+  private boolean reachesRemote(Function<RpcVisitor, TreeVisitor<?, ExecutionContext>> gate, String visitorName,
+    SourceFile source, ExecutionContext ctx, Cursor cursor) {
+    boolean[] reached = {false};
+    TreeVisitor<?, ExecutionContext> gated = gate.apply(new RpcVisitor(rpc, visitorName) {
+      @Override
+      public Tree preVisit(Tree tree, ExecutionContext p) {
+        stopAfterPreVisit();
+        reached[0] = true;
+        return tree;
+      }
+    });
+    if (gated.isAcceptable(source, ctx)) {
+      gated.visit(source, ctx, cursor);
     }
+    return reached[0];
+  }
 
-    @Override
-    public String getDisplayName() {
-        return descriptor.getDisplayName();
+  @Override
+  public synchronized List<Recipe> getRecipeList() {
+    if (recipeList == null) {
+      // Every RPC server returns the whole prepared tree, so build the children locally from
+      // the child responses — no individual PrepareRecipe RPC per child.
+      recipeList = requireNonNull(childResponses,
+        "RPC server returned a recipe without a prepared child tree (recipeList)")
+        .stream()
+        .map(rpc::recipeFromPrepareResponse)
+        .collect(toList());
     }
+    return recipeList;
+  }
 
-    @Override
-    public String getInstanceName() {
-        // Not every peer sends an instance name (Python doesn't)
-        //noinspection ConstantValue
-        return descriptor.getInstanceName() != null ? descriptor.getInstanceName() : super.getInstanceName();
+  @Override
+  public void onComplete(ExecutionContext ctx) {
+    // This will merge data tables from the remote into the local context.
+    //
+    // When multiple recipes ran on the same RPC peer, they will all have been
+    // adding to the same ExecutionContext instance on that peer, and so really
+    // a CHANGE will only be returned for the first of any recipes on that peer.
+    //
+    // It doesn't matter which one added data table entries, because they all share
+    // the same view of the data tables.
+    String id = ctx.getMessage("org.openrewrite.rpc.id");
+    if (id != null) {
+      rpc.getObject(id, null);
     }
+  }
 
-    @Override
-    public String getDescription() {
-        return descriptor.getDescription();
-    }
-
-    @Override
-    public Set<String> getTags() {
-        return descriptor.getTags();
-    }
-
-    @Override
-    public @Nullable Duration getEstimatedEffortPerOccurrence() {
-        return descriptor.getEstimatedEffortPerOccurrence();
-    }
-
-    @Override
-    public List<RecipeExample> getExamples() {
-        return descriptor.getExamples();
-    }
-
-    @Override
-    public List<Contributor> getContributors() {
-        // This is deprecated in RecipeDescriptor
-        return emptyList();
-    }
-
-    @Override
-    public List<Maintainer> getMaintainers() {
-        return descriptor.getMaintainers();
-    }
-
-    @Override
-    public boolean causesAnotherCycle() {
-        return causesAnotherCycle;
-    }
-
-    @Override
-    public Integer getInitialValue(ExecutionContext ctx) {
-        return 0;
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Integer acc) {
-        return scanVisitor == null ? TreeVisitor.noop() : scanner(new RpcVisitor(rpc, scanVisitor));
-    }
-
-    @Override
-    public Collection<? extends SourceFile> generate(Integer acc, ExecutionContext ctx) {
-        return rpc.generate(remoteId, ctx);
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Integer acc) {
-        return editor(new RpcVisitor(rpc, editVisitor));
-    }
-
-    private TreeVisitor<?, ExecutionContext> scanner(RpcVisitor remote) {
-        return Preconditions.check(scanPreconditionVisitor, remote);
-    }
-
-    private TreeVisitor<?, ExecutionContext> editor(RpcVisitor remote) {
-        return Preconditions.check(editPreconditionVisitor, remote);
-    }
-
-    /**
-     * Whether {@link #getScanner} would send {@code source} to {@link #getScanVisitor()}. A batch
-     * request names the remote visitor directly, so a batch asks this to send exactly the files the
-     * scanner would.
-     */
-    public boolean reachesScanVisitor(SourceFile source, ExecutionContext ctx, Cursor cursor) {
-        return scanVisitor != null && reachesRemote(this::scanner, scanVisitor, source, ctx, cursor);
-    }
-
-    /**
-     * Whether {@link #getVisitor()} would send {@code source} to {@link #getEditVisitor()}.
-     */
-    public boolean reachesEditVisitor(SourceFile source, ExecutionContext ctx, Cursor cursor) {
-        return reachesRemote(this::editor, editVisitor, source, ctx, cursor);
-    }
-
-    /**
-     * Whether an earlier recipe's edit can change what the edit precondition decides.
-     * A lone language gate only checks the file's class, which edits keep.
-     */
-    public boolean editPreconditionReadsContent() {
-        return editPreconditionVisitor != null && !isLanguageGate(editPreconditionVisitor);
-    }
-
-    /**
-     * A peer's {@link FindTreesOfType}, or an "or" of them from a peer whose visitor handles several tree types.
-     */
-    private static boolean isLanguageGate(TreeVisitor<?, ExecutionContext> precondition) {
-        return precondition instanceof FindTreesOfType ||
-               precondition instanceof Preconditions.Or &&
-               Arrays.stream(((Preconditions.Or) precondition).getVisitors()).allMatch(RpcRecipe::isLanguageGate);
-    }
-
-    /**
-     * Runs {@code gate}, the method {@link #getScanner} or {@link #getVisitor} builds its visitor with,
-     * around a visitor that records being reached in place of the remote call.
-     */
-    private boolean reachesRemote(Function<RpcVisitor, TreeVisitor<?, ExecutionContext>> gate, String visitorName,
-                                  SourceFile source, ExecutionContext ctx, Cursor cursor) {
-        boolean[] reached = {false};
-        TreeVisitor<?, ExecutionContext> gated = gate.apply(new RpcVisitor(rpc, visitorName) {
-            @Override
-            public Tree preVisit(Tree tree, ExecutionContext p) {
-                stopAfterPreVisit();
-                reached[0] = true;
-                return tree;
-            }
-        });
-        if (gated.isAcceptable(source, ctx)) {
-            gated.visit(source, ctx, cursor);
-        }
-        return reached[0];
-    }
-
-    @Override
-    public synchronized List<Recipe> getRecipeList() {
-        if (recipeList == null) {
-            // Every RPC server returns the whole prepared tree, so build the children locally from
-            // the child responses — no individual PrepareRecipe RPC per child.
-            recipeList = requireNonNull(childResponses,
-                    "RPC server returned a recipe without a prepared child tree (recipeList)")
-                    .stream()
-                    .map(rpc::recipeFromPrepareResponse)
-                    .collect(toList());
-        }
-        return recipeList;
-    }
-
-    @Override
-    public void onComplete(ExecutionContext ctx) {
-        // This will merge data tables from the remote into the local context.
-        //
-        // When multiple recipes ran on the same RPC peer, they will all have been
-        // adding to the same ExecutionContext instance on that peer, and so really
-        // a CHANGE will only be returned for the first of any recipes on that peer.
-        //
-        // It doesn't matter which one added data table entries, because they all share
-        // the same view of the data tables.
-        String id = ctx.getMessage("org.openrewrite.rpc.id");
-        if (id != null) {
-            rpc.getObject(id, null);
-        }
-    }
-
-    @Override
-    protected RecipeDescriptor createRecipeDescriptor() {
-        return this.descriptor != null ? this.descriptor : super.createRecipeDescriptor();
-    }
+  @Override
+  protected RecipeDescriptor createRecipeDescriptor() {
+    return this.descriptor != null ? this.descriptor : super.createRecipeDescriptor();
+  }
 }

@@ -26,73 +26,73 @@ import java.util.Map;
  */
 final class WorkspaceResolver implements Resolver {
 
-    static final String PROTOCOL = "workspace:";
+  static final String PROTOCOL = "workspace:";
 
-    @Override
-    public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        if (descriptor.range.startsWith(PROTOCOL)) {
-            return true;
-        }
-        return opts.getProject().tryWorkspaceByDescriptor(descriptor) != null;
+  @Override
+  public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    if (descriptor.range.startsWith(PROTOCOL)) {
+      return true;
     }
+    return opts.getProject().tryWorkspaceByDescriptor(descriptor) != null;
+  }
 
-    @Override
-    public boolean supportsLocator(Locator locator, ResolveOptions opts) {
-        return locator.reference.startsWith(PROTOCOL);
-    }
+  @Override
+  public boolean supportsLocator(Locator locator, ResolveOptions opts) {
+    return locator.reference.startsWith(PROTOCOL);
+  }
 
-    @Override
-    public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
-        return false;
-    }
+  @Override
+  public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
+    return false;
+  }
 
-    @Override
-    public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
-        return descriptor;
-    }
+  @Override
+  public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
+    return descriptor;
+  }
 
-    @Override
-    public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
-        return Collections.emptyMap();
-    }
+  @Override
+  public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
+    return Collections.emptyMap();
+  }
 
-    @Override
-    public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
-                                       ResolveOptions opts) {
-        Workspace workspace = opts.getProject().getWorkspaceByDescriptor(descriptor);
-        return Collections.singletonList(workspace.getAnchoredLocator());
-    }
+  @Override
+  public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies,
+    ResolveOptions opts) {
+    Workspace workspace = opts.getProject().getWorkspaceByDescriptor(descriptor);
+    return Collections.singletonList(workspace.getAnchoredLocator());
+  }
 
-    @Override
-    public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
-                                    List<Locator> locators, ResolveOptions opts) {
-        Locator locator = getCandidates(descriptor, dependencies, opts).get(0);
-        List<Locator> out = new ArrayList<>();
-        for (Locator candidate : locators) {
-            if (candidate.locatorHash.equals(locator.locatorHash)) {
-                out.add(candidate);
-            }
-        }
-        return new Satisfying(out, false);
+  @Override
+  public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies,
+    List<Locator> locators, ResolveOptions opts) {
+    Locator locator = getCandidates(descriptor, dependencies, opts).get(0);
+    List<Locator> out = new ArrayList<>();
+    for (Locator candidate : locators) {
+      if (candidate.locatorHash.equals(locator.locatorHash)) {
+        out.add(candidate);
+      }
     }
+    return new Satisfying(out, false);
+  }
 
-    @Override
-    public Package resolve(Locator locator, ResolveOptions opts) {
-        return resolve(locator, opts.getProject());
-    }
+  @Override
+  public Package resolve(Locator locator, ResolveOptions opts) {
+    return resolve(locator, opts.getProject());
+  }
 
-    /**
-     * The workspace's package: dependencies and devDependencies in one map (devDependencies win), normalized.
-     */
-    static Package resolve(Locator locator, Project project) {
-        Workspace workspace = project.getWorkspaceByCwd(locator.reference.substring(PROTOCOL.length()));
-        Manifest manifest = workspace.getManifest();
-        Map<String, Descriptor> dependencies = new LinkedHashMap<>(manifest.dependencies);
-        dependencies.putAll(manifest.devDependencies);
-        return new Package(locator, manifest.version != null && !manifest.version.isEmpty() ? manifest.version :
-                "0.0.0", "unknown", Package.SOFT, null,
-                project.configuration.normalizeDependencyMap(dependencies),
-                new LinkedHashMap<>(manifest.peerDependencies), manifest.dependenciesMeta,
-                manifest.peerDependenciesMeta, manifest.bin);
-    }
+  /**
+   * The workspace's package: dependencies and devDependencies in one map (devDependencies win), normalized.
+   */
+  static Package resolve(Locator locator, Project project) {
+    Workspace workspace = project.getWorkspaceByCwd(locator.reference.substring(PROTOCOL.length()));
+    Manifest manifest = workspace.getManifest();
+    Map<String, Descriptor> dependencies = new LinkedHashMap<>(manifest.dependencies);
+    dependencies.putAll(manifest.devDependencies);
+    return new Package(locator, manifest.version != null && !manifest.version.isEmpty() ? manifest.version :
+        "0.0.0", "unknown", Package.SOFT, null,
+      project.configuration.normalizeDependencyMap(dependencies),
+      new LinkedHashMap<>(manifest.peerDependencies), manifest.dependenciesMeta,
+      manifest.peerDependenciesMeta, manifest.bin);
+  }
 }

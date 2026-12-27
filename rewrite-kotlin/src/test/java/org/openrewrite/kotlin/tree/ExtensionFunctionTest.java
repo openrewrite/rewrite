@@ -23,29 +23,29 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class ExtensionFunctionTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/129")
-    @Test
-    void extensionFunction() {
-        rewriteRun(
-          kotlin(
-            """
-              fun String . escape ( ) = this . replace ( "a" , "b" )
-              fun String . escape2 ( ) =  replace ( "a" , "b" )
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite-kotlin/issues/129")
+  @Test
+  void extensionFunction() {
+    rewriteRun(
+      kotlin(
+        """
+          fun String . escape ( ) = this . replace ( "a" , "b" )
+          fun String . escape2 ( ) =  replace ( "a" , "b" )
+          """
+      )
+    );
+  }
 
-    @Test
-    void extensionFunctionCall() {
-        rewriteRun(
-          kotlin(
-            """
-              fun String.foo(f: String, b: (String /*c*/ ) -> Unit) = b(this.replace("a", f))
+  @Test
+  void extensionFunctionCall() {
+    rewriteRun(
+      kotlin(
+        """
+          fun String.foo(f: String, b: (String /*c*/ ) -> Unit) = b(this.replace("a", f))
 
-              val x = "a".foo("b") { s -> println(s) }
-              """
-          )
-        );
-    }
+          val x = "a".foo("b") { s -> println(s) }
+          """
+      )
+    );
+  }
 }

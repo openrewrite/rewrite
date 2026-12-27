@@ -25,71 +25,71 @@ import static org.openrewrite.java.Assertions.java;
 
 class CompilationUnitTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1192")
-    @Test
-    void emptyJavaFile() {
-        rewriteRun(java(""));
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1192")
+  @Test
+  void emptyJavaFile() {
+    rewriteRun(java(""));
+  }
 
-    @Test
-    void imports() {
-        rewriteRun(
-          java(
-            """
-              import java.util.List;
-              import java.io.*;
-              public class A {}
-              """
-          )
-        );
-    }
+  @Test
+  void imports() {
+    rewriteRun(
+      java(
+        """
+          import java.util.List;
+          import java.io.*;
+          public class A {}
+          """
+      )
+    );
+  }
 
-    // A lone ';' (a valid empty type declaration, JLS §7.6) between imports and a class
-    // declaration ends up in a Space.whitespace field after parsing, violating the
-    // whitespace-only invariant. This is a known structural limitation: J.CompilationUnit.classes
-    // only holds ClassDeclaration, so there is nowhere to attach a J.Empty for the top-level ';'.
-    // The class structure and print idempotency are both correct; only the whitespace validator
-    // is suppressed here.
-    @Test
-    void emptyTypeDeclarationBetweenImportsAndClass() {
-        rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.builder().allowNonWhitespaceInWhitespace(true).build()),
-          java(
-            """
-              package com.example;
+  // A lone ';' (a valid empty type declaration, JLS §7.6) between imports and a class
+  // declaration ends up in a Space.whitespace field after parsing, violating the
+  // whitespace-only invariant. This is a known structural limitation: J.CompilationUnit.classes
+  // only holds ClassDeclaration, so there is nowhere to attach a J.Empty for the top-level ';'.
+  // The class structure and print idempotency are both correct; only the whitespace validator
+  // is suppressed here.
+  @Test
+  void emptyTypeDeclarationBetweenImportsAndClass() {
+    rewriteRun(
+      spec -> spec.typeValidationOptions(TypeValidation.builder().allowNonWhitespaceInWhitespace(true).build()),
+      java(
+        """
+          package com.example;
 
-              import java.util.List;
+          import java.util.List;
 
-              ;
+          ;
 
-              /**
-               * A test class.
-               */
-              public class MyTest {
+          /**
+           * A test class.
+           */
+          public class MyTest {
 
-                  void myMethod() {
-                      // do something
-                  }
+              void myMethod() {
+                  // do something
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void packageAndComments() {
-        rewriteRun(
-          java(
-            """
-              /* Comment */
-              package a;
-              import java.util.List;
+  @Test
+  void packageAndComments() {
+    rewriteRun(
+      java(
+        """
+          /* Comment */
+          package a;
+          import java.util.List;
 
-              public class A { }
-              // comment
-              """,
-            SourceSpec::noTrim
-          )
-        );
-    }
+          public class A { }
+          // comment
+          """,
+        SourceSpec::noTrim
+      )
+    );
+  }
 }

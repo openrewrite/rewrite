@@ -30,51 +30,51 @@ import java.util.AbstractList;
  * it drops directly into consumers expecting the recipe path as a list, with no copying.
  */
 class RecipePath extends AbstractList<Recipe> {
-    private final Recipe recipe;
-    private final @Nullable RecipePath parent;
-    private final int size;
+  private final Recipe recipe;
+  private final @Nullable RecipePath parent;
+  private final int size;
 
-    RecipePath(Recipe recipe) {
-        this(recipe, null);
+  RecipePath(Recipe recipe) {
+    this(recipe, null);
+  }
+
+  private RecipePath(Recipe recipe, @Nullable RecipePath parent) {
+    this.recipe = recipe;
+    this.parent = parent;
+    this.size = parent == null ? 1 : parent.size + 1;
+  }
+
+  @Override
+  public int size() {
+    return size;
+  }
+
+  @Override
+  public Recipe get(int index) {
+    if (index < 0 || index >= size) {
+      throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
     }
-
-    private RecipePath(Recipe recipe, @Nullable RecipePath parent) {
-        this.recipe = recipe;
-        this.parent = parent;
-        this.size = parent == null ? 1 : parent.size + 1;
+    // Walk back from the leaf to the requested index.
+    RecipePath current = this;
+    for (int i = size - 1; i > index; i--) {
+      assert current.parent != null;
+      current = current.parent;
     }
+    return current.recipe;
+  }
 
-    @Override
-    public int size() {
-        return size;
-    }
+  /**
+   * @return The recipe at the tip of this path (the deepest descendant).
+   */
+  Recipe leaf() {
+    return recipe;
+  }
 
-    @Override
-    public Recipe get(int index) {
-        if (index < 0 || index >= size) {
-            throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
-        }
-        // Walk back from the leaf to the requested index.
-        RecipePath current = this;
-        for (int i = size - 1; i > index; i--) {
-            assert current.parent != null;
-            current = current.parent;
-        }
-        return current.recipe;
-    }
-
-    /**
-     * @return The recipe at the tip of this path (the deepest descendant).
-     */
-    Recipe leaf() {
-        return recipe;
-    }
-
-    /**
-     * @return A new path with {@code childRecipe} appended as the leaf, sharing this path as its
+  /**
+   * @return A new path with {@code childRecipe} appended as the leaf, sharing this path as its
      * ancestor chain. This is O(1) and performs no copying.
-     */
-    RecipePath child(Recipe childRecipe) {
-        return new RecipePath(childRecipe, this);
-    }
+   */
+  RecipePath child(Recipe childRecipe) {
+    return new RecipePath(childRecipe, this);
+  }
 }

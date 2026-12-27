@@ -25,101 +25,101 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindEmptyClassesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindEmptyClasses());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindEmptyClasses());
+  }
 
-    @DocumentExample
-    @Test
-    void findEmptyClass() {
-        rewriteRun(
-          java(
-            """
-              class IsEmpty {
-              }
-              """,
-            """
-              /*~~>*/class IsEmpty {
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findEmptyClass() {
+    rewriteRun(
+      java(
+        """
+          class IsEmpty {
+          }
+          """,
+        """
+          /*~~>*/class IsEmpty {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void classNotEmpty() {
-        rewriteRun(
-          java(
-            """
-              class IsNotEmpty {
-                  int x = 0;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void classNotEmpty() {
+    rewriteRun(
+      java(
+        """
+          class IsNotEmpty {
+              int x = 0;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyInterface() {
-        rewriteRun(
-          java(
-            """
-              interface IsEmpty {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyInterface() {
+    rewriteRun(
+      java(
+        """
+          interface IsEmpty {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyEnum() {
-        rewriteRun(
-          java(
-            """
-              enum IsEmpty {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyEnum() {
+    rewriteRun(
+      java(
+        """
+          enum IsEmpty {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyClassWithAnnotation() {
-        rewriteRun(
-          java(
-            """
-              @Deprecated
-              class IsEmpty {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyClassWithAnnotation() {
+    rewriteRun(
+      java(
+        """
+          @Deprecated
+          class IsEmpty {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyClassWithExtends() {
-        rewriteRun(
-          java("class A {}", SourceSpec::skip),
-          java(
-            """
-              class IsEmpty extends A {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyClassWithExtends() {
+    rewriteRun(
+      java("class A {}", SourceSpec::skip),
+      java(
+        """
+          class IsEmpty extends A {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyClassWithImplements() {
-        rewriteRun(
-          java("interface A {}"),
-          java(
-            """
-              class IsEmpty implements A {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void emptyClassWithImplements() {
+    rewriteRun(
+      java("interface A {}"),
+      java(
+        """
+          class IsEmpty implements A {
+          }
+          """
+      )
+    );
+  }
 }

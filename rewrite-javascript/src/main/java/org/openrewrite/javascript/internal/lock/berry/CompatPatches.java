@@ -27,44 +27,44 @@ import java.util.zip.GZIPInputStream;
 
 /** Port of plugin-compat's reduceDependency and its release-specific builtin patch hook. */
 final class CompatPatches {
-    private static final Map<String, String> SOURCES = new ConcurrentHashMap<>();
+  private static final Map<String, String> SOURCES = new ConcurrentHashMap<>();
 
-    private CompatPatches() {
-    }
+  private CompatPatches() {
+  }
 
-    private static final class Index {
-        @SuppressWarnings("unchecked")
-        static final Map<String, Object> RELEASES = (Map<String, Object>) Js.jsonParse(read("compat-patches.json.gz"));
-    }
+  private static final class Index {
+    @SuppressWarnings("unchecked")
+    static final Map<String, Object> RELEASES = (Map<String, Object>) Js.jsonParse(read("compat-patches.json.gz"));
+  }
 
-    static @Nullable String source(YarnRelease release, String name) {
-        Object hash = Js.get(Index.RELEASES.get(release.getVersion()), name);
-        if (!(hash instanceof String)) return null;
-        return SOURCES.computeIfAbsent((String) hash, h -> read("compat/" + h + ".patch.gz"));
-    }
+  static @Nullable String source(YarnRelease release, String name) {
+    Object hash = Js.get(Index.RELEASES.get(release.getVersion()), name);
+    if (!(hash instanceof String)) return null;
+    return SOURCES.computeIfAbsent((String) hash, h -> read("compat/" + h + ".patch.gz"));
+  }
 
-    private static String read(String path) {
-        InputStream resource = CompatPatches.class.getResourceAsStream(path);
-        if (resource == null) throw new IllegalStateException("Missing builtin patch resource " + path);
-        try (InputStream in = new GZIPInputStream(resource)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int n;
-            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  private static String read(String path) {
+    InputStream resource = CompatPatches.class.getResourceAsStream(path);
+    if (resource == null) throw new IllegalStateException("Missing builtin patch resource " + path);
+    try (InputStream in = new GZIPInputStream(resource)) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buffer = new byte[8192];
+      int n;
+      while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+      return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 
-    static Descriptor reduceDependency(Descriptor dependency, YarnRelease release) {
-        for (String name : release.getPatches()) {
-            if (StructUtils.makeIdent(null, name).identHash.equals(dependency.identHash)) {
-                return StructUtils.makeDescriptor(dependency, StructUtils.makeRange("patch:",
-                        StructUtils.stringifyDescriptor(dependency),
-                        "optional!builtin<compat/" + StructUtils.stringifyIdent(dependency) + ">", null));
-            }
-        }
-        return dependency;
+  static Descriptor reduceDependency(Descriptor dependency, YarnRelease release) {
+    for (String name : release.getPatches()) {
+      if (StructUtils.makeIdent(null, name).identHash.equals(dependency.identHash)) {
+        return StructUtils.makeDescriptor(dependency, StructUtils.makeRange("patch:",
+          StructUtils.stringifyDescriptor(dependency),
+          "optional!builtin<compat/" + StructUtils.stringifyIdent(dependency) + ">", null));
+      }
     }
+    return dependency;
+  }
 }

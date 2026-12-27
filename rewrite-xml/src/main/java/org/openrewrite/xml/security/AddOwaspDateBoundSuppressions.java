@@ -30,52 +30,52 @@ import java.time.LocalDate;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class AddOwaspDateBoundSuppressions extends Recipe {
-    private static final XPathMatcher SUPPRESS_WITHOUT_UNTIL = new XPathMatcher("/suppressions/suppress[not(@until)]");
+  private static final XPathMatcher SUPPRESS_WITHOUT_UNTIL = new XPathMatcher("/suppressions/suppress[not(@until)]");
 
-    @Option(displayName = "Until date",
-            required = false,
-            description = "Optional. The date to add to the suppression. Default will be 30 days from today.",
-            example = "2023-01-01")
-    @Nullable
-    String untilDate;
+  @Option(displayName = "Until date",
+    required = false,
+    description = "Optional. The date to add to the suppression. Default will be 30 days from today.",
+    example = "2023-01-01")
+  @Nullable
+  String untilDate;
 
-    String displayName = "Add date bounds to OWASP suppressions";
+  String displayName = "Add date bounds to OWASP suppressions";
 
-    String description = "Adds an expiration date to all OWASP suppressions in order to ensure that they are periodically reviewed. " +
-                "For use with the OWASP `dependency-check` tool. " +
-                "More details: https://jeremylong.github.io/DependencyCheck/general/suppression.html.";
+  String description = "Adds an expiration date to all OWASP suppressions in order to ensure that they are periodically reviewed. " +
+    "For use with the OWASP `dependency-check` tool. " +
+    "More details: https://jeremylong.github.io/DependencyCheck/general/suppression.html.";
 
-    @Override
-    public Validated<Object> validate() {
-        return super.validate().and(Validated.test("untilDate", "Must be empty or a valid date of format yyyy-MM-dd", untilDate, date -> {
-            if (date != null && !date.isEmpty()) {
-                try {
-                    LocalDate.parse(date);
-                } catch (Exception e) {
-                    return false;
-                }
-            }
-            return true;
-        }));
-    }
+  @Override
+  public Validated<Object> validate() {
+    return super.validate().and(Validated.test("untilDate", "Must be empty or a valid date of format yyyy-MM-dd", untilDate, date -> {
+      if (date != null && !date.isEmpty()) {
+        try {
+          LocalDate.parse(date);
+        } catch (Exception e) {
+          return false;
+        }
+      }
+      return true;
+    }));
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsOwaspSuppressionsFile(), new XmlIsoVisitor<ExecutionContext>() {
-            @Override
-            public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = super.visitTag(tag, ctx);
-                if (SUPPRESS_WITHOUT_UNTIL.matches(getCursor())) {
-                    String date = (untilDate != null && !untilDate.isEmpty()) ? untilDate : LocalDate.now().plusDays(30).toString();
-                    return t.withAttributes(ListUtils.concat(t.getAttributes(), autoFormat(new Xml.Attribute(Tree.randomId(), "", Markers.EMPTY,
-                            new Xml.Ident(Tree.randomId(), "", Markers.EMPTY, "until"),
-                            "",
-                            autoFormat(new Xml.Attribute.Value(Tree.randomId(), "", Markers.EMPTY,
-                                    Xml.Attribute.Value.Quote.Double,
-                                    date + "Z"), ctx)), ctx)));
-                }
-                return t;
-            }
-        });
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.check(new IsOwaspSuppressionsFile(), new XmlIsoVisitor<ExecutionContext>() {
+      @Override
+      public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = super.visitTag(tag, ctx);
+        if (SUPPRESS_WITHOUT_UNTIL.matches(getCursor())) {
+          String date = (untilDate != null && !untilDate.isEmpty()) ? untilDate : LocalDate.now().plusDays(30).toString();
+          return t.withAttributes(ListUtils.concat(t.getAttributes(), autoFormat(new Xml.Attribute(Tree.randomId(), "", Markers.EMPTY,
+            new Xml.Ident(Tree.randomId(), "", Markers.EMPTY, "until"),
+            "",
+            autoFormat(new Xml.Attribute.Value(Tree.randomId(), "", Markers.EMPTY,
+              Xml.Attribute.Value.Quote.Double,
+              date + "Z"), ctx)), ctx)));
+        }
+        return t;
+      }
+    });
+  }
 }

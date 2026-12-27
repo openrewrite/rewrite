@@ -28,28 +28,28 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 final class PoetryLockFixtures {
 
-    static final String[] ALL_LOCKS = {
-      "a-minimal/poetry.lock",
-      "b-graph/poetry.lock",
-      "c-modern/poetry.lock",
-      "d-extras/poetry.lock",
-      "e-groups/poetry.lock",
-      "f-markers/poetry.lock",
-      "g-git/poetry.lock",
-      "i-upgrade/poetry.lock.before",
-      "i-upgrade/poetry.lock.after",
-      "k-group-markers/poetry.lock"
-    };
+  static final String[] ALL_LOCKS = {
+    "a-minimal/poetry.lock",
+    "b-graph/poetry.lock",
+    "c-modern/poetry.lock",
+    "d-extras/poetry.lock",
+    "e-groups/poetry.lock",
+    "f-markers/poetry.lock",
+    "g-git/poetry.lock",
+    "i-upgrade/poetry.lock.before",
+    "i-upgrade/poetry.lock.after",
+    "k-group-markers/poetry.lock"
+  };
 
-    private PoetryLockFixtures() {
-    }
+  private PoetryLockFixtures() {
+  }
 
-    static String resource(String name) {
-        try (InputStream is = PoetryLockFixtures.class.getResourceAsStream("/lock/poetry/" + name)) {
-            assertThat(is).as(name).isNotNull();
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+  static String resource(String name) {
+    try (InputStream is = PoetryLockFixtures.class.getResourceAsStream("/lock/poetry/" + name)) {
+      assertThat(is).as(name).isNotNull();
+      return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 }

@@ -24,13 +24,13 @@ import java.util.List;
  */
 final class Log {
 
-    final List<String> errors = new ArrayList<>();
+  final List<String> errors = new ArrayList<>();
 
-    void addError(String message) {
-        errors.add(message);
-    }
+  void addError(String message) {
+    errors.add(message);
+  }
 
-    boolean hasErrors() {
-        return !errors.isEmpty();
-    }
+  boolean hasErrors() {
+    return !errors.isEmpty();
+  }
 }

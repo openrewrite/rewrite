@@ -39,111 +39,111 @@ import static org.openrewrite.rpc.Reference.asRef;
 @Value
 @With
 public class ParseError implements SourceFile, RpcCodec<ParseError> {
-    @EqualsAndHashCode.Include
-    UUID id;
+  @EqualsAndHashCode.Include
+  UUID id;
 
-    Markers markers;
-    Path sourcePath;
+  Markers markers;
+  Path sourcePath;
 
-    @Nullable
-    FileAttributes fileAttributes;
+  @Nullable
+  FileAttributes fileAttributes;
 
-    @Nullable // for backwards compatibility
-    @With(AccessLevel.PRIVATE)
-    String charsetName;
+  @Nullable // for backwards compatibility
+  @With(AccessLevel.PRIVATE)
+  String charsetName;
 
-    @Override
-    public Charset getCharset() {
-        return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
+  @Override
+  public Charset getCharset() {
+    return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
+  }
+
+  @Override
+  public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+    return new ParseErrorPrinter<>();
+  }
+
+  @SuppressWarnings("unchecked")
+  @Override
+  public SourceFile withCharset(Charset charset) {
+    return withCharsetName(charset.name());
+  }
+
+  boolean charsetBomMarked;
+
+  @Nullable
+  Checksum checksum;
+
+  String text;
+
+  /**
+   * A parsed LST that was determined at parsing time to be erroneous, for
+   * example if it doesn't faithfully produce the original source text at
+   * printing time.
+   */
+  @Nullable
+  SourceFile erroneous;
+
+  @Override
+  public <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
+    return v.isAdaptableTo(ParseErrorVisitor.class);
+  }
+
+  @Override
+  public <R extends Tree, P> R accept(TreeVisitor<R, P> v, P p) {
+    //noinspection unchecked
+    return (R) v.adapt(ParseErrorVisitor.class).visitParseError(this, p);
+  }
+
+  public static ParseError build(Parser parser,
+    Parser.Input input,
+    @Nullable Path relativeTo,
+    ExecutionContext ctx,
+    Throwable t) {
+    EncodingDetectingInputStream is = input.getSource(ctx);
+    return new ParseError(
+      Tree.randomId(),
+      new Markers(Tree.randomId(), singletonList(ParseExceptionResult.build(parser, t))),
+      input.getRelativePath(relativeTo),
+      input.getFileAttributes(),
+      parser.getCharset(ctx).name(),
+      is.isCharsetBomMarked(),
+      null,
+      is.readFully(),
+      null
+    );
+  }
+
+  public IllegalStateException toException() {
+    if (getErroneous() != null) {
+      return new IllegalStateException("Failed to parse " + getSourcePath() + " because of parse-to-print idempotence on: " + getText());
+    } else {
+      ParseExceptionResult ex = getMarkers().findFirst(ParseExceptionResult.class)
+        .orElseThrow(() -> new IllegalStateException("No ParseExceptionResult marker on parser failure"));
+      return new IllegalStateException(ex.getExceptionType() + ": " + ex.getMessage());
     }
+  }
 
-    @Override
-    public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
-        return new ParseErrorPrinter<>();
-    }
+  @Override
+  public void rpcSend(ParseError after, RpcSendQueue q) {
+    q.getAndSend(after, Tree::getId);
+    q.getAndSend(after, mk -> asRef(mk.getMarkers()));
+    q.getAndSend(after, (ParseError d) -> d.getSourcePath().toString());
+    q.getAndSend(after, (ParseError d) -> d.getCharset().name());
+    q.getAndSend(after, ParseError::isCharsetBomMarked);
+    q.getAndSend(after, ParseError::getChecksum);
+    q.getAndSend(after, ParseError::getFileAttributes);
+    q.getAndSend(after, ParseError::getText);
+  }
 
-    @SuppressWarnings("unchecked")
-    @Override
-    public SourceFile withCharset(Charset charset) {
-        return withCharsetName(charset.name());
-    }
-
-    boolean charsetBomMarked;
-
-    @Nullable
-    Checksum checksum;
-
-    String text;
-
-    /**
-     * A parsed LST that was determined at parsing time to be erroneous, for
-     * example if it doesn't faithfully produce the original source text at
-     * printing time.
-     */
-    @Nullable
-    SourceFile erroneous;
-
-    @Override
-    public <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
-        return v.isAdaptableTo(ParseErrorVisitor.class);
-    }
-
-    @Override
-    public <R extends Tree, P> R accept(TreeVisitor<R, P> v, P p) {
-        //noinspection unchecked
-        return (R) v.adapt(ParseErrorVisitor.class).visitParseError(this, p);
-    }
-
-    public static ParseError build(Parser parser,
-                                   Parser.Input input,
-                                   @Nullable Path relativeTo,
-                                   ExecutionContext ctx,
-                                   Throwable t) {
-        EncodingDetectingInputStream is = input.getSource(ctx);
-        return new ParseError(
-                Tree.randomId(),
-                new Markers(Tree.randomId(), singletonList(ParseExceptionResult.build(parser, t))),
-                input.getRelativePath(relativeTo),
-                input.getFileAttributes(),
-                parser.getCharset(ctx).name(),
-                is.isCharsetBomMarked(),
-                null,
-                is.readFully(),
-                null
-        );
-    }
-
-    public IllegalStateException toException() {
-        if (getErroneous() != null) {
-            return new IllegalStateException("Failed to parse " + getSourcePath() + " because of parse-to-print idempotence on: " + getText());
-        } else {
-            ParseExceptionResult ex = getMarkers().findFirst(ParseExceptionResult.class)
-                    .orElseThrow(() -> new IllegalStateException("No ParseExceptionResult marker on parser failure"));
-            return new IllegalStateException(ex.getExceptionType() + ": " + ex.getMessage());
-        }
-    }
-
-    @Override
-    public void rpcSend(ParseError after, RpcSendQueue q) {
-        q.getAndSend(after, Tree::getId);
-        q.getAndSend(after, mk -> asRef(mk.getMarkers()));
-        q.getAndSend(after, (ParseError d) -> d.getSourcePath().toString());
-        q.getAndSend(after, (ParseError d) -> d.getCharset().name());
-        q.getAndSend(after, ParseError::isCharsetBomMarked);
-        q.getAndSend(after, ParseError::getChecksum);
-        q.getAndSend(after, ParseError::getFileAttributes);
-        q.getAndSend(after, ParseError::getText);
-    }
-
-    @Override
-    public ParseError rpcReceive(ParseError t, RpcReceiveQueue q) {
-        return t.withId(q.receiveAndGet(t.getId(), UUID::fromString))
-                .withMarkers(q.receive(t.getMarkers()))
-                .withSourcePath(q.<Path, String>receiveAndGet(t.getSourcePath(), Paths::get))
-                .withCharset(q.<Charset, String>receiveAndGet(t.getCharset(), Charset::forName))
-                .withCharsetBomMarked(q.receive(t.isCharsetBomMarked()))
-                .withChecksum(q.receive(t.getChecksum()))
-                .<ParseError>withFileAttributes(q.receive(t.getFileAttributes()))
-                .withText(q.receive(t.getText()));
-    }
+  @Override
+  public ParseError rpcReceive(ParseError t, RpcReceiveQueue q) {
+    return t.withId(q.receiveAndGet(t.getId(), UUID::fromString))
+      .withMarkers(q.receive(t.getMarkers()))
+      .withSourcePath(q.<Path, String>receiveAndGet(t.getSourcePath(), Paths::get))
+      .withCharset(q.<Charset, String>receiveAndGet(t.getCharset(), Charset::forName))
+      .withCharsetBomMarked(q.receive(t.isCharsetBomMarked()))
+      .withChecksum(q.receive(t.getChecksum()))
+      .<ParseError>withFileAttributes(q.receive(t.getFileAttributes()))
+      .withText(q.receive(t.getText()));
+  }
 }

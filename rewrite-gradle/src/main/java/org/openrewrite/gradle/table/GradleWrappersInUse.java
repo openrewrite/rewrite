@@ -23,18 +23,18 @@ import org.openrewrite.Recipe;
 
 @JsonIgnoreType
 public class GradleWrappersInUse extends DataTable<GradleWrappersInUse.Row> {
-    public GradleWrappersInUse(Recipe recipe) {
-        super(recipe, "Gradle wrappers in use", "Gradle wrappers in use.");
-    }
+  public GradleWrappersInUse(Recipe recipe) {
+    super(recipe, "Gradle wrappers in use", "Gradle wrappers in use.");
+  }
 
-    @Value
-    public static class Row {
-        @Column(displayName = "Wrapper version",
-                description = "The version of the Gradle wrapper in use.")
-        String version;
+  @Value
+  public static class Row {
+    @Column(displayName = "Wrapper version",
+      description = "The version of the Gradle wrapper in use.")
+    String version;
 
-        @Column(displayName = "Wrapper distribution",
-                description = "The distribution type of the Gradle wrapper in use.")
-        String distribution;
-    }
+    @Column(displayName = "Wrapper distribution",
+      description = "The distribution type of the Gradle wrapper in use.")
+    String distribution;
+  }
 }

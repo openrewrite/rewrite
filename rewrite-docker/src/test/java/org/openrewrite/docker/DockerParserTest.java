@@ -26,93 +26,93 @@ import static org.openrewrite.docker.Assertions.docker;
  */
 class DockerParserTest implements RewriteTest {
 
-    @Test
-    void multipleInstructions() {
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              RUN apt-get update
-              RUN apt-get install -y curl
-              """
-          )
-        );
-    }
+  @Test
+  void multipleInstructions() {
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          RUN apt-get update
+          RUN apt-get install -y curl
+          """
+      )
+    );
+  }
 
-    @Test
-    void multiLineRunWithContinuation() {
-        rewriteRun(
-          docker(
-            """
-              FROM alpine:latest
-              RUN apk --no-cache add \\
-              \topenvpn
+  @Test
+  void multiLineRunWithContinuation() {
+    rewriteRun(
+      docker(
+        """
+          FROM alpine:latest
+          RUN apk --no-cache add \\
+          \topenvpn
 
-              RUN mkdir /usr/share/openvpn
-              RUN cp /etc/openvpn/* /usr/share/openvpn/
+          RUN mkdir /usr/share/openvpn
+          RUN cp /etc/openvpn/* /usr/share/openvpn/
 
-              WORKDIR /etc/openvpn
-              ENTRYPOINT ["openvpn"]
-              """
-          )
-        );
-    }
+          WORKDIR /etc/openvpn
+          ENTRYPOINT ["openvpn"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void comprehensiveDockerfile() {
-        rewriteRun(
-          docker(
-            """
-              # syntax=docker/dockerfile:1
+  @Test
+  void comprehensiveDockerfile() {
+    rewriteRun(
+      docker(
+        """
+          # syntax=docker/dockerfile:1
 
-              # Build stage
-              FROM golang:1.20 AS builder
-              WORKDIR /build
-              COPY go.mod go.sum ./
-              RUN go mod download
-              COPY . .
-              RUN CGO_ENABLED=0 go build -o app
+          # Build stage
+          FROM golang:1.20 AS builder
+          WORKDIR /build
+          COPY go.mod go.sum ./
+          RUN go mod download
+          COPY . .
+          RUN CGO_ENABLED=0 go build -o app
 
-              # Runtime stage
-              FROM alpine:latest
-              RUN apk add --no-cache ca-certificates
-              WORKDIR /app
-              COPY --from=builder /build/app .
-              EXPOSE 8080
-              USER nobody
-              ENTRYPOINT ["./app"]
-              """
-          )
-        );
-    }
+          # Runtime stage
+          FROM alpine:latest
+          RUN apk add --no-cache ca-certificates
+          WORKDIR /app
+          COPY --from=builder /build/app .
+          EXPOSE 8080
+          USER nobody
+          ENTRYPOINT ["./app"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void caseInsensitiveInstructions() {
-        rewriteRun(
-          docker(
-            """
-              from ubuntu:20.04
-              run apt-get update
-              copy app.jar /app/
-              Env MY_VAR=value
-              expose 8080
-              Cmd ["./app"]
-              """
-          )
-        );
-    }
+  @Test
+  void caseInsensitiveInstructions() {
+    rewriteRun(
+      docker(
+        """
+          from ubuntu:20.04
+          run apt-get update
+          copy app.jar /app/
+          Env MY_VAR=value
+          expose 8080
+          Cmd ["./app"]
+          """
+      )
+    );
+  }
 
-    @Test
-    void multipleJsonArrayWhitespaceStyles() {
-        // Test different whitespace styles in JSON arrays are preserved
-        rewriteRun(
-          docker(
-            """
-              FROM ubuntu:20.04
-              CMD ["no-spaces"]
-              ENTRYPOINT [ "with-spaces" ]
-              """
-          )
-        );
-    }
+  @Test
+  void multipleJsonArrayWhitespaceStyles() {
+    // Test different whitespace styles in JSON arrays are preserved
+    rewriteRun(
+      docker(
+        """
+          FROM ubuntu:20.04
+          CMD ["no-spaces"]
+          ENTRYPOINT [ "with-spaces" ]
+          """
+      )
+    );
+  }
 }

@@ -26,54 +26,54 @@ import java.util.List;
  */
 @RequiredArgsConstructor
 public class SynchronizedResolutionEventListener implements ResolutionEventListener {
-    private final ResolutionEventListener delegate;
+  private final ResolutionEventListener delegate;
 
-    @Override
-    public void downloadMetadata(GroupArtifactVersion gav) {
-        synchronized (delegate) {
-            delegate.downloadMetadata(gav);
-        }
+  @Override
+  public void downloadMetadata(GroupArtifactVersion gav) {
+    synchronized (delegate) {
+      delegate.downloadMetadata(gav);
     }
+  }
 
-    @Override
-    public void download(GroupArtifactVersion gav) {
-        synchronized (delegate) {
-            delegate.download(gav);
-        }
+  @Override
+  public void download(GroupArtifactVersion gav) {
+    synchronized (delegate) {
+      delegate.download(gav);
     }
+  }
 
-    @Override
-    public void downloadSuccess(ResolvedGroupArtifactVersion gav, @Nullable ResolvedPom containing) {
-        synchronized (delegate) {
-            delegate.downloadSuccess(gav, containing);
-        }
+  @Override
+  public void downloadSuccess(ResolvedGroupArtifactVersion gav, @Nullable ResolvedPom containing) {
+    synchronized (delegate) {
+      delegate.downloadSuccess(gav, containing);
     }
+  }
 
-    @Override
-    public void downloadError(GroupArtifactVersion gav, List<String> attemptedUris, @Nullable Pom containing) {
-        synchronized (delegate) {
-            delegate.downloadError(gav, attemptedUris, containing);
-        }
+  @Override
+  public void downloadError(GroupArtifactVersion gav, List<String> attemptedUris, @Nullable Pom containing) {
+    synchronized (delegate) {
+      delegate.downloadError(gav, attemptedUris, containing);
     }
+  }
 
-    @Override
-    public void repository(MavenRepository mavenRepository, @Nullable ResolvedPom containing) {
-        synchronized (delegate) {
-            delegate.repository(mavenRepository, containing);
-        }
+  @Override
+  public void repository(MavenRepository mavenRepository, @Nullable ResolvedPom containing) {
+    synchronized (delegate) {
+      delegate.repository(mavenRepository, containing);
     }
+  }
 
-    @Override
-    public void repositoryAccessFailed(String uri, Throwable e) {
-        synchronized (delegate) {
-            delegate.repositoryAccessFailed(uri, e);
-        }
+  @Override
+  public void repositoryAccessFailed(String uri, Throwable e) {
+    synchronized (delegate) {
+      delegate.repositoryAccessFailed(uri, e);
     }
+  }
 
-    @Override
-    public void repositoryAccessFailedPreviously(String uri) {
-        synchronized (delegate) {
-            delegate.repositoryAccessFailedPreviously(uri);
-        }
+  @Override
+  public void repositoryAccessFailedPreviously(String uri) {
+    synchronized (delegate) {
+      delegate.repositoryAccessFailedPreviously(uri);
     }
+  }
 }

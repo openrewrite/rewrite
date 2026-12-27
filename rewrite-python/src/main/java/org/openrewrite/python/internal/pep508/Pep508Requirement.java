@@ -29,75 +29,75 @@ import java.util.Set;
  */
 @Value
 public class Pep508Requirement {
-    /**
-     * The name as written.
-     */
-    String name;
+  /**
+   * The name as written.
+   */
+  String name;
 
-    /**
-     * The PEP 503 canonical form of the name.
-     */
-    String canonicalName;
+  /**
+   * The PEP 503 canonical form of the name.
+   */
+  String canonicalName;
 
-    /**
-     * Extras as written, in declaration order.
-     */
-    Set<String> extras;
+  /**
+   * Extras as written, in declaration order.
+   */
+  Set<String> extras;
 
-    /**
-     * Null when the requirement carries no version specifier.
-     */
-    @Nullable
-    PythonVersionSpecifierSet specifiers;
+  /**
+   * Null when the requirement carries no version specifier.
+   */
+  @Nullable
+  PythonVersionSpecifierSet specifiers;
 
-    /**
-     * The URL of a {@code name @ url} requirement.
-     */
-    @Nullable
-    String url;
+  /**
+   * The URL of a {@code name @ url} requirement.
+   */
+  @Nullable
+  String url;
 
-    @Nullable
-    Marker marker;
+  @Nullable
+  Marker marker;
 
-    /**
-     * The original requirement string.
-     */
-    String value;
+  /**
+   * The original requirement string.
+   */
+  String value;
 
-    public static @Nullable Pep508Requirement parse(@Nullable String requirement) {
-        if (requirement == null) {
-            return null;
-        }
-        Pep508Parser.ParsedRequirement parsed;
-        try {
-            parsed = Pep508Parser.parseRequirement(requirement);
-        } catch (Pep508Parser.SyntaxException e) {
-            return null;
-        }
-        PythonVersionSpecifierSet specifiers = parsed.specifier.isEmpty() ?
-                null : PythonVersionSpecifierSet.parse(parsed.specifier);
-        if (!parsed.specifier.isEmpty() && specifiers == null) {
-            return null;
-        }
-        return new Pep508Requirement(
-                parsed.name,
-                canonicalize(parsed.name),
-                new LinkedHashSet<>(parsed.extras),
-                specifiers,
-                parsed.url.isEmpty() ? null : parsed.url,
-                parsed.marker == null ? null : new Marker(parsed.marker),
-                requirement);
+  public static @Nullable Pep508Requirement parse(@Nullable String requirement) {
+    if (requirement == null) {
+      return null;
     }
-
-    /**
-     * PEP 503 name normalization: lowercase with runs of {@code -}, {@code _} and {@code .}
-     * collapsed to a single {@code -}.
-     */
-    public static String canonicalize(String name) {
-        String value = name.toLowerCase(Locale.ROOT).replace('_', '-').replace('.', '-');
-        while (value.contains("--")) {
-            value = value.replace("--", "-");
-        }
-        return value;
+    Pep508Parser.ParsedRequirement parsed;
+    try {
+      parsed = Pep508Parser.parseRequirement(requirement);
+    } catch (Pep508Parser.SyntaxException e) {
+      return null;
     }
+    PythonVersionSpecifierSet specifiers = parsed.specifier.isEmpty() ?
+      null : PythonVersionSpecifierSet.parse(parsed.specifier);
+    if (!parsed.specifier.isEmpty() && specifiers == null) {
+      return null;
+    }
+    return new Pep508Requirement(
+      parsed.name,
+      canonicalize(parsed.name),
+      new LinkedHashSet<>(parsed.extras),
+      specifiers,
+      parsed.url.isEmpty() ? null : parsed.url,
+      parsed.marker == null ? null : new Marker(parsed.marker),
+      requirement);
+  }
+
+  /**
+   * PEP 503 name normalization: lowercase with runs of {@code -}, {@code _} and {@code .}
+   * collapsed to a single {@code -}.
+   */
+  public static String canonicalize(String name) {
+    String value = name.toLowerCase(Locale.ROOT).replace('_', '-').replace('.', '-');
+    while (value.contains("--")) {
+      value = value.replace("--", "-");
+    }
+    return value;
+  }
 }

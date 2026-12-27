@@ -30,132 +30,132 @@ import static org.openrewrite.ruby.Assertions.ruby;
 
 public class SpaceTest implements RewriteTest {
 
-    @Test
-    void newlineEscape() {
-        rewriteRun(
-          ruby(
-            """
-              a = 1 \\
-                + 2
-              """,
-            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).hasSize(1))
-          )
-        );
-    }
+  @Test
+  void newlineEscape() {
+    rewriteRun(
+      ruby(
+        """
+          a = 1 \\
+            + 2
+          """,
+        spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).hasSize(1))
+      )
+    );
+  }
 
-    @Test
-    void singleLineComment() {
-        rewriteRun(
-          ruby(
-            """
-              #!/usr/bin/ruby -w
-              # This is a single line comment.
+  @Test
+  void singleLineComment() {
+    rewriteRun(
+      ruby(
+        """
+          #!/usr/bin/ruby -w
+          # This is a single line comment.
 
-              puts "Hello, Ruby!"
-              """
-          )
-        );
-    }
+          puts "Hello, Ruby!"
+          """
+      )
+    );
+  }
 
-    @Test
-    void trailingComment() {
-        rewriteRun(
-          ruby(
-            """
-              counter = 42    # keeps track times page has been hit
-              """
-          )
-        );
-    }
+  @Test
+  void trailingComment() {
+    rewriteRun(
+      ruby(
+        """
+          counter = 42    # keeps track times page has been hit
+          """
+      )
+    );
+  }
 
-    @Test
-    void emptyCommentLine() {
-        rewriteRun(
-          ruby(
-            """
-              # Example:
-              #
-              def foo(a, b)
-                a
-              end
-              """
-          )
-        );
-    }
+  @Test
+  void emptyCommentLine() {
+    rewriteRun(
+      ruby(
+        """
+          # Example:
+          #
+          def foo(a, b)
+            a
+          end
+          """
+      )
+    );
+  }
 
-    /**
-     * A `#` that is the last character of a file with no trailing newline is still a comment, and
-     * one that collects no text of its own.
-     */
-    @Test
-    void commentEndingTheFile() {
-        rewriteRun(
-          ruby("x = 1\n#")
-        );
-    }
+  /**
+   * A `#` that is the last character of a file with no trailing newline is still a comment, and
+   * one that collects no text of its own.
+   */
+  @Test
+  void commentEndingTheFile() {
+    rewriteRun(
+      ruby("x = 1\n#")
+    );
+  }
 
-    @Test
-    void bareCommentIsTheWholeFile() {
-        rewriteRun(
-          ruby("#")
-        );
-    }
+  @Test
+  void bareCommentIsTheWholeFile() {
+    rewriteRun(
+      ruby("#")
+    );
+  }
 
-    @Test
-    void commentEndingTheFileWithText() {
-        rewriteRun(
-          ruby("x = 1\n# ")
-        );
-    }
+  @Test
+  void commentEndingTheFileWithText() {
+    rewriteRun(
+      ruby("x = 1\n# ")
+    );
+  }
 
-    @Test
-    void multiLineComment() {
-        rewriteRun(
-          ruby(
-            """
-              #!/usr/bin/ruby -w
+  @Test
+  void multiLineComment() {
+    rewriteRun(
+      ruby(
+        """
+          #!/usr/bin/ruby -w
 
-              puts("Hello, Ruby!")
+          puts("Hello, Ruby!")
 
-              =begin
-              This is a multiline comment and can span as many lines as you
-              like. But =begin and =end should come in the first line only.\s
-              =end
-              """
-          )
-        );
-    }
+          =begin
+          This is a multiline comment and can span as many lines as you
+          like. But =begin and =end should come in the first line only.\s
+          =end
+          """
+      )
+    );
+  }
 
-    /**
-     * {@code withText(getText())} is the only read-modify-write a recipe has, so it has to be
-     * lossless — including for a block comment, whose delimiters sit on lines of their own.
-     */
-    @Test
-    void rewritingCommentText() {
-        String source = "=begin rdoc\ndocs\n=end\nputs 1\n";
-        assertThat(rewriteComments(source, UnaryOperator.identity())).isEqualTo(source);
-        assertThat(rewriteComments(source, text -> text.replace("docs", "notes")))
-                .isEqualTo("=begin rdoc\nnotes\n=end\nputs 1\n");
-    }
+  /**
+   * {@code withText(getText())} is the only read-modify-write a recipe has, so it has to be
+   * lossless — including for a block comment, whose delimiters sit on lines of their own.
+   */
+  @Test
+  void rewritingCommentText() {
+    String source = "=begin rdoc\ndocs\n=end\nputs 1\n";
+    assertThat(rewriteComments(source, UnaryOperator.identity())).isEqualTo(source);
+    assertThat(rewriteComments(source, text -> text.replace("docs", "notes")))
+      .isEqualTo("=begin rdoc\nnotes\n=end\nputs 1\n");
+  }
 
-    @Test
-    void rewritingLineCommentText() {
-        String source = "# docs\nputs 1\n";
-        assertThat(rewriteComments(source, UnaryOperator.identity())).isEqualTo(source);
-        assertThat(rewriteComments(source, text -> text.replace("docs", "notes")))
-                .isEqualTo("# notes\nputs 1\n");
-    }
+  @Test
+  void rewritingLineCommentText() {
+    String source = "# docs\nputs 1\n";
+    assertThat(rewriteComments(source, UnaryOperator.identity())).isEqualTo(source);
+    assertThat(rewriteComments(source, text -> text.replace("docs", "notes")))
+      .isEqualTo("# notes\nputs 1\n");
+  }
 
-    private static String rewriteComments(String source, UnaryOperator<String> rewrite) {
-        SourceFile cu = (SourceFile) RubyParser.builder().build().parse(source)
-                .findFirst().orElseThrow();
-        return ((SourceFile) new RubyIsoVisitor<Integer>() {
-            @Override
-            public Space visitSpace(Space space, Space.Location loc, Integer p) {
-                return space.withComments(ListUtils.map(space.getComments(), c ->
-                        c instanceof RubyTextComment ?
-                                ((RubyTextComment) c).withText(rewrite.apply(((RubyTextComment) c).getText())) : c));
-            }
-        }.visitNonNull(cu, 0)).printAll();
-    }
+  private static String rewriteComments(String source, UnaryOperator<String> rewrite) {
+    SourceFile cu = (SourceFile) RubyParser.builder().build().parse(source)
+      .findFirst().orElseThrow();
+    return ((SourceFile) new RubyIsoVisitor<Integer>() {
+      @Override
+      public Space visitSpace(Space space, Space.Location loc, Integer p) {
+        return space.withComments(ListUtils.map(space.getComments(), c ->
+          c instanceof RubyTextComment ?
+            ((RubyTextComment) c).withText(rewrite.apply(((RubyTextComment) c).getText())) : c));
+      }
+    }.visitNonNull(cu, 0)).printAll();
+  }
 }

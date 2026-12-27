@@ -29,32 +29,32 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LocalDockerParserTest {
 
-    static final Path DOCKER_FILES = Path.of("/home/tim/Documents/workspace/docker-images/");
+  static final Path DOCKER_FILES = Path.of("/home/tim/Documents/workspace/docker-images/");
 
-    static boolean dockerImagesDirExists() {
-        return Files.isDirectory(DOCKER_FILES);
-    }
+  static boolean dockerImagesDirExists() {
+    return Files.isDirectory(DOCKER_FILES);
+  }
 
-    @Test
-    @EnabledIf("dockerImagesDirExists")
-    void parseDockerImagesDirectory() {
-        var parseResult = LocalDockerParser.parse(DOCKER_FILES);
+  @Test
+  @EnabledIf("dockerImagesDirExists")
+  void parseDockerImagesDirectory() {
+    var parseResult = LocalDockerParser.parse(DOCKER_FILES);
 
-        List<SourceFile> parsedFiles = parseResult.parsedFiles();
-        Map<Path, String> parsedErrors = parseResult.parsedErrors();
-        System.out.println("Files parsed successfully: " + parsedFiles.size());
-        System.out.println("Files failed to parse: " + parsedErrors.size());
+    List<SourceFile> parsedFiles = parseResult.parsedFiles();
+    Map<Path, String> parsedErrors = parseResult.parsedErrors();
+    System.out.println("Files parsed successfully: " + parsedFiles.size());
+    System.out.println("Files failed to parse: " + parsedErrors.size());
 
-        parsedErrors.entrySet().stream()
-          .collect(groupingBy(e -> e.getValue()
-            .replace(e.getKey().toString(), "{}")
-            .replaceAll("at line \\d+:\\d+", "at line {}:{}")))
-          .forEach((errorMsg, entries) -> {
-              System.out.println(entries.size() + "x : " + errorMsg);
-              entries.forEach(e -> System.out.println("  " + e.getValue().replace(DOCKER_FILES.toString(), "")));
-          });
+    parsedErrors.entrySet().stream()
+      .collect(groupingBy(e -> e.getValue()
+        .replace(e.getKey().toString(), "{}")
+        .replaceAll("at line \\d+:\\d+", "at line {}:{}")))
+      .forEach((errorMsg, entries) -> {
+        System.out.println(entries.size() + "x : " + errorMsg);
+        entries.forEach(e -> System.out.println("  " + e.getValue().replace(DOCKER_FILES.toString(), "")));
+      });
 
-        assertThat(parsedFiles).hasSizeGreaterThanOrEqualTo(1491);
-        assertThat(parsedErrors).hasSizeLessThanOrEqualTo(5);
-    }
+    assertThat(parsedFiles).hasSizeGreaterThanOrEqualTo(1491);
+    assertThat(parsedErrors).hasSizeLessThanOrEqualTo(5);
+  }
 }

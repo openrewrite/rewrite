@@ -28,24 +28,24 @@ import org.openrewrite.xml.tree.Xml;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ExplicitPluginGroupId extends Recipe {
-    String displayName = "Add explicit `groupId` to Maven plugins";
+  String displayName = "Add explicit `groupId` to Maven plugins";
 
-    String description = "Add the default `<groupId>org.apache.maven.plugins</groupId>` to plugins for clarity.";
+  String description = "Add the default `<groupId>org.apache.maven.plugins</groupId>` to plugins for clarity.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new MavenVisitor<ExecutionContext>() {
-            @Override
-            public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-                if (isPluginTag() && !t.getChild("groupId").isPresent() && t.getChild("artifactId").isPresent()) {
-                    Xml.Tag groupIdTag = Xml.Tag.build("<groupId>org.apache.maven.plugins</groupId>");
-                    t = (Xml.Tag) new AddToTagVisitor<>(t, groupIdTag, new MavenTagInsertionComparator(t.getChildren()))
-                            .visitNonNull(t, ctx, getCursor().getParentOrThrow());
-                    maybeUpdateModel();
-                }
-                return t;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new MavenVisitor<ExecutionContext>() {
+      @Override
+      public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
+        Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
+        if (isPluginTag() && !t.getChild("groupId").isPresent() && t.getChild("artifactId").isPresent()) {
+          Xml.Tag groupIdTag = Xml.Tag.build("<groupId>org.apache.maven.plugins</groupId>");
+          t = (Xml.Tag) new AddToTagVisitor<>(t, groupIdTag, new MavenTagInsertionComparator(t.getChildren()))
+            .visitNonNull(t, ctx, getCursor().getParentOrThrow());
+          maybeUpdateModel();
+        }
+        return t;
+      }
+    };
+  }
 }

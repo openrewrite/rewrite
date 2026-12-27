@@ -28,79 +28,79 @@ import org.openrewrite.xml.tree.Xml;
  */
 @Value
 public class MavenProperty implements Trait<Xml.Tag> {
-    private static final XPathMatcher PROPERTY_MATCHER = new XPathMatcher("/project/properties/*");
-    private static final XPathMatcher PROFILE_PROPERTY_MATCHER = new XPathMatcher("/project/profiles/profile/properties/*");
+  private static final XPathMatcher PROPERTY_MATCHER = new XPathMatcher("/project/properties/*");
+  private static final XPathMatcher PROFILE_PROPERTY_MATCHER = new XPathMatcher("/project/profiles/profile/properties/*");
 
-    Cursor cursor;
+  Cursor cursor;
 
-    public String getName() {
-        return getTree().getName();
+  public String getName() {
+    return getTree().getName();
+  }
+
+  /**
+   * The value as written, which may itself refer to other properties. Null when the tag is empty.
+   */
+  public @Nullable String getValue() {
+    return getTree().getValue().orElse(null);
+  }
+
+  /**
+   * The value with the properties it refers to resolved. A reference the pom can't resolve is left as written.
+   */
+  public @Nullable String getResolvedValue() {
+    return MavenTraitMatcher.resolutionResult(cursor).getPom().getValue(getValue());
+  }
+
+  public MavenProperty withValue(String value) {
+    if (value.equals(getValue())) {
+      return this;
+    }
+    Xml.Tag tag = (Xml.Tag) new ChangeTagValueVisitor<Integer>(getTree(), value).visitNonNull(getTree(), 0);
+    return new MavenProperty(new Cursor(cursor.getParent(), tag));
+  }
+
+  /**
+   * The property name inside a {@code ${name}} value. Null when the value is anything but a single reference.
+   */
+  public static @Nullable String propertyName(@Nullable String value) {
+    if (value == null || !value.startsWith("${") || !value.endsWith("}") || value.indexOf("${", 2) >= 0) {
+      return null;
+    }
+    return value.substring(2, value.length() - 1);
+  }
+
+  public static class Matcher extends MavenTraitMatcher<MavenProperty> {
+    @Nullable
+    protected String propertyName;
+
+    protected boolean matchProfiles = true;
+
+    /**
+     * Match only properties with this exact name.
+     */
+    public Matcher propertyName(@Nullable String propertyName) {
+      this.propertyName = propertyName;
+      return this;
     }
 
     /**
-     * The value as written, which may itself refer to other properties. Null when the tag is empty.
+     * Whether to match the properties of profiles. Default is true.
      */
-    public @Nullable String getValue() {
-        return getTree().getValue().orElse(null);
+    public Matcher matchProfiles(boolean matchProfiles) {
+      this.matchProfiles = matchProfiles;
+      return this;
     }
 
-    /**
-     * The value with the properties it refers to resolved. A reference the pom can't resolve is left as written.
-     */
-    public @Nullable String getResolvedValue() {
-        return MavenTraitMatcher.resolutionResult(cursor).getPom().getValue(getValue());
+    @Override
+    protected @Nullable MavenProperty test(Cursor cursor) {
+      Object value = cursor.getValue();
+      // `XPathMatcher` is still a bit expensive, so check the name first
+      if (!(value instanceof Xml.Tag) || propertyName != null && !propertyName.equals(((Xml.Tag) value).getName()) ||
+        !PROPERTY_MATCHER.matches(cursor) && !(matchProfiles && PROFILE_PROPERTY_MATCHER.matches(cursor)) ||
+        getResolutionResult(cursor) == null) {
+        return null;
+      }
+      return new MavenProperty(cursor);
     }
-
-    public MavenProperty withValue(String value) {
-        if (value.equals(getValue())) {
-            return this;
-        }
-        Xml.Tag tag = (Xml.Tag) new ChangeTagValueVisitor<Integer>(getTree(), value).visitNonNull(getTree(), 0);
-        return new MavenProperty(new Cursor(cursor.getParent(), tag));
-    }
-
-    /**
-     * The property name inside a {@code ${name}} value. Null when the value is anything but a single reference.
-     */
-    public static @Nullable String propertyName(@Nullable String value) {
-        if (value == null || !value.startsWith("${") || !value.endsWith("}") || value.indexOf("${", 2) >= 0) {
-            return null;
-        }
-        return value.substring(2, value.length() - 1);
-    }
-
-    public static class Matcher extends MavenTraitMatcher<MavenProperty> {
-        @Nullable
-        protected String propertyName;
-
-        protected boolean matchProfiles = true;
-
-        /**
-         * Match only properties with this exact name.
-         */
-        public Matcher propertyName(@Nullable String propertyName) {
-            this.propertyName = propertyName;
-            return this;
-        }
-
-        /**
-         * Whether to match the properties of profiles. Default is true.
-         */
-        public Matcher matchProfiles(boolean matchProfiles) {
-            this.matchProfiles = matchProfiles;
-            return this;
-        }
-
-        @Override
-        protected @Nullable MavenProperty test(Cursor cursor) {
-            Object value = cursor.getValue();
-            // `XPathMatcher` is still a bit expensive, so check the name first
-            if (!(value instanceof Xml.Tag) || propertyName != null && !propertyName.equals(((Xml.Tag) value).getName()) ||
-                !PROPERTY_MATCHER.matches(cursor) && !(matchProfiles && PROFILE_PROPERTY_MATCHER.matches(cursor)) ||
-                getResolutionResult(cursor) == null) {
-                return null;
-            }
-            return new MavenProperty(cursor);
-        }
-    }
+  }
 }

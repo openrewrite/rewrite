@@ -25,71 +25,71 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class UsesFieldTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new UsesField<>("java.util.Collections", "EMPTY_LIST")));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new UsesField<>("java.util.Collections", "EMPTY_LIST")));
+  }
 
-    @DocumentExample
-    @Test
-    void staticFieldAccess() {
-        rewriteRun(
-          java(
-            """
-              import java.util.Collections;
+  @DocumentExample
+  @Test
+  void staticFieldAccess() {
+    rewriteRun(
+      java(
+        """
+          import java.util.Collections;
 
-              class T {
-                  Object o = Collections.EMPTY_LIST;
-              }
-              """,
-            """
-              /*~~>*/import java.util.Collections;
+          class T {
+              Object o = Collections.EMPTY_LIST;
+          }
+          """,
+        """
+          /*~~>*/import java.util.Collections;
 
-              class T {
-                  Object o = Collections.EMPTY_LIST;
-              }
-              """
-          )
-        );
-    }
+          class T {
+              Object o = Collections.EMPTY_LIST;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void staticImport() {
-        rewriteRun(
-          java(
-            """
-              import static java.util.Collections.EMPTY_LIST;
+  @Test
+  void staticImport() {
+    rewriteRun(
+      java(
+        """
+          import static java.util.Collections.EMPTY_LIST;
 
-              class T {
-                  Object o = EMPTY_LIST;
-              }
-              """,
-            """
-              /*~~>*/import static java.util.Collections.EMPTY_LIST;
+          class T {
+              Object o = EMPTY_LIST;
+          }
+          """,
+        """
+          /*~~>*/import static java.util.Collections.EMPTY_LIST;
 
-              class T {
-                  Object o = EMPTY_LIST;
-              }
-              """
-          )
-        );
-    }
+          class T {
+              Object o = EMPTY_LIST;
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void noImportStaticField() {
-        rewriteRun(
-          java(
-            """
-              class T {
-                  Object o = java.util.Collections.EMPTY_LIST;
-              }
-              """,
-            """
-              /*~~>*/class T {
-                  Object o = java.util.Collections.EMPTY_LIST;
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void noImportStaticField() {
+    rewriteRun(
+      java(
+        """
+          class T {
+              Object o = java.util.Collections.EMPTY_LIST;
+          }
+          """,
+        """
+          /*~~>*/class T {
+              Object o = java.util.Collections.EMPTY_LIST;
+          }
+          """
+      )
+    );
+  }
 }

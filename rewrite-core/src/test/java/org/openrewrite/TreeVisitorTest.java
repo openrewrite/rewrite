@@ -29,44 +29,44 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TreeVisitorTest {
 
-    @Test
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    void visitorTreeTypeThrowsWhenNoTreeTypeInHierarchy() {
-        // A raw subclass pins no concrete tree type anywhere in its type hierarchy.
-        class RawVisitor extends TreeVisitor {
-        }
-        TreeVisitor<?, ?> visitor = new RawVisitor();
-        assertThatThrownBy(() -> visitor.visitorTreeType(RawVisitor.class))
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining(RawVisitor.class.getName());
+  @Test
+  @SuppressWarnings({"rawtypes", "unchecked"})
+  void visitorTreeTypeThrowsWhenNoTreeTypeInHierarchy() {
+    // A raw subclass pins no concrete tree type anywhere in its type hierarchy.
+    class RawVisitor extends TreeVisitor {
     }
+    TreeVisitor<?, ?> visitor = new RawVisitor();
+    assertThatThrownBy(() -> visitor.visitorTreeType(RawVisitor.class))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining(RawVisitor.class.getName());
+  }
 
-    @Test
-    void scheduleAfterOnVisitWithCursor() {
-        Quark quark = new Quark(Tree.randomId(), Path.of("quark"), Markers.EMPTY, null, null);
-        AtomicInteger visited = new AtomicInteger(0);
-        TreeVisitor<Tree, Integer> scheduled = new TreeVisitor<>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, Integer i) {
-                assertThat(tree).isSameAs(quark);
-                assertThat(getCursor()).isSameAs(getCursor().getRoot());
-                visited.incrementAndGet();
-                return tree;
-            }
-        };
-        TreeVisitor<Tree, Integer> visitor = new TreeVisitor<>() {
-            @Override
-            public Tree preVisit(Tree tree, Integer i) {
-                stopAfterPreVisit();
-                doAfterVisit(scheduled);
-                return tree;
-            }
-        };
+  @Test
+  void scheduleAfterOnVisitWithCursor() {
+    Quark quark = new Quark(Tree.randomId(), Path.of("quark"), Markers.EMPTY, null, null);
+    AtomicInteger visited = new AtomicInteger(0);
+    TreeVisitor<Tree, Integer> scheduled = new TreeVisitor<>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, Integer i) {
+        assertThat(tree).isSameAs(quark);
+        assertThat(getCursor()).isSameAs(getCursor().getRoot());
+        visited.incrementAndGet();
+        return tree;
+      }
+    };
+    TreeVisitor<Tree, Integer> visitor = new TreeVisitor<>() {
+      @Override
+      public Tree preVisit(Tree tree, Integer i) {
+        stopAfterPreVisit();
+        doAfterVisit(scheduled);
+        return tree;
+      }
+    };
 
-        visitor.visit(quark, 0);
-        assertThat(visited).hasValue(1);
+    visitor.visit(quark, 0);
+    assertThat(visited).hasValue(1);
 
-        visitor.visit(quark, 0);
-        assertThat(visited).hasValue(2);
-    }
+    visitor.visit(quark, 0);
+    assertThat(visited).hasValue(2);
+  }
 }

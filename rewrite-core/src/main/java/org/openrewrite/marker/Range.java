@@ -27,19 +27,19 @@ import java.util.UUID;
 @With
 public class Range implements Marker {
 
-    @Value
-    @With
-    public static class Position {
-        int offset;
-        int line;
-        int column;
-    }
+  @Value
+  @With
+  public static class Position {
+    int offset;
+    int line;
+    int column;
+  }
 
-    UUID id;
-    Position start;
-    Position end;
+  UUID id;
+  Position start;
+  Position end;
 
-    public int length() {
-        return end.offset - start.offset;
-    }
+  public int length() {
+    return end.offset - start.offset;
+  }
 }

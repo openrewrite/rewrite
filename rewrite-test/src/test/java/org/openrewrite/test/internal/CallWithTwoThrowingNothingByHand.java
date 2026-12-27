@@ -32,26 +32,26 @@ import java.util.List;
 @Value
 public class CallWithTwoThrowingNothingByHand extends Recipe {
 
-    String displayName = "Call with `2`, throwing nothing";
+  String displayName = "Call with `2`, throwing nothing";
 
-    String description = "Replaces the `1` that a call passes by `2`, and leaves out the exceptions the called method throws.";
+  String description = "Replaces the `1` that a call passes by `2`, and leaves out the exceptions the called method throws.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new JavaIsoVisitor<>() {
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (m.getMethodType() == null || !(m.getArguments().get(0) instanceof J.Literal) ||
-                    !Integer.valueOf(1).equals(((J.Literal) m.getArguments().get(0)).getValue())) {
-                    return m;
-                }
-                J.Literal one = (J.Literal) m.getArguments().get(0);
-                JavaType.Method throwingNothing = m.getMethodType().withThrownExceptions(List.of());
-                return m.withArguments(List.of(one.withValue(2).withValueSource("2")))
-                  .withMethodType(throwingNothing)
-                  .withName(m.getName().withType(throwingNothing));
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new JavaIsoVisitor<>() {
+      @Override
+      public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+        J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+        if (m.getMethodType() == null || !(m.getArguments().get(0) instanceof J.Literal) ||
+          !Integer.valueOf(1).equals(((J.Literal) m.getArguments().get(0)).getValue())) {
+          return m;
+        }
+        J.Literal one = (J.Literal) m.getArguments().get(0);
+        JavaType.Method throwingNothing = m.getMethodType().withThrownExceptions(List.of());
+        return m.withArguments(List.of(one.withValue(2).withValueSource("2")))
+          .withMethodType(throwingNothing)
+          .withName(m.getName().withType(throwingNothing));
+      }
+    };
+  }
 }

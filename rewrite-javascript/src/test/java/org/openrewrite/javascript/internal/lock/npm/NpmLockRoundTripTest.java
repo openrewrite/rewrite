@@ -32,45 +32,45 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class NpmLockRoundTripTest {
 
-    static Stream<Arguments> locks() {
-        List<Arguments> out = new ArrayList<>();
-        for (NpmScenarios.Scenario scenario : NpmScenarios.discover()) {
-            for (NpmScenarios.Lock lock : scenario.locks()) {
-                if (!lock.isInput() && ScenarioReplay.lockfileVersion(lock.getText()) >= 2) {
-                    out.add(Arguments.of(lock.toString(), lock));
-                }
-            }
+  static Stream<Arguments> locks() {
+    List<Arguments> out = new ArrayList<>();
+    for (NpmScenarios.Scenario scenario : NpmScenarios.discover()) {
+      for (NpmScenarios.Lock lock : scenario.locks()) {
+        if (!lock.isInput() && ScenarioReplay.lockfileVersion(lock.getText()) >= 2) {
+          out.add(Arguments.of(lock.toString(), lock));
         }
-        return out.stream();
+      }
     }
+    return out.stream();
+  }
 
-    static String roundTrip(NpmScenarios.Lock lock, NpmOptions options) {
-        return ScenarioReplay.load(lock, options, ScenarioReplay.projectPath(lock.getText())).getMeta().toString();
-    }
+  static String roundTrip(NpmScenarios.Lock lock, NpmOptions options) {
+    return ScenarioReplay.load(lock, options, ScenarioReplay.projectPath(lock.getText())).getMeta().toString();
+  }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("locks")
-    void writesBackWhatNpmWrites(String name, NpmScenarios.Lock lock) {
-        String expect = lock.getScenario().expect();
-        // a lock is loaded and written as the release that recorded the scenario
-        NpmOptions options = ScenarioReplay.options(lock.getScenario().release(), lock.getNpmrc());
-        if (expect != null && expect.startsWith("malformed override key ") && !lock.isBefore()) {
-            String key = expect.substring("malformed override key ".length());
-            assertThatThrownBy(() -> roundTrip(lock, options)).as(expect)
-              .isInstanceOf(IllegalArgumentException.class)
-              .hasMessageContaining(key);
-            return;
-        }
-        String loadError = lock.loadError();
-        if (loadError != null) {
-            assertThatThrownBy(() -> roundTrip(lock, options)).as("npm-again.log")
-              .isInstanceOf(IllegalArgumentException.class)
-              .hasMessage(loadError);
-            return;
-        }
-        String rewritten = lock.rewritePlacesNode() ? null : lock.rewritten();
-        String expected = rewritten != null ? rewritten : lock.getText();
-        assertThat(ScenarioReplay.load(lock, options, ScenarioReplay.projectPath(expected)).getMeta().toString())
-          .isEqualTo(expected);
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("locks")
+  void writesBackWhatNpmWrites(String name, NpmScenarios.Lock lock) {
+    String expect = lock.getScenario().expect();
+    // a lock is loaded and written as the release that recorded the scenario
+    NpmOptions options = ScenarioReplay.options(lock.getScenario().release(), lock.getNpmrc());
+    if (expect != null && expect.startsWith("malformed override key ") && !lock.isBefore()) {
+      String key = expect.substring("malformed override key ".length());
+      assertThatThrownBy(() -> roundTrip(lock, options)).as(expect)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(key);
+      return;
     }
+    String loadError = lock.loadError();
+    if (loadError != null) {
+      assertThatThrownBy(() -> roundTrip(lock, options)).as("npm-again.log")
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(loadError);
+      return;
+    }
+    String rewritten = lock.rewritePlacesNode() ? null : lock.rewritten();
+    String expected = rewritten != null ? rewritten : lock.getText();
+    assertThat(ScenarioReplay.load(lock, options, ScenarioReplay.projectPath(expected)).getMeta().toString())
+      .isEqualTo(expected);
+  }
 }

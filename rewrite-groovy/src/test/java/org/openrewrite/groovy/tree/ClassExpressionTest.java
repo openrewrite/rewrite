@@ -24,107 +24,107 @@ import static org.openrewrite.groovy.Assertions.groovy;
 
 class ClassExpressionTest implements RewriteTest {
 
-    @Test
-    void classExpressions() {
-        rewriteRun(
-          groovy(
-            """
-              maven( List , List ) {
-                  from(components.java)
+  @Test
+  void classExpressions() {
+    rewriteRun(
+      groovy(
+        """
+          maven( List , List ) {
+              from(components.java)
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void innerClassExpression() {
+    rewriteRun(
+      groovy(
+        """
+          ProcessBuilder.Redirect.to(new File("wat"))
+          """
+      )
+    );
+
+  }
+
+  @Test
+  void innerClassViaImport() {
+    rewriteRun(
+      groovy(
+        """
+          import java.lang.ProcessBuilder.Redirect
+          Redirect.to(new File("wat"))
+          """
+      )
+    );
+  }
+
+  @Test
+  void unqualified() {
+    rewriteRun(
+      groovy(
+        """
+          package foo
+
+          interface MyEntity {
+          }
+          class Foo {
+              void setUp() {
+                  e = MyEntity.class
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void innerClassExpression() {
-        rewriteRun(
-          groovy(
-            """
-              ProcessBuilder.Redirect.to(new File("wat"))
-              """
-          )
-        );
+  @Test
+  void qualified() {
+    rewriteRun(
+      groovy(
+        """
+          package foo
 
-    }
-
-    @Test
-    void innerClassViaImport() {
-        rewriteRun(
-          groovy(
-            """
-              import java.lang.ProcessBuilder.Redirect
-              Redirect.to(new File("wat"))
-              """
-          )
-        );
-    }
-
-    @Test
-    void unqualified() {
-        rewriteRun(
-          groovy(
-            """
-              package foo
-
-              interface MyEntity {
+          interface MyEntity {
+          }
+          class Foo {
+              void setUp() {
+                  e = foo.MyEntity.class
               }
-              class Foo {
-                  void setUp() {
-                      e = MyEntity.class
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void qualified() {
-        rewriteRun(
-          groovy(
-            """
-              package foo
+  @Test
+  void parameterizedClassLiteral() {
+    rewriteRun(
+      groovy(
+        """
+          def x = ArrayList<String>.class
+          """
+      )
+    );
+  }
 
-              interface MyEntity {
-              }
-              class Foo {
-                  void setUp() {
-                      e = foo.MyEntity.class
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void parameterizedClassLiteral() {
-        rewriteRun(
-          groovy(
-            """
-              def x = ArrayList<String>.class
-              """
-          )
-        );
-    }
-
-    @Test
-    void arrayClassLiteral() {
-        rewriteRun(
-          groovy(
-            """
-              def a = String[].class
-              def b = int[][].class
-              """,
-            spec -> spec.afterRecipe(cu -> {
-                J.FieldAccess b = (J.FieldAccess) ((J.VariableDeclarations) cu.getStatements().get(1))
-                  .getVariables().get(0).getInitializer();
-                assertThat(b.getSimpleName()).isEqualTo("class");
-                assertThat(b.getTarget()).isInstanceOf(J.ArrayType.class);
-            })
-          )
-        );
-    }
+  @Test
+  void arrayClassLiteral() {
+    rewriteRun(
+      groovy(
+        """
+          def a = String[].class
+          def b = int[][].class
+          """,
+        spec -> spec.afterRecipe(cu -> {
+          J.FieldAccess b = (J.FieldAccess) ((J.VariableDeclarations) cu.getStatements().get(1))
+            .getVariables().get(0).getInitializer();
+          assertThat(b.getSimpleName()).isEqualTo("class");
+          assertThat(b.getTarget()).isInstanceOf(J.ArrayType.class);
+        })
+      )
+    );
+  }
 }

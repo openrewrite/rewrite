@@ -37,274 +37,274 @@ import static org.openrewrite.Tree.randomId;
 @EqualsAndHashCode(callSuper = false)
 public class AddMethodParameter extends Recipe {
 
-    /**
-     * A method pattern that is used to find matching method declarations.
-     * See {@link  MethodMatcher} for details on the expression's syntax.
-     */
-    @Option(displayName = "Method pattern",
-            description = "A method pattern that is used to find the method declarations to modify.",
-            example = "com.yourorg.A foo(int, int)")
-    String methodPattern;
+  /**
+   * A method pattern that is used to find matching method declarations.
+   * See {@link  MethodMatcher} for details on the expression's syntax.
+   */
+  @Option(displayName = "Method pattern",
+    description = "A method pattern that is used to find the method declarations to modify.",
+    example = "com.yourorg.A foo(int, int)")
+  String methodPattern;
 
-    @Option(displayName = "Parameter type",
-            description = "The type of the parameter that gets added.",
-            example = "java.lang.String")
-    String parameterType;
+  @Option(displayName = "Parameter type",
+    description = "The type of the parameter that gets added.",
+    example = "java.lang.String")
+  String parameterType;
 
-    @Option(displayName = "Parameter name",
-            description = "The name of the parameter that gets added.",
-            example = "name")
-    String parameterName;
+  @Option(displayName = "Parameter name",
+    description = "The name of the parameter that gets added.",
+    example = "name")
+  String parameterName;
 
-    @Option(displayName = "Parameter index",
-            description = "A zero-based index that indicates the position at which the parameter will be added. At the end by default, or before a trailing varargs parameter.",
-            example = "0",
-            required = false)
-    @Nullable
-    Integer parameterIndex;
+  @Option(displayName = "Parameter index",
+    description = "A zero-based index that indicates the position at which the parameter will be added. At the end by default, or before a trailing varargs parameter.",
+    example = "0",
+    required = false)
+  @Nullable
+  Integer parameterIndex;
+
+  @Override
+  public String getInstanceNameSuffix() {
+    return String.format("`%s %s` in methods `%s`", parameterType, parameterName, methodPattern);
+  }
+
+  String displayName = "Add method parameter to a method declaration";
+
+  String description = "Adds a new method parameter to an existing method declaration.";
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    int idx = methodPattern.indexOf('#');
+    idx = idx == -1 ? methodPattern.indexOf(' ') : idx;
+    boolean typePattern = idx != -1 && methodPattern.lastIndexOf('*', idx) != -1;
+    return Preconditions.check(
+      typePattern ?
+        new DeclaresMatchingType(methodPattern.substring(0, idx)) :
+        new DeclaresType<>(methodPattern.substring(0, idx), true),
+      new AddNullMethodArgumentVisitor(methodPattern));
+  }
+
+  private class AddNullMethodArgumentVisitor extends JavaIsoVisitor<ExecutionContext> {
+    private final MethodMatcher methodMatcher;
+
+    public AddNullMethodArgumentVisitor(String methodPattern) {
+      this.methodMatcher = new MethodMatcher(methodPattern, true);
+    }
 
     @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s %s` in methods `%s`", parameterType, parameterName, methodPattern);
+    public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+      method = super.visitMethodDeclaration(method, ctx);
+      J.ClassDeclaration enclosing = getCursor().firstEnclosing(J.ClassDeclaration.class);
+      if (enclosing != null && methodMatcher.matches(method, enclosing)) {
+        for (Statement parameter : method.getParameters()) {
+          if (parameter instanceof J.VariableDeclarations && ((J.VariableDeclarations) parameter).getVariables().get(0).getSimpleName().equals(parameterName)) {
+            return method;
+          }
+        }
+        J.VariableDeclarations parameter = createParameter(method);
+        method = autoFormat(addParameter(method, parameter), parameter, ctx, getCursor().getParentTreeCursor());
+      }
+      return method;
     }
 
-    String displayName = "Add method parameter to a method declaration";
+    private J.MethodDeclaration addParameter(J.MethodDeclaration method, J.VariableDeclarations parameter) {
+      List<Statement> originalParameters = method.getParameters();
+      Integer index = parameterIndex == null && method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Varargs) ?
+        Integer.valueOf(originalParameters.size() - 1) : parameterIndex;
+      if (method.getParameters().isEmpty() || method.getParameters().size() == 1 && method.getParameters().get(0) instanceof J.Empty) {
+        originalParameters = new ArrayList<>();
+      } else {
+        if (index == null || index != 0) {
+          parameter = parameter.withPrefix(Space.SINGLE_SPACE);
+        } else {
+          originalParameters = ListUtils.mapFirst(originalParameters, p -> p.getPrefix().isEmpty() ? p.withPrefix(Space.SINGLE_SPACE) : p);
+        }
+      }
 
-    String description = "Adds a new method parameter to an existing method declaration.";
+      if (index == null) {
+        method = method.withParameters(ListUtils.concat(originalParameters, parameter));
+      } else {
+        method = method.withParameters(ListUtils.insert(originalParameters, parameter, index));
+      }
+
+      JavaType.Method methodType = method.getMethodType();
+      if (methodType != null) {
+        int typeIndex = index == null ? methodType.getParameterNames().size() : index;
+        JavaType type = parameter.getType() == null ? JavaType.Unknown.getInstance() : parameter.getType();
+        methodType = methodType
+          .withParameterNames(ListUtils.insert(methodType.getParameterNames(), parameterName, typeIndex))
+          .withParameterTypes(ListUtils.insert(methodType.getParameterTypes(), type, typeIndex));
+        method = method.withMethodType(methodType).withName(method.getName().withType(methodType));
+      }
+
+      if (parameter.getTypeExpression() != null && !(parameter.getTypeExpression() instanceof J.Identifier || parameter.getTypeExpression() instanceof J.Primitive)) {
+        doAfterVisit(service(ImportService.class).shortenFullyQualifiedTypeReferencesIn(parameter.getTypeExpression()));
+      }
+      return method;
+    }
+
+    private J.VariableDeclarations createParameter(J.MethodDeclaration method) {
+      TypeTree typeTree = createTypeTree(parameterType);
+
+      return new J.VariableDeclarations(
+        randomId(),
+        Space.EMPTY,
+        Markers.EMPTY,
+        emptyList(),
+        emptyList(),
+        typeTree,
+        null,
+        singletonList(
+          new JRightPadded<>(
+            new J.VariableDeclarations.NamedVariable(
+              randomId(),
+              Space.EMPTY,
+              Markers.EMPTY,
+              new J.Identifier(
+                randomId(),
+                Space.EMPTY,
+                Markers.EMPTY,
+                emptyList(),
+                parameterName,
+                typeTree.getType(),
+                new JavaType.Variable(
+                  null,
+                  0,
+                  parameterName,
+                  method.getMethodType(),
+                  typeTree.getType(),
+                  null
+                )
+              ),
+              emptyList(),
+              null,
+              null
+            ),
+            Space.EMPTY,
+            Markers.EMPTY
+          )
+        )
+      );
+    }
+
+    private TypeTree createTypeTree(String typeName) {
+      int arrayIndex = typeName.lastIndexOf('[');
+      if (arrayIndex != -1) {
+        TypeTree elementType = createTypeTree(typeName.substring(0, arrayIndex));
+        return new J.ArrayType(
+          randomId(),
+          Space.EMPTY,
+          Markers.EMPTY,
+          elementType,
+          null,
+          JLeftPadded.build(Space.EMPTY),
+          new JavaType.Array(null, elementType.getType(), null)
+        );
+      }
+      int genericsIndex = typeName.indexOf('<');
+      if (genericsIndex != -1) {
+        TypeTree rawType = createTypeTree(typeName.substring(0, genericsIndex));
+        List<JRightPadded<Expression>> typeParameters = new ArrayList<>();
+        List<JavaType> typeArguments = new ArrayList<>();
+        for (String typeParam : typeName.substring(genericsIndex + 1, typeName.lastIndexOf('>')).split(",")) {
+          TypeTree typeArgument = createTypeTree(typeParam.trim());
+          typeParameters.add(JRightPadded.build((Expression) typeArgument));
+          typeArguments.add(typeArgumentType(typeArgument));
+        }
+        return new J.ParameterizedType(
+          randomId(),
+          Space.EMPTY,
+          Markers.EMPTY,
+          rawType,
+          JContainer.build(Space.EMPTY, typeParameters, Markers.EMPTY),
+          new JavaType.Parameterized(null, (JavaType.FullyQualified) rawType.getType(), typeArguments)
+        );
+      }
+      JavaType.Primitive type = JavaType.Primitive.fromKeyword(typeName);
+      // the parser makes String a name of the class, not a primitive
+      if (type != null && type != JavaType.Primitive.String) {
+        return new J.Primitive(
+          randomId(),
+          Space.EMPTY,
+          Markers.EMPTY,
+          type
+        );
+      }
+      if ("?".equals(typeName)) {
+        return new J.Wildcard(
+          randomId(),
+          Space.EMPTY,
+          Markers.EMPTY,
+          null,
+          null
+        );
+      }
+      if (typeName.startsWith("?") && typeName.contains("extends")) {
+        return new J.Wildcard(
+          randomId(),
+          Space.EMPTY,
+          Markers.EMPTY,
+          new JLeftPadded<>(Space.SINGLE_SPACE, J.Wildcard.Bound.Extends, Markers.EMPTY),
+          createTypeTree(typeName.substring(typeName.indexOf("extends") + "extends".length() + 1).trim()).withPrefix(Space.SINGLE_SPACE)
+        );
+      }
+      if (typeName.indexOf('.') == -1) {
+        String javaLangType = TypeUtils.findQualifiedJavaLangTypeName(typeName);
+        if (javaLangType != null) {
+          return new J.Identifier(
+            randomId(),
+            Space.EMPTY,
+            Markers.EMPTY,
+            emptyList(),
+            typeName,
+            JavaType.buildType(javaLangType),
+            null
+          );
+        }
+      }
+      TypeTree typeTree = TypeTree.build(typeName);
+      // somehow the type attribution is incomplete, but `ChangeType` relies on this
+      if (typeTree instanceof J.FieldAccess) {
+        typeTree = ((J.FieldAccess) typeTree).withName(((J.FieldAccess) typeTree).getName().withType(typeTree.getType()));
+      } else if (typeTree.getType() == null) {
+        typeTree = ((J.Identifier) typeTree).withType(JavaType.ShallowClass.build(typeName));
+      }
+      return typeTree;
+    }
+  }
+
+  /**
+   * A wildcard has no type of its own, so its type as an argument is the generic type variable the parser makes of
+   * it, without the bound {@code Object}, which the parser leaves out.
+   */
+  private static JavaType typeArgumentType(TypeTree typeArgument) {
+    if (!(typeArgument instanceof J.Wildcard)) {
+      return typeArgument.getType() == null ? JavaType.Unknown.getInstance() : typeArgument.getType();
+    }
+    J.Wildcard wildcard = (J.Wildcard) typeArgument;
+    JavaType bound = wildcard.getBoundedType() == null ? null : wildcard.getBoundedType().getType();
+    JavaType.GenericTypeVariable.Variance variance = wildcard.getBound() == null ?
+      JavaType.GenericTypeVariable.Variance.INVARIANT :
+      wildcard.getBound() == J.Wildcard.Bound.Extends ?
+        JavaType.GenericTypeVariable.Variance.COVARIANT :
+        JavaType.GenericTypeVariable.Variance.CONTRAVARIANT;
+    return new JavaType.GenericTypeVariable(null, "?", variance,
+      bound == null || TypeUtils.isObject(bound) ? emptyList() : singletonList(bound));
+  }
+
+  private static class DeclaresMatchingType extends JavaIsoVisitor<ExecutionContext> {
+    private final TypeMatcher typeMatcher;
+
+    public DeclaresMatchingType(String type) {
+      this.typeMatcher = new TypeMatcher(type, true);
+    }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        int idx = methodPattern.indexOf('#');
-        idx = idx == -1 ? methodPattern.indexOf(' ') : idx;
-        boolean typePattern = idx != -1 && methodPattern.lastIndexOf('*', idx) != -1;
-        return Preconditions.check(
-                typePattern ?
-                        new DeclaresMatchingType(methodPattern.substring(0, idx)) :
-                        new DeclaresType<>(methodPattern.substring(0, idx), true),
-                new AddNullMethodArgumentVisitor(methodPattern));
+    public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
+      if (classDecl.getType() != null && typeMatcher.matches(classDecl.getType())) {
+        return SearchResult.found(classDecl);
+      }
+      return super.visitClassDeclaration(classDecl, ctx);
     }
-
-    private class AddNullMethodArgumentVisitor extends JavaIsoVisitor<ExecutionContext> {
-        private final MethodMatcher methodMatcher;
-
-        public AddNullMethodArgumentVisitor(String methodPattern) {
-            this.methodMatcher = new MethodMatcher(methodPattern, true);
-        }
-
-        @Override
-        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-            method = super.visitMethodDeclaration(method, ctx);
-            J.ClassDeclaration enclosing = getCursor().firstEnclosing(J.ClassDeclaration.class);
-            if (enclosing != null && methodMatcher.matches(method, enclosing)) {
-                for (Statement parameter : method.getParameters()) {
-                    if (parameter instanceof J.VariableDeclarations && ((J.VariableDeclarations) parameter).getVariables().get(0).getSimpleName().equals(parameterName)) {
-                        return method;
-                    }
-                }
-                J.VariableDeclarations parameter = createParameter(method);
-                method = autoFormat(addParameter(method, parameter), parameter, ctx, getCursor().getParentTreeCursor());
-            }
-            return method;
-        }
-
-        private J.MethodDeclaration addParameter(J.MethodDeclaration method, J.VariableDeclarations parameter) {
-            List<Statement> originalParameters = method.getParameters();
-            Integer index = parameterIndex == null && method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Varargs) ?
-                    Integer.valueOf(originalParameters.size() - 1) : parameterIndex;
-            if (method.getParameters().isEmpty() || method.getParameters().size() == 1 && method.getParameters().get(0) instanceof J.Empty) {
-                originalParameters = new ArrayList<>();
-            } else {
-                if (index == null || index != 0) {
-                    parameter = parameter.withPrefix(Space.SINGLE_SPACE);
-                } else {
-                    originalParameters = ListUtils.mapFirst(originalParameters, p -> p.getPrefix().isEmpty() ? p.withPrefix(Space.SINGLE_SPACE) : p);
-                }
-            }
-
-            if (index == null) {
-                method = method.withParameters(ListUtils.concat(originalParameters, parameter));
-            } else {
-                method = method.withParameters(ListUtils.insert(originalParameters, parameter, index));
-            }
-
-            JavaType.Method methodType = method.getMethodType();
-            if (methodType != null) {
-                int typeIndex = index == null ? methodType.getParameterNames().size() : index;
-                JavaType type = parameter.getType() == null ? JavaType.Unknown.getInstance() : parameter.getType();
-                methodType = methodType
-                        .withParameterNames(ListUtils.insert(methodType.getParameterNames(), parameterName, typeIndex))
-                        .withParameterTypes(ListUtils.insert(methodType.getParameterTypes(), type, typeIndex));
-                method = method.withMethodType(methodType).withName(method.getName().withType(methodType));
-            }
-
-            if (parameter.getTypeExpression() != null && !(parameter.getTypeExpression() instanceof J.Identifier || parameter.getTypeExpression() instanceof J.Primitive)) {
-                doAfterVisit(service(ImportService.class).shortenFullyQualifiedTypeReferencesIn(parameter.getTypeExpression()));
-            }
-            return method;
-        }
-
-        private J.VariableDeclarations createParameter(J.MethodDeclaration method) {
-            TypeTree typeTree = createTypeTree(parameterType);
-
-            return new J.VariableDeclarations(
-                    randomId(),
-                    Space.EMPTY,
-                    Markers.EMPTY,
-                    emptyList(),
-                    emptyList(),
-                    typeTree,
-                    null,
-                    singletonList(
-                            new JRightPadded<>(
-                                    new J.VariableDeclarations.NamedVariable(
-                                            randomId(),
-                                            Space.EMPTY,
-                                            Markers.EMPTY,
-                                            new J.Identifier(
-                                                    randomId(),
-                                                    Space.EMPTY,
-                                                    Markers.EMPTY,
-                                                    emptyList(),
-                                                    parameterName,
-                                                    typeTree.getType(),
-                                                    new JavaType.Variable(
-                                                            null,
-                                                            0,
-                                                            parameterName,
-                                                            method.getMethodType(),
-                                                            typeTree.getType(),
-                                                            null
-                                                    )
-                                            ),
-                                            emptyList(),
-                                            null,
-                                            null
-                                    ),
-                                    Space.EMPTY,
-                                    Markers.EMPTY
-                            )
-                    )
-            );
-        }
-
-        private TypeTree createTypeTree(String typeName) {
-            int arrayIndex = typeName.lastIndexOf('[');
-            if (arrayIndex != -1) {
-                TypeTree elementType = createTypeTree(typeName.substring(0, arrayIndex));
-                return new J.ArrayType(
-                        randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        elementType,
-                        null,
-                        JLeftPadded.build(Space.EMPTY),
-                        new JavaType.Array(null, elementType.getType(), null)
-                );
-            }
-            int genericsIndex = typeName.indexOf('<');
-            if (genericsIndex != -1) {
-                TypeTree rawType = createTypeTree(typeName.substring(0, genericsIndex));
-                List<JRightPadded<Expression>> typeParameters = new ArrayList<>();
-                List<JavaType> typeArguments = new ArrayList<>();
-                for (String typeParam : typeName.substring(genericsIndex + 1, typeName.lastIndexOf('>')).split(",")) {
-                    TypeTree typeArgument = createTypeTree(typeParam.trim());
-                    typeParameters.add(JRightPadded.build((Expression) typeArgument));
-                    typeArguments.add(typeArgumentType(typeArgument));
-                }
-                return new J.ParameterizedType(
-                        randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        rawType,
-                        JContainer.build(Space.EMPTY, typeParameters, Markers.EMPTY),
-                        new JavaType.Parameterized(null, (JavaType.FullyQualified) rawType.getType(), typeArguments)
-                );
-            }
-            JavaType.Primitive type = JavaType.Primitive.fromKeyword(typeName);
-            // the parser makes String a name of the class, not a primitive
-            if (type != null && type != JavaType.Primitive.String) {
-                return new J.Primitive(
-                        randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        type
-                );
-            }
-            if ("?".equals(typeName)) {
-                return new J.Wildcard(
-                        randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        null,
-                        null
-                );
-            }
-            if (typeName.startsWith("?") && typeName.contains("extends")) {
-                return new J.Wildcard(
-                        randomId(),
-                        Space.EMPTY,
-                        Markers.EMPTY,
-                        new JLeftPadded<>(Space.SINGLE_SPACE, J.Wildcard.Bound.Extends, Markers.EMPTY),
-                        createTypeTree(typeName.substring(typeName.indexOf("extends") + "extends".length() + 1).trim()).withPrefix(Space.SINGLE_SPACE)
-                );
-            }
-            if (typeName.indexOf('.') == -1) {
-                String javaLangType = TypeUtils.findQualifiedJavaLangTypeName(typeName);
-                if (javaLangType != null) {
-                    return new J.Identifier(
-                            randomId(),
-                            Space.EMPTY,
-                            Markers.EMPTY,
-                            emptyList(),
-                            typeName,
-                            JavaType.buildType(javaLangType),
-                            null
-                    );
-                }
-            }
-            TypeTree typeTree = TypeTree.build(typeName);
-            // somehow the type attribution is incomplete, but `ChangeType` relies on this
-            if (typeTree instanceof J.FieldAccess) {
-                typeTree = ((J.FieldAccess) typeTree).withName(((J.FieldAccess) typeTree).getName().withType(typeTree.getType()));
-            } else if (typeTree.getType() == null) {
-                typeTree = ((J.Identifier) typeTree).withType(JavaType.ShallowClass.build(typeName));
-            }
-            return typeTree;
-        }
-    }
-
-    /**
-     * A wildcard has no type of its own, so its type as an argument is the generic type variable the parser makes of
-     * it, without the bound {@code Object}, which the parser leaves out.
-     */
-    private static JavaType typeArgumentType(TypeTree typeArgument) {
-        if (!(typeArgument instanceof J.Wildcard)) {
-            return typeArgument.getType() == null ? JavaType.Unknown.getInstance() : typeArgument.getType();
-        }
-        J.Wildcard wildcard = (J.Wildcard) typeArgument;
-        JavaType bound = wildcard.getBoundedType() == null ? null : wildcard.getBoundedType().getType();
-        JavaType.GenericTypeVariable.Variance variance = wildcard.getBound() == null ?
-                JavaType.GenericTypeVariable.Variance.INVARIANT :
-                wildcard.getBound() == J.Wildcard.Bound.Extends ?
-                        JavaType.GenericTypeVariable.Variance.COVARIANT :
-                        JavaType.GenericTypeVariable.Variance.CONTRAVARIANT;
-        return new JavaType.GenericTypeVariable(null, "?", variance,
-                bound == null || TypeUtils.isObject(bound) ? emptyList() : singletonList(bound));
-    }
-
-    private static class DeclaresMatchingType extends JavaIsoVisitor<ExecutionContext> {
-        private final TypeMatcher typeMatcher;
-
-        public DeclaresMatchingType(String type) {
-            this.typeMatcher = new TypeMatcher(type, true);
-        }
-
-        @Override
-        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, ExecutionContext ctx) {
-            if (classDecl.getType() != null && typeMatcher.matches(classDecl.getType())) {
-                return SearchResult.found(classDecl);
-            }
-            return super.visitClassDeclaration(classDecl, ctx);
-        }
-    }
+  }
 }

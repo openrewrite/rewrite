@@ -30,133 +30,133 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class TrailingCommaTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(() -> new TrailingCommaVisitor<>(IntelliJ.other().getUseTrailingComma())));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(() -> new TrailingCommaVisitor<>(IntelliJ.other().getUseTrailingComma())));
+  }
 
-    @DocumentExample
-    @Test
-    void classPropertiesWithTrailingCommaOff() {
-        rewriteRun(
-          trailingCommaStyle(style -> style.withUseTrailingComma(false)),
-          kotlin(
-            """
-              class A(
-                      val a: Boolean,
-                      val b: Boolean,
-              ) {}
-              """,
-            """
-              class A(
-                      val a: Boolean,
-                      val b: Boolean
-              ) {}
-              """
+  @DocumentExample
+  @Test
+  void classPropertiesWithTrailingCommaOff() {
+    rewriteRun(
+      trailingCommaStyle(style -> style.withUseTrailingComma(false)),
+      kotlin(
+        """
+          class A(
+                  val a: Boolean,
+                  val b: Boolean,
+          ) {}
+          """,
+        """
+          class A(
+                  val a: Boolean,
+                  val b: Boolean
+          ) {}
+          """
+      )
+    );
+  }
+
+  private static Consumer<RecipeSpec> trailingCommaStyle(UnaryOperator<OtherStyle> with) {
+    return spec -> spec.recipe(toRecipe(() -> new TrailingCommaVisitor<>(with.apply(IntelliJ.other()).getUseTrailingComma())));
+  }
+
+  @Test
+  void classPropertiesWithTrailingCommaOn() {
+    rewriteRun(
+      trailingCommaStyle(style -> style.withUseTrailingComma(true)),
+      kotlin(
+        """
+          class A(
+                  val a: Boolean,
+                  val b: Boolean
+          ) {}
+          """,
+        """
+          class A(
+                  val a: Boolean,
+                  val b: Boolean,
+          ) {}
+          """
+      )
+    );
+  }
+
+  @Test
+  void methodWithTrailingCommaOff() {
+    rewriteRun(
+      trailingCommaStyle(style -> style.withUseTrailingComma(false)),
+      kotlin(
+        """
+          fun method(arg1: String,
+                     arg2: String,
+          ) {}
+
+          val x = method(
+              "foo",
+              "bar",
           )
-        );
-    }
 
-    private static Consumer<RecipeSpec> trailingCommaStyle(UnaryOperator<OtherStyle> with) {
-        return spec -> spec.recipe(toRecipe(() -> new TrailingCommaVisitor<>(with.apply(IntelliJ.other()).getUseTrailingComma())));
-    }
-
-    @Test
-    void classPropertiesWithTrailingCommaOn() {
-        rewriteRun(
-          trailingCommaStyle(style -> style.withUseTrailingComma(true)),
-          kotlin(
-            """
-              class A(
-                      val a: Boolean,
-                      val b: Boolean
-              ) {}
-              """,
-            """
-              class A(
-                      val a: Boolean,
-                      val b: Boolean,
-              ) {}
-              """
+          val y = method(
+              "x",
+              if (true) "foo" else "bar",
           )
-        );
-    }
+          """,
+        """
+          fun method(arg1: String,
+                     arg2: String
+          ) {}
 
-    @Test
-    void methodWithTrailingCommaOff() {
-        rewriteRun(
-          trailingCommaStyle(style -> style.withUseTrailingComma(false)),
-          kotlin(
-            """
-              fun method(arg1: String,
-                         arg2: String,
-              ) {}
-
-              val x = method(
-                  "foo",
-                  "bar",
-              )
-
-              val y = method(
-                  "x",
-                  if (true) "foo" else "bar",
-              )
-              """,
-            """
-              fun method(arg1: String,
-                         arg2: String
-              ) {}
-
-              val x = method(
-                  "foo",
-                  "bar"
-              )
-
-              val y = method(
-                  "x",
-                  if (true) "foo" else "bar"
-              )
-              """
+          val x = method(
+              "foo",
+              "bar"
           )
-        );
-    }
 
-    @Test
-    void methodWithTrailingCommaOn() {
-        rewriteRun(
-          trailingCommaStyle(style -> style.withUseTrailingComma(true)),
-          kotlin(
-            """
-              fun method(arg1: String,
-                         arg2: String
-              ) {}
-
-              val x = method(
-                  "foo",
-                  "bar"
-              )
-
-              val y = method(
-                  "x",
-                  if (true) "foo" else "bar"
-              )
-              """,
-            """
-              fun method(arg1: String,
-                         arg2: String,
-              ) {}
-
-              val x = method(
-                  "foo",
-                  "bar",
-              )
-
-              val y = method(
-                  "x",
-                  if (true) "foo" else "bar",
-              )
-              """
+          val y = method(
+              "x",
+              if (true) "foo" else "bar"
           )
-        );
-    }
+          """
+      )
+    );
+  }
+
+  @Test
+  void methodWithTrailingCommaOn() {
+    rewriteRun(
+      trailingCommaStyle(style -> style.withUseTrailingComma(true)),
+      kotlin(
+        """
+          fun method(arg1: String,
+                     arg2: String
+          ) {}
+
+          val x = method(
+              "foo",
+              "bar"
+          )
+
+          val y = method(
+              "x",
+              if (true) "foo" else "bar"
+          )
+          """,
+        """
+          fun method(arg1: String,
+                     arg2: String,
+          ) {}
+
+          val x = method(
+              "foo",
+              "bar",
+          )
+
+          val y = method(
+              "x",
+              if (true) "foo" else "bar",
+          )
+          """
+      )
+    );
+  }
 }

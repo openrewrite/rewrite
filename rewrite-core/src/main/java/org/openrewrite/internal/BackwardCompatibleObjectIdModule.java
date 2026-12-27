@@ -66,78 +66,78 @@ import java.io.IOException;
  */
 public class BackwardCompatibleObjectIdModule extends SimpleModule {
 
-    public BackwardCompatibleObjectIdModule() {
-        super("BackwardCompatibleObjectIdModule");
-        setDeserializerModifier(new BeanDeserializerModifier() {
-            @Override
-            public JsonDeserializer<?> modifyDeserializer(DeserializationConfig config, BeanDescription beanDesc, JsonDeserializer<?> deserializer) {
-                if (deserializer instanceof BeanDeserializerBase &&
-                    deserializer.getObjectIdReader() != null &&
-                    !Marker.class.isAssignableFrom(beanDesc.getBeanClass())) {
-                    return new BackwardCompatibleObjectIdDeserializer((BeanDeserializerBase) deserializer);
-                }
-                return deserializer;
-            }
-        });
+  public BackwardCompatibleObjectIdModule() {
+    super("BackwardCompatibleObjectIdModule");
+    setDeserializerModifier(new BeanDeserializerModifier() {
+      @Override
+      public JsonDeserializer<?> modifyDeserializer(DeserializationConfig config, BeanDescription beanDesc, JsonDeserializer<?> deserializer) {
+        if (deserializer instanceof BeanDeserializerBase &&
+          deserializer.getObjectIdReader() != null &&
+          !Marker.class.isAssignableFrom(beanDesc.getBeanClass())) {
+          return new BackwardCompatibleObjectIdDeserializer((BeanDeserializerBase) deserializer);
+        }
+        return deserializer;
+      }
+    });
+  }
+
+  private static class BackwardCompatibleObjectIdDeserializer extends DelegatingDeserializer {
+    private final String idPropertyName;
+    private transient volatile @Nullable JsonDeserializer<Object> withoutId;
+
+    BackwardCompatibleObjectIdDeserializer(BeanDeserializerBase delegate) {
+      super(delegate);
+      this.idPropertyName = delegate.getObjectIdReader().propertyName.getSimpleName();
     }
 
-    private static class BackwardCompatibleObjectIdDeserializer extends DelegatingDeserializer {
-        private final String idPropertyName;
-        private transient volatile @Nullable JsonDeserializer<Object> withoutId;
-
-        BackwardCompatibleObjectIdDeserializer(BeanDeserializerBase delegate) {
-            super(delegate);
-            this.idPropertyName = delegate.getObjectIdReader().propertyName.getSimpleName();
-        }
-
-        @Override
-        protected JsonDeserializer<?> newDelegatingInstance(JsonDeserializer<?> newDelegatee) {
-            return new BackwardCompatibleObjectIdDeserializer((BeanDeserializerBase) newDelegatee);
-        }
-
-        @Override
-        public Object deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
-            if (p.currentToken() == JsonToken.START_OBJECT) {
-                // Scan only the field-name prefix for the id property, buffering as little as possible. In the common
-                // new-format case the writer emits the id first, so we stop immediately and stream the (potentially
-                // large) remainder straight from the live parser rather than copying the whole subtree.
-                TokenBuffer prefix = new TokenBuffer(p, ctxt);
-                prefix.writeStartObject();
-                while (p.nextToken() == JsonToken.FIELD_NAME) {
-                    String name = p.currentName();
-                    prefix.writeFieldName(name);
-                    if (idPropertyName.equals(name)) {
-                        // New format: id present. Buffer its value, then concatenate the prefix ahead of the live
-                        // parser (left at the id value, so the sequence resumes with the following token) and let the
-                        // id-aware delegate read the full object without a second pass over the subtree.
-                        p.nextToken();
-                        prefix.copyCurrentStructure(p);
-                        JsonParser merged = JsonParserSequence.createFlattened(false, prefix.asParser(p), p);
-                        merged.nextToken();
-                        return _delegatee.deserialize(merged, ctxt);
-                    }
-                    p.nextToken();
-                    prefix.copyCurrentStructure(p);
-                }
-                // END_OBJECT reached with no id property: an older/un-deduplicated payload. The whole (rare) object is
-                // now buffered; replay it into the id-free delegate, which tolerates the missing id.
-                prefix.writeEndObject();
-                JsonParser replay = prefix.asParser(p);
-                replay.nextToken();
-                return withoutId().deserialize(replay, ctxt);
-            }
-            // A bare integer back-reference (or null): the id-aware delegate resolves it as it always has.
-            return _delegatee.deserialize(p, ctxt);
-        }
-
-        private JsonDeserializer<Object> withoutId() {
-            JsonDeserializer<Object> w = withoutId;
-            if (w == null) {
-                // Same bean deserializer, minus object-id handling: reads a full object and tolerates a missing id.
-                w = ((BeanDeserializerBase) _delegatee).withObjectIdReader(null);
-                withoutId = w;
-            }
-            return w;
-        }
+    @Override
+    protected JsonDeserializer<?> newDelegatingInstance(JsonDeserializer<?> newDelegatee) {
+      return new BackwardCompatibleObjectIdDeserializer((BeanDeserializerBase) newDelegatee);
     }
+
+    @Override
+    public Object deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
+      if (p.currentToken() == JsonToken.START_OBJECT) {
+        // Scan only the field-name prefix for the id property, buffering as little as possible. In the common
+        // new-format case the writer emits the id first, so we stop immediately and stream the (potentially
+        // large) remainder straight from the live parser rather than copying the whole subtree.
+        TokenBuffer prefix = new TokenBuffer(p, ctxt);
+        prefix.writeStartObject();
+        while (p.nextToken() == JsonToken.FIELD_NAME) {
+          String name = p.currentName();
+          prefix.writeFieldName(name);
+          if (idPropertyName.equals(name)) {
+            // New format: id present. Buffer its value, then concatenate the prefix ahead of the live
+            // parser (left at the id value, so the sequence resumes with the following token) and let the
+            // id-aware delegate read the full object without a second pass over the subtree.
+            p.nextToken();
+            prefix.copyCurrentStructure(p);
+            JsonParser merged = JsonParserSequence.createFlattened(false, prefix.asParser(p), p);
+            merged.nextToken();
+            return _delegatee.deserialize(merged, ctxt);
+          }
+          p.nextToken();
+          prefix.copyCurrentStructure(p);
+        }
+        // END_OBJECT reached with no id property: an older/un-deduplicated payload. The whole (rare) object is
+        // now buffered; replay it into the id-free delegate, which tolerates the missing id.
+        prefix.writeEndObject();
+        JsonParser replay = prefix.asParser(p);
+        replay.nextToken();
+        return withoutId().deserialize(replay, ctxt);
+      }
+      // A bare integer back-reference (or null): the id-aware delegate resolves it as it always has.
+      return _delegatee.deserialize(p, ctxt);
+    }
+
+    private JsonDeserializer<Object> withoutId() {
+      JsonDeserializer<Object> w = withoutId;
+      if (w == null) {
+        // Same bean deserializer, minus object-id handling: reads a full object and tolerates a missing id.
+        w = ((BeanDeserializerBase) _delegatee).withObjectIdReader(null);
+        withoutId = w;
+      }
+      return w;
+    }
+  }
 }

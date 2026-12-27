@@ -35,36 +35,36 @@ import java.util.List;
 @Builder
 public class ParseProjectOptions {
 
-    /**
-     * Glob patterns of directories and files to leave out, read as a {@code .gitignore} reads them. A
-     * pattern without a {@code /} matches a name at any depth. One with a {@code /} matches a path below
-     * the project directory, and a leading {@code /} anchors a bare name there. These extend the parser's
-     * built-in exclusions ({@code __pycache__}, {@code .venv}, etc.) rather than replacing them.
-     */
-    @Nullable
-    List<String> exclusions;
+  /**
+   * Glob patterns of directories and files to leave out, read as a {@code .gitignore} reads them. A
+   * pattern without a {@code /} matches a name at any depth. One with a {@code /} matches a path below
+   * the project directory, and a leading {@code /} anchors a bare name there. These extend the parser's
+   * built-in exclusions ({@code __pycache__}, {@code .venv}, etc.) rather than replacing them.
+   */
+  @Nullable
+  List<String> exclusions;
 
-    /**
-     * Path to make source file paths relative to. When {@code null}, paths are relative to the project
-     * path. Use this when parsing a subdirectory but wanting paths relative to the repository root.
-     */
-    @Nullable
-    Path relativeTo;
+  /**
+   * Path to make source file paths relative to. When {@code null}, paths are relative to the project
+   * path. Use this when parsing a subdirectory but wanting paths relative to the repository root.
+   */
+  @Nullable
+  Path relativeTo;
 
-    /**
-     * Path to a virtual environment with the project's dependencies installed, typically the one
-     * {@link DependencyWorkspace#provision} returned. ty-types reads it, so that supertypes reaching
-     * into third-party packages resolve (e.g. a first-party class extending {@code pydantic.BaseModel}),
-     * and the dependency markers resolve against it. When {@code null}, the parse provisions one itself
-     * unless {@link #provisionDependencies} is off.
-     */
-    @Nullable
-    Path dependencyPath;
+  /**
+   * Path to a virtual environment with the project's dependencies installed, typically the one
+   * {@link DependencyWorkspace#provision} returned. ty-types reads it, so that supertypes reaching
+   * into third-party packages resolve (e.g. a first-party class extending {@code pydantic.BaseModel}),
+   * and the dependency markers resolve against it. When {@code null}, the parse provisions one itself
+   * unless {@link #provisionDependencies} is off.
+   */
+  @Nullable
+  Path dependencyPath;
 
-    /**
-     * Whether a parse given no {@link #dependencyPath} installs the project's dependencies itself. A host
-     * that provisions the env, and may fail to, turns it off, so that the parse installs nothing.
-     */
-    @Builder.Default
-    boolean provisionDependencies = true;
+  /**
+   * Whether a parse given no {@link #dependencyPath} installs the project's dependencies itself. A host
+   * that provisions the env, and may fail to, turns it off, so that the parse installs nothing.
+   */
+  @Builder.Default
+  boolean provisionDependencies = true;
 }

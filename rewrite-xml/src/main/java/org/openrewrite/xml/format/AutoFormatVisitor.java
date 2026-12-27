@@ -31,71 +31,71 @@ import java.util.Optional;
 import static org.openrewrite.xml.format.AutodetectGeneralFormatStyle.autodetectGeneralFormatStyle;
 
 public class AutoFormatVisitor<P> extends XmlVisitor<P> {
-    @Nullable
-    private final Tree stopAfter;
+  @Nullable
+  private final Tree stopAfter;
 
-    public AutoFormatVisitor() {
-        this(null);
-    }
+  public AutoFormatVisitor() {
+    this(null);
+  }
 
-    public AutoFormatVisitor(@Nullable Tree stopAfter) {
-        this.stopAfter = stopAfter;
-    }
+  public AutoFormatVisitor(@Nullable Tree stopAfter) {
+    this.stopAfter = stopAfter;
+  }
 
-    @Override
-    public Xml visit(@Nullable Tree tree, P p, Cursor cursor) {
-        Xml.Document doc = (tree instanceof Xml.Document) ?
-                (Xml.Document) tree :
-                cursor.firstEnclosingOrThrow(Xml.Document.class);
+  @Override
+  public Xml visit(@Nullable Tree tree, P p, Cursor cursor) {
+    Xml.Document doc = (tree instanceof Xml.Document) ?
+      (Xml.Document) tree :
+      cursor.firstEnclosingOrThrow(Xml.Document.class);
 
-        Xml t = new NormalizeFormatVisitor<>(stopAfter).visit(tree, p, cursor.fork());
+    Xml t = new NormalizeFormatVisitor<>(stopAfter).visit(tree, p, cursor.fork());
 
-        t = new MinimumViableSpacingVisitor<>(stopAfter).visit(t, p, cursor.fork());
+    t = new MinimumViableSpacingVisitor<>(stopAfter).visit(t, p, cursor.fork());
 
-        t = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visit(t, p, cursor.fork());
+    t = new RemoveTrailingWhitespaceVisitor<>(stopAfter).visit(t, p, cursor.fork());
 
-        t = new LineBreaksVisitor<>(stopAfter).visit(t, p, cursor.fork());
+    t = new LineBreaksVisitor<>(stopAfter).visit(t, p, cursor.fork());
 
-        TabsAndIndentsStyle tabsStyle =
-                Style.from(TabsAndIndentsStyle.class, doc,
-                        () -> Autodetect.detector().sample(doc).build().getStyle(TabsAndIndentsStyle.class));
-        t = new NormalizeTabsOrSpacesVisitor<>(tabsStyle, stopAfter)
-                .visit(t, p, cursor.fork());
+    TabsAndIndentsStyle tabsStyle =
+      Style.from(TabsAndIndentsStyle.class, doc,
+        () -> Autodetect.detector().sample(doc).build().getStyle(TabsAndIndentsStyle.class));
+    t = new NormalizeTabsOrSpacesVisitor<>(tabsStyle, stopAfter)
+      .visit(t, p, cursor.fork());
 
-        t = new TabsAndIndentsVisitor<>(tabsStyle, stopAfter)
-                .visit(t, p, cursor.fork());
+    t = new TabsAndIndentsVisitor<>(tabsStyle, stopAfter)
+      .visit(t, p, cursor.fork());
 
-        return new NormalizeLineBreaksVisitor<>(Optional.ofNullable(Style.from(GeneralFormatStyle.class, doc))
-                .orElse(autodetectGeneralFormatStyle(doc)), stopAfter)
-                .visit(t, p, cursor.fork());
-    }
+    return new NormalizeLineBreaksVisitor<>(Optional.ofNullable(Style.from(GeneralFormatStyle.class, doc))
+      .orElse(autodetectGeneralFormatStyle(doc)), stopAfter)
+      .visit(t, p, cursor.fork());
+  }
 
-    @Override
-    public Xml.Document visitDocument(Xml.Document doc, P p) {
-        FormattingListener.beforeFormat(doc, stopAfter, getCursor());
-        Xml.Document t = (Xml.Document) new RemoveTrailingWhitespaceVisitor<>(stopAfter).visit(doc, p);
+  @Override
+  public Xml.Document visitDocument(Xml.Document doc, P p) {
+    FormattingListener.beforeFormat(doc, stopAfter, getCursor());
+    Xml.Document t = (Xml.Document) new RemoveTrailingWhitespaceVisitor<>(stopAfter).visit(doc, p);
 
-        t = (Xml.Document) new NormalizeFormatVisitor<>(stopAfter).visit(t, p);
+    t = (Xml.Document) new NormalizeFormatVisitor<>(stopAfter).visit(t, p);
 
-        t = (Xml.Document) new MinimumViableSpacingVisitor<>(stopAfter).visit(t, p);
+    t = (Xml.Document) new MinimumViableSpacingVisitor<>(stopAfter).visit(t, p);
 
-        t = (Xml.Document) new RemoveTrailingWhitespaceVisitor<>(stopAfter).visit(t, p);
+    t = (Xml.Document) new RemoveTrailingWhitespaceVisitor<>(stopAfter).visit(t, p);
 
-        t = (Xml.Document) new LineBreaksVisitor<>(stopAfter).visit(t, p);
+    t = (Xml.Document) new LineBreaksVisitor<>(stopAfter).visit(t, p);
 
-        TabsAndIndentsStyle tabsStyle = Optional.ofNullable(Style.from(TabsAndIndentsStyle.class, doc))
-                .orElseGet(() -> Autodetect.detector().sample(doc).build().getStyle(TabsAndIndentsStyle.class));
-        assert tabsStyle != null;
+    TabsAndIndentsStyle tabsStyle = Optional.ofNullable(Style.from(TabsAndIndentsStyle.class, doc))
+      .orElseGet(() -> Autodetect.detector().sample(doc).build().getStyle(TabsAndIndentsStyle.class));
+    assert tabsStyle != null;
 
-        t = (Xml.Document) new NormalizeTabsOrSpacesVisitor<>(tabsStyle, stopAfter).visit(t, p);
+    t = (Xml.Document) new NormalizeTabsOrSpacesVisitor<>(tabsStyle, stopAfter).visit(t, p);
 
-        t = (Xml.Document) new TabsAndIndentsVisitor<>(tabsStyle, stopAfter).visit(t, p);
+    t = (Xml.Document) new TabsAndIndentsVisitor<>(tabsStyle, stopAfter).visit(t, p);
 
-        t = (Xml.Document) new NormalizeLineBreaksVisitor<>(Optional.ofNullable(Style.from(GeneralFormatStyle.class, doc))
-                .orElse(autodetectGeneralFormatStyle(doc)), stopAfter)
-                .visit(t, p);
+    t = (Xml.Document) new NormalizeLineBreaksVisitor<>(Optional.ofNullable(Style.from(GeneralFormatStyle.class, doc))
+      .orElse(autodetectGeneralFormatStyle(doc)), stopAfter)
+      .visit(t, p);
 
-        assert t != null;
-        return t;
-    }
+    assert t != null;
+    return t;
+  }
 }

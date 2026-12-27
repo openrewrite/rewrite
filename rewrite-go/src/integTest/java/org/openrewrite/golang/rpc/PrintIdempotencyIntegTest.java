@@ -52,112 +52,112 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(value = 180, unit = TimeUnit.SECONDS)
 class PrintIdempotencyIntegTest {
 
-    /**
-     * Constructs whose whitespace, line endings or comment placement are the most
-     * likely to be dropped between the Go AST and the LST.
-     */
-    private static final Map<String, String> TRICKY_SOURCES = new LinkedHashMap<>();
+  /**
+   * Constructs whose whitespace, line endings or comment placement are the most
+   * likely to be dropped between the Go AST and the LST.
+   */
+  private static final Map<String, String> TRICKY_SOURCES = new LinkedHashMap<>();
 
-    static {
-        TRICKY_SOURCES.put("crlf.go", "package p\r\n\r\nfunc Crlf() int {\r\n\tx := 1\r\n\treturn x\r\n}\r\n");
-        TRICKY_SOURCES.put("bom.go", "\uFEFFpackage p\n\nfunc Bom() {}\n");
-        TRICKY_SOURCES.put("nofinalnewline.go", "package p\n\nfunc NoFinalNewline() {}");
-        TRICKY_SOURCES.put("comments.go", "package p\n\n// a\n/* b */\n// c\nfunc Comments(a /* inline */ int) {}\n");
-        TRICKY_SOURCES.put("mixedindent.go", "package p\n\nfunc MixedIndent() {\n  x := 1\n\t_ = x\n}\n");
-        TRICKY_SOURCES.put("trailingspace.go", "package p   \n\nfunc TrailingSpace() {}   \n");
-        TRICKY_SOURCES.put("rawstring.go", "package p\n\nvar Raw = `a\\nb\n\tc`\n");
-        TRICKY_SOURCES.put("emptydecls.go", "package p\n\nimport ()\n\nvar ()\n\ntype ()\n");
-        TRICKY_SOURCES.put("semicolons.go", "package p\n\nfunc Semis() { a := 1; b := 2; _, _ = a, b }\n");
-        TRICKY_SOURCES.put("linedirective.go", "package p\n\n//line gen.go:10\nfunc LineDirective() {}\n");
+  static {
+    TRICKY_SOURCES.put("crlf.go", "package p\r\n\r\nfunc Crlf() int {\r\n\tx := 1\r\n\treturn x\r\n}\r\n");
+    TRICKY_SOURCES.put("bom.go", "\uFEFFpackage p\n\nfunc Bom() {}\n");
+    TRICKY_SOURCES.put("nofinalnewline.go", "package p\n\nfunc NoFinalNewline() {}");
+    TRICKY_SOURCES.put("comments.go", "package p\n\n// a\n/* b */\n// c\nfunc Comments(a /* inline */ int) {}\n");
+    TRICKY_SOURCES.put("mixedindent.go", "package p\n\nfunc MixedIndent() {\n  x := 1\n\t_ = x\n}\n");
+    TRICKY_SOURCES.put("trailingspace.go", "package p   \n\nfunc TrailingSpace() {}   \n");
+    TRICKY_SOURCES.put("rawstring.go", "package p\n\nvar Raw = `a\\nb\n\tc`\n");
+    TRICKY_SOURCES.put("emptydecls.go", "package p\n\nimport ()\n\nvar ()\n\ntype ()\n");
+    TRICKY_SOURCES.put("semicolons.go", "package p\n\nfunc Semis() { a := 1; b := 2; _, _ = a, b }\n");
+    TRICKY_SOURCES.put("linedirective.go", "package p\n\n//line gen.go:10\nfunc LineDirective() {}\n");
+  }
+
+  @TempDir
+  Path tempDir;
+
+  @TempDir
+  Path projectDir;
+
+  @BeforeEach
+  void before() {
+    Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
+    GoRewriteRpc.setFactory(GoRewriteRpc.builder()
+      .goBinaryPath(binaryPath)
+      .log(tempDir.resolve("go-rpc.log")));
+  }
+
+  @AfterEach
+  void after() {
+    GoRewriteRpc.shutdownCurrent();
+  }
+
+  @Test
+  void trickySourcesSurviveTheCheckWhenParsedAsAProject() throws IOException {
+    write(projectDir.resolve("go.mod"), "module example.com/p\n\ngo 1.22\n");
+    for (Map.Entry<String, String> source : TRICKY_SOURCES.entrySet()) {
+      write(projectDir.resolve(source.getKey()), source.getValue());
     }
 
-    @TempDir
-    Path tempDir;
+    List<SourceFile> sources = GoRewriteRpc.getOrStart()
+      .parseProject(projectDir, new InMemoryExecutionContext())
+      .collect(toList());
 
-    @TempDir
-    Path projectDir;
+    assertNoParseErrors(sources);
+    assertThat(sources).filteredOn(s -> s instanceof Go.CompilationUnit).hasSize(TRICKY_SOURCES.size());
+  }
 
-    @BeforeEach
-    void before() {
-        Path binaryPath = Paths.get("build/rewrite-go-rpc").toAbsolutePath();
-        GoRewriteRpc.setFactory(GoRewriteRpc.builder()
-                .goBinaryPath(binaryPath)
-                .log(tempDir.resolve("go-rpc.log")));
-    }
-
-    @AfterEach
-    void after() {
-        GoRewriteRpc.shutdownCurrent();
-    }
-
-    @Test
-    void trickySourcesSurviveTheCheckWhenParsedAsAProject() throws IOException {
-        write(projectDir.resolve("go.mod"), "module example.com/p\n\ngo 1.22\n");
-        for (Map.Entry<String, String> source : TRICKY_SOURCES.entrySet()) {
-            write(projectDir.resolve(source.getKey()), source.getValue());
+  @Test
+  void trickySourcesSurviveTheCheckWhenParsedAsFiles() throws IOException {
+    List<Parser.Input> inputs = TRICKY_SOURCES.entrySet().stream()
+      .map(source -> {
+        Path path = projectDir.resolve(source.getKey());
+        try {
+          write(path, source.getValue());
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
         }
+        return Parser.Input.fromFile(path);
+      })
+      .collect(toList());
 
-        List<SourceFile> sources = GoRewriteRpc.getOrStart()
-                .parseProject(projectDir, new InMemoryExecutionContext())
-                .collect(toList());
+    List<SourceFile> sources = GolangParser.builder().build()
+      .parseInputs(inputs, projectDir, new InMemoryExecutionContext())
+      .collect(toList());
 
-        assertNoParseErrors(sources);
-        assertThat(sources).filteredOn(s -> s instanceof Go.CompilationUnit).hasSize(TRICKY_SOURCES.size());
-    }
+    assertNoParseErrors(sources);
+  }
 
-    @Test
-    void trickySourcesSurviveTheCheckWhenParsedAsFiles() throws IOException {
-        List<Parser.Input> inputs = TRICKY_SOURCES.entrySet().stream()
-                .map(source -> {
-                    Path path = projectDir.resolve(source.getKey());
-                    try {
-                        write(path, source.getValue());
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                    return Parser.Input.fromFile(path);
-                })
-                .collect(toList());
+  @Test
+  void unparseableFileIsReportedRatherThanDropped() throws IOException {
+    write(projectDir.resolve("go.mod"), "module example.com/p\n\ngo 1.22\n");
+    write(projectDir.resolve("broken.go"), "package p\n\nfunc Broken( {\n");
 
-        List<SourceFile> sources = GolangParser.builder().build()
-                .parseInputs(inputs, projectDir, new InMemoryExecutionContext())
-                .collect(toList());
+    List<SourceFile> sources = GoRewriteRpc.getOrStart()
+      .parseProject(projectDir, new InMemoryExecutionContext())
+      .collect(toList());
 
-        assertNoParseErrors(sources);
-    }
+    assertThat(sources)
+      .filteredOn(s -> s instanceof ParseError)
+      .extracting(s -> s.getSourcePath().toString())
+      .containsExactly("broken.go");
+  }
 
-    @Test
-    void unparseableFileIsReportedRatherThanDropped() throws IOException {
-        write(projectDir.resolve("go.mod"), "module example.com/p\n\ngo 1.22\n");
-        write(projectDir.resolve("broken.go"), "package p\n\nfunc Broken( {\n");
+  private static void assertNoParseErrors(List<SourceFile> sources) {
+    List<ParseError> parseErrors = sources.stream()
+      .filter(s -> s instanceof ParseError)
+      .map(s -> (ParseError) s)
+      .collect(toList());
+    assertThat(parseErrors)
+      .as("expected zero parse errors; got:\n%s", parseErrors.stream()
+        .map(pe -> pe.getSourcePath() + ": " + pe.getMarkers()
+          .findFirst(ParseExceptionResult.class)
+          .map(ParseExceptionResult::getMessage)
+          .orElse("(no message)"))
+        .collect(joining("\n")))
+      .isEmpty();
+  }
 
-        List<SourceFile> sources = GoRewriteRpc.getOrStart()
-                .parseProject(projectDir, new InMemoryExecutionContext())
-                .collect(toList());
-
-        assertThat(sources)
-                .filteredOn(s -> s instanceof ParseError)
-                .extracting(s -> s.getSourcePath().toString())
-                .containsExactly("broken.go");
-    }
-
-    private static void assertNoParseErrors(List<SourceFile> sources) {
-        List<ParseError> parseErrors = sources.stream()
-                .filter(s -> s instanceof ParseError)
-                .map(s -> (ParseError) s)
-                .collect(toList());
-        assertThat(parseErrors)
-                .as("expected zero parse errors; got:\n%s", parseErrors.stream()
-                        .map(pe -> pe.getSourcePath() + ": " + pe.getMarkers()
-                                .findFirst(ParseExceptionResult.class)
-                                .map(ParseExceptionResult::getMessage)
-                                .orElse("(no message)"))
-                        .collect(joining("\n")))
-                .isEmpty();
-    }
-
-    private static void write(Path path, String content) throws IOException {
-        Files.createDirectories(path.getParent());
-        Files.write(path, content.getBytes(StandardCharsets.UTF_8));
-    }
+  private static void write(Path path, String content) throws IOException {
+    Files.createDirectories(path.getParent());
+    Files.write(path, content.getBytes(StandardCharsets.UTF_8));
+  }
 }

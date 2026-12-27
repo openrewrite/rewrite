@@ -23,45 +23,45 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.yaml.Assertions.yaml;
 
 class RemoveUnusedVisitorTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveUnused());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveUnused());
+  }
 
-    @DocumentExample
-    @Test
-    void unusedMappings() {
-        rewriteRun(
-          yaml(
-                """
-                root:
-                  a:
-                    b:
-                  c: 0
-              """,
-            """
-                root:
-                  c: 0
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void unusedMappings() {
+    rewriteRun(
+      yaml(
+        """
+            root:
+              a:
+                b:
+              c: 0
+          """,
+        """
+            root:
+              c: 0
+          """
+      )
+    );
+  }
 
-    @Test
-    void unusedSequences() {
-        rewriteRun(
-          yaml(
-                """
-                root:
-                  -
-                  - 0
-                  -
-              """,
-            """
-                root:
-                  - 0
-              """
-          )
-        );
-    }
+  @Test
+  void unusedSequences() {
+    rewriteRun(
+      yaml(
+        """
+            root:
+              -
+              - 0
+              -
+          """,
+        """
+            root:
+              - 0
+          """
+      )
+    );
+  }
 }

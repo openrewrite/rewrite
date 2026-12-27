@@ -21,18 +21,18 @@ import org.openrewrite.java.tree.Space;
 
 @Getter
 public class LineCounter {
-    private int line = 1;
+  private int line = 1;
 
-    public Space count(Space space) {
-        addToLineCount(space.getWhitespace());
-        for (Comment comment : space.getComments()) {
-            addToLineCount(comment.getSuffix());
-        }
-        return space;
+  public Space count(Space space) {
+    addToLineCount(space.getWhitespace());
+    for (Comment comment : space.getComments()) {
+      addToLineCount(comment.getSuffix());
     }
+    return space;
+  }
 
-    private void addToLineCount(String whitespace) {
-        line += (int) whitespace.chars().filter(c -> c == '\n').count();
-    }
+  private void addToLineCount(String whitespace) {
+    line += (int) whitespace.chars().filter(c -> c == '\n').count();
+  }
 
 }

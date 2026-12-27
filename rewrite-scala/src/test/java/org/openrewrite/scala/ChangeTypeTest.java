@@ -26,260 +26,260 @@ import static org.openrewrite.scala.Assertions.scala;
 
 class ChangeTypeTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ChangeType("java.util.ArrayList", "java.util.concurrent.CopyOnWriteArrayList", null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ChangeType("java.util.ArrayList", "java.util.concurrent.CopyOnWriteArrayList", null));
+  }
 
-    @Test
-    void importOfTheTypeIsReplacedAmongTheLeadingImports() {
-        rewriteRun(
-          scala(
-            """
-              import java.util.ArrayList
+  @Test
+  void importOfTheTypeIsReplacedAmongTheLeadingImports() {
+    rewriteRun(
+      scala(
+        """
+          import java.util.ArrayList
 
-              class A {
-                val a = new ArrayList[String]()
-              }
-              """,
-            """
-              import java.util.concurrent.CopyOnWriteArrayList
+          class A {
+            val a = new ArrayList[String]()
+          }
+          """,
+        """
+          import java.util.concurrent.CopyOnWriteArrayList
 
-              class A {
-                val a = new CopyOnWriteArrayList[String]()
-              }
-              """
-          ),
+          class A {
+            val a = new CopyOnWriteArrayList[String]()
+          }
+          """
+      ),
 
-          scala(
-            """
-              class B
-              import java.util.ArrayList
-              class C {
-                val a = new ArrayList[String]()
-              }
-              """,
-            """
-              import java.util.concurrent.CopyOnWriteArrayList
+      scala(
+        """
+          class B
+          import java.util.ArrayList
+          class C {
+            val a = new ArrayList[String]()
+          }
+          """,
+        """
+          import java.util.concurrent.CopyOnWriteArrayList
 
-              class B
-              class C {
-                val a = new CopyOnWriteArrayList[String]()
-              }
-              """
-          )
-        );
-    }
+          class B
+          class C {
+            val a = new CopyOnWriteArrayList[String]()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void selectorMovesToTargetPackage() {
-        rewriteRun(
-          scala(
-            """
-              import java.util.{ArrayList, Map}
+  @Test
+  void selectorMovesToTargetPackage() {
+    rewriteRun(
+      scala(
+        """
+          import java.util.{ArrayList, Map}
 
-              class A {
-                val a = new ArrayList[String]()
-                val m: Map[String, String] = null
-              }
-              """,
-            """
-              import java.util.Map
-              import java.util.concurrent.CopyOnWriteArrayList
+          class A {
+            val a = new ArrayList[String]()
+            val m: Map[String, String] = null
+          }
+          """,
+        """
+          import java.util.Map
+          import java.util.concurrent.CopyOnWriteArrayList
 
-              class A {
-                val a = new CopyOnWriteArrayList[String]()
-                val m: Map[String, String] = null
-              }
-              """
-          )
-        );
-    }
+          class A {
+            val a = new CopyOnWriteArrayList[String]()
+            val m: Map[String, String] = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void selectorStaysInSamePackage() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeType("java.util.ArrayList", "java.util.LinkedList", null)),
-          scala(
-            """
-              import java.util.{ArrayList, Map}
+  @Test
+  void selectorStaysInSamePackage() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeType("java.util.ArrayList", "java.util.LinkedList", null)),
+      scala(
+        """
+          import java.util.{ArrayList, Map}
 
-              class A {
-                val a = new ArrayList[String]()
-                val m: Map[String, String] = null
-              }
-              """,
-            """
-              import java.util.{LinkedList, Map}
+          class A {
+            val a = new ArrayList[String]()
+            val m: Map[String, String] = null
+          }
+          """,
+        """
+          import java.util.{LinkedList, Map}
 
-              class A {
-                val a = new LinkedList[String]()
-                val m: Map[String, String] = null
-              }
-              """
-          )
-        );
-    }
+          class A {
+            val a = new LinkedList[String]()
+            val m: Map[String, String] = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void renamingSelectorKeepsAlias() {
-        rewriteRun(
-          scala(
-            """
-              import java.util.{ArrayList => AL}
+  @Test
+  void renamingSelectorKeepsAlias() {
+    rewriteRun(
+      scala(
+        """
+          import java.util.{ArrayList => AL}
 
-              class A {
-                val a = new AL[String]()
-              }
-              """,
-            """
-              import java.util.concurrent.{CopyOnWriteArrayList => AL}
+          class A {
+            val a = new AL[String]()
+          }
+          """,
+        """
+          import java.util.concurrent.{CopyOnWriteArrayList => AL}
 
-              class A {
-                val a = new AL[String]()
-              }
-              """
-          )
-        );
-    }
+          class A {
+            val a = new AL[String]()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void importInClassBody() {
-        rewriteRun(
-          scala(
-            """
-              class A {
-                import java.util.ArrayList
-                val a = new ArrayList[String]()
-              }
-              """,
-            """
-              import java.util.concurrent.CopyOnWriteArrayList
+  @Test
+  void importInClassBody() {
+    rewriteRun(
+      scala(
+        """
+          class A {
+            import java.util.ArrayList
+            val a = new ArrayList[String]()
+          }
+          """,
+        """
+          import java.util.concurrent.CopyOnWriteArrayList
 
-              class A {
-                val a = new CopyOnWriteArrayList[String]()
-              }
-              """
-          )
-        );
-    }
+          class A {
+            val a = new CopyOnWriteArrayList[String]()
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void wildcardStillInUse() {
-        rewriteRun(
-          scala(
-            """
-              import java.util._
+  @Test
+  void wildcardStillInUse() {
+    rewriteRun(
+      scala(
+        """
+          import java.util._
 
-              class A {
-                val a = new ArrayList[String]()
-                val m: Map[String, String] = null
-              }
-              """,
-            """
-              import java.util._
-              import java.util.concurrent.CopyOnWriteArrayList
+          class A {
+            val a = new ArrayList[String]()
+            val m: Map[String, String] = null
+          }
+          """,
+        """
+          import java.util._
+          import java.util.concurrent.CopyOnWriteArrayList
 
-              class A {
-                val a = new CopyOnWriteArrayList[String]()
-                val m: Map[String, String] = null
-              }
-              """
-          )
-        );
-    }
+          class A {
+            val a = new CopyOnWriteArrayList[String]()
+            val m: Map[String, String] = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void sameSimpleNameInAnotherPackage() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeType("java.util.List", "scala.collection.immutable.List", null)),
-          scala(
-            """
-              import java.util.{List, Map}
+  @Test
+  void sameSimpleNameInAnotherPackage() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeType("java.util.List", "scala.collection.immutable.List", null)),
+      scala(
+        """
+          import java.util.{List, Map}
 
-              class A {
-                val a: List[String] = null
-                val m: Map[String, String] = null
-              }
-              """,
-            """
-              import java.util.Map
+          class A {
+            val a: List[String] = null
+            val m: Map[String, String] = null
+          }
+          """,
+        """
+          import java.util.Map
 
-              class A {
-                val a: List[String] = null
-                val m: Map[String, String] = null
-              }
-              """
-          )
-        );
-    }
+          class A {
+            val a: List[String] = null
+            val m: Map[String, String] = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void renamingTheDefinitionMovesTheFile() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeType("a.Foo", "b.Bar", null)),
-          scala(
-            """
-              package a
+  @Test
+  void renamingTheDefinitionMovesTheFile() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeType("a.Foo", "b.Bar", null)),
+      scala(
+        """
+          package a
 
-              class Foo
-              """,
-            """
-              package b
+          class Foo
+          """,
+        """
+          package b
 
-              class Bar
-              """,
-            spec -> spec.path("a/Foo.scala").afterRecipe(cu ->
-              assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("b/Bar.scala"))
-          )
-        );
-    }
+          class Bar
+          """,
+        spec -> spec.path("a/Foo.scala").afterRecipe(cu ->
+          assertThat(PathUtils.separatorsToUnix(cu.getSourcePath().toString())).isEqualTo("b/Bar.scala"))
+      )
+    );
+  }
 
-    @Test
-    void typeAliasRightHandSide() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeType("java.util.LinkedList", "java.util.ArrayList", true)),
-          scala(
-            """
-              object T {
-                type L = java.util.LinkedList[String]
-                val x: java.util.LinkedList[String] = null
-              }
-              """,
-            """
-              import java.util.ArrayList
+  @Test
+  void typeAliasRightHandSide() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeType("java.util.LinkedList", "java.util.ArrayList", true)),
+      scala(
+        """
+          object T {
+            type L = java.util.LinkedList[String]
+            val x: java.util.LinkedList[String] = null
+          }
+          """,
+        """
+          import java.util.ArrayList
 
-              object T {
-                type L = ArrayList[String]
-                val x: ArrayList[String] = null
-              }
-              """
-          )
-        );
-    }
+          object T {
+            type L = ArrayList[String]
+            val x: ArrayList[String] = null
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void changesTypeInTypeParameterBounds() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeType("java.util.LinkedList", "java.util.ArrayList", true)),
-          scala(
-            """
-              import java.util.LinkedList
+  @Test
+  void changesTypeInTypeParameterBounds() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeType("java.util.LinkedList", "java.util.ArrayList", true)),
+      scala(
+        """
+          import java.util.LinkedList
 
-              object T {
-                def f[A <: LinkedList[String]](a: A): A = a
-                def g[A >: LinkedList[String]](a: A): A = a
-              }
-              """,
-            """
-              import java.util.ArrayList
+          object T {
+            def f[A <: LinkedList[String]](a: A): A = a
+            def g[A >: LinkedList[String]](a: A): A = a
+          }
+          """,
+        """
+          import java.util.ArrayList
 
-              object T {
-                def f[A <: ArrayList[String]](a: A): A = a
-                def g[A >: ArrayList[String]](a: A): A = a
-              }
-              """
-          )
-        );
-    }
+          object T {
+            def f[A <: ArrayList[String]](a: A): A = a
+            def g[A >: ArrayList[String]](a: A): A = a
+          }
+          """
+      )
+    );
+  }
 }

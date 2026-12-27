@@ -20,17 +20,17 @@ import org.openrewrite.*;
 
 @Incubating(since = "7.36.0")
 public class IsLikelyNotTest extends Recipe {
-    @Getter
-    final String displayName = "Find files that are likely not tests";
+  @Getter
+  final String displayName = "Find files that are likely not tests";
 
-    @Override
-    public String getDescription() {
-        return "Sources that do not contain indicators of being, or being exclusively for the use in tests. " +
-                "This recipe is simply a negation of the `" + IsLikelyTest.class.getName() + "` recipe.";
-    }
+  @Override
+  public String getDescription() {
+    return "Sources that do not contain indicators of being, or being exclusively for the use in tests. " +
+      "This recipe is simply a negation of the `" + IsLikelyTest.class.getName() + "` recipe.";
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.not(new IsLikelyTest().getVisitor());
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return Preconditions.not(new IsLikelyTest().getVisitor());
+  }
 }

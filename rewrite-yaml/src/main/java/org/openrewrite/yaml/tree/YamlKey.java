@@ -19,11 +19,11 @@ package org.openrewrite.yaml.tree;
  * Yaml Keys are either Scalar or Alias blocks
  */
 public interface YamlKey extends Yaml {
-    String getValue();
+  String getValue();
 
-    @Override
-    YamlKey copyPaste();
+  @Override
+  YamlKey copyPaste();
 
-    @Override
-    YamlKey withPrefix(String prefix);
+  @Override
+  YamlKey withPrefix(String prefix);
 }

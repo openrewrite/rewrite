@@ -26,72 +26,72 @@ import static org.openrewrite.java.Assertions.java;
 
 class FindImportsTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindImports("java.util..*", null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindImports("java.util..*", null));
+  }
 
-    @DocumentExample
-    @Test
-    void exactMatch() {
-        rewriteRun(
-          java(
-            """
-              import java.util.concurrent.atomic.AtomicBoolean;
-              class Test {
-              }
-              """,
-            """
-              /*~~>*/import java.util.concurrent.atomic.AtomicBoolean;
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void exactMatch() {
+    rewriteRun(
+      java(
+        """
+          import java.util.concurrent.atomic.AtomicBoolean;
+          class Test {
+          }
+          """,
+        """
+          /*~~>*/import java.util.concurrent.atomic.AtomicBoolean;
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void typeMatcherOnImports() {
-        assertThat(new TypeMatcher("java.util..*").matchesPackage("java.util.List")).isTrue();
-        assertThat(new TypeMatcher("java.util..*").matchesPackage("java.util.concurrent.*")).isTrue();
-        assertThat(new TypeMatcher("java.util..*").matchesPackage("java.util.*")).isTrue();
-        assertThat(new TypeMatcher("java.util.List").matchesPackage("java.util.*")).isTrue();
-    }
+  @Test
+  void typeMatcherOnImports() {
+    assertThat(new TypeMatcher("java.util..*").matchesPackage("java.util.List")).isTrue();
+    assertThat(new TypeMatcher("java.util..*").matchesPackage("java.util.concurrent.*")).isTrue();
+    assertThat(new TypeMatcher("java.util..*").matchesPackage("java.util.*")).isTrue();
+    assertThat(new TypeMatcher("java.util.List").matchesPackage("java.util.*")).isTrue();
+  }
 
-    @Test
-    void starImport() {
-        rewriteRun(
-          java(
-            """
-              import java.util.concurrent.atomic.*;
-              class Test {
-              }
-              """,
-            """
-              /*~~>*/import java.util.concurrent.atomic.*;
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void starImport() {
+    rewriteRun(
+      java(
+        """
+          import java.util.concurrent.atomic.*;
+          class Test {
+          }
+          """,
+        """
+          /*~~>*/import java.util.concurrent.atomic.*;
+          class Test {
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void starImportMatchesExact() {
-        rewriteRun(
-          spec -> spec.recipe(new FindImports("java.util.List", null)),
-          java(
-            """
-              import java.util.*;
-              class Test {
-              }
-              """,
-            """
-              /*~~>*/import java.util.*;
-              class Test {
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void starImportMatchesExact() {
+    rewriteRun(
+      spec -> spec.recipe(new FindImports("java.util.List", null)),
+      java(
+        """
+          import java.util.*;
+          class Test {
+          }
+          """,
+        """
+          /*~~>*/import java.util.*;
+          class Test {
+          }
+          """
+      )
+    );
+  }
 }

@@ -26,10 +26,10 @@ import java.io.ObjectOutputStream;
  */
 class OpenRewriteModelSerializableTest {
 
-    @Test
-    void mavenRepository() throws Exception {
-        MavenRepository mavenRepository = new MavenRepository("id", "url", null, null, null, null, null);
-        ObjectOutputStream os = new ObjectOutputStream(new ByteArrayOutputStream());
-        os.writeObject(mavenRepository);
-    }
+  @Test
+  void mavenRepository() throws Exception {
+    MavenRepository mavenRepository = new MavenRepository("id", "url", null, null, null, null, null);
+    ObjectOutputStream os = new ObjectOutputStream(new ByteArrayOutputStream());
+    os.writeObject(mavenRepository);
+  }
 }

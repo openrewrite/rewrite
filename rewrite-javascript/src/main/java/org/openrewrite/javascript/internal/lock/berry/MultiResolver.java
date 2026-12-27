@@ -28,91 +28,91 @@ import java.util.Map;
  */
 final class MultiResolver implements Resolver {
 
-    private final List<Resolver> resolvers;
+  private final List<Resolver> resolvers;
 
-    MultiResolver(Resolver... resolvers) {
-        this.resolvers = new ArrayList<>(Arrays.asList(resolvers));
+  MultiResolver(Resolver... resolvers) {
+    this.resolvers = new ArrayList<>(Arrays.asList(resolvers));
+  }
+
+  @Override
+  public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    return tryResolverByDescriptor(descriptor, opts) != null;
+  }
+
+  @Override
+  public boolean supportsLocator(Locator locator, ResolveOptions opts) {
+    return tryResolverByLocator(locator, opts) != null;
+  }
+
+  @Override
+  public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
+    return getResolverByLocator(locator, opts).shouldPersistResolution(locator, opts);
+  }
+
+  @Override
+  public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
+    return getResolverByDescriptor(descriptor, opts).bindDescriptor(descriptor, fromLocator, opts);
+  }
+
+  @Override
+  public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
+    Resolver resolver = getResolverByDescriptor(descriptor, opts);
+    ResolutionChain chain = opts.getChain();
+    if (chain != null && !(resolver instanceof MultiResolver)) {
+      chain.enter(descriptor, resolver);
     }
+    return resolver.getResolutionDependencies(descriptor, opts);
+  }
 
-    @Override
-    public boolean supportsDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        return tryResolverByDescriptor(descriptor, opts) != null;
-    }
+  @Override
+  public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies, ResolveOptions opts) {
+    return getResolverByDescriptor(descriptor, opts).getCandidates(descriptor, dependencies, opts);
+  }
 
-    @Override
-    public boolean supportsLocator(Locator locator, ResolveOptions opts) {
-        return tryResolverByLocator(locator, opts) != null;
-    }
+  @Override
+  public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies, List<Locator> locators,
+    ResolveOptions opts) {
+    return getResolverByDescriptor(descriptor, opts).getSatisfying(descriptor, dependencies, locators, opts);
+  }
 
-    @Override
-    public boolean shouldPersistResolution(Locator locator, ResolveOptions opts) {
-        return getResolverByLocator(locator, opts).shouldPersistResolution(locator, opts);
-    }
+  @Override
+  public Package resolve(Locator locator, ResolveOptions opts) {
+    return getResolverByLocator(locator, opts).resolve(locator, opts);
+  }
 
-    @Override
-    public Descriptor bindDescriptor(Descriptor descriptor, Locator fromLocator, ResolveOptions opts) {
-        return getResolverByDescriptor(descriptor, opts).bindDescriptor(descriptor, fromLocator, opts);
-    }
-
-    @Override
-    public Map<String, Descriptor> getResolutionDependencies(Descriptor descriptor, ResolveOptions opts) {
-        Resolver resolver = getResolverByDescriptor(descriptor, opts);
-        ResolutionChain chain = opts.getChain();
-        if (chain != null && !(resolver instanceof MultiResolver)) {
-            chain.enter(descriptor, resolver);
-        }
-        return resolver.getResolutionDependencies(descriptor, opts);
-    }
-
-    @Override
-    public List<Locator> getCandidates(Descriptor descriptor, Map<String, Package> dependencies, ResolveOptions opts) {
-        return getResolverByDescriptor(descriptor, opts).getCandidates(descriptor, dependencies, opts);
-    }
-
-    @Override
-    public Satisfying getSatisfying(Descriptor descriptor, Map<String, Package> dependencies, List<Locator> locators,
-                                    ResolveOptions opts) {
-        return getResolverByDescriptor(descriptor, opts).getSatisfying(descriptor, dependencies, locators, opts);
-    }
-
-    @Override
-    public Package resolve(Locator locator, ResolveOptions opts) {
-        return getResolverByLocator(locator, opts).resolve(locator, opts);
-    }
-
-    private @Nullable Resolver tryResolverByDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        for (Resolver resolver : resolvers) {
-            if (resolver.supportsDescriptor(descriptor, opts)) {
-                return resolver;
-            }
-        }
-        return null;
-    }
-
-    private Resolver getResolverByDescriptor(Descriptor descriptor, ResolveOptions opts) {
-        Resolver resolver = tryResolverByDescriptor(descriptor, opts);
-        if (resolver == null) {
-            throw new JsError(JsError.ERROR, StructUtils.stringifyDescriptor(descriptor) +
-                                            " isn't supported by any available resolver");
-        }
+  private @Nullable Resolver tryResolverByDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    for (Resolver resolver : resolvers) {
+      if (resolver.supportsDescriptor(descriptor, opts)) {
         return resolver;
+      }
     }
+    return null;
+  }
 
-    private @Nullable Resolver tryResolverByLocator(Locator locator, ResolveOptions opts) {
-        for (Resolver resolver : resolvers) {
-            if (resolver.supportsLocator(locator, opts)) {
-                return resolver;
-            }
-        }
-        return null;
+  private Resolver getResolverByDescriptor(Descriptor descriptor, ResolveOptions opts) {
+    Resolver resolver = tryResolverByDescriptor(descriptor, opts);
+    if (resolver == null) {
+      throw new JsError(JsError.ERROR, StructUtils.stringifyDescriptor(descriptor) +
+        " isn't supported by any available resolver");
     }
+    return resolver;
+  }
 
-    private Resolver getResolverByLocator(Locator locator, ResolveOptions opts) {
-        Resolver resolver = tryResolverByLocator(locator, opts);
-        if (resolver == null) {
-            throw new JsError(JsError.ERROR, StructUtils.stringifyLocator(locator) +
-                                            " isn't supported by any available resolver");
-        }
+  private @Nullable Resolver tryResolverByLocator(Locator locator, ResolveOptions opts) {
+    for (Resolver resolver : resolvers) {
+      if (resolver.supportsLocator(locator, opts)) {
         return resolver;
+      }
     }
+    return null;
+  }
+
+  private Resolver getResolverByLocator(Locator locator, ResolveOptions opts) {
+    Resolver resolver = tryResolverByLocator(locator, opts);
+    if (resolver == null) {
+      throw new JsError(JsError.ERROR, StructUtils.stringifyLocator(locator) +
+        " isn't supported by any available resolver");
+    }
+    return resolver;
+  }
 }

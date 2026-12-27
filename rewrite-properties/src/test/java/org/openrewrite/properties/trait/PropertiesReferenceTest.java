@@ -26,59 +26,59 @@ import static org.openrewrite.properties.Assertions.properties;
 
 class PropertiesReferenceTest implements RewriteTest {
 
-    @Language("properties")
-    private static final String PROPERTIES = """
-      a.fqt=java.lang.String
-      b.package=java.lang
-      c.type=Integer
-      """;
+  @Language("properties")
+  private static final String PROPERTIES = """
+    a.fqt=java.lang.String
+    b.package=java.lang
+    c.type=Integer
+    """;
 
-    @ValueSource(strings = {
-      "application.properties",
-      "application-test.properties",
-      "application-disable-security.properties",
-      "application-eu.west.properties",
-      "application-blue+green.properties",
-      "application-ops@eu.properties",
-      "application-prüfung.properties",
-      "/foo/bar/application-test.properties",
+  @ValueSource(strings = {
+    "application.properties",
+    "application-test.properties",
+    "application-disable-security.properties",
+    "application-eu.west.properties",
+    "application-blue+green.properties",
+    "application-ops@eu.properties",
+    "application-prüfung.properties",
+    "/foo/bar/application-test.properties",
     })
-    @ParameterizedTest
-    void findJavaReferencesInApplicationProperties(String filename) {
-        rewriteRun(
-          properties(
-            PROPERTIES,
-            spec -> spec.path(filename).afterRecipe(doc ->
-              assertThat(doc.getReferences().getReferences())
-                .satisfiesExactlyInAnyOrder(
-                  ref -> {
-                      assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
-                      assertThat(ref.getValue()).isEqualTo("java.lang.String");
-                  },
-                  ref -> {
-                      assertThat(ref.getKind()).isEqualTo(Reference.Kind.PACKAGE);
-                      assertThat(ref.getValue()).isEqualTo("java.lang");
-                  }
-                )
+  @ParameterizedTest
+  void findJavaReferencesInApplicationProperties(String filename) {
+    rewriteRun(
+      properties(
+        PROPERTIES,
+        spec -> spec.path(filename).afterRecipe(doc ->
+          assertThat(doc.getReferences().getReferences())
+            .satisfiesExactlyInAnyOrder(
+              ref -> {
+                assertThat(ref.getKind()).isEqualTo(Reference.Kind.TYPE);
+                assertThat(ref.getValue()).isEqualTo("java.lang.String");
+              },
+              ref -> {
+                assertThat(ref.getKind()).isEqualTo(Reference.Kind.PACKAGE);
+                assertThat(ref.getValue()).isEqualTo("java.lang");
+              }
             )
-          )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @ValueSource(strings = {
-      "application-.properties",
-      "application.test.properties",
-      "other-application.properties",
-      "other.properties",
-      "/foo/bar/other.properties"
-    })
-    @ParameterizedTest
-    void noReferencesInMismatchedFilenames(String filename) {
-        rewriteRun(
-          properties(
-            PROPERTIES,
-            spec -> spec.path(filename).afterRecipe(doc -> assertThat(doc.getReferences().getReferences()).isEmpty())
-          )
-        );
-    }
+  @ValueSource(strings = {
+    "application-.properties",
+    "application.test.properties",
+    "other-application.properties",
+    "other.properties",
+    "/foo/bar/other.properties"
+  })
+  @ParameterizedTest
+  void noReferencesInMismatchedFilenames(String filename) {
+    rewriteRun(
+      properties(
+        PROPERTIES,
+        spec -> spec.path(filename).afterRecipe(doc -> assertThat(doc.getReferences().getReferences()).isEmpty())
+      )
+    );
+  }
 }

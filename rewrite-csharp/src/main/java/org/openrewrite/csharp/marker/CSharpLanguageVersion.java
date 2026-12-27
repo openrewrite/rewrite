@@ -28,41 +28,42 @@ import java.util.List;
 @Value
 @With
 public class CSharpLanguageVersion implements Marker, RpcCodec<CSharpLanguageVersion> {
-    UUID id;
+  UUID id;
+  String version;
+  List<TargetFrameworkVersion> targetFrameworkVersions;
+  boolean targetFrameworkCoverageComplete;
+
+  @Override
+  public void rpcSend(CSharpLanguageVersion after, RpcSendQueue q) {
+    q.getAndSend(after, Marker::getId);
+    q.getAndSend(after, CSharpLanguageVersion::getVersion);
+    q.getAndSendList(after, CSharpLanguageVersion::getTargetFrameworkVersions, TargetFrameworkVersion::getTargetFramework, null);
+    q.getAndSend(after, CSharpLanguageVersion::isTargetFrameworkCoverageComplete);
+  }
+
+  @Override
+  public CSharpLanguageVersion rpcReceive(CSharpLanguageVersion before, RpcReceiveQueue q) {
+    return before.withId(q.receiveAndGet(before.id, UUID::fromString))
+      .withVersion(q.receive(before.version))
+      .withTargetFrameworkVersions(q.receiveList(before.targetFrameworkVersions, null))
+      .withTargetFrameworkCoverageComplete(q.receive(before.targetFrameworkCoverageComplete));
+  }
+
+  @Value
+  public static class TargetFrameworkVersion implements RpcCodec<TargetFrameworkVersion> {
+    String targetFramework;
     String version;
-    List<TargetFrameworkVersion> targetFrameworkVersions;
-    boolean targetFrameworkCoverageComplete;
 
     @Override
-    public void rpcSend(CSharpLanguageVersion after, RpcSendQueue q) {
-        q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, CSharpLanguageVersion::getVersion);
-        q.getAndSendList(after, CSharpLanguageVersion::getTargetFrameworkVersions, TargetFrameworkVersion::getTargetFramework, null);
-        q.getAndSend(after, CSharpLanguageVersion::isTargetFrameworkCoverageComplete);
+    public void rpcSend(TargetFrameworkVersion after, RpcSendQueue q) {
+      q.getAndSend(after, TargetFrameworkVersion::getTargetFramework, null);
+      q.getAndSend(after, TargetFrameworkVersion::getVersion);
     }
 
     @Override
-    public CSharpLanguageVersion rpcReceive(CSharpLanguageVersion before, RpcReceiveQueue q) {
-        return before.withId(q.receiveAndGet(before.id, UUID::fromString))
-                .withVersion(q.receive(before.version))
-                .withTargetFrameworkVersions(q.receiveList(before.targetFrameworkVersions, null))
-                .withTargetFrameworkCoverageComplete(q.receive(before.targetFrameworkCoverageComplete));
+    public TargetFrameworkVersion rpcReceive(TargetFrameworkVersion before, RpcReceiveQueue q) {
+      return new TargetFrameworkVersion(q.receive(before.targetFramework), q.receive(before.version));
     }
-    @Value
-    public static class TargetFrameworkVersion implements RpcCodec<TargetFrameworkVersion> {
-        String targetFramework;
-        String version;
-
-        @Override
-        public void rpcSend(TargetFrameworkVersion after, RpcSendQueue q) {
-            q.getAndSend(after, TargetFrameworkVersion::getTargetFramework, null);
-            q.getAndSend(after, TargetFrameworkVersion::getVersion);
-        }
-
-        @Override
-        public TargetFrameworkVersion rpcReceive(TargetFrameworkVersion before, RpcReceiveQueue q) {
-            return new TargetFrameworkVersion(q.receive(before.targetFramework), q.receive(before.version));
-        }
-    }
+  }
 
 }

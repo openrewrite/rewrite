@@ -32,103 +32,103 @@ import static org.openrewrite.Tree.randomId;
  */
 public final class ImageReferences {
 
-    private ImageReferences() {
+  private ImageReferences() {
+  }
+
+  /**
+   * Splits image reference contents into {@code {imageName, tag, digest}}, with {@code tag} and
+   * {@code digest} null when absent. A single quoted string is kept intact as the image name.
+   */
+  public static Docker.@Nullable Argument[] split(List<Docker.ArgumentContent> contents, Space prefix) {
+    if (contents.size() == 1 && contents.get(0) instanceof Docker.Literal && ((Docker.Literal) contents.get(0)).isQuoted()) {
+      Docker.Argument imageName = new Docker.Argument(randomId(), prefix, Markers.EMPTY, contents);
+      return new Docker.@Nullable Argument[]{imageName, null, null};
     }
 
-    /**
-     * Splits image reference contents into {@code {imageName, tag, digest}}, with {@code tag} and
-     * {@code digest} null when absent. A single quoted string is kept intact as the image name.
-     */
-    public static Docker.@Nullable Argument[] split(List<Docker.ArgumentContent> contents, Space prefix) {
-        if (contents.size() == 1 && contents.get(0) instanceof Docker.Literal && ((Docker.Literal) contents.get(0)).isQuoted()) {
-            Docker.Argument imageName = new Docker.Argument(randomId(), prefix, Markers.EMPTY, contents);
-            return new Docker.@Nullable Argument[]{imageName, null, null};
-        }
+    List<Docker.ArgumentContent> imageNameContents = new ArrayList<>();
+    List<Docker.ArgumentContent> tagContents = new ArrayList<>();
+    List<Docker.ArgumentContent> digestContents = new ArrayList<>();
 
-        List<Docker.ArgumentContent> imageNameContents = new ArrayList<>();
-        List<Docker.ArgumentContent> tagContents = new ArrayList<>();
-        List<Docker.ArgumentContent> digestContents = new ArrayList<>();
+    boolean foundColon = false;
+    boolean foundAt = false;
 
-        boolean foundColon = false;
-        boolean foundAt = false;
+    for (Docker.ArgumentContent content : contents) {
+      if (content instanceof Docker.Literal && !((Docker.Literal) content).isQuoted()) {
+        String text = ((Docker.Literal) content).getText();
 
-        for (Docker.ArgumentContent content : contents) {
-            if (content instanceof Docker.Literal && !((Docker.Literal) content).isQuoted()) {
-                String text = ((Docker.Literal) content).getText();
+        int atIndex = text.indexOf('@');
+        int colonIndex = tagColonIndex(text);
 
-                int atIndex = text.indexOf('@');
-                int colonIndex = tagColonIndex(text);
+        if (atIndex >= 0 && !foundAt) {
+          foundAt = true;
+          String beforeAt = text.substring(0, atIndex);
+          String digestPart = text.substring(atIndex + 1);
 
-                if (atIndex >= 0 && !foundAt) {
-                    foundAt = true;
-                    String beforeAt = text.substring(0, atIndex);
-                    String digestPart = text.substring(atIndex + 1);
+          int colonInBeforeAt = tagColonIndex(beforeAt);
+          if (colonInBeforeAt >= 0 && !foundColon) {
+            foundColon = true;
+            String imagePart = beforeAt.substring(0, colonInBeforeAt);
+            String tagPart = beforeAt.substring(colonInBeforeAt + 1);
 
-                    int colonInBeforeAt = tagColonIndex(beforeAt);
-                    if (colonInBeforeAt >= 0 && !foundColon) {
-                        foundColon = true;
-                        String imagePart = beforeAt.substring(0, colonInBeforeAt);
-                        String tagPart = beforeAt.substring(colonInBeforeAt + 1);
-
-                        if (!imagePart.isEmpty()) {
-                            imageNameContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, imagePart, null));
-                        }
-                        if (!tagPart.isEmpty()) {
-                            tagContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, tagPart, null));
-                        }
-                    } else {
-                        if (!beforeAt.isEmpty()) {
-                            if (foundColon) {
-                                tagContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, beforeAt, null));
-                            } else {
-                                imageNameContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, beforeAt, null));
-                            }
-                        }
-                    }
-                    if (!digestPart.isEmpty()) {
-                        digestContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, digestPart, null));
-                    }
-                } else if (colonIndex >= 0 && !foundColon && !foundAt) {
-                    foundColon = true;
-                    String imagePart = text.substring(0, colonIndex);
-                    String tagPart = text.substring(colonIndex + 1);
-
-                    if (!imagePart.isEmpty()) {
-                        imageNameContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, imagePart, null));
-                    }
-                    if (!tagPart.isEmpty()) {
-                        tagContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, tagPart, null));
-                    }
-                } else {
-                    if (foundAt) {
-                        digestContents.add(content);
-                    } else if (foundColon) {
-                        tagContents.add(content);
-                    } else {
-                        imageNameContents.add(content);
-                    }
-                }
-            } else {
-                if (foundAt) {
-                    digestContents.add(content);
-                } else if (foundColon) {
-                    tagContents.add(content);
-                } else {
-                    imageNameContents.add(content);
-                }
+            if (!imagePart.isEmpty()) {
+              imageNameContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, imagePart, null));
             }
+            if (!tagPart.isEmpty()) {
+              tagContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, tagPart, null));
+            }
+          } else {
+            if (!beforeAt.isEmpty()) {
+              if (foundColon) {
+                tagContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, beforeAt, null));
+              } else {
+                imageNameContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, beforeAt, null));
+              }
+            }
+          }
+          if (!digestPart.isEmpty()) {
+            digestContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, digestPart, null));
+          }
+        } else if (colonIndex >= 0 && !foundColon && !foundAt) {
+          foundColon = true;
+          String imagePart = text.substring(0, colonIndex);
+          String tagPart = text.substring(colonIndex + 1);
+
+          if (!imagePart.isEmpty()) {
+            imageNameContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, imagePart, null));
+          }
+          if (!tagPart.isEmpty()) {
+            tagContents.add(new Docker.Literal(randomId(), Space.EMPTY, Markers.EMPTY, tagPart, null));
+          }
+        } else {
+          if (foundAt) {
+            digestContents.add(content);
+          } else if (foundColon) {
+            tagContents.add(content);
+          } else {
+            imageNameContents.add(content);
+          }
         }
-
-        Docker.Argument imageName = new Docker.Argument(randomId(), prefix, Markers.EMPTY, imageNameContents);
-        Docker.Argument tag = tagContents.isEmpty() ? null :
-                new Docker.Argument(randomId(), Space.EMPTY, Markers.EMPTY, tagContents);
-        Docker.Argument digest = digestContents.isEmpty() ? null :
-                new Docker.Argument(randomId(), Space.EMPTY, Markers.EMPTY, digestContents);
-
-        return new Docker.@Nullable Argument[]{imageName, tag, digest};
+      } else {
+        if (foundAt) {
+          digestContents.add(content);
+        } else if (foundColon) {
+          tagContents.add(content);
+        } else {
+          imageNameContents.add(content);
+        }
+      }
     }
 
-    private static int tagColonIndex(String text) {
-        return text.indexOf(':', text.lastIndexOf('/') + 1);
-    }
+    Docker.Argument imageName = new Docker.Argument(randomId(), prefix, Markers.EMPTY, imageNameContents);
+    Docker.Argument tag = tagContents.isEmpty() ? null :
+      new Docker.Argument(randomId(), Space.EMPTY, Markers.EMPTY, tagContents);
+    Docker.Argument digest = digestContents.isEmpty() ? null :
+      new Docker.Argument(randomId(), Space.EMPTY, Markers.EMPTY, digestContents);
+
+    return new Docker.@Nullable Argument[]{imageName, tag, digest};
+  }
+
+  private static int tagColonIndex(String text) {
+    return text.indexOf(':', text.lastIndexOf('/') + 1);
+  }
 }

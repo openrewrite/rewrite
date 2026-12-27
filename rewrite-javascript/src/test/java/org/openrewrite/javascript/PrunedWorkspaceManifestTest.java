@@ -32,63 +32,63 @@ import static java.util.Collections.singletonList;
  */
 class PrunedWorkspaceManifestTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
-        spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
+    spec.recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+  }
 
-    @Test
-    void prunedByTheUpdateThatResolves() {
-        CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm", "pruned-lists-update-pnpm11");
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("ms", null, "2.1.3")).executionContext(recording.ctx()),
-          recording.sources()
-        );
-        recording.assertEveryVisitOrder(new UpgradeDependencyVersion("ms", null, "2.1.3"));
-    }
+  @Test
+  void prunedByTheUpdateThatResolves() {
+    CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm", "pruned-lists-update-pnpm11");
+    rewriteRun(
+      spec -> spec.recipe(new UpgradeDependencyVersion("ms", null, "2.1.3")).executionContext(recording.ctx()),
+      recording.sources()
+    );
+    recording.assertEveryVisitOrder(new UpgradeDependencyVersion("ms", null, "2.1.3"));
+  }
 
-    @Test
-    void prunedByEachOfTwoUpdates() {
-        CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm",
-          "pruned-lists-two-updates-pnpm11");
-        Recipe ms = new UpgradeDependencyVersion("ms", null, "2.1.3");
-        Recipe wrappy = new UpgradeDependencyVersion("wrappy", null, "1.0.2");
-        rewriteRun(
-          spec -> spec.recipes(ms, wrappy).executionContext(recording.ctx()),
-          recording.sources()
-        );
-        recording.assertEveryVisitOrder(ms, wrappy);
-    }
+  @Test
+  void prunedByEachOfTwoUpdates() {
+    CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm",
+      "pruned-lists-two-updates-pnpm11");
+    Recipe ms = new UpgradeDependencyVersion("ms", null, "2.1.3");
+    Recipe wrappy = new UpgradeDependencyVersion("wrappy", null, "1.0.2");
+    rewriteRun(
+      spec -> spec.recipes(ms, wrappy).executionContext(recording.ctx()),
+      recording.sources()
+    );
+    recording.assertEveryVisitOrder(ms, wrappy);
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"pruned-lists-catalog-add-pnpm11", "pruned-lists-catalog-add-blank-lines-pnpm11"})
-    void prunedBesideTheCatalogEntryTheEditAdds(String scenario) {
-        CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm", scenario);
-        Recipe add = new AddDependency("is-number", "7.0.0", null, singletonList("wrappy"));
-        rewriteRun(
-          spec -> spec.recipe(add).executionContext(recording.ctx()),
-          recording.sources()
-        );
-        recording.assertEveryVisitOrder(add);
-    }
+  @ParameterizedTest
+  @ValueSource(strings = {"pruned-lists-catalog-add-pnpm11", "pruned-lists-catalog-add-blank-lines-pnpm11"})
+  void prunedBesideTheCatalogEntryTheEditAdds(String scenario) {
+    CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm", scenario);
+    Recipe add = new AddDependency("is-number", "7.0.0", null, singletonList("wrappy"));
+    rewriteRun(
+      spec -> spec.recipe(add).executionContext(recording.ctx()),
+      recording.sources()
+    );
+    recording.assertEveryVisitOrder(add);
+  }
 
-    @Test
-    void theEntryTheFirstEditDropsIsGoneForTheSecond() {
-        CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm",
-          "pruned-lists-failing-add-pnpm11");
-        recording.assertEveryVisitOrderFails("is-number@7.0.0 was published at",
-          new UpgradeDependencyVersion("ms", null, "2.1.3"),
-          new AddDependency("is-number", "7.0.0", null, singletonList("wrappy")));
-    }
+  @Test
+  void theEntryTheFirstEditDropsIsGoneForTheSecond() {
+    CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm",
+      "pruned-lists-failing-add-pnpm11");
+    recording.assertEveryVisitOrderFails("is-number@7.0.0 was published at",
+      new UpgradeDependencyVersion("ms", null, "2.1.3"),
+      new AddDependency("is-number", "7.0.0", null, singletonList("wrappy")));
+  }
 
-    @Test
-    void keptByTheRemovalThatDoesNotResolve() {
-        CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm", "pruned-lists-remove-pnpm11");
-        rewriteRun(
-          spec -> spec.recipe(new RemoveDependency("wrappy", null)).executionContext(recording.ctx()),
-          recording.sources()
-        );
-        recording.assertEveryVisitOrder(new RemoveDependency("wrappy", null));
-    }
+  @Test
+  void keptByTheRemovalThatDoesNotResolve() {
+    CatalogRecording recording = new CatalogRecording("workspace-manifest", "pnpm", "pruned-lists-remove-pnpm11");
+    rewriteRun(
+      spec -> spec.recipe(new RemoveDependency("wrappy", null)).executionContext(recording.ctx()),
+      recording.sources()
+    );
+    recording.assertEveryVisitOrder(new RemoveDependency("wrappy", null));
+  }
 }

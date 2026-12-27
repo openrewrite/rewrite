@@ -30,280 +30,280 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.test.SourceSpecs.dir;
 
 class AddBuildPluginTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.afterRecipe(matchesRealGradle());
-        spec.beforeRecipe(withToolingApi());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.afterRecipe(matchesRealGradle());
+    spec.beforeRecipe(withToolingApi());
+  }
 
-    @DocumentExample
-    @Test
-    void addPluginWithoutVersionToNewBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("java-library", null, null, null, null)),
-          buildGradle(
-            "",
-            """
-              plugins {
-                  id 'java-library'
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void addPluginWithoutVersionToNewBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new AddBuildPlugin("java-library", null, null, null, null)),
+      buildGradle(
+        "",
+        """
+          plugins {
+              id 'java-library'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addPluginWithoutVersionToExistingBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("java-library", null, null, null, null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-                  id "java-library"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void addPluginWithoutVersionToExistingBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new AddBuildPlugin("java-library", null, null, null, null)),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+              id "java-library"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addThirdPartyPluginWithoutVersion() {
-        rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", null, null, null, null)),
-          settingsGradle(
-            """
-              include 'sub'
-              """
-          ),
-          // The root project names the version, which the subproject's request without one gets
-          buildGradle(
-            """
-              plugins {
-                  id "org.gradle.test-retry" version "1.6.2" apply false
-              }
-              """
-          ),
-          dir("sub",
-            buildGradle(
-              """
-                plugins {
-                    id "java"
-                }
-                """,
-              """
-                plugins {
-                    id "java"
-                    id "org.gradle.test-retry"
-                }
-                """
-            )
-          )
-        );
-    }
-
-    @Test
-    void addPluginWithVersionToNewBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
-          buildGradle(
-            "",
-            """
-              plugins {
-                  id 'org.gradle.test-retry' version '1.6.2'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addPluginWithVersionToExistingBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-                  id "org.gradle.test-retry" version "1.6.2"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addPluginAfterBuildscriptBlock() {
-        rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
-          buildGradle(
-            """
-              import java.util.List
-              buildscript {
-              }
-              """,
-            """
-              import java.util.List
-              buildscript {
-              }
-
-              plugins {
-                  id 'org.gradle.test-retry' version '1.6.2'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addPluginToNewBlockWithLicenseHeader() {
-        rewriteRun(
-          spec -> {
-              spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
-              spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
-          },
-          buildGradle(
-            """
-              /*
-               * License header
-               */
-
-              dependencies {
-              }
-              """,
-                """
-              /*
-               * License header
-               */
-
-              plugins {
-                  id 'org.gradle.test-retry' version '1.6.2'
-              }
-
-              dependencies {
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addPluginToNewBlockWithLicenseHeaderAndComment() {
-        rewriteRun(
-          spec -> {
-              spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
-              spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
-          },
-          buildGradle(
-            """
-              /*
-               * License header
-               */
-              // Comment
-              dependencies {
-              }
-              """,
-                """
-              /*
-               * License header
-               */
-              plugins {
-                  id 'org.gradle.test-retry' version '1.6.2'
-              }
-
-              // Comment
-              dependencies {
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addPluginToNewBlockWithOnlyLicenseHeader() {
-        rewriteRun(
-          spec -> {
-              spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
-              spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
-          },
-          buildGradle(
-            """
-              /*
-               * License header
-               */
-              """,
-                """
-              /*
-               * License header
-               */
-
-              plugins {
-                  id 'org.gradle.test-retry' version '1.6.2'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void addPluginApplyFalse() {
-        rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, false, null)),
-          buildGradle(
-            """
+  @Test
+  void addThirdPartyPluginWithoutVersion() {
+    rewriteRun(
+      spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", null, null, null, null)),
+      settingsGradle(
+        """
+          include 'sub'
+          """
+      ),
+      // The root project names the version, which the subproject's request without one gets
+      buildGradle(
+        """
+          plugins {
+              id "org.gradle.test-retry" version "1.6.2" apply false
+          }
+          """
+      ),
+      dir("sub",
+        buildGradle(
+          """
             plugins {
                 id "java"
             }
             """,
-            """
+          """
             plugins {
                 id "java"
-                id "org.gradle.test-retry" version "1.6.2" apply false
+                id "org.gradle.test-retry"
             }
             """
-          )
-        );
-    }
+        )
+      )
+    );
+  }
 
-    @Test
-    void addPluginAfterBuildscriptBlockKotlin() {
-        rewriteRun(
-          spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
-          buildGradleKts(
-            """
-              buildscript {
-                  repositories {
-                      mavenCentral()
-                  }
+  @Test
+  void addPluginWithVersionToNewBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
+      buildGradle(
+        "",
+        """
+          plugins {
+              id 'org.gradle.test-retry' version '1.6.2'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addPluginWithVersionToExistingBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+              id "org.gradle.test-retry" version "1.6.2"
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addPluginAfterBuildscriptBlock() {
+    rewriteRun(
+      spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
+      buildGradle(
+        """
+          import java.util.List
+          buildscript {
+          }
+          """,
+        """
+          import java.util.List
+          buildscript {
+          }
+
+          plugins {
+              id 'org.gradle.test-retry' version '1.6.2'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addPluginToNewBlockWithLicenseHeader() {
+    rewriteRun(
+      spec -> {
+        spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
+        spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
+      },
+      buildGradle(
+        """
+          /*
+           * License header
+           */
+
+          dependencies {
+          }
+          """,
+        """
+          /*
+           * License header
+           */
+
+          plugins {
+              id 'org.gradle.test-retry' version '1.6.2'
+          }
+
+          dependencies {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addPluginToNewBlockWithLicenseHeaderAndComment() {
+    rewriteRun(
+      spec -> {
+        spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
+        spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
+      },
+      buildGradle(
+        """
+          /*
+           * License header
+           */
+          // Comment
+          dependencies {
+          }
+          """,
+        """
+          /*
+           * License header
+           */
+          plugins {
+              id 'org.gradle.test-retry' version '1.6.2'
+          }
+
+          // Comment
+          dependencies {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addPluginToNewBlockWithOnlyLicenseHeader() {
+    rewriteRun(
+      spec -> {
+        spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null));
+        spec.allSources(s -> s.markers(new BuildTool(randomId(), BuildTool.Type.Gradle, "7.6.1")));
+      },
+      buildGradle(
+        """
+          /*
+           * License header
+           */
+          """,
+        """
+          /*
+           * License header
+           */
+
+          plugins {
+              id 'org.gradle.test-retry' version '1.6.2'
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addPluginApplyFalse() {
+    rewriteRun(
+      spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, false, null)),
+      buildGradle(
+        """
+          plugins {
+              id "java"
+          }
+          """,
+        """
+          plugins {
+              id "java"
+              id "org.gradle.test-retry" version "1.6.2" apply false
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void addPluginAfterBuildscriptBlockKotlin() {
+    rewriteRun(
+      spec -> spec.recipe(new AddBuildPlugin("org.gradle.test-retry", "1.6.2", null, null, null)),
+      buildGradleKts(
+        """
+          buildscript {
+              repositories {
+                  mavenCentral()
               }
+          }
 
-              val myProperty = "test"
-              """,
-            """
-              buildscript {
-                  repositories {
-                      mavenCentral()
-                  }
+          val myProperty = "test"
+          """,
+        """
+          buildscript {
+              repositories {
+                  mavenCentral()
               }
+          }
 
-              plugins {
-                  id("org.gradle.test-retry") version "1.6.2"
-              }
+          plugins {
+              id("org.gradle.test-retry") version "1.6.2"
+          }
 
-              val myProperty = "test"
-              """
-          )
-        );
-    }
+          val myProperty = "test"
+          """
+      )
+    );
+  }
 
 }

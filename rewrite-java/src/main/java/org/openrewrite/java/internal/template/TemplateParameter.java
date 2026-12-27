@@ -26,9 +26,9 @@ import java.util.UUID;
 @Value
 @With
 public class TemplateParameter implements Marker {
-    UUID id;
-    JavaType type;
+  UUID id;
+  JavaType type;
 
-    @Nullable
-    String name;
+  @Nullable
+  String name;
 }

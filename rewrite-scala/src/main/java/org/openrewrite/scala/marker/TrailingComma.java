@@ -35,10 +35,10 @@ import java.util.UUID;
 @Value
 @With
 public class TrailingComma implements Marker {
-    UUID id;
-    Space prefix;
+  UUID id;
+  Space prefix;
 
-    public static TrailingComma create(Space prefix) {
-        return new TrailingComma(Tree.randomId(), prefix);
-    }
+  public static TrailingComma create(Space prefix) {
+    return new TrailingComma(Tree.randomId(), prefix);
+  }
 }

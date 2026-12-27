@@ -26,7 +26,9 @@ import org.jspecify.annotations.Nullable;
 @Value
 @With
 public class PdmLockFile {
-    @Nullable String file;
-    @Nullable String url;
-    String hash;
+  @Nullable
+  String file;
+  @Nullable
+  String url;
+  String hash;
 }

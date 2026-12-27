@@ -25,81 +25,81 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 class ModuleHasDependencyTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new ModuleHasDependency("org.openrewrite", "rewrite-maven", null, "8.52.0", null));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new ModuleHasDependency("org.openrewrite", "rewrite-maven", null, "8.52.0", null));
+  }
 
-    @DocumentExample
-    @Test
-    void findDependency() {
-        rewriteRun(
-          mavenProject("multi-project-build",
-            mavenProject("project-uses-rewrite-maven",
-              pomXml("""
-                <project>
-                    <groupId>org.openrewrite.example</groupId>
-                    <artifactId>my-app</artifactId>
-                    <version>1</version>
-                    <dependencies>
-                        <dependency>
-                            <groupId>org.openrewrite</groupId>
-                            <artifactId>rewrite-maven</artifactId>
-                            <version>8.52.0</version>
-                        </dependency>
-                    </dependencies>
-                </project>
-                """,
-                """
-               <!--~~(Module has dependency: org.openrewrite:rewrite-maven:8.52.0)~~>--><project>
-                   <groupId>org.openrewrite.example</groupId>
-                   <artifactId>my-app</artifactId>
-                   <version>1</version>
-                   <dependencies>
-                       <dependency>
-                           <groupId>org.openrewrite</groupId>
-                           <artifactId>rewrite-maven</artifactId>
-                           <version>8.52.0</version>
-                       </dependency>
-                   </dependencies>
-               </project>
-               """
-              ),
-              srcMainJava(
-                java("""
-                    class A {}
-                    """,
-                  """
-                    /*~~(Module has dependency: org.openrewrite:rewrite-maven:8.52.0)~~>*/class A {}
-                    """)
-              )
-            ),
-            mavenProject("other-project",
-              pomXml(
-                """
-                  <project>
-                      <groupId>org.openrewrite.example</groupId>
-                      <artifactId>other-project</artifactId>
-                      <version>1</version>
-                      <build>
-                          <plugins>
-                              <plugin>
-                                  <groupId>org.openrewrite</groupId>
-                                  <artifactId>not-rewrite-maven</artifactId>
-                                  <version>3.0.0</version>
-                              </plugin>
-                          </plugins>
-                      </build>
-                  </project>
-                  """
-              ),
-              srcMainJava(
-                java("""
-                  class B {}
-                  """)
-              )
-            )
+  @DocumentExample
+  @Test
+  void findDependency() {
+    rewriteRun(
+      mavenProject("multi-project-build",
+        mavenProject("project-uses-rewrite-maven",
+          pomXml("""
+            <project>
+                <groupId>org.openrewrite.example</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.openrewrite</groupId>
+                        <artifactId>rewrite-maven</artifactId>
+                        <version>8.52.0</version>
+                    </dependency>
+                </dependencies>
+            </project>
+            """,
+            """
+              <!--~~(Module has dependency: org.openrewrite:rewrite-maven:8.52.0)~~>--><project>
+                  <groupId>org.openrewrite.example</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.openrewrite</groupId>
+                          <artifactId>rewrite-maven</artifactId>
+                          <version>8.52.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          ),
+          srcMainJava(
+            java("""
+              class A {}
+              """,
+              """
+                /*~~(Module has dependency: org.openrewrite:rewrite-maven:8.52.0)~~>*/class A {}
+                """)
           )
-        );
-    }
+        ),
+        mavenProject("other-project",
+          pomXml(
+            """
+              <project>
+                  <groupId>org.openrewrite.example</groupId>
+                  <artifactId>other-project</artifactId>
+                  <version>1</version>
+                  <build>
+                      <plugins>
+                          <plugin>
+                              <groupId>org.openrewrite</groupId>
+                              <artifactId>not-rewrite-maven</artifactId>
+                              <version>3.0.0</version>
+                          </plugin>
+                      </plugins>
+                  </build>
+              </project>
+              """
+          ),
+          srcMainJava(
+            java("""
+              class B {}
+              """)
+          )
+        )
+      )
+    );
+  }
 }

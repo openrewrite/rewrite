@@ -36,68 +36,68 @@ import java.util.stream.Stream;
  */
 public interface DataTableStore {
 
-    /**
-     * A store that silently drops all inserts and returns empty results.
-     */
-    static DataTableStore noop() {
-        return NoOpDataTableStore.INSTANCE;
-    }
+  /**
+   * A store that silently drops all inserts and returns empty results.
+   */
+  static DataTableStore noop() {
+    return NoOpDataTableStore.INSTANCE;
+  }
 
-    /**
-     * Insert a row into the specified data table.
-     * The store uses the data table's group and instance name to determine
-     * the storage bucket.
-     *
-     * @param dataTable the data table definition
-     * @param ctx       the execution context
-     * @param row       the row to insert
-     * @param <Row>     the row type
-     */
-    <Row> void insertRow(DataTable<Row> dataTable, ExecutionContext ctx, Row row);
+  /**
+   * Insert a row into the specified data table.
+   * The store uses the data table's group and instance name to determine
+   * the storage bucket.
+   *
+   * @param dataTable the data table definition
+   * @param ctx       the execution context
+   * @param row       the row to insert
+   * @param <Row>     the row type
+   */
+  <Row> void insertRow(DataTable<Row> dataTable, ExecutionContext ctx, Row row);
 
-    /**
-     * Stream rows for a specific table by class name and group.
-     *
-     * @param dataTableName the fully qualified class name of the data table
-     * @param group         the group identifying the bucket, or null for ungrouped
-     * @return a stream of rows, or an empty stream if no rows exist
-     * @deprecated Use {@link #getRows(Class)} or {@link #getRows(Class, String)} for type-safe deserialization.
-     */
-    @Deprecated
-    @MustBeClosed
-    Stream<?> getRows(String dataTableName, @Nullable String group);
+  /**
+   * Stream rows for a specific table by class name and group.
+   *
+   * @param dataTableName the fully qualified class name of the data table
+   * @param group         the group identifying the bucket, or null for ungrouped
+   * @return a stream of rows, or an empty stream if no rows exist
+   * @deprecated Use {@link #getRows(Class)} or {@link #getRows(Class, String)} for type-safe deserialization.
+   */
+  @Deprecated
+  @MustBeClosed
+  Stream<?> getRows(String dataTableName, @Nullable String group);
 
-    /**
-     * Stream typed rows for a specific data table class and group.
-     * The row type is inferred from the data table's generic parameter.
-     *
-     * @param dataTableClass the data table class (e.g., {@code ServiceEndpoints.class})
-     * @param group          the group identifying the bucket, or null for ungrouped
-     * @param <Row>          the row type
-     * @return a stream of typed rows, or an empty stream if no rows exist
-     */
-    @MustBeClosed
-    @SuppressWarnings("unchecked")
-    default <Row> Stream<Row> getRows(Class<? extends DataTable<Row>> dataTableClass, @Nullable String group) {
-        return (Stream<Row>) getRows(dataTableClass.getName(), group);
-    }
+  /**
+   * Stream typed rows for a specific data table class and group.
+   * The row type is inferred from the data table's generic parameter.
+   *
+   * @param dataTableClass the data table class (e.g., {@code ServiceEndpoints.class})
+   * @param group          the group identifying the bucket, or null for ungrouped
+   * @param <Row>          the row type
+   * @return a stream of typed rows, or an empty stream if no rows exist
+   */
+  @MustBeClosed
+  @SuppressWarnings("unchecked")
+  default <Row> Stream<Row> getRows(Class<? extends DataTable<Row>> dataTableClass, @Nullable String group) {
+    return (Stream<Row>) getRows(dataTableClass.getName(), group);
+  }
 
-    /**
-     * Stream typed rows for a specific data table class (ungrouped).
-     *
-     * @param dataTableClass the data table class (e.g., {@code ServiceEndpoints.class})
-     * @param <Row>          the row type
-     * @return a stream of typed rows, or an empty stream if no rows exist
-     */
-    @MustBeClosed
-    default <Row> Stream<Row> getRows(Class<? extends DataTable<Row>> dataTableClass) {
-        return getRows(dataTableClass, null);
-    }
+  /**
+   * Stream typed rows for a specific data table class (ungrouped).
+   *
+   * @param dataTableClass the data table class (e.g., {@code ServiceEndpoints.class})
+   * @param <Row>          the row type
+   * @return a stream of typed rows, or an empty stream if no rows exist
+   */
+  @MustBeClosed
+  default <Row> Stream<Row> getRows(Class<? extends DataTable<Row>> dataTableClass) {
+    return getRows(dataTableClass, null);
+  }
 
-    /**
-     * Get the set of {@link DataTable} instances that have received rows.
-     *
-     * @return the data tables that have been written to
-     */
-    Collection<DataTable<?>> getDataTables();
+  /**
+   * Get the set of {@link DataTable} instances that have received rows.
+   *
+   * @return the data tables that have been written to
+   */
+  Collection<DataTable<?>> getDataTables();
 }

@@ -25,118 +25,118 @@ import static org.openrewrite.gradle.Assertions.settingsGradleKts;
 
 class SetDevelocityProjectIdTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new SetDevelocityProjectId("openrewrite"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new SetDevelocityProjectId("openrewrite"));
+  }
 
-    @DocumentExample
-    @Test
-    void addsProjectIdAfterServerKotlinDsl() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              plugins {
-                  id("com.gradle.develocity") version "latest.release"
-              }
+  @DocumentExample
+  @Test
+  void addsProjectIdAfterServerKotlinDsl() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          plugins {
+              id("com.gradle.develocity") version "latest.release"
+          }
 
-              develocity {
-                  server = "https://community.develocity.cloud/"
+          develocity {
+              server = "https://community.develocity.cloud/"
 
-                  buildScan {
-                      uploadInBackground = false
-                  }
+              buildScan {
+                  uploadInBackground = false
               }
-              """,
-            """
-              plugins {
-                  id("com.gradle.develocity") version "latest.release"
-              }
+          }
+          """,
+        """
+          plugins {
+              id("com.gradle.develocity") version "latest.release"
+          }
 
-              develocity {
-                  server = "https://community.develocity.cloud/"
-                  projectId = "openrewrite"
+          develocity {
+              server = "https://community.develocity.cloud/"
+              projectId = "openrewrite"
 
-                  buildScan {
-                      uploadInBackground = false
-                  }
+              buildScan {
+                  uploadInBackground = false
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void addsProjectIdAfterServerGroovyDsl() {
-        rewriteRun(
-          settingsGradle(
-            """
-              plugins {
-                  id 'com.gradle.develocity' version '3.17.6'
-              }
+  @Test
+  void addsProjectIdAfterServerGroovyDsl() {
+    rewriteRun(
+      settingsGradle(
+        """
+          plugins {
+              id 'com.gradle.develocity' version '3.17.6'
+          }
 
-              develocity {
-                  server = 'https://community.develocity.cloud/'
-              }
-              """,
-            """
-              plugins {
-                  id 'com.gradle.develocity' version '3.17.6'
-              }
+          develocity {
+              server = 'https://community.develocity.cloud/'
+          }
+          """,
+        """
+          plugins {
+              id 'com.gradle.develocity' version '3.17.6'
+          }
 
-              develocity {
-                  server = 'https://community.develocity.cloud/'
-                  projectId = 'openrewrite'
-              }
-              """
-          )
-        );
-    }
+          develocity {
+              server = 'https://community.develocity.cloud/'
+              projectId = 'openrewrite'
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNothingWhenProjectIdAlreadySet() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              develocity {
-                  server = "https://community.develocity.cloud/"
-                  projectId = "openrewrite"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doesNothingWhenProjectIdAlreadySet() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          develocity {
+              server = "https://community.develocity.cloud/"
+              projectId = "openrewrite"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void updatesDifferingProjectId() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              develocity {
-                  server = "https://community.develocity.cloud/"
-                  projectId = "old"
-              }
-              """,
-            """
-              develocity {
-                  server = "https://community.develocity.cloud/"
-                  projectId = "openrewrite"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void updatesDifferingProjectId() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          develocity {
+              server = "https://community.develocity.cloud/"
+              projectId = "old"
+          }
+          """,
+        """
+          develocity {
+              server = "https://community.develocity.cloud/"
+              projectId = "openrewrite"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doesNotTouchBuildGradleOrNonDevelocityBlocks() {
-        rewriteRun(
-          settingsGradleKts(
-            """
-              plugins {
-                  id("com.gradle.develocity") version "latest.release"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doesNotTouchBuildGradleOrNonDevelocityBlocks() {
+    rewriteRun(
+      settingsGradleKts(
+        """
+          plugins {
+              id("com.gradle.develocity") version "latest.release"
+          }
+          """
+      )
+    );
+  }
 }

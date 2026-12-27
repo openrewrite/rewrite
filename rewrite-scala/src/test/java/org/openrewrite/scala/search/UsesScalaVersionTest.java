@@ -37,93 +37,93 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.Tree.randomId;
 
 class UsesScalaVersionTest {
-    private static S.CompilationUnit source;
+  private static S.CompilationUnit source;
 
-    @BeforeAll
-    static void parseSource() {
-        source = (S.CompilationUnit) ScalaParser.builder().build().parse("object A").findFirst().orElseThrow();
+  @BeforeAll
+  static void parseSource() {
+    source = (S.CompilationUnit) ScalaParser.builder().build().parse("object A").findFirst().orElseThrow();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"2.13.14, 2, 2, true", "3.3.4, 2, 2, false", "2.13.14, 3, 3, false",
+    "3.3.4, 3, 3, true", "2.13.14, 2, 3, true", "3.3.4, 2, 3, true",
+    "unknown, 2, 3, false", "3.3.4, 3, 2, false",
+    "2.12.20, 2.12, 2.12, true", "2.13.14, 2.12, 2.12, false", "2.11.12, 2.12, 2.13, false",
+    "2.12.20, 2.12, 2.13, true", "2.13.14, 2.12, 2.13, true", "3.3.4, 2.12, 2.13, false",
+    "2.13.14, 2.13, 3, true", "3.7.1, 2.13, 3, true", "2.12.20, 2.13, 3, false",
+    "3.3.4, 3.3, 3.3, true", "3.4.0, 3.3, 3.3, false", "3.10.0, 3.4, 3.10, true",
+    "3, 3.3, 3.4, false", "3, 3, 3, true"})
+  void inclusiveVersionRange(String version, String min, String max, boolean matches) {
+    // given
+    S.CompilationUnit cu = source.withMarkers(source.getMarkers().add(new ScalaVersion(randomId(), version)));
+    UsesScalaVersion<ExecutionContext> visitor = new UsesScalaVersion<>(min, max);
+
+    // when
+    S.CompilationUnit result = (S.CompilationUnit) visitor.visitNonNull(cu, new InMemoryExecutionContext());
+
+    // then
+    assertThat(result.getMarkers().findFirst(SearchResult.class).isPresent()).isEqualTo(matches);
+    if (!matches) {
+      assertThat(result).isSameAs(cu);
     }
+  }
 
-    @ParameterizedTest
-    @CsvSource({"2.13.14, 2, 2, true", "3.3.4, 2, 2, false", "2.13.14, 3, 3, false",
-      "3.3.4, 3, 3, true", "2.13.14, 2, 3, true", "3.3.4, 2, 3, true",
-      "unknown, 2, 3, false", "3.3.4, 3, 2, false",
-      "2.12.20, 2.12, 2.12, true", "2.13.14, 2.12, 2.12, false", "2.11.12, 2.12, 2.13, false",
-      "2.12.20, 2.12, 2.13, true", "2.13.14, 2.12, 2.13, true", "3.3.4, 2.12, 2.13, false",
-      "2.13.14, 2.13, 3, true", "3.7.1, 2.13, 3, true", "2.12.20, 2.13, 3, false",
-      "3.3.4, 3.3, 3.3, true", "3.4.0, 3.3, 3.3, false", "3.10.0, 3.4, 3.10, true",
-      "3, 3.3, 3.4, false", "3, 3, 3, true"})
-    void inclusiveVersionRange(String version, String min, String max, boolean matches) {
-        // given
-        S.CompilationUnit cu = source.withMarkers(source.getMarkers().add(new ScalaVersion(randomId(), version)));
-        UsesScalaVersion<ExecutionContext> visitor = new UsesScalaVersion<>(min, max);
+  @ParameterizedTest
+  @CsvSource({"2.13.14, 3, false", "3.3.4, 3, true", "4.0.0, 3, true",
+    "2.12.20, 2.13, false", "2.13.0, 2.13, true", "3.0.0, 2.13, true",
+    "3.3.4, 3.4, false", "3.4.0-RC1, 3.4, true"})
+  void singleArgumentIsAMinimum(String version, String min, boolean matches) {
+    // given
+    S.CompilationUnit cu = source.withMarkers(source.getMarkers().add(new ScalaVersion(randomId(), version)));
+    UsesScalaVersion<ExecutionContext> visitor = new UsesScalaVersion<>(min);
 
-        // when
-        S.CompilationUnit result = (S.CompilationUnit) visitor.visitNonNull(cu, new InMemoryExecutionContext());
+    // when
+    S.CompilationUnit result = (S.CompilationUnit) visitor.visitNonNull(cu, new InMemoryExecutionContext());
 
-        // then
-        assertThat(result.getMarkers().findFirst(SearchResult.class).isPresent()).isEqualTo(matches);
-        if (!matches) {
-            assertThat(result).isSameAs(cu);
-        }
-    }
+    // then
+    assertThat(result.getMarkers().findFirst(SearchResult.class).isPresent()).isEqualTo(matches);
+  }
 
-    @ParameterizedTest
-    @CsvSource({"2.13.14, 3, false", "3.3.4, 3, true", "4.0.0, 3, true",
-      "2.12.20, 2.13, false", "2.13.0, 2.13, true", "3.0.0, 2.13, true",
-      "3.3.4, 3.4, false", "3.4.0-RC1, 3.4, true"})
-    void singleArgumentIsAMinimum(String version, String min, boolean matches) {
-        // given
-        S.CompilationUnit cu = source.withMarkers(source.getMarkers().add(new ScalaVersion(randomId(), version)));
-        UsesScalaVersion<ExecutionContext> visitor = new UsesScalaVersion<>(min);
+  @ParameterizedTest
+  @ValueSource(strings = {"", "two", "2.13.14", "-1", "2.x", "99999999999"})
+  void rejectsMalformedBounds(String bound) {
+    // when
+    // then
+    assertThatThrownBy(() -> new UsesScalaVersion<>(bound))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
 
-        // when
-        S.CompilationUnit result = (S.CompilationUnit) visitor.visitNonNull(cu, new InMemoryExecutionContext());
+  @Test
+  void unknownVersionDoesNotMatch() {
+    // given
+    UsesScalaVersion<ExecutionContext> visitor = new UsesScalaVersion<>("2");
 
-        // then
-        assertThat(result.getMarkers().findFirst(SearchResult.class).isPresent()).isEqualTo(matches);
-    }
+    // when
+    S.CompilationUnit result = (S.CompilationUnit) visitor.visitNonNull(source, new InMemoryExecutionContext());
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", "two", "2.13.14", "-1", "2.x", "99999999999"})
-    void rejectsMalformedBounds(String bound) {
-        // when
-        // then
-        assertThatThrownBy(() -> new UsesScalaVersion<>(bound))
-          .isInstanceOf(IllegalArgumentException.class);
-    }
+    // then
+    assertThat(result).isSameAs(source);
+  }
 
-    @Test
-    void unknownVersionDoesNotMatch() {
-        // given
-        UsesScalaVersion<ExecutionContext> visitor = new UsesScalaVersion<>("2");
+  @ParameterizedTest
+  @CsvSource({"2.13.14, true", "3.3.4, false"})
+  void gatesARecipeVisitor(String version, boolean matches) {
+    // given
+    S.CompilationUnit cu = source.withMarkers(source.getMarkers().add(new ScalaVersion(randomId(), version, "3")));
+    var visitor = Preconditions.check(new UsesScalaVersion<>("2", "2"), new ScalaIsoVisitor<ExecutionContext>() {
+      @Override
+      public S.CompilationUnit visitCompilationUnit(S.CompilationUnit compilationUnit, ExecutionContext ctx) {
+        return compilationUnit.withSourcePath(Paths.get("Matched.scala"));
+      }
+    });
 
-        // when
-        S.CompilationUnit result = (S.CompilationUnit) visitor.visitNonNull(source, new InMemoryExecutionContext());
+    // when
+    Tree result = visitor.visit(cu, new InMemoryExecutionContext());
 
-        // then
-        assertThat(result).isSameAs(source);
-    }
-
-    @ParameterizedTest
-    @CsvSource({"2.13.14, true", "3.3.4, false"})
-    void gatesARecipeVisitor(String version, boolean matches) {
-        // given
-        S.CompilationUnit cu = source.withMarkers(source.getMarkers().add(new ScalaVersion(randomId(), version, "3")));
-        var visitor = Preconditions.check(new UsesScalaVersion<>("2", "2"), new ScalaIsoVisitor<ExecutionContext>() {
-            @Override
-            public S.CompilationUnit visitCompilationUnit(S.CompilationUnit compilationUnit, ExecutionContext ctx) {
-                return compilationUnit.withSourcePath(Paths.get("Matched.scala"));
-            }
-        });
-
-        // when
-        Tree result = visitor.visit(cu, new InMemoryExecutionContext());
-
-        // then
-        assertThat(result).isInstanceOfSatisfying(S.CompilationUnit.class, after -> {
-            assertThat(after.getSourcePath()).isEqualTo(matches ? Paths.get("Matched.scala") : cu.getSourcePath());
-            assertThat(after.getMarkers().findFirst(SearchResult.class)).isEmpty();
-        });
-    }
+    // then
+    assertThat(result).isInstanceOfSatisfying(S.CompilationUnit.class, after -> {
+      assertThat(after.getSourcePath()).isEqualTo(matches ? Paths.get("Matched.scala") : cu.getSourcePath());
+      assertThat(after.getMarkers().findFirst(SearchResult.class)).isEmpty();
+    });
+  }
 }

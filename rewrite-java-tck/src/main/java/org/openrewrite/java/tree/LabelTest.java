@@ -23,39 +23,39 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"UnusedLabel", "InfiniteLoopStatement"})
 class LabelTest implements RewriteTest {
 
-    @Test
-    void labeledWhileLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      labeled : while(true) {
-                      }
+  @Test
+  void labeledWhileLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  labeled : while(true) {
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @SuppressWarnings("LoopStatementThatDoesntLoop")
-    @Test
-    void nonEmptyLabeledWhileLoop() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  void test() {
-                      outer : while(true) {
-                          while(true) {
-                              break outer;
-                          }
+  @SuppressWarnings("LoopStatementThatDoesntLoop")
+  @Test
+  void nonEmptyLabeledWhileLoop() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              void test() {
+                  outer : while(true) {
+                      while(true) {
+                          break outer;
                       }
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

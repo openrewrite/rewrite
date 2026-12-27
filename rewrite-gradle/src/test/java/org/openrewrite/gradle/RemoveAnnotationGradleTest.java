@@ -25,26 +25,26 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class RemoveAnnotationGradleTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new RemoveAnnotation("@java.lang.SuppressWarnings(\"deprecation\")"));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RemoveAnnotation("@java.lang.SuppressWarnings(\"deprecation\")"));
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/pull/7701")
-    @Test
-    void doesNotApplyKotlinMixinToGroovyTree() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
+  @Issue("https://github.com/openrewrite/rewrite/pull/7701")
+  @Test
+  void doesNotApplyKotlinMixinToGroovyTree() {
+    rewriteRun(
+      buildGradle(
+        """
+          plugins {
+              id 'java-library'
+          }
 
-              repositories {
-                  mavenCentral()
-              }
-              """
-          )
-        );
-    }
+          repositories {
+              mavenCentral()
+          }
+          """
+      )
+    );
+  }
 }

@@ -26,34 +26,34 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class GitResolverTest {
 
-    @ParameterizedTest(name = "isGitUrl({0}) = {1}")
-    @CsvSource(delimiter = '|', value = {
-            "GitHubOrg/foo-bar.js|true",
-            "GitHubOrg/foo2bar.js|true",
-            "GitHubOrg/foo-bar.js#hash|true",
-            "GitHubOrg/foo-bar.js#commit:hash|true",
-            "GitHubOrg/foo-bar.js#commit=hash|true",
-            "GitHubOrg/foo-bar.js#commit=hash&workspace=foo|true",
-            "GitHubOrg/foo-bar.js#tag=hello|true",
-            "GitHubOrg/foo-bar.js#workspace=foo|true",
-            "github:GitHubOrg/foo-bar.js|true",
-            "github:GitHubOrg/foo-bar.js#hash|true",
-            "https://github.com/yarnpkg/util-deprecate.git#v1.0.0|true",
-            "https://github.com/yarnpkg/util-deprecate.git#semver:v1.0.0|true",
-            "https://github.com/yarnpkg/util-deprecate.git#master|true",
-            "https://github.com/yarnpkg/util-deprecate.git#b3562c2798507869edb767da869cd7b85487726d|true",
-            "https://github.com/yarnpkg/util-deprecate/tarball/b3562c2798507869edb767da869cd7b85487726d|true",
-            "git://github.com/yarnpkg/util-deprecate.git#v1.0.1|true",
-            "git+ssh://git@github.com/yarnpkg/util-deprecate.git#v1.0.1|true",
-            "ssh://git@github.com/yarnpkg/util-deprecate.git#v1.0.1|true",
-            "git+ssh://git@github.com:yarnpkg/berry.git#v2.1.1|true",
-            "ssh://git@github.com:yarnpkg/berry.git#v2.1.1|true",
-            "git+https://github.com/yarnpkg/util-deprecate#v1.0.1|true",
-            "git+https://github.com/yarnpkg/util-deprecate.git#v1.0.1|true",
-            "./.|false",
-            "../..|false",
+  @ParameterizedTest(name = "isGitUrl({0}) = {1}")
+  @CsvSource(delimiter = '|', value = {
+    "GitHubOrg/foo-bar.js|true",
+    "GitHubOrg/foo2bar.js|true",
+    "GitHubOrg/foo-bar.js#hash|true",
+    "GitHubOrg/foo-bar.js#commit:hash|true",
+    "GitHubOrg/foo-bar.js#commit=hash|true",
+    "GitHubOrg/foo-bar.js#commit=hash&workspace=foo|true",
+    "GitHubOrg/foo-bar.js#tag=hello|true",
+    "GitHubOrg/foo-bar.js#workspace=foo|true",
+    "github:GitHubOrg/foo-bar.js|true",
+    "github:GitHubOrg/foo-bar.js#hash|true",
+    "https://github.com/yarnpkg/util-deprecate.git#v1.0.0|true",
+    "https://github.com/yarnpkg/util-deprecate.git#semver:v1.0.0|true",
+    "https://github.com/yarnpkg/util-deprecate.git#master|true",
+    "https://github.com/yarnpkg/util-deprecate.git#b3562c2798507869edb767da869cd7b85487726d|true",
+    "https://github.com/yarnpkg/util-deprecate/tarball/b3562c2798507869edb767da869cd7b85487726d|true",
+    "git://github.com/yarnpkg/util-deprecate.git#v1.0.1|true",
+    "git+ssh://git@github.com/yarnpkg/util-deprecate.git#v1.0.1|true",
+    "ssh://git@github.com/yarnpkg/util-deprecate.git#v1.0.1|true",
+    "git+ssh://git@github.com:yarnpkg/berry.git#v2.1.1|true",
+    "ssh://git@github.com:yarnpkg/berry.git#v2.1.1|true",
+    "git+https://github.com/yarnpkg/util-deprecate#v1.0.1|true",
+    "git+https://github.com/yarnpkg/util-deprecate.git#v1.0.1|true",
+    "./.|false",
+    "../..|false",
     })
-    void detectsAGitUrl(String url, boolean expected) {
-        assertThat(GitResolver.isGitUrl(url)).isEqualTo(expected);
-    }
+  void detectsAGitUrl(String url, boolean expected) {
+    assertThat(GitResolver.isGitUrl(url)).isEqualTo(expected);
+  }
 }

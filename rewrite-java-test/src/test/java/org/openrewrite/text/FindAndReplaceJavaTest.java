@@ -25,47 +25,47 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class FindAndReplaceJavaTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void findAndReplaceJava() {
-        rewriteRun(
-          spec -> spec.recipe(new FindAndReplace("Test", "Replaced", null, null, null, null, null, null)),
-          java(
-            "class Test {}",
-            "class Replaced {}"
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void findAndReplaceJava() {
+    rewriteRun(
+      spec -> spec.recipe(new FindAndReplace("Test", "Replaced", null, null, null, null, null, null)),
+      java(
+        "class Test {}",
+        "class Replaced {}"
+      )
+    );
+  }
 
-    @Test
-    void ignoresJavaFileWithPlaintextFlagEnabled() {
-        rewriteRun(
-          spec -> spec.recipe(new FindAndReplace("Test", "Replaced", null, null, null, null, null, true)),
-          java("class Test {}")
-        );
-    }
+  @Test
+  void ignoresJavaFileWithPlaintextFlagEnabled() {
+    rewriteRun(
+      spec -> spec.recipe(new FindAndReplace("Test", "Replaced", null, null, null, null, null, true)),
+      java("class Test {}")
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3532")
-    @Test
-    void filePatternShouldLimitApplication() {
-        rewriteRun(
-          spec -> spec.recipeFromYaml("""
-              type: specs.openrewrite.org/v1beta/recipe
-              name: com.yourorg.FindAndReplaceExample
-              displayName: Find and replace example
-              description: Test.
-              recipeList:
-                - org.openrewrite.text.FindAndReplace:
-                    find: blacklist
-                    replace: denylist
-                    filePattern: '**/*.java'
-              """,
-            "com.yourorg.FindAndReplaceExample"),
-          java(
-            "class blacklist {}",
-            "class denylist {}"
-          ),
-          text("See `class blacklist {}`")
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3532")
+  @Test
+  void filePatternShouldLimitApplication() {
+    rewriteRun(
+      spec -> spec.recipeFromYaml("""
+        type: specs.openrewrite.org/v1beta/recipe
+        name: com.yourorg.FindAndReplaceExample
+        displayName: Find and replace example
+        description: Test.
+        recipeList:
+          - org.openrewrite.text.FindAndReplace:
+              find: blacklist
+              replace: denylist
+              filePattern: '**/*.java'
+        """,
+        "com.yourorg.FindAndReplaceExample"),
+      java(
+        "class blacklist {}",
+        "class denylist {}"
+      ),
+      text("See `class blacklist {}`")
+    );
+  }
 }

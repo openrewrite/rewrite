@@ -24,23 +24,23 @@ import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class FindKotlinSourcesTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindKotlinSources(false));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindKotlinSources(false));
+  }
 
-    @DocumentExample
-    @Test
-    void kotlinFile() {
-        rewriteRun(
-          kotlin(
-            """
-              class A
-              """,
-            """
-              /*~~>*/class A
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void kotlinFile() {
+    rewriteRun(
+      kotlin(
+        """
+          class A
+          """,
+        """
+          /*~~>*/class A
+          """
+      )
+    );
+  }
 }

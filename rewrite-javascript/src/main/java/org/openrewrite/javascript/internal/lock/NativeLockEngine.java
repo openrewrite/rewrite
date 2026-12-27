@@ -31,46 +31,46 @@ import java.time.Instant;
  */
 public final class NativeLockEngine {
 
-    private NativeLockEngine() {
-    }
+  private NativeLockEngine() {
+  }
 
-    /**
-     * The port of {@code pm}'s install; null for a package manager no port stands for.
-     */
-    public static @Nullable Port port(@Nullable PackageManager pm) {
-        if (pm == null) {
-            return null;
-        }
-        switch (pm) {
-            case Npm:
-                return NpmInputs.PORT;
-            case Bun:
-                return BunInputs.PORT;
-            case YarnClassic:
-                return YarnClassicInputs.PORT;
-            case YarnBerry:
-                return YarnBerryInputs.PORT;
-            case Pnpm:
-                return PnpmInputs.PORT;
-            default:
-                return null;
-        }
+  /**
+   * The port of {@code pm}'s install; null for a package manager no port stands for.
+   */
+  public static @Nullable Port port(@Nullable PackageManager pm) {
+    if (pm == null) {
+      return null;
     }
+    switch(pm) {
+      case Npm:
+        return NpmInputs.PORT;
+      case Bun:
+        return BunInputs.PORT;
+      case YarnClassic:
+        return YarnClassicInputs.PORT;
+      case YarnBerry:
+        return YarnBerryInputs.PORT;
+      case Pnpm:
+        return PnpmInputs.PORT;
+      default:
+        return null;
+    }
+  }
 
-    public static Result regenerate(Port port, Request request, ExecutionContext ctx) {
-        return regenerate(port, request, ctx, false);
-    }
+  public static Result regenerate(Port port, Request request, ExecutionContext ctx) {
+    return regenerate(port, request, ctx, false);
+  }
 
-    public static Result regenerate(Port port, Request request, ExecutionContext ctx,
-                                    boolean reconcileNpmPeerDependencies) {
-        try {
-            LockDirectory directory = LockDirectory.of(request);
-            HostInputs host = HostInputs.of(ctx, request.getMarker(), request.getRuntime(), Instant.now());
-            return reconcileNpmPeerDependencies && port == NpmInputs.PORT ?
-                    NpmInputs.PORT.regenerate(directory, host, NodeExecutionContextView.view(ctx).getRegistryClient(), true) :
-                    port.regenerate(directory, host, NodeExecutionContextView.view(ctx).getRegistryClient());
-        } catch (NodeRegistryException nre) {
-            return Result.failure(LockOnlyInstall.failure(nre));
-        }
+  public static Result regenerate(Port port, Request request, ExecutionContext ctx,
+    boolean reconcileNpmPeerDependencies) {
+    try {
+      LockDirectory directory = LockDirectory.of(request);
+      HostInputs host = HostInputs.of(ctx, request.getMarker(), request.getRuntime(), Instant.now());
+      return reconcileNpmPeerDependencies && port == NpmInputs.PORT ?
+        NpmInputs.PORT.regenerate(directory, host, NodeExecutionContextView.view(ctx).getRegistryClient(), true) :
+        port.regenerate(directory, host, NodeExecutionContextView.view(ctx).getRegistryClient());
+    } catch (NodeRegistryException nre) {
+      return Result.failure(LockOnlyInstall.failure(nre));
     }
+  }
 }

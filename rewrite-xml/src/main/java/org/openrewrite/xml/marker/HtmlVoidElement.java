@@ -34,5 +34,5 @@ import java.util.UUID;
 @Value
 @With
 public class HtmlVoidElement implements Marker {
-    UUID id;
+  UUID id;
 }

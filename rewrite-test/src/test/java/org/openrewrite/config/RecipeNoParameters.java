@@ -22,7 +22,7 @@ import org.openrewrite.Recipe;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class RecipeNoParameters extends Recipe {
-    String displayName = "Recipe with no parameters";
+  String displayName = "Recipe with no parameters";
 
-    String description = "A recipe with no parameters, used in EnvironmentTest";
+  String description = "A recipe with no parameters, used in EnvironmentTest";
 }

@@ -27,22 +27,22 @@ import org.openrewrite.style.StyleHelper;
 @Value
 @With
 public class TabsAndIndentsStyle implements KotlinStyle {
-    Boolean useTabCharacter;
-    Integer tabSize;
-    Integer indentSize;
-    Integer continuationIndent;
-    Boolean keepIndentsOnEmptyLines;
+  Boolean useTabCharacter;
+  Integer tabSize;
+  Integer indentSize;
+  Integer continuationIndent;
+  Boolean keepIndentsOnEmptyLines;
 
-    FunctionDeclarationParameters functionDeclarationParameters;
+  FunctionDeclarationParameters functionDeclarationParameters;
 
-    @Value
-    @With
-    public static class FunctionDeclarationParameters {
-        Boolean alignWhenMultiple;
-    }
+  @Value
+  @With
+  public static class FunctionDeclarationParameters {
+    Boolean alignWhenMultiple;
+  }
 
-    @Override
-    public Style applyDefaults() {
-        return StyleHelper.merge(IntelliJ.tabsAndIndents(), this);
-    }
+  @Override
+  public Style applyDefaults() {
+    return StyleHelper.merge(IntelliJ.tabsAndIndents(), this);
+  }
 }

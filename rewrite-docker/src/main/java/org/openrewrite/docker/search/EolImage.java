@@ -44,58 +44,58 @@ import static java.util.Collections.emptyList;
  */
 @Value
 public class EolImage {
-    private static final List<EolImage> EOL_IMAGES = loadEolImages();
+  private static final List<EolImage> EOL_IMAGES = loadEolImages();
 
-    String imageName;
-    List<String> tagPatterns;
-    LocalDate eolDate;
-    String suggestedReplacement;
+  String imageName;
+  List<String> tagPatterns;
+  LocalDate eolDate;
+  String suggestedReplacement;
 
-    private static List<EolImage> loadEolImages() {
-        try (InputStream is = EolImage.class.getResourceAsStream("/eol-images.yaml")) {
-            if (is == null) {
-                return emptyList();
-            }
-            ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
-            mapper.findAndRegisterModules();
-            return mapper.readValue(is, new TypeReference<List<EolImage>>() {});
-        } catch (Exception e) {
-            return emptyList();
-        }
+  private static List<EolImage> loadEolImages() {
+    try (InputStream is = EolImage.class.getResourceAsStream("/eol-images.yaml")) {
+      if (is == null) {
+        return emptyList();
+      }
+      ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
+      mapper.findAndRegisterModules();
+      return mapper.readValue(is, new TypeReference<List<EolImage>>() {});
+    } catch (Exception e) {
+      return emptyList();
     }
+  }
 
-    /**
-     * Find the EOL entry matching the given image name and tag.
-     *
-     * @param imageName The Docker image name (without tag)
-     * @param tag       The image tag, or null if no tag specified
-     * @return The matching EolImage, or null if no match
-     */
-    public static @Nullable EolImage findMatch(String imageName, @Nullable String tag) {
-        if (tag == null) {
-            return null; // Cannot determine EOL without a tag
-        }
-        for (EolImage eol : EOL_IMAGES) {
-            if (matchesImageName(imageName, eol.imageName) && matchesTag(tag, eol.tagPatterns)) {
-                return eol;
-            }
-        }
-        return null;
+  /**
+   * Find the EOL entry matching the given image name and tag.
+   *
+   * @param imageName The Docker image name (without tag)
+   * @param tag       The image tag, or null if no tag specified
+   * @return The matching EolImage, or null if no match
+   */
+  public static @Nullable EolImage findMatch(String imageName, @Nullable String tag) {
+    if (tag == null) {
+      return null; // Cannot determine EOL without a tag
     }
+    for (EolImage eol : EOL_IMAGES) {
+      if (matchesImageName(imageName, eol.imageName) && matchesTag(tag, eol.tagPatterns)) {
+        return eol;
+      }
+    }
+    return null;
+  }
 
-    private static boolean matchesImageName(String actual, String pattern) {
-        // Handle library images (e.g., "library/debian" == "debian")
-        String normalizedActual = actual.startsWith("library/") ?
-                actual.substring("library/".length()) : actual;
-        return normalizedActual.equals(pattern);
-    }
+  private static boolean matchesImageName(String actual, String pattern) {
+    // Handle library images (e.g., "library/debian" == "debian")
+    String normalizedActual = actual.startsWith("library/") ?
+      actual.substring("library/".length()) : actual;
+    return normalizedActual.equals(pattern);
+  }
 
-    private static boolean matchesTag(String tag, List<String> patterns) {
-        for (String pattern : patterns) {
-            if (StringUtils.matchesGlob(tag, pattern)) {
-                return true;
-            }
-        }
-        return false;
+  private static boolean matchesTag(String tag, List<String> patterns) {
+    for (String pattern : patterns) {
+      if (StringUtils.matchesGlob(tag, pattern)) {
+        return true;
+      }
     }
+    return false;
+  }
 }

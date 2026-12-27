@@ -28,23 +28,23 @@ import java.util.UUID;
  * {@code (Type) expr}.
  */
 public class TypeAscription implements Marker {
-    private final UUID id;
+  private final UUID id;
 
-    public TypeAscription(UUID id) {
-        this.id = id;
-    }
+  public TypeAscription(UUID id) {
+    this.id = id;
+  }
 
-    @Override
-    public UUID getId() {
-        return id;
-    }
+  @Override
+  public UUID getId() {
+    return id;
+  }
 
-    @Override
-    public TypeAscription withId(UUID id) {
-        return new TypeAscription(id);
-    }
+  @Override
+  public TypeAscription withId(UUID id) {
+    return new TypeAscription(id);
+  }
 
-    public static TypeAscription create() {
-        return new TypeAscription(Tree.randomId());
-    }
+  public static TypeAscription create() {
+    return new TypeAscription(Tree.randomId());
+  }
 }

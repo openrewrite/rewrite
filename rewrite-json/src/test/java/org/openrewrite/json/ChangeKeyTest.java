@@ -24,160 +24,160 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.json.Assertions.json;
 
 class ChangeKeyTest implements RewriteTest {
-    @DocumentExample
-    @Test
-    void simpleChangeRootKey() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey(
-            "$.description",
-            "\"newDescription\""
-          )),
-          json(
-                """
-              {
-                "id": "something",
-                "description": "desc",
-                "other": "whatever"
-              }
-              """,
-            """
-              {
-                "id": "something",
-                "newDescription": "desc",
-                "other": "whatever"
-              }
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void simpleChangeRootKey() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey(
+        "$.description",
+        "\"newDescription\""
+      )),
+      json(
+        """
+          {
+            "id": "something",
+            "description": "desc",
+            "other": "whatever"
+          }
+          """,
+        """
+          {
+            "id": "something",
+            "newDescription": "desc",
+            "other": "whatever"
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeNestedKey() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey(
-            "$.metadata.name",
-            "\"name2\""
-          )),
-          json(
-                """
-              {
-                "apiVersion": "v1",
-                "metadata": {
-                  "name": "monitoring-tools",
-                  "namespace": "monitoring-tools"
-                }
-              }
-              """,
-            """
-              {
-                "apiVersion": "v1",
-                "metadata": {
-                  "name2": "monitoring-tools",
-                  "namespace": "monitoring-tools"
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void changeNestedKey() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey(
+        "$.metadata.name",
+        "\"name2\""
+      )),
+      json(
+        """
+          {
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "monitoring-tools",
+              "namespace": "monitoring-tools"
+            }
+          }
+          """,
+        """
+          {
+            "apiVersion": "v1",
+            "metadata": {
+              "name2": "monitoring-tools",
+              "namespace": "monitoring-tools"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void changeArrayKey() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey(
-            "$.subjects.kind",
-            "\"kind2\""
-          )),
-          json(
-                """
+  @Test
+  void changeArrayKey() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey(
+        "$.subjects.kind",
+        "\"kind2\""
+      )),
+      json(
+        """
+          {
+            "subjects": [
               {
-                "subjects": [
-                  {
-                    "kind": "ServiceAccount",
-                    "name": "monitoring-tools"
-                  }
-                ]
+                "kind": "ServiceAccount",
+                "name": "monitoring-tools"
               }
-              """,
-            """
+            ]
+          }
+          """,
+        """
+          {
+            "subjects": [
               {
-                "subjects": [
-                  {
-                    "kind2": "ServiceAccount",
-                    "name": "monitoring-tools"
-                  }
-                ]
+                "kind2": "ServiceAccount",
+                "name": "monitoring-tools"
               }
-              """
-          )
-        );
-    }
+            ]
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void newKeyWithEscapes() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey(
-            "$.moduleNameMapper.css",
-            "\"\\\\.(css|less)$\""
-          )),
-          json(
-            """
-              {
-                "moduleNameMapper": {
-                  "css": "identity-obj-proxy"
-                }
-              }
-              """,
-            """
-              {
-                "moduleNameMapper": {
-                  "\\\\.(css|less)$": "identity-obj-proxy"
-                }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void newKeyWithEscapes() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey(
+        "$.moduleNameMapper.css",
+        "\"\\\\.(css|less)$\""
+      )),
+      json(
+        """
+          {
+            "moduleNameMapper": {
+              "css": "identity-obj-proxy"
+            }
+          }
+          """,
+        """
+          {
+            "moduleNameMapper": {
+              "\\\\.(css|less)$": "identity-obj-proxy"
+            }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void newKeyWithUnpairedSurrogateKeepsItsEscape() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey("$.kept", "\"high\\ud800\"")),
-          json(
-            """
-              {
-                "kept": "value"
-              }
-              """,
-            """
-              {
-                "high\\ud800": "value"
-              }
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Json.Member member = (Json.Member) ((Json.JsonObject) doc.getValue()).getMembers().get(0);
-                assertThat(((Json.Literal) member.getKey()).getValue()).isEqualTo("high\\ud800");
-            })
-          )
-        );
-    }
+  @Test
+  void newKeyWithUnpairedSurrogateKeepsItsEscape() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey("$.kept", "\"high\\ud800\"")),
+      json(
+        """
+          {
+            "kept": "value"
+          }
+          """,
+        """
+          {
+            "high\\ud800": "value"
+          }
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          Json.Member member = (Json.Member) ((Json.JsonObject) doc.getValue()).getMembers().get(0);
+          assertThat(((Json.Literal) member.getKey()).getValue()).isEqualTo("high\\ud800");
+        })
+      )
+    );
+  }
 
-    @Test
-    void keyWithUnpairedSurrogateIsFoundByItsEscape() {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeKey("$['high\\\\ud800']", "\"renamed\"")),
-          json(
-            """
-              {
-                "high\\ud800": "value"
-              }
-              """,
-            """
-              {
-                "renamed": "value"
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void keyWithUnpairedSurrogateIsFoundByItsEscape() {
+    rewriteRun(
+      spec -> spec.recipe(new ChangeKey("$['high\\\\ud800']", "\"renamed\"")),
+      json(
+        """
+          {
+            "high\\ud800": "value"
+          }
+          """,
+        """
+          {
+            "renamed": "value"
+          }
+          """
+      )
+    );
+  }
 }

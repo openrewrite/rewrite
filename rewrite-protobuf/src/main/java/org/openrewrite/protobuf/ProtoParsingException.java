@@ -18,14 +18,14 @@ package org.openrewrite.protobuf;
 import java.nio.file.Path;
 
 public class ProtoParsingException extends Exception {
-    private final Path sourcePath;
+  private final Path sourcePath;
 
-    public ProtoParsingException(Path sourcePath, String message, Throwable t) {
-        super(message, t);
-        this.sourcePath = sourcePath;
-    }
+  public ProtoParsingException(Path sourcePath, String message, Throwable t) {
+    super(message, t);
+    this.sourcePath = sourcePath;
+  }
 
-    public Path getSourcePath() {
-        return sourcePath;
-    }
+  public Path getSourcePath() {
+    return sourcePath;
+  }
 }

@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class TrailingLambdaArgument implements Marker {
-    UUID id;
+  UUID id;
 
-    public TrailingLambdaArgument(UUID id) {
-        this.id = id;
-    }
+  public TrailingLambdaArgument(UUID id) {
+    this.id = id;
+  }
 }

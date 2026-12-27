@@ -22,72 +22,72 @@ import static org.openrewrite.test.EditedLineIndentation.reindented;
 
 class EditedLineIndentationTest {
 
-    @Test
-    void lineEditedInPlaceAtAnotherIndentation() {
-        assertThat(reindented("a {\n    foo();\n}\n", "a {\n\tbar();\n}\n"))
-          .containsExactly(new EditedLineIndentation.Reindented(2, "    foo();", "\tbar();"));
-    }
+  @Test
+  void lineEditedInPlaceAtAnotherIndentation() {
+    assertThat(reindented("a {\n    foo();\n}\n", "a {\n\tbar();\n}\n"))
+      .containsExactly(new EditedLineIndentation.Reindented(2, "    foo();", "\tbar();"));
+  }
 
-    @Test
-    void lineEditedInPlaceAtItsIndentation() {
-        assertThat(reindented("a {\n    foo();\n}\n", "a {\n    bar();\n}\n")).isEmpty();
-    }
+  @Test
+  void lineEditedInPlaceAtItsIndentation() {
+    assertThat(reindented("a {\n    foo();\n}\n", "a {\n    bar();\n}\n")).isEmpty();
+  }
 
-    @Test
-    void lineOnlyReindented() {
-        assertThat(reindented("a {\n    foo();\n}\n", "a {\n\tfoo();\n}\n")).isEmpty();
-    }
+  @Test
+  void lineOnlyReindented() {
+    assertThat(reindented("a {\n    foo();\n}\n", "a {\n\tfoo();\n}\n")).isEmpty();
+  }
 
-    @Test
-    void linesAddedAroundTheEdit() {
-        assertThat(reindented("a {\n    foo();\n}\n", "a {\n  if (b) {\n      bar();\n  }\n}\n")).isEmpty();
-    }
+  @Test
+  void linesAddedAroundTheEdit() {
+    assertThat(reindented("a {\n    foo();\n}\n", "a {\n  if (b) {\n      bar();\n  }\n}\n")).isEmpty();
+  }
 
-    @Test
-    void linesRemovedAroundTheEdit() {
-        assertThat(reindented("a {\n    if (b) {\n        foo();\n    }\n}\n", "a {\n  bar();\n}\n")).isEmpty();
-    }
+  @Test
+  void linesRemovedAroundTheEdit() {
+    assertThat(reindented("a {\n    if (b) {\n        foo();\n    }\n}\n", "a {\n  bar();\n}\n")).isEmpty();
+  }
 
-    @Test
-    void runsOfChangedLinesNotCompared() {
-        assertThat(reindented("a {\n    foo();\n    baz();\n}\n", "a {\n    bar();\n  qux();\n}\n")).isEmpty();
-    }
+  @Test
+  void runsOfChangedLinesNotCompared() {
+    assertThat(reindented("a {\n    foo();\n    baz();\n}\n", "a {\n    bar();\n  qux();\n}\n")).isEmpty();
+  }
 
-    @Test
-    void separateEditsComparedSeparately() {
-        assertThat(reindented("a {\n    foo();\n    x();\n    baz();\n}\n", "a {\n    bar();\n    x();\n  qux();\n}\n"))
-          .containsExactly(new EditedLineIndentation.Reindented(4, "    baz();", "  qux();"));
-    }
+  @Test
+  void separateEditsComparedSeparately() {
+    assertThat(reindented("a {\n    foo();\n    x();\n    baz();\n}\n", "a {\n    bar();\n    x();\n  qux();\n}\n"))
+      .containsExactly(new EditedLineIndentation.Reindented(4, "    baz();", "  qux();"));
+  }
 
-    @Test
-    void unrelatedLineNotCompared() {
-        assertThat(reindented("a {\n    foo.bar(baz);\n}\n", "a {\n\tx;\n}\n")).isEmpty();
-    }
+  @Test
+  void unrelatedLineNotCompared() {
+    assertThat(reindented("a {\n    foo.bar(baz);\n}\n", "a {\n\tx;\n}\n")).isEmpty();
+  }
 
-    @Test
-    void lineEditedInsideCodeThatMoved() {
-        assertThat(reindented("a {\n    b {\n        foo();\n    }\n}\n", "a {\nb {\n    bar();\n}\n}\n")).isEmpty();
-    }
+  @Test
+  void lineEditedInsideCodeThatMoved() {
+    assertThat(reindented("a {\n    b {\n        foo();\n    }\n}\n", "a {\nb {\n    bar();\n}\n}\n")).isEmpty();
+  }
 
-    @Test
-    void docCommentLineLosingTheSpaceThatAlignsItsStar() {
-        assertThat(reindented("x\n     * foo\ny\n", "x\n    /// foo\ny\n")).isEmpty();
-    }
+  @Test
+  void docCommentLineLosingTheSpaceThatAlignsItsStar() {
+    assertThat(reindented("x\n     * foo\ny\n", "x\n    /// foo\ny\n")).isEmpty();
+  }
 
-    @Test
-    void whitespaceSpelledAsEscapes() {
-        assertThat(reindented("x\n        \t\t<title>\ny\n", "x\n        \\u0009\\u0009<title>\ny\n")).isEmpty();
-        assertThat(reindented("x\n  \t<p>\ny\n", "x\n  \\t<p>\ny\n")).isEmpty();
-        assertThat(reindented("x\n    <p>\ny\n", "x\n  \\s<p>\ny\n")).hasSize(1);
-    }
+  @Test
+  void whitespaceSpelledAsEscapes() {
+    assertThat(reindented("x\n        \t\t<title>\ny\n", "x\n        \\u0009\\u0009<title>\ny\n")).isEmpty();
+    assertThat(reindented("x\n  \t<p>\ny\n", "x\n  \\t<p>\ny\n")).isEmpty();
+    assertThat(reindented("x\n    <p>\ny\n", "x\n  \\s<p>\ny\n")).hasSize(1);
+  }
 
-    @Test
-    void blankLinesNotCompared() {
-        assertThat(reindented("a {\n    \n    foo();\n}\n", "a {\nx\n    foo();\n}\n")).isEmpty();
-    }
+  @Test
+  void blankLinesNotCompared() {
+    assertThat(reindented("a {\n    \n    foo();\n}\n", "a {\nx\n    foo();\n}\n")).isEmpty();
+  }
 
-    @Test
-    void carriageReturnsKeptOutOfTheIndentation() {
-        assertThat(reindented("a {\r\n    foo();\r\n}\r\n", "a {\r\n    bar();\r\n}\r\n")).isEmpty();
-    }
+  @Test
+  void carriageReturnsKeptOutOfTheIndentation() {
+    assertThat(reindented("a {\r\n    foo();\r\n}\r\n", "a {\r\n    bar();\r\n}\r\n")).isEmpty();
+  }
 }

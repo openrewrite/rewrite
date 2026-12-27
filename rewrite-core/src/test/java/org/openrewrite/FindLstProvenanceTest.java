@@ -29,22 +29,22 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 class FindLstProvenanceTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new FindLstProvenance());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new FindLstProvenance());
+  }
 
-    @DocumentExample
-    @Test
-    void reportProvenanceOncePerRepository() {
-        Instant timestamp = Instant.parse("2026-01-02T03:04:05Z");
-        LstProvenance provenance = new LstProvenance(randomId(), LstProvenance.Type.Gradle, "8.14", "2.0.0", timestamp);
-        rewriteRun(
-          spec -> spec.dataTable(LstProvenanceTable.Row.class, rows ->
-            assertThat(rows).containsExactly(new LstProvenanceTable.Row(LstProvenance.Type.Gradle, "8.14", "2.0.0",
-              timestamp.toEpochMilli(), "2026-01-02T03:04:05Z"))),
-          text("one", spec -> spec.path("one.txt").markers(provenance)),
-          text("two", spec -> spec.path("two.txt").markers(provenance))
-        );
-    }
+  @DocumentExample
+  @Test
+  void reportProvenanceOncePerRepository() {
+    Instant timestamp = Instant.parse("2026-01-02T03:04:05Z");
+    LstProvenance provenance = new LstProvenance(randomId(), LstProvenance.Type.Gradle, "8.14", "2.0.0", timestamp);
+    rewriteRun(
+      spec -> spec.dataTable(LstProvenanceTable.Row.class, rows ->
+        assertThat(rows).containsExactly(new LstProvenanceTable.Row(LstProvenance.Type.Gradle, "8.14", "2.0.0",
+          timestamp.toEpochMilli(), "2026-01-02T03:04:05Z"))),
+      text("one", spec -> spec.path("one.txt").markers(provenance)),
+      text("two", spec -> spec.path("two.txt").markers(provenance))
+    );
+  }
 }

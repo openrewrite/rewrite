@@ -31,13 +31,13 @@ import static java.util.Collections.emptyList;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TestResolverSettings {
 
-    static ResolverSettings of(ExecutionContext ctx) {
-        return new ResolverSettings(MavenExecutionContextView.view(ctx), null, emptyList());
-    }
+  static ResolverSettings of(ExecutionContext ctx) {
+    return new ResolverSettings(MavenExecutionContextView.view(ctx), null, emptyList());
+  }
 
-    static ResolverSettings of(HttpSender sender) {
-        ExecutionContext ctx = new InMemoryExecutionContext();
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(sender);
-        return of(ctx);
-    }
+  static ResolverSettings of(HttpSender sender) {
+    ExecutionContext ctx = new InMemoryExecutionContext();
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(sender);
+    return of(ctx);
+  }
 }

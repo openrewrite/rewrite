@@ -52,133 +52,133 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class MetadataRegionRoutingTest {
 
-    private static final String G = "test";
+  private static final String G = "test";
 
-    @Test
-    void metaversionResolvesFromWarmRegionWithoutNetwork(@TempDir Path tmp) throws Exception {
-        String metaXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
-                "<metadata><groupId>test</groupId><artifactId>c</artifactId><versioning>" +
-                "<latest>1.0</latest><release>1.0</release><versions><version>1.0</version></versions>" +
-                "<lastUpdated>20260101000000</lastUpdated></versioning></metadata>";
-        try (MockMavenServer server = new MockMavenServer()) {
-            server.metadata(G, "c", metaXml)
-                    .pom(G, "c", "1.0", project("c", "jar", ""));
-            String rootXml = project("root", "jar", deps(dep("c", "RELEASE")));
+  @Test
+  void metaversionResolvesFromWarmRegionWithoutNetwork(@TempDir Path tmp) throws Exception {
+    String metaXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+      "<metadata><groupId>test</groupId><artifactId>c</artifactId><versioning>" +
+      "<latest>1.0</latest><release>1.0</release><versions><version>1.0</version></versions>" +
+      "<lastUpdated>20260101000000</lastUpdated></versioning></metadata>";
+    try (MockMavenServer server = new MockMavenServer()) {
+      server.metadata(G, "c", metaXml)
+        .pom(G, "c", "1.0", project("c", "jar", ""));
+      String rootXml = project("root", "jar", deps(dep("c", "RELEASE")));
 
-            InMemoryMavenPomCache cache = new InMemoryMavenPomCache();
-            ExecutionContext ctx = ctx(cache);
+      InMemoryMavenPomCache cache = new InMemoryMavenPomCache();
+      ExecutionContext ctx = ctx(cache);
 
-            // Pass 1 (cold): resolves RELEASE over the network and primes the metadata region.
-            CollectedGraph cold = collect(server, tmp.resolve("cold"), ctx, rootXml);
-            assertTrue(hasArtifact(cold.getRoot(), "c", "1.0"), "cold collect resolves RELEASE to 1.0");
-            assertTrue(server.requests.stream().anyMatch(r -> r.contains("maven-metadata")),
-                    () -> "cold collect reads GA metadata over the network: " + server.requests);
+      // Pass 1 (cold): resolves RELEASE over the network and primes the metadata region.
+      CollectedGraph cold = collect(server, tmp.resolve("cold"), ctx, rootXml);
+      assertTrue(hasArtifact(cold.getRoot(), "c", "1.0"), "cold collect resolves RELEASE to 1.0");
+      assertTrue(server.requests.stream().anyMatch(r -> r.contains("maven-metadata")),
+        () -> "cold collect reads GA metadata over the network: " + server.requests);
 
-            // The write path populated the pluggable region.
-            Optional<MavenMetadata> region =
-                    cache.getMavenMetadata(URI.create(server.baseUrl()), new GroupArtifactVersion(G, "c", null));
-            assertNotNull(region, "region entry written");
-            assertTrue(region.isPresent());
-            assertEquals("1.0", region.get().getVersioning().getRelease());
+      // The write path populated the pluggable region.
+      Optional<MavenMetadata> region =
+        cache.getMavenMetadata(URI.create(server.baseUrl()), new GroupArtifactVersion(G, "c", null));
+      assertNotNull(region, "region entry written");
+      assertTrue(region.isPresent());
+      assertEquals("1.0", region.get().getVersioning().getRelease());
 
-            // Pass 2 (warm region, fresh collector → fresh RepositorySystem/session/LRM): served from the region.
-            server.requests.clear();
-            CollectedGraph warm = collect(server, tmp.resolve("warm"), ctx, rootXml);
-            assertTrue(hasArtifact(warm.getRoot(), "c", "1.0"), "warm collect still resolves RELEASE to 1.0");
-            assertTrue(server.requests.stream().noneMatch(r -> r.contains("maven-metadata")),
-                    () -> "the metaversion must resolve from the region, not the network: " + server.requests);
-        }
+      // Pass 2 (warm region, fresh collector → fresh RepositorySystem/session/LRM): served from the region.
+      server.requests.clear();
+      CollectedGraph warm = collect(server, tmp.resolve("warm"), ctx, rootXml);
+      assertTrue(hasArtifact(warm.getRoot(), "c", "1.0"), "warm collect still resolves RELEASE to 1.0");
+      assertTrue(server.requests.stream().noneMatch(r -> r.contains("maven-metadata")),
+        () -> "the metaversion must resolve from the region, not the network: " + server.requests);
     }
+  }
 
-    // ---- harness (mirrors DependencyGraphCollectorTest) ----
+  // ---- harness (mirrors DependencyGraphCollectorTest) ----
 
-    private CollectedGraph collect(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml)
-            throws Exception {
-        Model model = buildRootModel(server, tmp, ctx, rootXml);
-        try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
-            return collector.collect(model, requested(rootXml), repos(server), settings(),
-                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("collect"), ctx);
-        }
+  private CollectedGraph collect(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml)
+    throws Exception {
+    Model model = buildRootModel(server, tmp, ctx, rootXml);
+    try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
+      return collector.collect(model, requested(rootXml), repos(server), settings(),
+        TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("collect"), ctx);
     }
+  }
 
-    private Model buildRootModel(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml)
-            throws Exception {
-        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), TestResolverSettings.of(sender()))) {
-            EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
-                    repos(server), null, true);
-            ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),
-                    requested(rootXml), settings(), emptyReactor(), ctx);
-            assertTrue(outcome.isSuccess(), () -> "root effective model build failed: " + outcome.getFailure());
-            return outcome.getResult().getEffectiveModel();
-        }
+  private Model buildRootModel(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml)
+    throws Exception {
+    try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+         CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), TestResolverSettings.of(sender()))) {
+      EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
+        repos(server), null, true);
+      ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),
+        requested(rootXml), settings(), emptyReactor(), ctx);
+      assertTrue(outcome.isSuccess(), () -> "root effective model build failed: " + outcome.getFailure());
+      return outcome.getResult().getEffectiveModel();
     }
+  }
 
-    private static boolean hasArtifact(@org.jspecify.annotations.Nullable DependencyNode root, String artifactId,
-                                       String version) {
-        if (root == null) {
-            return false;
-        }
-        Deque<DependencyNode> stack = new ArrayDeque<>();
-        Set<DependencyNode> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        stack.push(root);
-        while (!stack.isEmpty()) {
-            DependencyNode n = stack.pop();
-            if (!seen.add(n)) {
-                continue;
-            }
-            if (n.getArtifact() != null && artifactId.equals(n.getArtifact().getArtifactId()) &&
-                version.equals(n.getArtifact().getVersion())) {
-                return true;
-            }
-            for (DependencyNode c : n.getChildren()) {
-                stack.push(c);
-            }
-        }
-        return false;
+  private static boolean hasArtifact(@org.jspecify.annotations.Nullable DependencyNode root, String artifactId,
+    String version) {
+    if (root == null) {
+      return false;
     }
+    Deque<DependencyNode> stack = new ArrayDeque<>();
+    Set<DependencyNode> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      DependencyNode n = stack.pop();
+      if (!seen.add(n)) {
+        continue;
+      }
+      if (n.getArtifact() != null && artifactId.equals(n.getArtifact().getArtifactId()) &&
+        version.equals(n.getArtifact().getVersion())) {
+        return true;
+      }
+      for (DependencyNode c : n.getChildren()) {
+        stack.push(c);
+      }
+    }
+    return false;
+  }
 
-    private static HttpUrlConnectionSender sender() {
-        return new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10));
-    }
+  private static HttpUrlConnectionSender sender() {
+    return new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10));
+  }
 
-    private static List<MavenRepository> repos(MockMavenServer server) {
-        return singletonList(new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
-    }
+  private static List<MavenRepository> repos(MockMavenServer server) {
+    return singletonList(new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
+  }
 
-    private static ExecutionContext ctx(InMemoryMavenPomCache cache) {
-        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
-        MavenExecutionContextView.view(ctx).setPomCache(cache);
-        HttpSenderExecutionContextView.view(ctx).setHttpSender(sender());
-        return ctx;
-    }
+  private static ExecutionContext ctx(InMemoryMavenPomCache cache) {
+    ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+    MavenExecutionContextView.view(ctx).setPomCache(cache);
+    HttpSenderExecutionContextView.view(ctx).setHttpSender(sender());
+    return ctx;
+  }
 
-    private static EffectiveSettings settings() {
-        return new EffectiveSettings(emptyList(), emptyList(), emptyMap(), null);
-    }
+  private static EffectiveSettings settings() {
+    return new EffectiveSettings(emptyList(), emptyList(), emptyMap(), null);
+  }
 
-    private static ReactorWorkspace emptyReactor() {
-        return new ReactorWorkspace(emptyMap(), (Function<Pom, byte[]>) p -> null);
-    }
+  private static ReactorWorkspace emptyReactor() {
+    return new ReactorWorkspace(emptyMap(), (Function<Pom, byte[]>) p -> null);
+  }
 
-    private static Pom requested(String rootXml) {
-        return RawPom.parse(new ByteArrayInputStream(rootXml.getBytes(StandardCharsets.UTF_8)), null)
-                .toPom(Paths.get("pom.xml"), null);
-    }
+  private static Pom requested(String rootXml) {
+    return RawPom.parse(new ByteArrayInputStream(rootXml.getBytes(StandardCharsets.UTF_8)), null)
+      .toPom(Paths.get("pom.xml"), null);
+  }
 
-    private static String project(String artifactId, String packaging, String body) {
-        return "<project xmlns='http://maven.apache.org/POM/4.0.0'>" +
-                "<modelVersion>4.0.0</modelVersion><groupId>" + G + "</groupId>" +
-                "<artifactId>" + artifactId + "</artifactId><version>1</version>" +
-                "<packaging>" + packaging + "</packaging>" + body + "</project>";
-    }
+  private static String project(String artifactId, String packaging, String body) {
+    return "<project xmlns='http://maven.apache.org/POM/4.0.0'>" +
+      "<modelVersion>4.0.0</modelVersion><groupId>" + G + "</groupId>" +
+      "<artifactId>" + artifactId + "</artifactId><version>1</version>" +
+      "<packaging>" + packaging + "</packaging>" + body + "</project>";
+  }
 
-    private static String deps(String... dep) {
-        return "<dependencies>" + String.join("", dep) + "</dependencies>";
-    }
+  private static String deps(String... dep) {
+    return "<dependencies>" + String.join("", dep) + "</dependencies>";
+  }
 
-    private static String dep(String artifactId, String version) {
-        return "<dependency><groupId>" + G + "</groupId><artifactId>" + artifactId + "</artifactId>" +
-                "<version>" + version + "</version></dependency>";
-    }
+  private static String dep(String artifactId, String version) {
+    return "<dependency><groupId>" + G + "</groupId><artifactId>" + artifactId + "</artifactId>" +
+      "<version>" + version + "</version></dependency>";
+  }
 }

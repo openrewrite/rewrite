@@ -24,188 +24,188 @@ import static org.openrewrite.properties.Assertions.properties;
 @SuppressWarnings("UnusedProperty")
 class CopyValueTest implements RewriteTest {
 
-    @DocumentExample
-    @Test
-    void copyValueSameFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, null, null)),
-          properties(
-            """
-              source.key=myValue
-              destination.key=original
-              """,
-            """
-              source.key=myValue
-              destination.key=myValue
-              """
-          )
-        );
-    }
+  @DocumentExample
+  @Test
+  void copyValueSameFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, null, null)),
+      properties(
+        """
+          source.key=myValue
+          destination.key=original
+          """,
+        """
+          source.key=myValue
+          destination.key=myValue
+          """
+      )
+    );
+  }
 
-    @Test
-    void copyValueCreatesNewKey() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, null, null)),
-          properties(
-            "source.key=myValue",
-            """
-              source.key=myValue
-              destination.key=myValue"""
-          )
-        );
-    }
+  @Test
+  void copyValueCreatesNewKey() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, null, null)),
+      properties(
+        "source.key=myValue",
+        """
+          source.key=myValue
+          destination.key=myValue"""
+      )
+    );
+  }
 
-    @Test
-    void createNewKeysFalse() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, false, null)),
-          properties(
-            "source.key=myValue"
-          )
-        );
-    }
+  @Test
+  void createNewKeysFalse() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, false, null)),
+      properties(
+        "source.key=myValue"
+      )
+    );
+  }
 
-    @Test
-    void noChangeWhenValueAlreadyMatches() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, null, null)),
-          properties(
-            """
-              source.key=myValue
-              destination.key=myValue
-              """
-          )
-        );
-    }
+  @Test
+  void noChangeWhenValueAlreadyMatches() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, null, null)),
+      properties(
+        """
+          source.key=myValue
+          destination.key=myValue
+          """
+      )
+    );
+  }
 
-    @Test
-    void copyFromSpecificFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("source.key", "a.properties", "destination.key", null, null, null)),
-          properties(
-            """
-              source.key=fromA
-              destination.key=original
-              """,
-            """
-              source.key=fromA
-              destination.key=fromA
-              """,
-            spec -> spec.path("a.properties")
-          ),
-          properties(
-            """
-              source.key=fromB
-              destination.key=original
-              """,
-            spec -> spec.path("b.properties")
-          )
-        );
-    }
+  @Test
+  void copyFromSpecificFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("source.key", "a.properties", "destination.key", null, null, null)),
+      properties(
+        """
+          source.key=fromA
+          destination.key=original
+          """,
+        """
+          source.key=fromA
+          destination.key=fromA
+          """,
+        spec -> spec.path("a.properties")
+      ),
+      properties(
+        """
+          source.key=fromB
+          destination.key=original
+          """,
+        spec -> spec.path("b.properties")
+      )
+    );
+  }
 
-    @Test
-    void copyToOtherFile() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("source.key", "a.properties", "destination.key", "b.properties", null, null)),
-          properties(
-            "source.key=fromA",
-            spec -> spec.path("a.properties")
-          ),
-          properties(
-            "destination.key=original",
-            "destination.key=fromA",
-            spec -> spec.path("b.properties")
-          )
-        );
-    }
+  @Test
+  void copyToOtherFile() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("source.key", "a.properties", "destination.key", "b.properties", null, null)),
+      properties(
+        "source.key=fromA",
+        spec -> spec.path("a.properties")
+      ),
+      properties(
+        "destination.key=original",
+        "destination.key=fromA",
+        spec -> spec.path("b.properties")
+      )
+    );
+  }
 
-    @Test
-    void copyToOtherFileCreatesNewKey() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("source.key", "a.properties", "destination.key", "b.properties", null, null)),
-          properties(
-            "source.key=fromA",
-            spec -> spec.path("a.properties")
-          ),
-          properties(
-            "other.key=something",
-            """
-              other.key=something
-              destination.key=fromA""",
-            spec -> spec.path("b.properties")
-          )
-        );
-    }
+  @Test
+  void copyToOtherFileCreatesNewKey() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("source.key", "a.properties", "destination.key", "b.properties", null, null)),
+      properties(
+        "source.key=fromA",
+        spec -> spec.path("a.properties")
+      ),
+      properties(
+        "other.key=something",
+        """
+          other.key=something
+          destination.key=fromA""",
+        spec -> spec.path("b.properties")
+      )
+    );
+  }
 
-    @Test
-    void sourceKeyNotFound() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("nonexistent.key", null, "destination.key", null, null, null)),
-          properties(
-            """
-              source.key=myValue
-              destination.key=original
-              """
-          )
-        );
-    }
+  @Test
+  void sourceKeyNotFound() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("nonexistent.key", null, "destination.key", null, null, null)),
+      properties(
+        """
+          source.key=myValue
+          destination.key=original
+          """
+      )
+    );
+  }
 
-    @Test
-    void relaxedBindingMatchesSource() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("my-source-key", null, "destination.key", null, null, null)),
-          properties(
-            """
-              my_source_key=myValue
-              destination.key=original
-              """,
-            """
-              my_source_key=myValue
-              destination.key=myValue
-              """
-          )
-        );
-    }
+  @Test
+  void relaxedBindingMatchesSource() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("my-source-key", null, "destination.key", null, null, null)),
+      properties(
+        """
+          my_source_key=myValue
+          destination.key=original
+          """,
+        """
+          my_source_key=myValue
+          destination.key=myValue
+          """
+      )
+    );
+  }
 
-    @Test
-    void copyValueInMultipleFiles() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, null, null)),
-          properties(
-            """
-              source.key=valueA
-              destination.key=original
-              """,
-            """
-              source.key=valueA
-              destination.key=valueA
-              """,
-            spec -> spec.path("a.properties")
-          ),
-          properties(
-            """
-              source.key=valueB
-              destination.key=original
-              """,
-            """
-              source.key=valueB
-              destination.key=valueB
-              """,
-            spec -> spec.path("b.properties")
-          )
-        );
-    }
+  @Test
+  void copyValueInMultipleFiles() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("source.key", null, "destination.key", null, null, null)),
+      properties(
+        """
+          source.key=valueA
+          destination.key=original
+          """,
+        """
+          source.key=valueA
+          destination.key=valueA
+          """,
+        spec -> spec.path("a.properties")
+      ),
+      properties(
+        """
+          source.key=valueB
+          destination.key=original
+          """,
+        """
+          source.key=valueB
+          destination.key=valueB
+          """,
+        spec -> spec.path("b.properties")
+      )
+    );
+  }
 
-    @Test
-    void exactMatchingDisablesRelaxedBinding() {
-        rewriteRun(
-          spec -> spec.recipe(new CopyValue("my-source-key", null, "destination.key", null, null, false)),
-          properties(
-            """
-              my_source_key=myValue
-              destination.key=original
-              """
-          )
-        );
-    }
+  @Test
+  void exactMatchingDisablesRelaxedBinding() {
+    rewriteRun(
+      spec -> spec.recipe(new CopyValue("my-source-key", null, "destination.key", null, null, false)),
+      properties(
+        """
+          my_source_key=myValue
+          destination.key=original
+          """
+      )
+    );
+  }
 }

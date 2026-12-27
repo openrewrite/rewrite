@@ -32,30 +32,30 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings("NullableProblems")
 class CommentsTraitTest implements RewriteTest {
 
-    @Test
-    void commentToGroovyMethod() {
-        rewriteRun(
-          spec -> spec.recipe(toRecipe(() -> new GroovyIsoVisitor<>() {
-              @Override
-              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                  return Comments.of(getCursor()).comment(" TODO: revisit");
+  @Test
+  void commentToGroovyMethod() {
+    rewriteRun(
+      spec -> spec.recipe(toRecipe(() -> new GroovyIsoVisitor<>() {
+        @Override
+        public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+          return Comments.of(getCursor()).comment(" TODO: revisit");
+        }
+      })),
+      groovy(
+        """
+          class Test {
+              void foo() {
               }
-          })),
-          groovy(
-            """
-              class Test {
-                  void foo() {
-                  }
+          }
+          """,
+        """
+          class Test {
+              // TODO: revisit
+              void foo() {
               }
-              """,
-            """
-              class Test {
-                  // TODO: revisit
-                  void foo() {
-                  }
-              }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 }

@@ -22,16 +22,16 @@ import static org.openrewrite.java.Assertions.java;
 
 class ParenthesesTest implements RewriteTest {
 
-    @Test
-    void parentheses() {
-        rewriteRun(
-          java(
-            """
-              class Test {
-                  int n = (0);
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void parentheses() {
+    rewriteRun(
+      java(
+        """
+          class Test {
+              int n = (0);
+          }
+          """
+      )
+    );
+  }
 }

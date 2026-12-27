@@ -24,9 +24,9 @@ import java.util.UUID;
 @Value
 @With
 public class AnonymousFunction implements Marker {
-    UUID id;
+  UUID id;
 
-    public AnonymousFunction(UUID id) {
-        this.id = id;
-    }
+  public AnonymousFunction(UUID id) {
+    this.id = id;
+  }
 }

@@ -32,33 +32,33 @@ import java.util.Map;
  */
 @Value
 public class GoParseRequest implements RpcRequest {
-    List<Parse.Input> inputs;
+  List<Parse.Input> inputs;
 
-    @Nullable
-    String relativeTo;
+  @Nullable
+  String relativeTo;
 
-    /**
-     * Module path declared by the project's go.mod, e.g. {@code example.com/foo}.
-     * When set, the Go server constructs a ProjectImporter and uses it for
-     * type attribution; the inputs in this batch are treated as siblings
-     * of that module.
-     */
-    @Nullable
-    String module;
+  /**
+   * Module path declared by the project's go.mod, e.g. {@code example.com/foo}.
+   * When set, the Go server constructs a ProjectImporter and uses it for
+   * type attribution; the inputs in this batch are treated as siblings
+   * of that module.
+   */
+  @Nullable
+  String module;
 
-    /**
-     * Raw go.mod content. The Go server parses it for {@code require}
-     * directives, registering each as a known module path so imports of
-     * those modules resolve to stub {@code *types.Package} objects.
-     */
-    @Nullable
-    String goModContent;
+  /**
+   * Raw go.mod content. The Go server parses it for {@code require}
+   * directives, registering each as a known module path so imports of
+   * those modules resolve to stub {@code *types.Package} objects.
+   */
+  @Nullable
+  String goModContent;
 
-    /**
-     * Parser options the Go server interprets, keyed as in {@link org.openrewrite.ExecutionContext}.
-     * The only key today is {@code REQUIRE_PRINT_EQUALS_INPUT}, which the server treats
-     * as enabled when absent.
-     */
-    @Nullable
-    Map<String, String> options;
+  /**
+   * Parser options the Go server interprets, keyed as in {@link org.openrewrite.ExecutionContext}.
+   * The only key today is {@code REQUIRE_PRINT_EQUALS_INPUT}, which the server treats
+   * as enabled when absent.
+   */
+  @Nullable
+  Map<String, String> options;
 }

@@ -27,44 +27,44 @@ import java.util.stream.Collectors;
 
 public class ScalaAnnotationTemplateGenerator extends AnnotationTemplateGenerator {
 
-    public ScalaAnnotationTemplateGenerator(Set<String> imports) {
-        super(imports);
-    }
+  public ScalaAnnotationTemplateGenerator(Set<String> imports) {
+    super(imports);
+  }
 
-    @Override
-    protected void addDummyClass(Cursor cursor, StringBuilder after) {
-        if (cursor.getParentOrThrow().getValue() instanceof JavaSourceFile) {
-            after.insert(0, "class $Clazz {}");
-        }
+  @Override
+  protected void addDummyClass(Cursor cursor, StringBuilder after) {
+    if (cursor.getParentOrThrow().getValue() instanceof JavaSourceFile) {
+      after.insert(0, "class $Clazz {}");
     }
+  }
 
-    @Override
-    protected void addDummyMethod(StringBuilder after) {
-        after.insert(0, " def $method(): Unit = {}");
-    }
+  @Override
+  protected void addDummyMethod(StringBuilder after) {
+    after.insert(0, " def $method(): Unit = {}");
+  }
 
-    @Override
-    protected void addDummyVariable(StringBuilder after) {
-        after.insert(0, " val $variable: Int = 0");
-    }
+  @Override
+  protected void addDummyVariable(StringBuilder after) {
+    after.insert(0, " val $variable: Int = 0");
+  }
 
-    @Override
-    protected void addDummyAnnotationType(StringBuilder after) {
-        after.append("\nclass $Placeholder extends scala.annotation.StaticAnnotation {}");
-    }
+  @Override
+  protected void addDummyAnnotationType(StringBuilder after) {
+    after.append("\nclass $Placeholder extends scala.annotation.StaticAnnotation {}");
+  }
 
-    @Override
-    protected String openMethodBody() {
-        return " = {";
-    }
+  @Override
+  protected String openMethodBody() {
+    return " = {";
+  }
 
-    @Override
-    protected String variable(J.VariableDeclarations variable, Cursor cursor) {
-        String names = variable.getVariables().stream()
-                .map(J.VariableDeclarations.NamedVariable::getSimpleName)
-                .collect(Collectors.joining(", "));
-        TypeTree type = variable.getTypeExpression();
-        // A val without a declared type doesn't parse without an initializer
-        return "val " + names + (type == null ? "" : ": " + type.withPrefix(Space.EMPTY).printTrimmed(cursor)) + " = ???";
-    }
+  @Override
+  protected String variable(J.VariableDeclarations variable, Cursor cursor) {
+    String names = variable.getVariables().stream()
+      .map(J.VariableDeclarations.NamedVariable::getSimpleName)
+      .collect(Collectors.joining(", "));
+    TypeTree type = variable.getTypeExpression();
+    // A val without a declared type doesn't parse without an initializer
+    return "val " + names + (type == null ? "" : ": " + type.withPrefix(Space.EMPTY).printTrimmed(cursor)) + " = ???";
+  }
 }

@@ -33,48 +33,48 @@ import java.nio.file.Path;
  */
 @Incubating(since = "8.12.0")
 public class WorkingDirectoryExecutionContextView extends DelegatingExecutionContext {
-    public static final String WORKING_DIRECTORY_ROOT = "org.openrewrite.scheduling.workingDirectory";
+  public static final String WORKING_DIRECTORY_ROOT = "org.openrewrite.scheduling.workingDirectory";
 
-    private WorkingDirectoryExecutionContextView(ExecutionContext delegate) {
-        super(delegate);
-    }
+  private WorkingDirectoryExecutionContextView(ExecutionContext delegate) {
+    super(delegate);
+  }
 
-    public static WorkingDirectoryExecutionContextView view(ExecutionContext ctx) {
-        return new WorkingDirectoryExecutionContextView(ctx);
-    }
+  public static WorkingDirectoryExecutionContextView view(ExecutionContext ctx) {
+    return new WorkingDirectoryExecutionContextView(ctx);
+  }
 
-    /**
-     * This should not be called from recipes, but only from tools that are creating instantiating
-     * recipe runs directly. These tools should select a directory that are appropriate to their
-     * context and ensure they are cleaned up.
-     *
-     * @param path The root directory from which individual recipe(+cycle) working directories will
+  /**
+   * This should not be called from recipes, but only from tools that are creating instantiating
+   * recipe runs directly. These tools should select a directory that are appropriate to their
+   * context and ensure they are cleaned up.
+   *
+   * @param path The root directory from which individual recipe(+cycle) working directories will
      *             be created.
-     */
-    public void setRoot(Path path) {
-        if (getMessage(CURRENT_CYCLE) != null) {
-            throw new IllegalStateException("The root working directory cannot be set once " +
-                                            "recipe execution has begun.");
-        }
-        putMessage(WORKING_DIRECTORY_ROOT, path);
+   */
+  public void setRoot(Path path) {
+    if (getMessage(CURRENT_CYCLE) != null) {
+      throw new IllegalStateException("The root working directory cannot be set once " +
+        "recipe execution has begun.");
     }
+    putMessage(WORKING_DIRECTORY_ROOT, path);
+  }
 
-    /**
-     * @return A working directory that a recipe may write to. Created only when a recipe
+  /**
+   * @return A working directory that a recipe may write to. Created only when a recipe
      * requests it by calling this method, and deleted at the end of the recipe cycle.
-     */
-    public Path getWorkingDirectory() {
-        try {
-            Path root = getMessage(WORKING_DIRECTORY_ROOT);
-            if (root == null) {
-                root = Files.createTempDirectory("rewrite-work");
-                putMessage(WORKING_DIRECTORY_ROOT, root);
-            }
-            RecipeRunCycle<?> cycle = getCycleDetails();
-            return Files.createDirectories(root.resolve("cycle" + cycle.getCycle() + "_" +
-                                                        "recipe" + cycle.getRecipePosition()));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+   */
+  public Path getWorkingDirectory() {
+    try {
+      Path root = getMessage(WORKING_DIRECTORY_ROOT);
+      if (root == null) {
+        root = Files.createTempDirectory("rewrite-work");
+        putMessage(WORKING_DIRECTORY_ROOT, root);
+      }
+      RecipeRunCycle<?> cycle = getCycleDetails();
+      return Files.createDirectories(root.resolve("cycle" + cycle.getCycle() + "_" +
+        "recipe" + cycle.getRecipePosition()));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
 }

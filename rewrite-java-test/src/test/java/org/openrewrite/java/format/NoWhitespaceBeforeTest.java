@@ -48,713 +48,713 @@ import static org.openrewrite.java.Assertions.java;
   "StatementWithEmptyBody"
 })
 class NoWhitespaceBeforeTest implements RewriteTest {
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(new NoWhitespaceBefore());
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new NoWhitespaceBefore());
+  }
 
-    @DocumentExample
-    @Test
-    void fieldAccessDoNotAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withDot(true)))),
-          java(
-            """
-              class Test {
-                  int m;
+  @DocumentExample
+  @Test
+  void fieldAccessDoNotAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withDot(true)))),
+      java(
+        """
+          class Test {
+              int m;
 
-                  static void method() {
-                      new Test()
-                              .m = 2;
-                      new Test() .m = 2;
+              static void method() {
+                  new Test()
+                          .m = 2;
+                  new Test() .m = 2;
+              }
+          }
+          """,
+        """
+          class Test {
+              int m;
+
+              static void method() {
+                  new Test().m = 2;
+                  new Test().m = 2;
+              }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  private static List<NamedStyles> noWhitespaceBeforeStyle() {
+    return noWhitespaceBeforeStyle(style -> style);
+  }
+
+  private static List<NamedStyles> noWhitespaceBeforeStyle(UnaryOperator<NoWhitespaceBeforeStyle> with) {
+    return singletonList(
+      new NamedStyles(
+        Tree.randomId(), "test", "test", "test", emptySet(),
+        singletonList(with.apply(Checkstyle.noWhitespaceBeforeStyle()))
+      )
+    );
+  }
+
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "java.nio.file.Path does not allow leading or trailing spaces on Windows")
+  @Test
+  void packages() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          package org .openrewrite .example . cleanup;
+
+          class Test {
+          }
+          """
+      )
+    );
+  }
+
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "java.nio.file.Path does not allow leading or trailing spaces on Windows")
+  @Test
+  void imports() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          import java . util . function.*;
+
+          class Test {
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void fieldAccessAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withAllowLineBreaks(true).withDot(true)))),
+      java(
+        """
+          class Test {
+              int m;
+
+              static void method() {
+                  new Test()
+                          .m = 2;
+                  new Test() .m = 2;
+              }
+          }
+          """,
+        """
+          class Test {
+              int m;
+
+              static void method() {
+                  new Test()
+                          .m = 2;
+                  new Test().m = 2;
+              }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Disabled
+  @Test
+  void methodDeclarationParametersDoNotAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          class Test {
+              static void method0(String
+                                         ...params) {
+              }
+
+              static void method1(String ...params) {
+              }
+          }
+          """,
+        """
+          class Test {
+              static void method0(String...params) {
+              }
+
+              static void method1(String...params) {
+              }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Disabled
+  @Test
+  void methodDeclarationParametersAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withAllowLineBreaks(true)))),
+      java(
+        """
+          class Test {
+              static void method0(String
+                                         ...params) {
+              }
+
+              static void method1(String ...params) {
+              }
+          }
+          """,
+        """
+          class Test {
+              static void method0(String
+                                         ...params) {
+              }
+
+              static void method1(String...params) {
+              }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Test
+  void methodInvocationDoNotAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withDot(true)))),
+      java(
+        """
+          class Test {
+              Test test(int... i) {
+                  return this;
+              }
+
+              void method(Test t) {
+                  test(1 , 2) .test(3 , 4) .test( );
+                  t .test()
+                      .test();
+              }
+          }
+          """,
+        """
+          class Test {
+              Test test(int... i) {
+                  return this;
+              }
+
+              void method(Test t) {
+                  test(1, 2).test(3, 4).test();
+                  t.test().test();
+              }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Test
+  void methodInvocationAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withAllowLineBreaks(true).withDot(true)))),
+      java(
+        """
+          class Test {
+              Test test(int... i) {
+                  return this;
+              }
+
+              void method(Test t) {
+                  test(1 , 2) .test(3 , 4) .test( );
+                  t .test()
+                      .test();
+              }
+          }
+          """,
+        """
+          class Test {
+              Test test(int... i) {
+                  return this;
+              }
+
+              void method(Test t) {
+                  test(1, 2).test(3, 4).test();
+                  t.test()
+                      .test();
+              }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Test
+  void forLoop() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          class Test {
+              static void method() {
+                  for (int i = 0 , j = 0 ; i < 2 ; i++ , j++) {
+                      // do nothing
                   }
               }
-              """,
-            """
-              class Test {
-                  int m;
-
-                  static void method() {
-                      new Test().m = 2;
-                      new Test().m = 2;
+          }
+          """,
+        """
+          class Test {
+              static void method() {
+                  for (int i = 0, j = 0; i < 2; i++, j++) {
+                      // do nothing
                   }
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    private static List<NamedStyles> noWhitespaceBeforeStyle() {
-        return noWhitespaceBeforeStyle(style -> style);
-    }
+  @Test
+  void forEachLoop() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          import java.util.List;
 
-    private static List<NamedStyles> noWhitespaceBeforeStyle(UnaryOperator<NoWhitespaceBeforeStyle> with) {
-        return singletonList(
-          new NamedStyles(
-            Tree.randomId(), "test", "test", "test", emptySet(),
-            singletonList(with.apply(Checkstyle.noWhitespaceBeforeStyle()))
-          )
-        );
-    }
-
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "java.nio.file.Path does not allow leading or trailing spaces on Windows")
-    @Test
-    void packages() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              package org .openrewrite .example . cleanup;
-
-              class Test {
-              }
-              """
-          )
-        );
-    }
-
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "java.nio.file.Path does not allow leading or trailing spaces on Windows")
-    @Test
-    void imports() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              import java . util . function.*;
-
-              class Test {
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void fieldAccessAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withAllowLineBreaks(true).withDot(true)))),
-          java(
-            """
-              class Test {
-                  int m;
-
-                  static void method() {
-                      new Test()
-                              .m = 2;
-                      new Test() .m = 2;
+          class Test {
+              static void method(List<String> list) {
+                  for (String s : list) {
+                      // do nothing
                   }
               }
-              """,
-            """
-              class Test {
-                  int m;
+          }
+          """
+      )
+    );
+  }
 
-                  static void method() {
-                      new Test()
-                              .m = 2;
-                      new Test().m = 2;
+  @Test
+  void whileLoop() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          class Test {
+              static void method0() {
+                  while (true) ;
+              }
+
+              static void method1() {
+                  while (true) {
+                      // do nothing
                   }
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Disabled
-    @Test
-    void methodDeclarationParametersDoNotAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              class Test {
-                  static void method0(String
-                                             ...params) {
-                  }
-
-                  static void method1(String ...params) {
-                  }
+  @Test
+  void doWhileLoop() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          class Test {
+              static void method() {
+                  do { } while (true);
               }
-              """,
-            """
-              class Test {
-                  static void method0(String...params) {
-                  }
+          }
+          """
+      )
+    );
+  }
 
-                  static void method1(String...params) {
-                  }
+  @Test
+  void variableDeclarationDoNotAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          class Test {
+              static void method() {
+                  int n , o = 0;
+                  int x
+                          , y = 0;
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
-
-    @Disabled
-    @Test
-    void methodDeclarationParametersAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withAllowLineBreaks(true)))),
-          java(
-            """
-              class Test {
-                  static void method0(String
-                                             ...params) {
-                  }
-
-                  static void method1(String ...params) {
-                  }
+          }
+          """,
+        """
+          class Test {
+              static void method() {
+                  int n, o = 0;
+                  int x, y = 0;
               }
-              """,
-            """
-              class Test {
-                  static void method0(String
-                                             ...params) {
-                  }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-                  static void method1(String...params) {
-                  }
+  @Test
+  void variableDeclarationAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withAllowLineBreaks(true)))),
+      java(
+        """
+          class Test {
+              static void method() {
+                  int n , o = 0;
+                  int x
+                          , y = 0;
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
-
-    @Test
-    void methodInvocationDoNotAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withDot(true)))),
-          java(
-            """
-              class Test {
-                  Test test(int... i) {
-                      return this;
-                  }
-
-                  void method(Test t) {
-                      test(1 , 2) .test(3 , 4) .test( );
-                      t .test()
-                          .test();
-                  }
+          }
+          """,
+        """
+          class Test {
+              static void method() {
+                  int n, o = 0;
+                  int x
+                          , y = 0;
               }
-              """,
-            """
-              class Test {
-                  Test test(int... i) {
-                      return this;
-                  }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-                  void method(Test t) {
-                      test(1, 2).test(3, 4).test();
-                      t.test().test();
-                  }
+  @Test
+  void arrayDeclarations() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          class Test {
+              static void method() {
+                  int[][] array = {{1, 2}
+                          , {3, 4}};
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void methodInvocationAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withAllowLineBreaks(true).withDot(true)))),
-          java(
-            """
-              class Test {
-                  Test test(int... i) {
-                      return this;
-                  }
-
-                  void method(Test t) {
-                      test(1 , 2) .test(3 , 4) .test( );
-                      t .test()
-                          .test();
-                  }
+  @Test
+  void unaryDoNotAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          class Test {
+              static void method(int n) {
+                  n ++;
+                  n --;
+                  n
+                          ++;
               }
-              """,
-            """
-              class Test {
-                  Test test(int... i) {
-                      return this;
-                  }
-
-                  void method(Test t) {
-                      test(1, 2).test(3, 4).test();
-                      t.test()
-                          .test();
-                  }
+          }
+          """,
+        """
+          class Test {
+              static void method(int n) {
+                  n++;
+                  n--;
+                  n++;
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    @Test
-    void forLoop() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              class Test {
-                  static void method() {
-                      for (int i = 0 , j = 0 ; i < 2 ; i++ , j++) {
-                          // do nothing
-                      }
-                  }
+  @Test
+  void unaryAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withAllowLineBreaks(true)))),
+      java(
+        """
+          class Test {
+              static void method(int n) {
+                  n ++;
+                  n --;
+                  n
+                          ++;
               }
-              """,
-            """
-              class Test {
-                  static void method() {
-                      for (int i = 0, j = 0; i < 2; i++, j++) {
-                          // do nothing
-                      }
-                  }
+          }
+          """,
+        """
+          class Test {
+              static void method(int n) {
+                  n++;
+                  n--;
+                  n
+                          ++;
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    @Test
-    void forEachLoop() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              import java.util.List;
+  @Test
+  void parameterizedTypeDoNotAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withGenericStart(true).withGenericEnd(true)))),
+      java(
+        """
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.function.Function;
 
-              class Test {
-                  static void method(List<String> list) {
-                      for (String s : list) {
-                          // do nothing
-                      }
-                  }
+          class Test {
+              static void method() {
+                  List <String > list0 = new ArrayList <>();
+                  List <Function <String, String > > list1 = new ArrayList <>();
+                  List<String
+                          > list2 = new ArrayList <>();
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.function.Function;
 
-    @Test
-    void whileLoop() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              class Test {
-                  static void method0() {
-                      while (true) ;
-                  }
-
-                  static void method1() {
-                      while (true) {
-                          // do nothing
-                      }
-                  }
+          class Test {
+              static void method() {
+                  List<String> list0 = new ArrayList<>();
+                  List<Function<String, String>> list1 = new ArrayList<>();
+                  List<String> list2 = new ArrayList<>();
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    @Test
-    void doWhileLoop() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              class Test {
-                  static void method() {
-                      do { } while (true);
-                  }
+  @Test
+  void memberReferenceDoNotAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withMethodRef(true)))),
+      java(
+        """
+          import java.util.function.Function;
+          import java.util.function.Supplier;
+
+          class Test {
+              static void method() {
+                  Supplier<Function<String, String>> a = Function ::identity;
+                  Supplier<Function<String, String>> b = Function
+                          ::identity;
               }
-              """
-          )
-        );
-    }
+          }
+          """,
+        """
+          import java.util.function.Function;
+          import java.util.function.Supplier;
 
-    @Test
-    void variableDeclarationDoNotAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              class Test {
-                  static void method() {
-                      int n , o = 0;
-                      int x
-                              , y = 0;
-                  }
+          class Test {
+              static void method() {
+                  Supplier<Function<String, String>> a = Function::identity;
+                  Supplier<Function<String, String>> b = Function::identity;
               }
-              """,
-            """
-              class Test {
-                  static void method() {
-                      int n, o = 0;
-                      int x, y = 0;
-                  }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
+
+  @Test
+  void memberReferenceAllowLineBreaks() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
+        style.withAllowLineBreaks(true).withMethodRef(true)))),
+      java(
+        """
+          import java.util.function.Function;
+          import java.util.function.Supplier;
+
+          class Test {
+              static void method() {
+                  Supplier<Function<String, String>> a = Function ::identity;
+                  Supplier<Function<String, String>> b = Function
+                          ::identity;
               }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        """
+          import java.util.function.Function;
+          import java.util.function.Supplier;
 
-    @Test
-    void variableDeclarationAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withAllowLineBreaks(true)))),
-          java(
-            """
-              class Test {
-                  static void method() {
-                      int n , o = 0;
-                      int x
-                              , y = 0;
-                  }
+          class Test {
+              static void method() {
+                  Supplier<Function<String, String>> a = Function::identity;
+                  Supplier<Function<String, String>> b = Function
+                          ::identity;
               }
-              """,
-            """
-              class Test {
-                  static void method() {
-                      int n, o = 0;
-                      int x
-                              , y = 0;
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          }
+          """,
+        autoFormatIsIdempotent()
+      )
+    );
+  }
 
-    @Test
-    void arrayDeclarations() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              class Test {
-                  static void method() {
-                      int[][] array = {{1, 2}
-                              , {3, 4}};
-                  }
-              }
-              """
-          )
-        );
-    }
+  @Test
+  void doNotStripLastParameterSuffixInMethodDeclaration() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          package a;
 
-    @Test
-    void unaryDoNotAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              class Test {
-                  static void method(int n) {
-                      n ++;
-                      n --;
-                      n
-                              ++;
-                  }
-              }
-              """,
-            """
-              class Test {
-                  static void method(int n) {
-                      n++;
-                      n--;
-                      n++;
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+          abstract class Test {
+              abstract Test method(
+                  int n,
+                  int m
+              );
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void unaryAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withAllowLineBreaks(true)))),
-          java(
-            """
-              class Test {
-                  static void method(int n) {
-                      n ++;
-                      n --;
-                      n
-                              ++;
-                  }
-              }
-              """,
-            """
-              class Test {
-                  static void method(int n) {
-                      n++;
-                      n--;
-                      n
-                              ++;
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
+  @Test
+  void doNotStripLastArgumentSuffixInMethodInvocation() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          package a;
 
-    @Test
-    void parameterizedTypeDoNotAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withGenericStart(true).withGenericEnd(true)))),
-          java(
-            """
-              import java.util.ArrayList;
-              import java.util.List;
-              import java.util.function.Function;
-
-              class Test {
-                  static void method() {
-                      List <String > list0 = new ArrayList <>();
-                      List <Function <String, String > > list1 = new ArrayList <>();
-                      List<String
-                              > list2 = new ArrayList <>();
-                  }
-              }
-              """,
-            """
-              import java.util.ArrayList;
-              import java.util.List;
-              import java.util.function.Function;
-
-              class Test {
-                  static void method() {
-                      List<String> list0 = new ArrayList<>();
-                      List<Function<String, String>> list1 = new ArrayList<>();
-                      List<String> list2 = new ArrayList<>();
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
-
-    @Test
-    void memberReferenceDoNotAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withMethodRef(true)))),
-          java(
-            """
-              import java.util.function.Function;
-              import java.util.function.Supplier;
-
-              class Test {
-                  static void method() {
-                      Supplier<Function<String, String>> a = Function ::identity;
-                      Supplier<Function<String, String>> b = Function
-                              ::identity;
-                  }
-              }
-              """,
-            """
-              import java.util.function.Function;
-              import java.util.function.Supplier;
-
-              class Test {
-                  static void method() {
-                      Supplier<Function<String, String>> a = Function::identity;
-                      Supplier<Function<String, String>> b = Function::identity;
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
-
-    @Test
-    void memberReferenceAllowLineBreaks() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle(style ->
-            style.withAllowLineBreaks(true).withMethodRef(true)))),
-          java(
-            """
-              import java.util.function.Function;
-              import java.util.function.Supplier;
-
-              class Test {
-                  static void method() {
-                      Supplier<Function<String, String>> a = Function ::identity;
-                      Supplier<Function<String, String>> b = Function
-                              ::identity;
-                  }
-              }
-              """,
-            """
-              import java.util.function.Function;
-              import java.util.function.Supplier;
-
-              class Test {
-                  static void method() {
-                      Supplier<Function<String, String>> a = Function::identity;
-                      Supplier<Function<String, String>> b = Function
-                              ::identity;
-                  }
-              }
-              """,
-            autoFormatIsIdempotent()
-          )
-        );
-    }
-
-    @Test
-    void doNotStripLastParameterSuffixInMethodDeclaration() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              package a;
-
-              abstract class Test {
-                  abstract Test method(
-                      int n,
-                      int m
+          class Test {
+              static void method() {
+                  int n = Math.min(
+                          1,
+                          2
                   );
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotStripLastArgumentSuffixInMethodInvocation() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              package a;
+  @Test
+  void doNotStripStatementSuffixInTernaryConditionAndTrue() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          import java.util.List;
 
-              class Test {
-                  static void method() {
-                      int n = Math.min(
-                              1,
-                              2
-                      );
+          class Test {
+              static void method(List<Object> l) {
+                  int n = l.isEmpty() ? l.size() : 2;
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doNotStripStatementSuffixPrecedingInstanceof() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          import java.util.ArrayList;
+          import java.util.List;
+
+          class Test {
+              static void method(List<Object> l) {
+                  boolean b = l.subList(0, 1) instanceof ArrayList;
+              }
+          }
+          """
+      )
+    );
+  }
+
+  @Test
+  void doNotStripTryWithResourcesEndParentheses() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
+      java(
+        """
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.util.zip.GZIPInputStream;
+
+          class Test {
+              public static void main(String[] args) {
+                  try (
+                          InputStream source = new GZIPInputStream(new FileInputStream(args[0]));
+                          OutputStream out = new FileOutputStream(args[1])
+                  ) {
+                      System.out.println("side effect");
+                  } catch (Exception e) {
+                      // do nothing
                   }
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotStripStatementSuffixInTernaryConditionAndTrue() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              import java.util.List;
+  @Test
+  void doNotStripAnnotationArguments() {
+    rewriteRun(
+      spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle()))
+        .typeValidationOptions(TypeValidation.all().identifiers(false)),
+      java(
+        """
+          import org.graalvm.compiler.core.common.SuppressFBWarnings;
 
-              class Test {
-                  static void method(List<Object> l) {
-                      int n = l.isEmpty() ? l.size() : 2;
-                  }
+          class Test {
+              @SuppressWarningsFBWarnings(
+                      value = "SECPR",
+                      justification = "Usages of this method are not meant for cryptographic purposes"
+              )
+              static void method() {
               }
-              """
-          )
-        );
-    }
+          }
+          """
+      )
+    );
+  }
 
-    @Test
-    void doNotStripStatementSuffixPrecedingInstanceof() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              import java.util.ArrayList;
-              import java.util.List;
-
-              class Test {
-                  static void method(List<Object> l) {
-                      boolean b = l.subList(0, 1) instanceof ArrayList;
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotStripTryWithResourcesEndParentheses() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle())),
-          java(
-            """
-              import java.io.FileInputStream;
-              import java.io.FileOutputStream;
-              import java.io.InputStream;
-              import java.io.OutputStream;
-              import java.util.zip.GZIPInputStream;
-
-              class Test {
-                  public static void main(String[] args) {
-                      try (
-                              InputStream source = new GZIPInputStream(new FileInputStream(args[0]));
-                              OutputStream out = new FileOutputStream(args[1])
-                      ) {
-                          System.out.println("side effect");
-                      } catch (Exception e) {
-                          // do nothing
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotStripAnnotationArguments() {
-        rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().styles(noWhitespaceBeforeStyle()))
-            .typeValidationOptions(TypeValidation.all().identifiers(false)),
-          java(
-            """
-              import org.graalvm.compiler.core.common.SuppressFBWarnings;
-
-              class Test {
-                  @SuppressWarningsFBWarnings(
-                          value = "SECPR",
-                          justification = "Usages of this method are not meant for cryptographic purposes"
-                  )
-                  static void method() {
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
-        return spec -> spec.afterRecipe(cu ->
-          Assertions.assertThat(new AutoFormatVisitor<>().visit(cu, 0)).isEqualTo(cu));
-    }
+  private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
+    return spec -> spec.afterRecipe(cu ->
+      Assertions.assertThat(new AutoFormatVisitor<>().visit(cu, 0)).isEqualTo(cu));
+  }
 }

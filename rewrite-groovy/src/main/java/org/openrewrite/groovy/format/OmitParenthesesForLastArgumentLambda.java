@@ -22,14 +22,14 @@ import org.openrewrite.TreeVisitor;
 
 public class OmitParenthesesForLastArgumentLambda extends Recipe {
 
-    @Getter
-    final String displayName = "Move a closure which is the last argument of a method invocation out of parentheses";
+  @Getter
+  final String displayName = "Move a closure which is the last argument of a method invocation out of parentheses";
 
-    @Getter
-    final String description = "Groovy allows a shorthand syntax that allows a closure to be placed outside of parentheses.";
+  @Getter
+  final String description = "Groovy allows a shorthand syntax that allows a closure to be placed outside of parentheses.";
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new OmitParenthesesForLastArgumentLambdaVisitor<>(null);
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new OmitParenthesesForLastArgumentLambdaVisitor<>(null);
+  }
 }

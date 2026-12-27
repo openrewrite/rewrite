@@ -26,29 +26,29 @@ import java.util.function.Consumer;
 
 @CheckReturnValue
 public class Assertions {
-    private Assertions() {
-    }
+  private Assertions() {
+  }
 
-    public static SourceSpecs toml(@Language("toml") @Nullable String before) {
-        return Assertions.toml(before, s -> {
-        });
-    }
+  public static SourceSpecs toml(@Language("toml") @Nullable String before) {
+    return Assertions.toml(before, s -> {
+    });
+  }
 
-    public static SourceSpecs toml(@Language("toml") @Nullable String before, Consumer<SourceSpec<Toml.Document>> spec) {
-        SourceSpec<Toml.Document> toml = new SourceSpec<>(Toml.Document.class, null, TomlParser.builder(), before, null);
-        spec.accept(toml);
-        return toml;
-    }
+  public static SourceSpecs toml(@Language("toml") @Nullable String before, Consumer<SourceSpec<Toml.Document>> spec) {
+    SourceSpec<Toml.Document> toml = new SourceSpec<>(Toml.Document.class, null, TomlParser.builder(), before, null);
+    spec.accept(toml);
+    return toml;
+  }
 
-    public static SourceSpecs toml(@Language("toml") @Nullable String before, @Language("toml") @Nullable String after) {
-        return toml(before, after, s -> {
-        });
-    }
+  public static SourceSpecs toml(@Language("toml") @Nullable String before, @Language("toml") @Nullable String after) {
+    return toml(before, after, s -> {
+    });
+  }
 
-    public static SourceSpecs toml(@Language("toml") @Nullable String before, @Language("toml") @Nullable String after,
-                                   Consumer<SourceSpec<Toml.Document>> spec) {
-        SourceSpec<Toml.Document> toml = new SourceSpec<>(Toml.Document.class, null, TomlParser.builder(), before, s -> after);
-        spec.accept(toml);
-        return toml;
-    }
+  public static SourceSpecs toml(@Language("toml") @Nullable String before, @Language("toml") @Nullable String after,
+    Consumer<SourceSpec<Toml.Document>> spec) {
+    SourceSpec<Toml.Document> toml = new SourceSpec<>(Toml.Document.class, null, TomlParser.builder(), before, s -> after);
+    spec.accept(toml);
+    return toml;
+  }
 }

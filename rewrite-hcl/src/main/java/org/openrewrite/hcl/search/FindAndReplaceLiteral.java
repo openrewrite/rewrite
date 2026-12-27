@@ -33,86 +33,86 @@ import java.util.regex.Pattern;
 @EqualsAndHashCode(callSuper = false)
 public class FindAndReplaceLiteral extends Recipe {
 
-    String displayName = "Find and replace literals in HCL files";
+  String displayName = "Find and replace literals in HCL files";
 
-    String description = "Find and replace literal values in HCL files. This recipe parses the source files on which it runs as HCL, " +
-               "meaning you can execute HCL language-specific recipes before and after this recipe in a single recipe run.";
+  String description = "Find and replace literal values in HCL files. This recipe parses the source files on which it runs as HCL, " +
+    "meaning you can execute HCL language-specific recipes before and after this recipe in a single recipe run.";
 
-    @Option(displayName = "Find", description = "The literal to find (and replace)", example = "blacklist")
-    String find;
+  @Option(displayName = "Find", description = "The literal to find (and replace)", example = "blacklist")
+  String find;
 
-    @Option(displayName = "Replace",
-            description = "The replacement literal for `find`. This snippet can be multiline.",
-            example = "denylist",
-            required = false)
-    @Nullable
-    String replace;
+  @Option(displayName = "Replace",
+    description = "The replacement literal for `find`. This snippet can be multiline.",
+    example = "denylist",
+    required = false)
+  @Nullable
+  String replace;
 
-    @Option(displayName = "Regex",
-            description = "Default false. If true, `find` will be interpreted as a Regular Expression, and capture group contents will be available in `replace`.",
-            required = false)
-    @Nullable
-    Boolean regex;
+  @Option(displayName = "Regex",
+    description = "Default false. If true, `find` will be interpreted as a Regular Expression, and capture group contents will be available in `replace`.",
+    required = false)
+  @Nullable
+  Boolean regex;
 
-    @Option(displayName = "Case sensitive",
-            description = "If `true` the search will be sensitive to case. Default `false`.",
-            required = false)
-    @Nullable
-    Boolean caseSensitive;
+  @Option(displayName = "Case sensitive",
+    description = "If `true` the search will be sensitive to case. Default `false`.",
+    required = false)
+  @Nullable
+  Boolean caseSensitive;
 
-    @Override
-    public int maxCycles() {
-        return 1;
-    }
+  @Override
+  public int maxCycles() {
+    return 1;
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return new HclIsoVisitor<ExecutionContext>() {
-            @Override
-            public Hcl.Literal visitLiteral(final Hcl.Literal literal, final ExecutionContext ctx) {
-                String searchStr = find;
-                if (!Boolean.TRUE.equals(regex)) {
-                    searchStr = Pattern.quote(searchStr);
-                }
-                int patternOptions = 0;
-                if (!Boolean.TRUE.equals(caseSensitive)) {
-                    patternOptions |= Pattern.CASE_INSENSITIVE;
-                }
-                Pattern pattern = Pattern.compile(searchStr, patternOptions);
-                if (literal.getValue() == null) {
-                    return literal;
-                }
-                Object parent = getCursor().getParentTreeCursor().getValue();
-                Matcher matcher = pattern.matcher(written(literal, parent));
-                if (!matcher.find()) {
-                    return literal;
-                }
-                String replacement = replace == null ? "" : replace;
-                if (!Boolean.TRUE.equals(regex)) {
-                    replacement = replacement.replace("$", "\\$");
-                }
-                return withWritten(literal, matcher.replaceAll(replacement), parent);
-            }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor() {
+    return new HclIsoVisitor<ExecutionContext>() {
+      @Override
+      public Hcl.Literal visitLiteral(final Hcl.Literal literal, final ExecutionContext ctx) {
+        String searchStr = find;
+        if (!Boolean.TRUE.equals(regex)) {
+          searchStr = Pattern.quote(searchStr);
+        }
+        int patternOptions = 0;
+        if (!Boolean.TRUE.equals(caseSensitive)) {
+          patternOptions |= Pattern.CASE_INSENSITIVE;
+        }
+        Pattern pattern = Pattern.compile(searchStr, patternOptions);
+        if (literal.getValue() == null) {
+          return literal;
+        }
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        Matcher matcher = pattern.matcher(written(literal, parent));
+        if (!matcher.find()) {
+          return literal;
+        }
+        String replacement = replace == null ? "" : replace;
+        if (!Boolean.TRUE.equals(regex)) {
+          replacement = replacement.replace("$", "\\$");
+        }
+        return withWritten(literal, matcher.replaceAll(replacement), parent);
+      }
 
-            // a string is matched as written, without the quotes a block label's source holds
-            private String written(Hcl.Literal literal, Object parent) {
-                if (!(literal.getValue() instanceof String)) {
-                    return literal.getValue().toString();
-                }
-                String source = literal.getValueSource();
-                return parent instanceof Hcl.Block ? source.substring(1, source.length() - 1) : source;
-            }
+      // a string is matched as written, without the quotes a block label's source holds
+      private String written(Hcl.Literal literal, Object parent) {
+        if (!(literal.getValue() instanceof String)) {
+          return literal.getValue().toString();
+        }
+        String source = literal.getValueSource();
+        return parent instanceof Hcl.Block ? source.substring(1, source.length() - 1) : source;
+      }
 
-            private Hcl.Literal withWritten(Hcl.Literal literal, String text, Object parent) {
-                if (!(literal.getValue() instanceof String)) {
-                    return literal.withValue(text).withValueSource(text);
-                } else if (parent instanceof Hcl.Block) {
-                    return literal.withValue(HclString.decodeQuoted(text)).withValueSource('"' + text + '"');
-                } else if (parent instanceof Hcl.HeredocTemplate) {
-                    return literal.withValue(HclString.decodeHeredoc(text)).withValueSource(text);
-                }
-                return literal.withValue(HclString.decodeQuoted(text)).withValueSource(text);
-            }
-        };
-    }
+      private Hcl.Literal withWritten(Hcl.Literal literal, String text, Object parent) {
+        if (!(literal.getValue() instanceof String)) {
+          return literal.withValue(text).withValueSource(text);
+        } else if (parent instanceof Hcl.Block) {
+          return literal.withValue(HclString.decodeQuoted(text)).withValueSource('"' + text + '"');
+        } else if (parent instanceof Hcl.HeredocTemplate) {
+          return literal.withValue(HclString.decodeHeredoc(text)).withValueSource(text);
+        }
+        return literal.withValue(HclString.decodeQuoted(text)).withValueSource(text);
+      }
+    };
+  }
 }

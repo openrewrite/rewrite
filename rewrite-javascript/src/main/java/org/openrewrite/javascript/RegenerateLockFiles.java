@@ -34,103 +34,103 @@ import java.util.Map;
 @Value
 public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accumulator> {
 
-    transient NodeLockRegenerationFailures lockRegenerationFailures = new NodeLockRegenerationFailures(this);
-    transient NodeDependencyEditsDeclined editsDeclined = new NodeDependencyEditsDeclined(this);
+  transient NodeLockRegenerationFailures lockRegenerationFailures = new NodeLockRegenerationFailures(this);
+  transient NodeDependencyEditsDeclined editsDeclined = new NodeDependencyEditsDeclined(this);
 
-    @Override
-    public String getDisplayName() {
-        return "Regenerate npm lock files";
+  @Override
+  public String getDisplayName() {
+    return "Regenerate npm lock files";
+  }
+
+  @Override
+  public String getDescription() {
+    return "Regenerate the lock file of each `package.json` whose dependencies, `engines`, `overrides`, " +
+      "`resolutions` or `pnpm.overrides` an earlier recipe changed without regenerating it, natively and " +
+      "without executing the package manager. A `package.json` counts as changed when its dependency maps, " +
+      "`engines`, `overrides`, `resolutions` or `pnpm.overrides` differ from those its " +
+      "`NodeResolutionResult` marker records; an edit of their formatting alone is no change. Overrides " +
+      "in `pnpm-workspace.yaml` are not compared. Run it after recipes that edit `package.json` directly. A " +
+      "lock that cannot be regenerated is left as it is, with a warning and a row in the lock regeneration " +
+      "failures table. Not safe to use as a precondition: consults the package registry over the network " +
+      "and publishes per-project state shared with other dependency recipes.";
+  }
+
+  // a manifest changed after its lock was visited is regenerated in the next cycle, whose scan reads it as changed
+  @Override
+  public boolean causesAnotherCycle() {
+    return NodeDependencyEdits.deferredThisCycle() || NodeDependencyEdits.staleThisCycle();
+  }
+
+  @Override
+  public void onComplete(ExecutionContext ctx) {
+    NodeDependencyEdits.reportUnresolvedDeferrals(ctx);
+  }
+
+  public static final class Accumulator {
+    final NodeDependencyEdits edits;
+
+    final Map<Path, Map<String, Map<String, String>>> locked = new HashMap<>();
+
+    final Map<Path, Map<String, Object>> lockedOverrides = new HashMap<>();
+
+    Accumulator(NodeDependencyEdits edits) {
+      this.edits = edits;
     }
+  }
 
-    @Override
-    public String getDescription() {
-        return "Regenerate the lock file of each `package.json` whose dependencies, `engines`, `overrides`, " +
-                "`resolutions` or `pnpm.overrides` an earlier recipe changed without regenerating it, natively and " +
-                "without executing the package manager. A `package.json` counts as changed when its dependency maps, " +
-                "`engines`, `overrides`, `resolutions` or `pnpm.overrides` differ from those its " +
-                "`NodeResolutionResult` marker records; an edit of their formatting alone is no change. Overrides " +
-                "in `pnpm-workspace.yaml` are not compared. Run it after recipes that edit `package.json` directly. A " +
-                "lock that cannot be regenerated is left as it is, with a warning and a row in the lock regeneration " +
-                "failures table. Not safe to use as a precondition: consults the package registry over the network " +
-                "and publishes per-project state shared with other dependency recipes.";
-    }
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    return new Accumulator(new NodeDependencyEdits(
+      NodeDependencyEdits.rows(lockRegenerationFailures, editsDeclined, null))
+      .warningOnFailedRegeneration(
+        "lock regeneration failed; the lock still holds the previous dependencies"));
+  }
 
-    // a manifest changed after its lock was visited is regenerated in the next cycle, whose scan reads it as changed
-    @Override
-    public boolean causesAnotherCycle() {
-        return NodeDependencyEdits.deferredThisCycle() || NodeDependencyEdits.staleThisCycle();
-    }
-
-    @Override
-    public void onComplete(ExecutionContext ctx) {
-        NodeDependencyEdits.reportUnresolvedDeferrals(ctx);
-    }
-
-    public static final class Accumulator {
-        final NodeDependencyEdits edits;
-
-        final Map<Path, Map<String, Map<String, String>>> locked = new HashMap<>();
-
-        final Map<Path, Map<String, Object>> lockedOverrides = new HashMap<>();
-
-        Accumulator(NodeDependencyEdits edits) {
-            this.edits = edits;
-        }
-    }
-
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator(new NodeDependencyEdits(
-                NodeDependencyEdits.rows(lockRegenerationFailures, editsDeclined, null))
-                .warningOnFailedRegeneration(
-                        "lock regeneration failed; the lock still holds the previous dependencies"));
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                NodeDependencyEdits.keepMarkersOfStaleLocks(getCursor());
-                if (tree instanceof SourceFile) {
-                    SourceFile sf = (SourceFile) tree;
-                    acc.edits.scan(sf);
-                    NodeResolutionResult marker = sf.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
-                    if (sf instanceof Json.Document && marker != null) {
-                        acc.locked.put(sf.getSourcePath(), PackageJsonHelper.lockedFields(marker));
-                        Map<String, Object> overrides = PackageJsonHelper.lockedOverrides(marker);
-                        if (overrides != null) {
-                            acc.lockedOverrides.put(sf.getSourcePath(), overrides);
-                        }
-                    }
-                }
-                return tree;
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree preVisit(Tree tree, ExecutionContext ctx) {
+        stopAfterPreVisit();
+        NodeDependencyEdits.keepMarkersOfStaleLocks(getCursor());
+        if (tree instanceof SourceFile) {
+          SourceFile sf = (SourceFile) tree;
+          acc.edits.scan(sf);
+          NodeResolutionResult marker = sf.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
+          if (sf instanceof Json.Document && marker != null) {
+            acc.locked.put(sf.getSourcePath(), PackageJsonHelper.lockedFields(marker));
+            Map<String, Object> overrides = PackageJsonHelper.lockedOverrides(marker);
+            if (overrides != null) {
+              acc.lockedOverrides.put(sf.getSourcePath(), overrides);
             }
-        };
-    }
-
-    @Override
-    public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
-        return acc.edits.decideAll(ctx, (decision, c) -> decide(acc, decision));
-    }
-
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return acc.edits.visitor((decision, c) -> decide(acc, decision));
-    }
-
-    // the manifest is left as it is; refreshing its marker is the edit the engine regenerates the lock for
-    private static void decide(Accumulator acc, NodeDependencyEdits.Decision decision) {
-        Map<String, Map<String, String>> locked = acc.locked.get(decision.getPath());
-        if (locked == null) {
-            return;
+          }
         }
-        Map<String, Object> lockedOverrides = acc.lockedOverrides.get(decision.getPath());
-        if (!locked.equals(PackageJsonHelper.lockedFields(decision.getManifest())) ||
-            lockedOverrides != null &&
-            !lockedOverrides.equals(PackageJsonHelper.lockedOverrides(decision.getManifest()))) {
-            decision.editManifest(doc -> (Json.Document) PackageJsonHelper.refreshMarker(doc));
-        }
+        return tree;
+      }
+    };
+  }
+
+  @Override
+  public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
+    return acc.edits.decideAll(ctx, (decision, c) -> decide(acc, decision));
+  }
+
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    return acc.edits.visitor((decision, c) -> decide(acc, decision));
+  }
+
+  // the manifest is left as it is; refreshing its marker is the edit the engine regenerates the lock for
+  private static void decide(Accumulator acc, NodeDependencyEdits.Decision decision) {
+    Map<String, Map<String, String>> locked = acc.locked.get(decision.getPath());
+    if (locked == null) {
+      return;
     }
+    Map<String, Object> lockedOverrides = acc.lockedOverrides.get(decision.getPath());
+    if (!locked.equals(PackageJsonHelper.lockedFields(decision.getManifest())) ||
+      lockedOverrides != null &&
+        !lockedOverrides.equals(PackageJsonHelper.lockedOverrides(decision.getManifest()))) {
+      decision.editManifest(doc -> (Json.Document) PackageJsonHelper.refreshMarker(doc));
+    }
+  }
 }

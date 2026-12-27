@@ -32,15 +32,15 @@ import static java.util.Collections.synchronizedMap;
  */
 final class LruCache {
 
-    private LruCache() {
-    }
+  private LruCache() {
+  }
 
-    static <K, V> Map<K, V> bounded(int maxSize) {
-        return synchronizedMap(new LinkedHashMap<K, V>(256, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
-                return size() > maxSize;
-            }
-        });
-    }
+  static <K, V> Map<K, V> bounded(int maxSize) {
+    return synchronizedMap(new LinkedHashMap<K, V>(256, 0.75f, true) {
+      @Override
+      protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+        return size() > maxSize;
+      }
+    });
+  }
 }

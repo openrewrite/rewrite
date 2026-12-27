@@ -29,33 +29,33 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DeterminismTest {
 
-    static List<String> fixtures() {
-        return FixtureHarness.fixtureNames();
-    }
+  static List<String> fixtures() {
+    return FixtureHarness.fixtureNames();
+  }
 
-    @Test
-    void fixturesDiscovered() {
-        assertThat(fixtures()).hasSizeGreaterThanOrEqualTo(11);
-    }
+  @Test
+  void fixturesDiscovered() {
+    assertThat(fixtures()).hasSizeGreaterThanOrEqualTo(11);
+  }
 
-    @ParameterizedTest
-    @MethodSource("fixtures")
-    void resolveTwiceIdentically(String fixture) {
-        CanonicalResolution first = FixtureHarness.parse(fixture).canonical();
-        CanonicalResolution second = FixtureHarness.parse(fixture).canonical();
+  @ParameterizedTest
+  @MethodSource("fixtures")
+  void resolveTwiceIdentically(String fixture) {
+    CanonicalResolution first = FixtureHarness.parse(fixture).canonical();
+    CanonicalResolution second = FixtureHarness.parse(fixture).canonical();
 
-        ResolutionDiff diff = ResolutionDiff.between(first, second);
-        assertThat(diff.isEmpty())
-          .as(() -> "Fixture '%s' resolved nondeterministically:%n%s".formatted(fixture, diff.render()))
-          .isTrue();
-    }
+    ResolutionDiff diff = ResolutionDiff.between(first, second);
+    assertThat(diff.isEmpty())
+      .as(() -> "Fixture '%s' resolved nondeterministically:%n%s".formatted(fixture, diff.render()))
+      .isTrue();
+  }
 
-    @ParameterizedTest
-    @MethodSource("fixtures")
-    void resolutionsAreHermeticAndErrorFree(String fixture) {
-        CanonicalResolution canonical = FixtureHarness.parse(fixture).canonical();
-        assertThat(canonical.getJson().get("errors")).isEmpty();
-        // Any surviving absolute path or port would make canonical resolutions machine-dependent
-        assertThat(canonical.toJson()).doesNotContain("file:///Users", "file:///home", "file:///tmp", "localhost:");
-    }
+  @ParameterizedTest
+  @MethodSource("fixtures")
+  void resolutionsAreHermeticAndErrorFree(String fixture) {
+    CanonicalResolution canonical = FixtureHarness.parse(fixture).canonical();
+    assertThat(canonical.getJson().get("errors")).isEmpty();
+    // Any surviving absolute path or port would make canonical resolutions machine-dependent
+    assertThat(canonical.toJson()).doesNotContain("file:///Users", "file:///home", "file:///tmp", "localhost:");
+  }
 }

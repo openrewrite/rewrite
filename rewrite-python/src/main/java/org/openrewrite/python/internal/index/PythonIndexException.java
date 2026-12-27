@@ -27,38 +27,38 @@ import java.util.List;
 @Getter
 public class PythonIndexException extends RuntimeException {
 
-    public enum Reason {
-        UNREACHABLE,
-        AUTH_FAILED,
-        NOT_FOUND
-    }
+  public enum Reason {
+    UNREACHABLE,
+    AUTH_FAILED,
+    NOT_FOUND
+  }
 
-    private final Reason reason;
-    private final String indexUrl;
+  private final Reason reason;
+  private final String indexUrl;
 
-    public PythonIndexException(Reason reason, String indexUrl, String message) {
-        super(message);
-        this.reason = reason;
-        this.indexUrl = indexUrl;
-    }
+  public PythonIndexException(Reason reason, String indexUrl, String message) {
+    super(message);
+    this.reason = reason;
+    this.indexUrl = indexUrl;
+  }
 
-    public PythonIndexException(Reason reason, String indexUrl, String message, Throwable cause) {
-        super(message, cause);
-        this.reason = reason;
-        this.indexUrl = indexUrl;
-    }
+  public PythonIndexException(Reason reason, String indexUrl, String message, Throwable cause) {
+    super(message, cause);
+    this.reason = reason;
+    this.indexUrl = indexUrl;
+  }
 
-    /**
-     * An HTTP 401/403 from {@code url}, naming any placeholders in the source URL credentials
-     * whose variables were unset where the lock was regenerated.
-     */
-    static PythonIndexException authFailed(PythonPackageIndex index, int code, String url) {
-        String message = "HTTP " + code + " from " + url;
-        List<String> placeholders = index.getUnresolvedCredentialPlaceholders();
-        if (!placeholders.isEmpty()) {
-            message += "; credentials in the index URL reference " + String.join(", ", placeholders) + ", which " +
-                    (placeholders.size() == 1 ? "is" : "are") + " not set in the environment the recipe runs in";
-        }
-        return new PythonIndexException(Reason.AUTH_FAILED, index.getUrl(), message);
+  /**
+   * An HTTP 401/403 from {@code url}, naming any placeholders in the source URL credentials
+   * whose variables were unset where the lock was regenerated.
+   */
+  static PythonIndexException authFailed(PythonPackageIndex index, int code, String url) {
+    String message = "HTTP " + code + " from " + url;
+    List<String> placeholders = index.getUnresolvedCredentialPlaceholders();
+    if (!placeholders.isEmpty()) {
+      message += "; credentials in the index URL reference " + String.join(", ", placeholders) + ", which " +
+        (placeholders.size() == 1 ? "is" : "are") + " not set in the environment the recipe runs in";
     }
+    return new PythonIndexException(Reason.AUTH_FAILED, index.getUrl(), message);
+  }
 }

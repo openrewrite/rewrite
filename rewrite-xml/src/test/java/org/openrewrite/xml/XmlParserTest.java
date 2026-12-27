@@ -62,882 +62,882 @@ import static org.openrewrite.xml.Assertions.xml;
 @SuppressWarnings({"CheckDtdRefs", "CheckTagEmptyBody"})
 class XmlParserTest implements RewriteTest {
 
-    @Override
-    public void defaults(RecipeSpec spec) {
-        spec.recipe(toRecipe(
-          () -> new XmlVisitor<>() {
-              @Override
-              public Xml visitDocTypeDecl(Xml.DocTypeDecl docTypeDecl, ExecutionContext executionContext) {
-                  assertNotNull(docTypeDecl.getPrefixUnsafe(), "prefix should not be null");
-                  assertNotNull(docTypeDecl.getName(), "name should not be null");
-                  assertNotNull(docTypeDecl.getInternalSubset(), "internalSubset should not be null");
-                  assertNotNull(docTypeDecl.getBeforeTagDelimiterPrefix(), "beforeTagDelimiterPrefix should not be null");
-                  return super.visitDocTypeDecl(docTypeDecl, executionContext);
-              }
-          }
-        ));
-    }
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(toRecipe(
+      () -> new XmlVisitor<>() {
+        @Override
+        public Xml visitDocTypeDecl(Xml.DocTypeDecl docTypeDecl, ExecutionContext executionContext) {
+          assertNotNull(docTypeDecl.getPrefixUnsafe(), "prefix should not be null");
+          assertNotNull(docTypeDecl.getName(), "name should not be null");
+          assertNotNull(docTypeDecl.getInternalSubset(), "internalSubset should not be null");
+          assertNotNull(docTypeDecl.getBeforeTagDelimiterPrefix(), "beforeTagDelimiterPrefix should not be null");
+          return super.visitDocTypeDecl(docTypeDecl, executionContext);
+        }
+      }
+    ));
+  }
 
-    @Test
-    void internalDTDWithExternalPublicIdentifierEntity() {
-        rewriteRun(
-          //language=xml
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <!DOCTYPE book [
-                <!ENTITY % extDTD PUBLIC "-//Example//DTD Extra//EN" "extra.dtd">
-              ]>
-              <book></book>
-              """
-          )
-        );
-    }
+  @Test
+  void internalDTDWithExternalPublicIdentifierEntity() {
+    rewriteRun(
+      //language=xml
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE book [
+            <!ENTITY % extDTD PUBLIC "-//Example//DTD Extra//EN" "extra.dtd">
+          ]>
+          <book></book>
+          """
+      )
+    );
+  }
 
-    @Test
-    void internalDTDWithMultipleEntities() {
-        rewriteRun(
-          //language=xml
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <!DOCTYPE book [
-                <!ENTITY % extDTD PUBLIC "-//Example//DTD Extra//EN" "extra.dtd">
-                <!ENTITY % other PUBLIC "-//Example//DTD Other//EN" "other.dtd">
-                <!ELEMENT p ANY>
-              ]>
-              <book></book>
-              """
-          )
-        );
-    }
+  @Test
+  void internalDTDWithMultipleEntities() {
+    rewriteRun(
+      //language=xml
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE book [
+            <!ENTITY % extDTD PUBLIC "-//Example//DTD Extra//EN" "extra.dtd">
+            <!ENTITY % other PUBLIC "-//Example//DTD Other//EN" "other.dtd">
+            <!ELEMENT p ANY>
+          ]>
+          <book></book>
+          """
+      )
+    );
+  }
 
-    @Test
-    void websphereTableMapping() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <RDBSchema:RDBTable xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:RDBSchema="RDBSchema.xmi" xmi:id="RDBTable_1" name="XBONUS">
-                <database href="META-INF/Schema/SAMPLE.dbxmi#RDBDatabase_1"/>
-                <schema href="META-INF/Schema/SAMPLE_APP.schxmi#RDBSchema_1"/>
-                <columns xmi:type="RDBSchema:RDBColumn" xmi:id="RDBColumn_1" name="ADDR_ID" allowNull="false">
-                  <type xmi:type="RDBSchema:SQLCharacterStringType" xmi:id="SQLCharacterStringType_1" length="250"/>
-                </columns>
-              </RDBSchema:RDBTable>
-              """,
-            spec -> spec.path("ejbModule/META-INF/Schema/XBONUS.tblxmi")
-          )
-        );
-    }
+  @Test
+  void websphereTableMapping() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <RDBSchema:RDBTable xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:RDBSchema="RDBSchema.xmi" xmi:id="RDBTable_1" name="XBONUS">
+            <database href="META-INF/Schema/SAMPLE.dbxmi#RDBDatabase_1"/>
+            <schema href="META-INF/Schema/SAMPLE_APP.schxmi#RDBSchema_1"/>
+            <columns xmi:type="RDBSchema:RDBColumn" xmi:id="RDBColumn_1" name="ADDR_ID" allowNull="false">
+              <type xmi:type="RDBSchema:SQLCharacterStringType" xmi:id="SQLCharacterStringType_1" length="250"/>
+            </columns>
+          </RDBSchema:RDBTable>
+          """,
+        spec -> spec.path("ejbModule/META-INF/Schema/XBONUS.tblxmi")
+      )
+    );
+  }
 
-    @Test
-    void lowerCaseDocType() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!doctype html>
-              <html lang="en">
-                <body>
-                  <h2><s:property value="messageStore.message" /></h2>
-                </body>
-              </html>
-              """
-          )
-        );
-    }
+  @Test
+  void lowerCaseDocType() {
+    rewriteRun(
+      xml(
+        //language=html
+        """
+          <!doctype html>
+          <html lang="en">
+            <body>
+              <h2><s:property value="messageStore.message" /></h2>
+            </body>
+          </html>
+          """
+      )
+    );
+  }
 
-    @Test
-    void voidElementNameAsContainerStillParsesInXml() {
-        // In real XML (htmlMode off), an element that happens to share a name with an HTML
-        // void element but has content and a matching close tag must still parse normally.
-        rewriteRun(
-          xml(
-            """
-              <root>
-                <link>https://example.com</link>
-                <source>generated</source>
-              </root>
-              """
-          )
-        );
-    }
+  @Test
+  void voidElementNameAsContainerStillParsesInXml() {
+    // In real XML (htmlMode off), an element that happens to share a name with an HTML
+    // void element but has content and a matching close tag must still parse normally.
+    rewriteRun(
+      xml(
+        """
+          <root>
+            <link>https://example.com</link>
+            <source>generated</source>
+          </root>
+          """
+      )
+    );
+  }
 
-    @Test
-    void voidElementsNeedNoFullContextPrediction() {
-        XMLParser parser = new XMLParser(new CommonTokenStream(new XMLLexer(CharStreams.fromString(
-          "<html><body><p>a<br>b</p><img src=\"logo.png\"><input name=\"q\"></body></html>"))));
-        parser.htmlMode = true;
-        assertNeedsNoFullContextPrediction(parser, XMLParser::document);
-    }
+  @Test
+  void voidElementsNeedNoFullContextPrediction() {
+    XMLParser parser = new XMLParser(new CommonTokenStream(new XMLLexer(CharStreams.fromString(
+      "<html><body><p>a<br>b</p><img src=\"logo.png\"><input name=\"q\"></body></html>"))));
+    parser.htmlMode = true;
+    assertNeedsNoFullContextPrediction(parser, XMLParser::document);
+  }
 
-    @Test
-    void severalTopLevelElementsNeedNoFullContextPrediction() {
-        XMLParser parser = new XMLParser(new CommonTokenStream(new HtmlXmlLexer(CharStreams.fromString(
-          "<%@ page %>\n<jsp:useBean id=\"a\"/>\ntext <!-- c --><br><p>one<p>two\n<html><body><br></body></html>\n<% } %>"))));
-        parser.htmlMode = true;
-        assertNeedsNoFullContextPrediction(parser, XMLParser::htmlDocument);
-    }
+  @Test
+  void severalTopLevelElementsNeedNoFullContextPrediction() {
+    XMLParser parser = new XMLParser(new CommonTokenStream(new HtmlXmlLexer(CharStreams.fromString(
+      "<%@ page %>\n<jsp:useBean id=\"a\"/>\ntext <!-- c --><br><p>one<p>two\n<html><body><br></body></html>\n<% } %>"))));
+    parser.htmlMode = true;
+    assertNeedsNoFullContextPrediction(parser, XMLParser::htmlDocument);
+  }
 
-    private static void assertNeedsNoFullContextPrediction(XMLParser parser, Consumer<XMLParser> startRule) {
-        AtomicInteger fullContextPredictions = new AtomicInteger();
-        AtomicInteger syntaxErrors = new AtomicInteger();
-        parser.addErrorListener(new BaseErrorListener() {
-            @Override
-            public void reportAttemptingFullContext(Parser recognizer, DFA dfa, int startIndex, int stopIndex,
-                                                    BitSet conflictingAlts, ATNConfigSet configs) {
-                fullContextPredictions.incrementAndGet();
-            }
+  private static void assertNeedsNoFullContextPrediction(XMLParser parser, Consumer<XMLParser> startRule) {
+    AtomicInteger fullContextPredictions = new AtomicInteger();
+    AtomicInteger syntaxErrors = new AtomicInteger();
+    parser.addErrorListener(new BaseErrorListener() {
+      @Override
+      public void reportAttemptingFullContext(Parser recognizer, DFA dfa, int startIndex, int stopIndex,
+        BitSet conflictingAlts, ATNConfigSet configs) {
+        fullContextPredictions.incrementAndGet();
+      }
 
-            @Override
-            public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line,
-                                    int charPositionInLine, String msg, RecognitionException e) {
-                syntaxErrors.incrementAndGet();
-            }
-        });
-        startRule.accept(parser);
-        assertThat(fullContextPredictions.get()).isZero();
-        assertThat(syntaxErrors.get()).isZero();
-    }
+      @Override
+      public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line,
+        int charPositionInLine, String msg, RecognitionException e) {
+        syntaxErrors.incrementAndGet();
+      }
+    });
+    startRule.accept(parser);
+    assertThat(fullContextPredictions.get()).isZero();
+    assertThat(syntaxErrors.get()).isZero();
+  }
 
-    @Test
-    void voidElementKeepsItsOwnEndTag() {
-        rewriteRun(
-          xml(
-            "<div><br></br></div>",
-            spec -> spec.path("page.jsp").afterRecipe(doc ->
-              assertThat(((Xml.Tag) doc.getRoot().getContent().get(0)).getClosing()).isNotNull())
-          )
-        );
-    }
+  @Test
+  void voidElementKeepsItsOwnEndTag() {
+    rewriteRun(
+      xml(
+        "<div><br></br></div>",
+        spec -> spec.path("page.jsp").afterRecipe(doc ->
+          assertThat(((Xml.Tag) doc.getRoot().getContent().get(0)).getClosing()).isNotNull())
+      )
+    );
+  }
 
-    @Test
-    void voidElementLeniencyIsHtmlOnly() {
-        // In a plain .xml file (htmlMode off) an unclosed <br> remains malformed XML and is
-        // preserved verbatim as a ParseError, rather than being treated as an HTML void element.
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), "<root>\n<br>\n</root>")
-          .findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(ParseError.class);
-        assertThat(parsed.printAll()).isEqualTo("<root>\n<br>\n</root>");
-    }
+  @Test
+  void voidElementLeniencyIsHtmlOnly() {
+    // In a plain .xml file (htmlMode off) an unclosed <br> remains malformed XML and is
+    // preserved verbatim as a ParseError, rather than being treated as an HTML void element.
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), "<root>\n<br>\n</root>")
+      .findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(ParseError.class);
+    assertThat(parsed.printAll()).isEqualTo("<root>\n<br>\n</root>");
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "<t k=\"\" abc \"v\"/>",
-      "<t k=\"\" a b \"v\"/>",
-      "<t k=\"\" x = 1 \"v\"/>",
-      "<t k=\"\" 10.0.0.1 \"v\"/>",
-      "<t k=\"\" \"orphan\"/>",
-      "<?xml version=\"1.0\" \"orphan\"?><t/>",
-      "<t k=\"\"\fabc=\"v\"/>",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "<t k=\"\" abc \"v\"/>",
+    "<t k=\"\" a b \"v\"/>",
+    "<t k=\"\" x = 1 \"v\"/>",
+    "<t k=\"\" 10.0.0.1 \"v\"/>",
+    "<t k=\"\" \"orphan\"/>",
+    "<?xml version=\"1.0\" \"orphan\"?><t/>",
+    "<t k=\"\"\fabc=\"v\"/>",
     })
-    void malformedAttributeIsNotSilentlyAccepted(@Language("xml") String source) {
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), source)
-          .findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(ParseError.class);
-        assertThat(parsed.printAll()).isEqualTo(source);
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
-          .contains("Malformed attribute");
-    }
+  void malformedAttributeIsNotSilentlyAccepted(@Language("xml") String source) {
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), source)
+      .findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(ParseError.class);
+    assertThat(parsed.printAll()).isEqualTo(source);
+    assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+      .contains("Malformed attribute");
+  }
 
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-      "<root><a></b></root> | Mismatched closing tag </b>",
-      "<table><tr><td><label><details><summary>Request</summary></label></td></tr></table> | Mismatched closing tag </label>",
-      "<Root></root> | Mismatched closing tag </root>",
-      "<root><a> | Unclosed element <a>",
-      "<root><a></a> | Unclosed element <root>",
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', value = {
+    "<root><a></b></root> | Mismatched closing tag </b>",
+    "<table><tr><td><label><details><summary>Request</summary></label></td></tr></table> | Mismatched closing tag </label>",
+    "<Root></root> | Mismatched closing tag </root>",
+    "<root><a> | Unclosed element <a>",
+    "<root><a></a> | Unclosed element <root>",
     })
-    void unbalancedTagsAreNotSilentlyAccepted(String source, String expectedMessage) {
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), source)
-          .findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(ParseError.class);
-        assertThat(parsed.printAll()).isEqualTo(source);
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
-          .contains(expectedMessage);
-    }
+  void unbalancedTagsAreNotSilentlyAccepted(String source, String expectedMessage) {
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), source)
+      .findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(ParseError.class);
+    assertThat(parsed.printAll()).isEqualTo(source);
+    assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+      .contains(expectedMessage);
+  }
 
-    @Test
-    void mismatchedClosingTagNamesBothPositions() {
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), "<table>\n  <tr><td><label>\n    <details><summary>Request</summary>\n  </label></td></tr>\n</table>")
-          .findFirst().orElseThrow();
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
-          .contains("Mismatched closing tag </label> at line 4, column 3 for <details> opened at line 3, column 5");
-    }
+  @Test
+  void mismatchedClosingTagNamesBothPositions() {
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), "<table>\n  <tr><td><label>\n    <details><summary>Request</summary>\n  </label></td></tr>\n</table>")
+      .findFirst().orElseThrow();
+    assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+      .contains("Mismatched closing tag </label> at line 4, column 3 for <details> opened at line 3, column 5");
+  }
 
-    @Test
-    void malformedAttributeIsReportedOverTheUnbalancedTagsItCauses() {
-        SourceFile parsed = XmlParser.builder().build()
-          .parseInputs(List.of(Input.fromString(Path.of("head.html"), """
-            <head>
-            <link rel="icon" href="favicon.png">
-            <link rel="alternate" title="{{ partial "docs/title" . }}">
-            </head>
-            """)), null, new InMemoryExecutionContext(t -> {
-          }))
-          .findFirst().orElseThrow();
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
-          .contains("Malformed attribute in head.html at line 3");
-    }
+  @Test
+  void malformedAttributeIsReportedOverTheUnbalancedTagsItCauses() {
+    SourceFile parsed = XmlParser.builder().build()
+      .parseInputs(List.of(Input.fromString(Path.of("head.html"), """
+        <head>
+        <link rel="icon" href="favicon.png">
+        <link rel="alternate" title="{{ partial "docs/title" . }}">
+        </head>
+        """)), null, new InMemoryExecutionContext(t -> {
+      }))
+      .findFirst().orElseThrow();
+    assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+      .contains("Malformed attribute in head.html at line 3");
+  }
 
-    @Test
-    void contentAfterTheRootIsReported() {
-        SourceFile parsed = XmlParser.builder().build()
-          .parseInputs(List.of(Input.fromString(Path.of("a.xml"), "<root/>\ntrailing\n")), null,
-            new InMemoryExecutionContext(t -> {
-            }))
-          .findFirst().orElseThrow();
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
-          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.xml at line 2, column 1"));
-    }
+  @Test
+  void contentAfterTheRootIsReported() {
+    SourceFile parsed = XmlParser.builder().build()
+      .parseInputs(List.of(Input.fromString(Path.of("a.xml"), "<root/>\ntrailing\n")), null,
+        new InMemoryExecutionContext(t -> {
+        }))
+      .findFirst().orElseThrow();
+    assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
+      .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.xml at line 2, column 1"));
+  }
 
-    @Test
-    void textBeforeTheRootIsReported() {
-        SourceFile parsed = XmlParser.builder().build()
-          .parseInputs(List.of(Input.fromString(Path.of("pom.xml"), "{#let x = 1}\n<project/>\n")), null,
-            new InMemoryExecutionContext(t -> {
-            }))
-          .findFirst().orElseThrow();
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
-          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Expected the root element in pom.xml at line 1, column 1"));
-    }
+  @Test
+  void textBeforeTheRootIsReported() {
+    SourceFile parsed = XmlParser.builder().build()
+      .parseInputs(List.of(Input.fromString(Path.of("pom.xml"), "{#let x = 1}\n<project/>\n")), null,
+        new InMemoryExecutionContext(t -> {
+        }))
+      .findFirst().orElseThrow();
+    assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
+      .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Expected the root element in pom.xml at line 1, column 1"));
+  }
 
-    @Test
-    void trailingControlZIsAllowed() {
-        rewriteRun(
-          xml("<root/>\n\u001A")
-        );
-    }
+  @Test
+  void trailingControlZIsAllowed() {
+    rewriteRun(
+      xml("<root/>\n\u001A")
+    );
+  }
 
-    @Test
-    void attributeValueWithUnescapedQuotes() {
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), """
-            <policies>
-                <inbound>
-                    <set-variable name="allowedIps" value="@{
-                        string ips = "";
-                        ips += "10.0.0.1,";
-                        return ips;
-                    }" />
-                </inbound>
-            </policies>
-            """)
-          .findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(ParseError.class);
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
-          .contains("Malformed attribute");
-    }
+  @Test
+  void attributeValueWithUnescapedQuotes() {
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), """
+        <policies>
+            <inbound>
+                <set-variable name="allowedIps" value="@{
+                    string ips = "";
+                    ips += "10.0.0.1,";
+                    return ips;
+                }" />
+            </inbound>
+        </policies>
+        """)
+      .findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(ParseError.class);
+    assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+      .contains("Malformed attribute");
+  }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "<set-variable value='@{ string ips = \"\"; ips += \"10.0.0.1,\"; return ips; }'/>",
-      "<set-variable value=\"@{ string ips = &quot;10.0.0.1&quot;; return ips; }\"/>",
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "<set-variable value='@{ string ips = \"\"; ips += \"10.0.0.1,\"; return ips; }'/>",
+    "<set-variable value=\"@{ string ips = &quot;10.0.0.1&quot;; return ips; }\"/>",
     })
-    void wellFormedEmbeddedExpressionsKeepTheirFullValue(@Language("xml") String source) {
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), source)
-          .findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(Xml.Document.class);
-        assertThat(((Xml.Document) parsed).getRoot().getAttributes().get(0).getValueAsString())
-          .contains("10.0.0.1")
-          .endsWith("}");
-    }
+  void wellFormedEmbeddedExpressionsKeepTheirFullValue(@Language("xml") String source) {
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), source)
+      .findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(Xml.Document.class);
+    assertThat(((Xml.Document) parsed).getRoot().getAttributes().get(0).getValueAsString())
+      .contains("10.0.0.1")
+      .endsWith("}");
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2189")
-    @Test
-    void specialCharacters() {
-        rewriteRun(
-          xml("<project>Some &#39;Example&#39;</project>")
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/2189")
+  @Test
+  void specialCharacters() {
+    rewriteRun(
+      xml("<project>Some &#39;Example&#39;</project>")
+    );
+  }
 
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', textBlock = """
-      <v>Orders &amp; Returns</v>       | Orders & Returns
-      <v> 1 &lt; 2 &gt; 0 </v>          | 1 < 2 > 0
-      <v>&lt; &gt;</v>                  | < >
-      <v>Q&amp;A</v>                    | Q&A
-      <v> plain text </v>               | plain text
-      <v>&amp;</v>                      | &
-      <v> &#65; </v>                    | A
-      <v>&custom;</v>                   | &custom;
-      <v><![CDATA[&lt;]]></v>           | &lt;
-      <v><![CDATA[&lt;]]> x</v>         | &lt; x
-      <v>a <![CDATA[b]]> &amp; c</v>    | a b & c
-      """)
-    void tagValueKeepsWhitespaceAroundEntities(String source, String expected) {
-        assertThat(new XmlParser().parse(source))
-          .singleElement()
-          .extracting(doc -> ((Xml.Document) doc).getRoot().getValue().orElseThrow())
-          .isEqualTo(expected);
-    }
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', textBlock = """
+    <v>Orders &amp; Returns</v>       | Orders & Returns
+    <v> 1 &lt; 2 &gt; 0 </v>          | 1 < 2 > 0
+    <v>&lt; &gt;</v>                  | < >
+    <v>Q&amp;A</v>                    | Q&A
+    <v> plain text </v>               | plain text
+    <v>&amp;</v>                      | &
+    <v> &#65; </v>                    | A
+    <v>&custom;</v>                   | &custom;
+    <v><![CDATA[&lt;]]></v>           | &lt;
+    <v><![CDATA[&lt;]]> x</v>         | &lt; x
+    <v>a <![CDATA[b]]> &amp; c</v>    | a b & c
+    """)
+  void tagValueKeepsWhitespaceAroundEntities(String source, String expected) {
+    assertThat(new XmlParser().parse(source))
+      .singleElement()
+      .extracting(doc -> ((Xml.Document) doc).getRoot().getValue().orElseThrow())
+      .isEqualTo(expected);
+  }
 
-    @Test
-    void parseXmlDocument() {
-        rewriteRun(
-          xml(
-            """
-              <?xml
-                  version="1.0" encoding="UTF-8"?>
-              <?xml-stylesheet href="mystyle.css" type="text/css"?>
-              <!DOCTYPE beans PUBLIC "-//SPRING//DTD BEAN 2.0//EN"
-                  "http://www.springframework.org/dtd/spring-beans-2.0.dtd">
-              <beans >
-                  <bean id="myBean"/>
-              </beans>
-              """
-          )
-        );
-    }
+  @Test
+  void parseXmlDocument() {
+    rewriteRun(
+      xml(
+        """
+          <?xml
+              version="1.0" encoding="UTF-8"?>
+          <?xml-stylesheet href="mystyle.css" type="text/css"?>
+          <!DOCTYPE beans PUBLIC "-//SPRING//DTD BEAN 2.0//EN"
+              "http://www.springframework.org/dtd/spring-beans-2.0.dtd">
+          <beans >
+              <bean id="myBean"/>
+          </beans>
+          """
+      )
+    );
+  }
 
-    @Test
-    void javaReferenceDocument() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <beans xmlns="http://www.springframework.org/schema/beans"
-                  xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
-                <bean id="testBean" class="org.springframework.beans.TestBean" scope="prototype">
-                  <property name="age" value="10"/>
-                  <property name="sibling">
-                      <bean class="org.springframework.beans.TestBean">
-                          <property name="age" value="11" class="java.lang.Integer"/>
-                          <property name="someName">
-                              <value>java.lang.String</value>
-                          </property>
-                          <property name="someOtherName">
-                              <value>java.lang</value>
-                          </property>
-                      </bean>
-                  </property>
-                </bean>
-              </beans>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getReferences().getReferences().stream().anyMatch(typeRef -> "java.lang.String".equals(typeRef.getValue()))).isTrue();
-                assertThat(doc.getReferences().getReferences().stream().anyMatch(typeRef -> typeRef.getKind() == Reference.Kind.TYPE)).isTrue();
-                assertThat(doc.getReferences().getReferences().stream().anyMatch(typeRef -> typeRef.getKind() == Reference.Kind.PACKAGE)).isTrue();
-            })
-          )
-        );
-    }
+  @Test
+  void javaReferenceDocument() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <beans xmlns="http://www.springframework.org/schema/beans"
+              xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+            <bean id="testBean" class="org.springframework.beans.TestBean" scope="prototype">
+              <property name="age" value="10"/>
+              <property name="sibling">
+                  <bean class="org.springframework.beans.TestBean">
+                      <property name="age" value="11" class="java.lang.Integer"/>
+                      <property name="someName">
+                          <value>java.lang.String</value>
+                      </property>
+                      <property name="someOtherName">
+                          <value>java.lang</value>
+                      </property>
+                  </bean>
+              </property>
+            </bean>
+          </beans>
+          """,
+        spec -> spec.afterRecipe(doc -> {
+          assertThat(doc.getReferences().getReferences().stream().anyMatch(typeRef -> "java.lang.String".equals(typeRef.getValue()))).isTrue();
+          assertThat(doc.getReferences().getReferences().stream().anyMatch(typeRef -> typeRef.getKind() == Reference.Kind.TYPE)).isTrue();
+          assertThat(doc.getReferences().getReferences().stream().anyMatch(typeRef -> typeRef.getKind() == Reference.Kind.PACKAGE)).isTrue();
+        })
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2290")
-    @Test
-    void cdataTagWhitespace() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
-                  <suppress>
-                      <notes>
-                          <![CDATA[
-                        file name: foo.jar
-                        ]]>
-                      </notes>
-                      <gav regex="true">^:foo:.*${'$'}</gav>
-                      <cve>CVE-2020-000</cve>
-                  </suppress>
-              </suppressions>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/2290")
+  @Test
+  void cdataTagWhitespace() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+              <suppress>
+                  <notes>
+                      <![CDATA[
+                    file name: foo.jar
+                    ]]>
+                  </notes>
+                  <gav regex="true">^:foo:.*${'$'}</gav>
+                  <cve>CVE-2020-000</cve>
+              </suppress>
+          </suppressions>
+          """
+      )
+    );
+  }
 
-    @Test
-    void parsePomDocument() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <!-- comment -->
-              <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
-                <modelVersion>4.0.0</modelVersion>
-                <parent>
-                  <groupId>com.google.guava</groupId>
-                  <artifactId>guava-parent</artifactId>
-                  <version>28.2-jre</version>
-                </parent>
-                <artifactId>guava</artifactId>
-                <packaging>bundle</packaging>
-                <name>Guava: Google Core Libraries for Java</name>
-              </project>
-              """
-          )
-        );
-    }
+  @Test
+  void parsePomDocument() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!-- comment -->
+          <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+            <modelVersion>4.0.0</modelVersion>
+            <parent>
+              <groupId>com.google.guava</groupId>
+              <artifactId>guava-parent</artifactId>
+              <version>28.2-jre</version>
+            </parent>
+            <artifactId>guava</artifactId>
+            <packaging>bundle</packaging>
+            <name>Guava: Google Core Libraries for Java</name>
+          </project>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/145")
-    @Test
-    void commentBeforeContent() {
-        rewriteRun(
-          xml(
-            """
-              <foo>
-                  <a><!-- comment -->a</a>
-              </foo>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/145")
+  @Test
+  void commentBeforeContent() {
+    rewriteRun(
+      xml(
+        """
+          <foo>
+              <a><!-- comment -->a</a>
+          </foo>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3301")
-    @Test
-    void singleQuestionMarkContent() {
-        rewriteRun(
-          xml(
-            """
-              <foo>
-                  <a><!-- comment -->a</a>
-                  <literal>List&lt;?&gt;</literal>
-              </foo>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3301")
+  @Test
+  void singleQuestionMarkContent() {
+    rewriteRun(
+      xml(
+        """
+          <foo>
+              <a><!-- comment -->a</a>
+              <literal>List&lt;?&gt;</literal>
+          </foo>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/145")
-    @Test
-    void commentBeforeContentNewline() {
-        rewriteRun(
-          xml(
-            """
-              <foo>
-                  <a>
-                      <!-- comment -->
-                      a
-                  </a>
-              </foo>
-              """
-          )
-        );
-    }
-
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/145")
-    @Test
-    void commentAfterContent() {
-        rewriteRun(
-          xml(
-            """
-              <foo>
-                  <a>a<!-- comment --></a>
-              </foo>
-              """
-          )
-        );
-    }
-
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/145")
-    @Test
-    void commentAfterContentNewline() {
-        rewriteRun(
-          xml(
-            """
-              <foo>
-                  <a>
-                      a
-                      <!-- comment -->
-                  </a>
-              </foo>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1150")
-    @Test
-    void parseDocTypeWithoutExternalId() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <!DOCTYPE configuration >
-
-              <configuration scan="true">
-                  <root>
-                      <level>WARN</level>
-                      <appender-ref ref="CONSOLE"/>
-                  </root>
-              </configuration>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1203")
-    @Test
-    void dtdSubsetMarkupDecl() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0"?>
-              <!DOCTYPE p [
-                  <!ELEMENT p ANY>
-              ]>
-              <p>Hello world!</p>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1203")
-    @Test
-    void dtdSubsetParamEntityRef() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0"?>
-              <!DOCTYPE p [
-                  %entity;
-              ]>
-              <p>Hello world!</p>
-              """
-          )
-        );
-    }
-
-    @Issue("https://github.com/openrewrite/rewrite/issues/1203")
-    @Test
-    void dtdSubsetComment() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0"?>
-              <!DOCTYPE p [
+  @Issue("https://github.com/openrewrite/rewrite/issues/145")
+  @Test
+  void commentBeforeContentNewline() {
+    rewriteRun(
+      xml(
+        """
+          <foo>
+              <a>
                   <!-- comment -->
-              ]>
-              <p>Hello world!</p>
-              """
-          )
-        );
-    }
+                  a
+              </a>
+          </foo>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2567")
-    @Test
-    void dtdEntityWithAngleBracketsInQuotedValue() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <!DOCTYPE rules [
-              <!ENTITY ambiguous_date '
-                      <token regexp="yes">0?[1-9]|1[0-2]</token>
-                      <token>/</token>
-                      <token regexp="yes">0?[1-9]|1[0-2]</token>
-                      <token>/</token>
-                      <token regexp="yes">\\d\\d\\d\\d</token>
-                  '>
-              ]>
-              <rules>
-                  <rule>&ambiguous_date;</rule>
-              </rules>
-              """
-          )
-        );
-    }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1243")
-    @Test
-    void processingInstructions() {
-        rewriteRun(
-          xml(
-            """
-              <?xml-stylesheet href="mystyle.css" type="text/css"?>
-              <execution>
-                  <?m2e execute onConfiguration,onIncremental?>
-              </execution>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/145")
+  @Test
+  void commentAfterContent() {
+    rewriteRun(
+      xml(
+        """
+          <foo>
+              <a>a<!-- comment --></a>
+          </foo>
+          """
+      )
+    );
+  }
 
-    /**
-     * The XML specification makes a processing instruction's data optional:
-     * {@code PI ::= '<?' PITarget (S (Char* - (Char* '?>' Char*)))? '?>'}.
-     */
-    @Test
-    void processingInstructionWithoutData() {
-        rewriteRun(
-          xml(
-            """
-              <?xml-stylesheet?>
-              <execution>
-                  <?m2e?>
-              </execution>
-              """
-          )
-        );
-    }
 
-    @Test
-    void processingInstructionWithOnlyWhitespaceAfterTarget() {
-        rewriteRun(
-          xml(
-            """
-              <execution>
-                  <?m2e ?>
-              </execution>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/145")
+  @Test
+  void commentAfterContentNewline() {
+    rewriteRun(
+      xml(
+        """
+          <foo>
+              <a>
+                  a
+                  <!-- comment -->
+              </a>
+          </foo>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1382")
-    @Test
-    void utf8BOMCharacters() {
-        rewriteRun(
-          xml(
-            "ï»¿<?xml version=\"1.0\" encoding=\"UTF-8\"?><test></test>"
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1150")
+  @Test
+  void parseDocTypeWithoutExternalId() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE configuration >
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/1382")
-    @MethodSource
-    @ParameterizedTest
-    void utf8WithAndWithoutBom(@Language("xml") String xml, boolean hasBom) {
-        XmlParser parser = XmlParser.builder().build();
-        SourceFile parsed = parser.parse(xml).findFirst().orElseThrow();
+          <configuration scan="true">
+              <root>
+                  <level>WARN</level>
+                  <appender-ref ref="CONSOLE"/>
+              </root>
+          </configuration>
+          """
+      )
+    );
+  }
 
-        assertThat(parsed).isInstanceOf(Xml.class);
+  @Issue("https://github.com/openrewrite/rewrite/issues/1203")
+  @Test
+  void dtdSubsetMarkupDecl() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0"?>
+          <!DOCTYPE p [
+              <!ELEMENT p ANY>
+          ]>
+          <p>Hello world!</p>
+          """
+      )
+    );
+  }
 
-        assertThat(parsed.isCharsetBomMarked()).isEqualTo(hasBom);
+  @Issue("https://github.com/openrewrite/rewrite/issues/1203")
+  @Test
+  void dtdSubsetParamEntityRef() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0"?>
+          <!DOCTYPE p [
+              %entity;
+          ]>
+          <p>Hello world!</p>
+          """
+      )
+    );
+  }
 
-        SourceFile checked = parser.requirePrintEqualsInput(
-          parsed, Input.fromString(xml), null, new InMemoryExecutionContext()
-        );
+  @Issue("https://github.com/openrewrite/rewrite/issues/1203")
+  @Test
+  void dtdSubsetComment() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0"?>
+          <!DOCTYPE p [
+              <!-- comment -->
+          ]>
+          <p>Hello world!</p>
+          """
+      )
+    );
+  }
 
-        assertThat(checked).isNotInstanceOf(ParseError.class);
-        assertThat(checked).isSameAs(parsed);
+  @Issue("https://github.com/openrewrite/rewrite/issues/2567")
+  @Test
+  void dtdEntityWithAngleBracketsInQuotedValue() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE rules [
+          <!ENTITY ambiguous_date '
+                  <token regexp="yes">0?[1-9]|1[0-2]</token>
+                  <token>/</token>
+                  <token regexp="yes">0?[1-9]|1[0-2]</token>
+                  <token>/</token>
+                  <token regexp="yes">\\d\\d\\d\\d</token>
+              '>
+          ]>
+          <rules>
+              <rule>&ambiguous_date;</rule>
+          </rules>
+          """
+      )
+    );
+  }
 
-        rewriteRun(xml(xml));
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1243")
+  @Test
+  void processingInstructions() {
+    rewriteRun(
+      xml(
+        """
+          <?xml-stylesheet href="mystyle.css" type="text/css"?>
+          <execution>
+              <?m2e execute onConfiguration,onIncremental?>
+          </execution>
+          """
+      )
+    );
+  }
 
-    static Stream<Arguments> utf8WithAndWithoutBom() {
-        return Stream.of(
-            Arguments.of("""
-              <?xml version="1.0" encoding="UTF-8"?><a />
-              """, false),
-            Arguments.of("""
-              \uFEFF<?xml version="1.0" encoding="UTF-8"?><a />
-              """, true),
-            Arguments.of("""
-              <?xml version="1.0" encoding="UTF-8"?><test></test>
-              """, false),
-            Arguments.of("""
-              \uFEFF<?xml version="1.0" encoding="UTF-8"?><test></test>
-              """, true)
-        );
-    }
+  /**
+   * The XML specification makes a processing instruction's data optional:
+   * {@code PI ::= '<?' PITarget (S (Char* - (Char* '?>' Char*)))? '?>'}.
+   */
+  @Test
+  void processingInstructionWithoutData() {
+    rewriteRun(
+      xml(
+        """
+          <?xml-stylesheet?>
+          <execution>
+              <?m2e?>
+          </execution>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/2250")
-    @Test
-    void preserveSpaceBeforeAttributeAssignment() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version = "1.0" encoding    =   "UTF-8" standalone = "no" ?><blah></blah>
-              """
-          )
-        );
-    }
+  @Test
+  void processingInstructionWithOnlyWhitespaceAfterTarget() {
+    rewriteRun(
+      xml(
+        """
+          <execution>
+              <?m2e ?>
+          </execution>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3175")
-    @Test
-    void linkWithQuestionMark() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="ISO-8859-1"?>
-              <?xml-stylesheet type="text/xsl" href="/name/other?link"?>
-              <blah></blah>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1382")
+  @Test
+  void utf8BOMCharacters() {
+    rewriteRun(
+      xml(
+        "ï»¿<?xml version=\"1.0\" encoding=\"UTF-8\"?><test></test>"
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/3442")
-    @Test
-    void preserveWhitespaceOnEntities() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <message><text>&lt;?xml version='1.0' encoding='UTF-8'?&gt;&#13;
-              &lt;note&gt;&#13;
-                  &lt;to&gt;Tove&lt;/to&gt;&#13;
-                  &lt;from&gt;Jani&lt;/from&gt;&#13;
-                  &lt;heading&gt;Reminder&lt;/heading&gt;&#13;
-                  &lt;body&gt;Don't forget me this weekend!&lt;/body&gt;&#13;
-              &lt;/note&gt;&#13;
-              &#13;
-              </text></message>
-              """
-          )
-        );
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/1382")
+  @MethodSource
+  @ParameterizedTest
+  void utf8WithAndWithoutBom(@Language("xml") String xml, boolean hasBom) {
+    XmlParser parser = XmlParser.builder().build();
+    SourceFile parsed = parser.parse(xml).findFirst().orElseThrow();
 
-    @DisabledOnOs(OS.WINDOWS)
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "foo.xml",
-      "foo.XML",
-      "proj.csproj",
-      "proj.Csproj",
-      "/foo/bar/baz.jsp",
-      "/foo/bar/baz.jspx",
-      "WEB-INF/jspf/header.jspf",
-      "index.html",
-      "index.HTML",
-      "legacy/page.htm",
-      "WEB-INF/tags/layout.tag",
-      "WEB-INF/tags/greeting.tagx",
-      "ejbModule/META-INF/Map.mapxmi",
-      "ejbModule/META-INF/Schema/CUSTOMER.tblxmi",
-      "ejbModule/META-INF/Schema/SAMPLE.dbxmi",
-      "ejbModule/META-INF/Schema/SAMPLE_APP.schxmi",
-      "packages.config",
-      "Packages.config",
-      "nuget.config",
-      "NuGet.config",
-      "NuGet.Config",
-      ".wmproject.properties",
-      "src/main/webapp/themes/default/.wmproject.properties",
-      "Directory.Build.targets",
-      "Some.TARGETS",
-      "MySolution.slnx",
-      "Shared.projitems",
-      "Shared.shproj",
-      "Native.vcxproj",
-      "Database.sqlproj",
-      "Web.njsproj",
-      "Tool.pyproj",
-      "Package.wapproj",
-      "rules.ruleset",
-      "Project.DotSettings",
-      "App.config",
-      "app.config",
-      "Web.config",
-      "Web.Debug.config",
-      "App.Release.config"
-    })
-    void acceptWithValidPaths(String path) {
-        assertThat(new XmlParser().accept(Path.of(path))).isTrue();
-    }
+    assertThat(parsed).isInstanceOf(Xml.class);
 
-    @DisabledOnOs(OS.WINDOWS)
-    @ParameterizedTest
-    @ValueSource(strings = {
-      ".xml",
-      "foo.xml.",
-      "file.cpp",
-      "/foo/bar/baz.xml.txt",
-      "log4net.config",
-      "application.properties",
-      "appsettings.config",
-      "webhook.config",
-      "build.proj",
-      "docker-compose.dcproj",
-      "index.html.txt",
-      "notes.shtml"
-    })
-    void acceptWithInvalidPaths(String path) {
-        assertThat(new XmlParser().accept(Path.of(path))).isFalse();
-    }
+    assertThat(parsed.isCharsetBomMarked()).isEqualTo(hasBom);
 
-    @Test
-    void CRsWithNoLFs() {
-        rewriteRun(
-          xml(
-            "<?xml version=\"1.0\"?>CR<a>CR</a>".replace("CR", "\r")
-          )
-        );
-    }
+    SourceFile checked = parser.requirePrintEqualsInput(
+      parsed, Input.fromString(xml), null, new InMemoryExecutionContext()
+    );
 
-    @Test
-    void utf8SurrogatePairsInComments() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <project>
-                  <!-- 👇 Problem below -->
-                  <dependency>
-                      <groupId>org.example</groupId>
-                      <artifactId>example</artifactId>
-                  </dependency>
-                  <!-- 👆 Problem above -->
-              </project>
-              """
-          )
-        );
-    }
+    assertThat(checked).isNotInstanceOf(ParseError.class);
+    assertThat(checked).isSameAs(parsed);
 
-    @Test
-    void utf8SurrogatePairsSimple() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <!-- 👇 -->
-              <a></a>
-              """
-          )
-        );
-    }
+    rewriteRun(xml(xml));
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/7554")
-    @Test
-    void malformedMissingRootCloseDoesNotThrow() {
-        // Inner element is never closed before EOF. Previously threw IndexOutOfBoundsException
-        // from advanceCursor when ANTLR error recovery synthesized closing-tag tokens past EOF.
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), "<root>\n<inner>\n    wrong format\n</root>")
-          .findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(ParseError.class);
-        assertThat(parsed.printAll()).isEqualTo("<root>\n<inner>\n    wrong format\n</root>");
-    }
+  static Stream<Arguments> utf8WithAndWithoutBom() {
+    return Stream.of(
+      Arguments.of("""
+        <?xml version="1.0" encoding="UTF-8"?><a />
+        """, false),
+      Arguments.of("""
+        \uFEFF<?xml version="1.0" encoding="UTF-8"?><a />
+        """, true),
+      Arguments.of("""
+        <?xml version="1.0" encoding="UTF-8"?><test></test>
+        """, false),
+      Arguments.of("""
+        \uFEFF<?xml version="1.0" encoding="UTF-8"?><test></test>
+        """, true)
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/7554")
-    @Test
-    void malformedUnterminatedEndTagDoesNotThrow() {
-        // End-tag missing its '>' before EOF.
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), "<a></a")
-          .findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(ParseError.class);
-        assertThat(parsed.printAll()).isEqualTo("<a></a");
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/2250")
+  @Test
+  void preserveSpaceBeforeAttributeAssignment() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version = "1.0" encoding    =   "UTF-8" standalone = "no" ?><blah></blah>
+          """
+      )
+    );
+  }
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/7554")
-    @Test
-    void malformedBareAmpersandDoesNotThrow() {
-        // A bare '&' (not part of an entity reference) is invalid XML; the original
-        // text is preserved by falling back to a ParseError rather than silently dropping it.
-        SourceFile parsed = XmlParser.builder().build()
-          .parse(new InMemoryExecutionContext(t -> {
-          }), "<a>McFarland & Company</a>")
-          .findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(ParseError.class);
-        assertThat(parsed.printAll()).isEqualTo("<a>McFarland & Company</a>");
-    }
+  @Issue("https://github.com/openrewrite/rewrite/issues/3175")
+  @Test
+  void linkWithQuestionMark() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="ISO-8859-1"?>
+          <?xml-stylesheet type="text/xsl" href="/name/other?link"?>
+          <blah></blah>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/3442")
+  @Test
+  void preserveWhitespaceOnEntities() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <message><text>&lt;?xml version='1.0' encoding='UTF-8'?&gt;&#13;
+          &lt;note&gt;&#13;
+              &lt;to&gt;Tove&lt;/to&gt;&#13;
+              &lt;from&gt;Jani&lt;/from&gt;&#13;
+              &lt;heading&gt;Reminder&lt;/heading&gt;&#13;
+              &lt;body&gt;Don't forget me this weekend!&lt;/body&gt;&#13;
+          &lt;/note&gt;&#13;
+          &#13;
+          </text></message>
+          """
+      )
+    );
+  }
+
+  @DisabledOnOs(OS.WINDOWS)
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "foo.xml",
+    "foo.XML",
+    "proj.csproj",
+    "proj.Csproj",
+    "/foo/bar/baz.jsp",
+    "/foo/bar/baz.jspx",
+    "WEB-INF/jspf/header.jspf",
+    "index.html",
+    "index.HTML",
+    "legacy/page.htm",
+    "WEB-INF/tags/layout.tag",
+    "WEB-INF/tags/greeting.tagx",
+    "ejbModule/META-INF/Map.mapxmi",
+    "ejbModule/META-INF/Schema/CUSTOMER.tblxmi",
+    "ejbModule/META-INF/Schema/SAMPLE.dbxmi",
+    "ejbModule/META-INF/Schema/SAMPLE_APP.schxmi",
+    "packages.config",
+    "Packages.config",
+    "nuget.config",
+    "NuGet.config",
+    "NuGet.Config",
+    ".wmproject.properties",
+    "src/main/webapp/themes/default/.wmproject.properties",
+    "Directory.Build.targets",
+    "Some.TARGETS",
+    "MySolution.slnx",
+    "Shared.projitems",
+    "Shared.shproj",
+    "Native.vcxproj",
+    "Database.sqlproj",
+    "Web.njsproj",
+    "Tool.pyproj",
+    "Package.wapproj",
+    "rules.ruleset",
+    "Project.DotSettings",
+    "App.config",
+    "app.config",
+    "Web.config",
+    "Web.Debug.config",
+    "App.Release.config"
+  })
+  void acceptWithValidPaths(String path) {
+    assertThat(new XmlParser().accept(Path.of(path))).isTrue();
+  }
+
+  @DisabledOnOs(OS.WINDOWS)
+  @ParameterizedTest
+  @ValueSource(strings = {
+    ".xml",
+    "foo.xml.",
+    "file.cpp",
+    "/foo/bar/baz.xml.txt",
+    "log4net.config",
+    "application.properties",
+    "appsettings.config",
+    "webhook.config",
+    "build.proj",
+    "docker-compose.dcproj",
+    "index.html.txt",
+    "notes.shtml"
+  })
+  void acceptWithInvalidPaths(String path) {
+    assertThat(new XmlParser().accept(Path.of(path))).isFalse();
+  }
+
+  @Test
+  void CRsWithNoLFs() {
+    rewriteRun(
+      xml(
+        "<?xml version=\"1.0\"?>CR<a>CR</a>".replace("CR", "\r")
+      )
+    );
+  }
+
+  @Test
+  void utf8SurrogatePairsInComments() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project>
+              <!-- 👇 Problem below -->
+              <dependency>
+                  <groupId>org.example</groupId>
+                  <artifactId>example</artifactId>
+              </dependency>
+              <!-- 👆 Problem above -->
+          </project>
+          """
+      )
+    );
+  }
+
+  @Test
+  void utf8SurrogatePairsSimple() {
+    rewriteRun(
+      xml(
+        """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!-- 👇 -->
+          <a></a>
+          """
+      )
+    );
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/7554")
+  @Test
+  void malformedMissingRootCloseDoesNotThrow() {
+    // Inner element is never closed before EOF. Previously threw IndexOutOfBoundsException
+    // from advanceCursor when ANTLR error recovery synthesized closing-tag tokens past EOF.
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), "<root>\n<inner>\n    wrong format\n</root>")
+      .findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(ParseError.class);
+    assertThat(parsed.printAll()).isEqualTo("<root>\n<inner>\n    wrong format\n</root>");
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/7554")
+  @Test
+  void malformedUnterminatedEndTagDoesNotThrow() {
+    // End-tag missing its '>' before EOF.
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), "<a></a")
+      .findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(ParseError.class);
+    assertThat(parsed.printAll()).isEqualTo("<a></a");
+  }
+
+  @Issue("https://github.com/openrewrite/rewrite/issues/7554")
+  @Test
+  void malformedBareAmpersandDoesNotThrow() {
+    // A bare '&' (not part of an entity reference) is invalid XML; the original
+    // text is preserved by falling back to a ParseError rather than silently dropping it.
+    SourceFile parsed = XmlParser.builder().build()
+      .parse(new InMemoryExecutionContext(t -> {
+      }), "<a>McFarland & Company</a>")
+      .findFirst().orElseThrow();
+    assertThat(parsed).isInstanceOf(ParseError.class);
+    assertThat(parsed.printAll()).isEqualTo("<a>McFarland & Company</a>");
+  }
 }

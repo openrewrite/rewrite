@@ -29,72 +29,72 @@ import java.util.List;
  */
 public class RecordingResolutionListener implements ResolutionEventListener {
 
-    @Value
-    public static class Event {
-        String type;
-        String key;
-
-        @Override
-        public String toString() {
-            return type + ":" + key;
-        }
-    }
-
-    @Getter
-    private final List<Event> events = new ArrayList<>();
-
-    private void record(String type, String key) {
-        events.add(new Event(type, key));
-    }
-
-    private static String gav(GroupArtifactVersion gav) {
-        return gav.getGroupId() + ":" + gav.getArtifactId() + ":" + gav.getVersion();
-    }
-
-    private static String gav(ResolvedGroupArtifactVersion gav) {
-        return gav.getGroupId() + ":" + gav.getArtifactId() + ":" + gav.getVersion();
-    }
-
-    private static String gav(@Nullable Pom pom) {
-        return pom == null ? "null" : gav(pom.getGav());
-    }
-
-    private static String gav(@Nullable ResolvedPom pom) {
-        return pom == null ? "null" : gav(pom.getGav());
-    }
+  @Value
+  public static class Event {
+    String type;
+    String key;
 
     @Override
-    public void downloadMetadata(GroupArtifactVersion gav) {
-        record("downloadMetadata", gav(gav));
+    public String toString() {
+      return type + ":" + key;
     }
+  }
 
-    @Override
-    public void download(GroupArtifactVersion gav) {
-        record("download", gav(gav));
-    }
+  @Getter
+  private final List<Event> events = new ArrayList<>();
 
-    @Override
-    public void downloadSuccess(ResolvedGroupArtifactVersion gav, @Nullable ResolvedPom containing) {
-        record("downloadSuccess", gav(gav) + "<-" + gav(containing));
-    }
+  private void record(String type, String key) {
+    events.add(new Event(type, key));
+  }
 
-    @Override
-    public void downloadError(GroupArtifactVersion gav, List<String> attemptedUris, @Nullable Pom containing) {
-        record("downloadError", gav(gav) + "<-" + gav(containing) + ":" + String.join(",", attemptedUris));
-    }
+  private static String gav(GroupArtifactVersion gav) {
+    return gav.getGroupId() + ":" + gav.getArtifactId() + ":" + gav.getVersion();
+  }
 
-    @Override
-    public void repository(MavenRepository mavenRepository, @Nullable ResolvedPom containing) {
-        record("repository", mavenRepository.getUri() + "<-" + gav(containing));
-    }
+  private static String gav(ResolvedGroupArtifactVersion gav) {
+    return gav.getGroupId() + ":" + gav.getArtifactId() + ":" + gav.getVersion();
+  }
 
-    @Override
-    public void repositoryAccessFailed(String uri, Throwable e) {
-        record("repositoryAccessFailed", uri + ":" + e.getClass().getSimpleName());
-    }
+  private static String gav(@Nullable Pom pom) {
+    return pom == null ? "null" : gav(pom.getGav());
+  }
 
-    @Override
-    public void repositoryAccessFailedPreviously(String uri) {
-        record("repositoryAccessFailedPreviously", uri);
-    }
+  private static String gav(@Nullable ResolvedPom pom) {
+    return pom == null ? "null" : gav(pom.getGav());
+  }
+
+  @Override
+  public void downloadMetadata(GroupArtifactVersion gav) {
+    record("downloadMetadata", gav(gav));
+  }
+
+  @Override
+  public void download(GroupArtifactVersion gav) {
+    record("download", gav(gav));
+  }
+
+  @Override
+  public void downloadSuccess(ResolvedGroupArtifactVersion gav, @Nullable ResolvedPom containing) {
+    record("downloadSuccess", gav(gav) + "<-" + gav(containing));
+  }
+
+  @Override
+  public void downloadError(GroupArtifactVersion gav, List<String> attemptedUris, @Nullable Pom containing) {
+    record("downloadError", gav(gav) + "<-" + gav(containing) + ":" + String.join(",", attemptedUris));
+  }
+
+  @Override
+  public void repository(MavenRepository mavenRepository, @Nullable ResolvedPom containing) {
+    record("repository", mavenRepository.getUri() + "<-" + gav(containing));
+  }
+
+  @Override
+  public void repositoryAccessFailed(String uri, Throwable e) {
+    record("repositoryAccessFailed", uri + ":" + e.getClass().getSimpleName());
+  }
+
+  @Override
+  public void repositoryAccessFailedPreviously(String uri) {
+    record("repositoryAccessFailedPreviously", uri);
+  }
 }

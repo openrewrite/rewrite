@@ -42,10 +42,16 @@ describe("XML LST", () => {
     test("has a kind for every class of Xml.java", () => {
         const javaKinds: string[] = [];
         const enclosing: string[] = [];
+        const enclosingIndents: number[] = [];
         for (const line of read(rewriteXml + "tree/Xml.java").split("\n")) {
             const m = line.match(/^( *)(?:public |static )*(?:class|interface) (\w+)/);
             if (m) {
-                const depth = m[1].length / 4;
+                const indent = m[1].length;
+                while (enclosingIndents.length > 0 && enclosingIndents[enclosingIndents.length - 1] >= indent) {
+                    enclosingIndents.pop();
+                }
+                const depth = enclosingIndents.length;
+                enclosingIndents.push(indent);
                 enclosing.splice(depth, enclosing.length, m[2]);
                 if (depth > 0) {
                     javaKinds.push(`org.openrewrite.xml.tree.${enclosing.join("$")}`);

@@ -29,63 +29,63 @@ import java.util.Set;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindCollidingSourceFiles extends ScanningRecipe<FindCollidingSourceFiles.Accumulator> {
-    transient CollidingSourceFiles collidingSourceFiles = new CollidingSourceFiles(this);
+  transient CollidingSourceFiles collidingSourceFiles = new CollidingSourceFiles(this);
 
-    String displayName = "Find colliding source files";
+  String displayName = "Find colliding source files";
 
-    String description = "Finds source files which share a path with another source file. " +
-               "There should always be exactly one source file per path within a repository. " +
-               "This is a diagnostic for finding problems in OpenRewrite parsers/build plugins.";
+  String description = "Finds source files which share a path with another source file. " +
+    "There should always be exactly one source file per path within a repository. " +
+    "This is a diagnostic for finding problems in OpenRewrite parsers/build plugins.";
 
-    @Override
-    public Accumulator getInitialValue(ExecutionContext ctx) {
-        return new Accumulator();
-    }
+  @Override
+  public Accumulator getInitialValue(ExecutionContext ctx) {
+    return new Accumulator();
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                assert tree instanceof SourceFile;
-                Path p = ((SourceFile) tree).getSourcePath();
-                if (!acc.sourcePaths.add(p)) {
-                    acc.duplicates.add(p);
-                }
-                return tree;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        assert tree instanceof SourceFile;
+        Path p = ((SourceFile) tree).getSourcePath();
+        if (!acc.sourcePaths.add(p)) {
+          acc.duplicates.add(p);
+        }
+        return tree;
+      }
+    };
+  }
 
-    @Override
-    public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
-        acc.sourcePaths.clear(); // we don't need this anymore, might as well free the memory sooner
-        return super.generate(acc, ctx);
-    }
+  @Override
+  public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
+    acc.sourcePaths.clear(); // we don't need this anymore, might as well free the memory sooner
+    return super.generate(acc, ctx);
+  }
 
-    @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override
-            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
-                if (tree instanceof SourceFile) {
-                    Path p = ((SourceFile) tree).getSourcePath();
-                    if (acc.duplicates.contains(p)) {
-                        collidingSourceFiles.insertRow(ctx, new CollidingSourceFiles.Row(
-                                p.toString(),
-                                tree.getClass().toString()
-                        ));
-                        return SearchResult.found(tree, "Duplicate source file " + p);
-                    }
-                }
-                return tree;
-            }
-        };
-    }
+  @Override
+  public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+    return new TreeVisitor<Tree, ExecutionContext>() {
+      @Override
+      public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+        if (tree instanceof SourceFile) {
+          Path p = ((SourceFile) tree).getSourcePath();
+          if (acc.duplicates.contains(p)) {
+            collidingSourceFiles.insertRow(ctx, new CollidingSourceFiles.Row(
+              p.toString(),
+              tree.getClass().toString()
+            ));
+            return SearchResult.found(tree, "Duplicate source file " + p);
+          }
+        }
+        return tree;
+      }
+    };
+  }
 
-    @Value
-    static class Accumulator {
-        Set<Path> sourcePaths = new LinkedHashSet<>();
-        Set<Path> duplicates = new LinkedHashSet<>();
-    }
+  @Value
+  static class Accumulator {
+    Set<Path> sourcePaths = new LinkedHashSet<>();
+    Set<Path> duplicates = new LinkedHashSet<>();
+  }
 }
