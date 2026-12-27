@@ -28,6 +28,7 @@ import org.openrewrite.ScanningRecipe;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.internal.Wrapper;
 import org.openrewrite.maven.table.DependencyExplain;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.test.RecipeQualityValidation;
@@ -418,6 +419,43 @@ class DependencyPlanTest implements RewriteTest {
                 tuple("32.1.3-jre", "29.0-jre", "Chosen"),
                 tuple("31.1-jre", "29.0-jre", "Superseded"))),
           pomXml(guavaPom("29.0-jre"), guavaPom("32.1.3-jre"))
+        );
+    }
+
+    @Test
+    void upgradeInsideAnotherRecipeMayNotHappen() {
+        rewriteRun(
+          spec -> spec.recipes(
+            (Recipe) dependency("com.google.guava", "guava", "30.1-jre"),
+            new Wrapper(false, List.of((ScanningRecipe<?>) dependency("com.google.guava", "guava", "32.1.3-jre")))),
+          pomXml(guavaPom("29.0-jre"), guavaPom("30.1-jre"))
+        );
+    }
+
+    @Test
+    void upgradeInsideAnotherRecipeIsSuperseded() {
+        rewriteRun(
+          spec -> spec.recipes(
+              new Wrapper(true, List.of((ScanningRecipe<?>) dependency("com.google.guava", "guava", "30.1-jre"))),
+              (Recipe) dependency("com.google.guava", "guava", "32.1.3-jre"))
+            .dataTable(DependencyExplain.Row.class, rows -> assertThat(rows)
+              .extracting(DependencyExplain.Row::getOutcome).contains("Superseded", "Chosen")),
+          pomXml(guavaPom("29.0-jre"), guavaPom("32.1.3-jre"))
+        );
+    }
+
+    @Test
+    void everyRenameInsideAnotherRecipeCounts() {
+        rewriteRun(
+          spec -> spec.recipes(
+            (Recipe) dependency("commons-lang", "commons-lang", "2.5"),
+            new Wrapper(true, List.of(
+              new ChangeDependencyGroupIdAndArtifactId("junit", "junit", "org.junit.vintage", "junit-vintage-engine", "5.9.0", null),
+              new ChangeDependencyGroupIdAndArtifactId("commons-lang", "commons-lang", "commons-io", "commons-io", null, null))),
+            dependency("commons-lang", "commons-lang", "2.6")),
+          pomXml(
+            guavaPom("2.4").replace("com.google.guava", "commons-lang").replace("guava", "commons-lang"),
+            guavaPom("2.5").replace("com.google.guava", "commons-io").replace("guava", "commons-io"))
         );
     }
 

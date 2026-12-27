@@ -42,6 +42,7 @@ import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
+import static org.openrewrite.maven.internal.WrappedRecipes.editsWhatItScanned;
 
 /**
  * What every recipe in this cycle asked for while scanning. The highest version is chosen, whoever asked for it.
@@ -61,7 +62,7 @@ class DependencyPlan {
 
     // What each recipe does to dependencies and plugins, whether or not the scan found any
     private final NavigableMap<Integer, Upgrade> upgrades = new TreeMap<>();
-    private final NavigableMap<Integer, Rename> renames = new TreeMap<>();
+    private final NavigableMap<Integer, List<Rename>> renames = new TreeMap<>();
     private final NavigableMap<Integer, Removal> removals = new TreeMap<>();
     private final Set<DependencyExplain.Row> explainedSinceScan = new HashSet<>();
     private boolean explained;
@@ -167,7 +168,11 @@ class DependencyPlan {
     private void renames(String kind, String groupId, String artifactId) {
         RecipeRunCycle<?> c = cycle.get();
         if (c != null) {
-            renames.putIfAbsent(c.getRecipePosition(), new Rename(kind, groupId, artifactId, c.getCurrentRecipe()));
+            List<Rename> atPosition = renames.computeIfAbsent(c.getRecipePosition(), k -> new ArrayList<>());
+            Rename rename = new Rename(kind, groupId, artifactId, c.getCurrentRecipe());
+            if (!atPosition.contains(rename)) {
+                atPosition.add(rename);
+            }
         }
     }
 
@@ -270,7 +275,7 @@ class DependencyPlan {
                 later.getValue().getRenamedAt() > request.getRenamedAt() && later.getValue().getSelected() != null &&
                 BY_VERSION.compare(request.getSelected(), later.getValue().getSelected()) < 0) {
                 return asksForHigher(later.getValue().getRecipe()) +
-                       renamedFirst(renames.get(later.getValue().getRenamedAt()).getRecipe());
+                       renamedFirst(renames.get(later.getValue().getRenamedAt()).get(0).getRecipe());
             }
         }
         return "No recipe asks for a higher version";
@@ -366,9 +371,11 @@ class DependencyPlan {
      */
     private int nextRename(String kind, GroupArtifact ga, SourceFile pom) {
         RecipeRunCycle<?> c = requireNonNull(cycle.get());
-        for (Map.Entry<Integer, Rename> rename : renames.tailMap(c.getRecipePosition(), false).entrySet()) {
-            if (rename.getValue().matches(kind, ga) && applies(rename.getValue().getRecipe(), pom)) {
-                return rename.getKey();
+        for (Map.Entry<Integer, List<Rename>> atPosition : renames.tailMap(c.getRecipePosition(), false).entrySet()) {
+            for (Rename rename : atPosition.getValue()) {
+                if (rename.matches(kind, ga) && c.getPreconditions().isMet(rename.getRecipe(), pom)) {
+                    return atPosition.getKey();
+                }
             }
         }
         return Integer.MAX_VALUE;
@@ -435,7 +442,7 @@ class DependencyPlan {
                 if (version != null && BY_VERSION.compare(highest, version) < 0 && applies(upgrade.getRecipe(), pom)) {
                     reason = asksForHigher(upgrade.getRecipe());
                     if (renamed) {
-                        reason += renamedFirst(renames.get(end).getRecipe());
+                        reason += renamedFirst(renames.get(end).get(0).getRecipe());
                         break;
                     }
                     highest = version;
@@ -530,6 +537,7 @@ class DependencyPlan {
         RecipeRunCycle<?> c = cycle.get();
         if (c != null) {
             requests.entrySet().removeIf(e ->
+                    !editsWhatItScanned(e.getValue().getRecipe()) ||
                     !c.getPreconditions().isMet(e.getValue().getRecipe(), e.getKey().getSlot().getPom(), false));
         }
     }
@@ -539,10 +547,12 @@ class DependencyPlan {
      */
     private int lastRename(RequestKey key, GroupArtifact dependency) {
         RecipeRunCycle<?> c = cycle.get();
-        for (Map.Entry<Integer, Rename> rename : renames.headMap(key.getRecipePosition(), false).descendingMap().entrySet()) {
-            if (rename.getValue().matches(key.getSlot().getSetBy(), dependency) &&
-                c != null && c.getPreconditions().isMet(rename.getValue().getRecipe(), key.getSlot().getPom(), true)) {
-                return rename.getKey();
+        for (Map.Entry<Integer, List<Rename>> atPosition : renames.headMap(key.getRecipePosition(), false).descendingMap().entrySet()) {
+            for (Rename rename : atPosition.getValue()) {
+                if (rename.matches(key.getSlot().getSetBy(), dependency) &&
+                    c != null && c.getPreconditions().isMet(rename.getRecipe(), key.getSlot().getPom(), true)) {
+                    return atPosition.getKey();
+                }
             }
         }
         return -1;
@@ -550,7 +560,7 @@ class DependencyPlan {
 
     private boolean applies(Recipe recipe, SourceFile pom) {
         RecipeRunCycle<?> c = cycle.get();
-        return c != null && c.getPreconditions().isMet(recipe, pom);
+        return c != null && editsWhatItScanned(recipe) && c.getPreconditions().isMet(recipe, pom);
     }
 
     /**

@@ -29,7 +29,7 @@ import java.util.*;
  * Which files the YAML preconditions above a recipe hold for, recorded while scanning. It never keeps a file, so the
  * answer is unknown when a precondition depends on every source file.
  */
-@Incubating(since = "8.145.0")
+@Incubating(since = "8.146.0")
 @RequiredArgsConstructor
 public class ScannedPreconditions {
     private final Cursor rootCursor;

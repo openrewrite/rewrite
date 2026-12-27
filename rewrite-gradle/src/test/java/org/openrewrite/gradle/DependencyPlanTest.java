@@ -27,6 +27,7 @@ import org.openrewrite.ScanningRecipe;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.gradle.internal.DependencyPlan;
+import org.openrewrite.gradle.internal.Wrapper;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.plugins.UpgradePluginVersion;
 import org.openrewrite.ipc.http.HttpSender;
@@ -158,6 +159,25 @@ class DependencyPlanTest implements RewriteTest {
               outcomes("4.5.13 Chosen").accept(spec);
           },
           buildGradle(httpclientBuild("4.5.10"), httpclientBuild("4.5.13"))
+        );
+    }
+
+    @Test
+    void upgradeInsideAnotherRecipeMayNotHappen() {
+        rewriteRun(
+          spec -> spec.recipes(httpclient("4.5.13"), new Wrapper(false, List.of((ScanningRecipe<?>) httpclient("4.5.14")))),
+          buildGradle(httpclientBuild("4.5.10"), httpclientBuild("4.5.13"))
+        );
+    }
+
+    @Test
+    void upgradeInsideAnotherRecipeIsSuperseded() {
+        rewriteRun(
+          spec -> {
+              spec.recipes(new Wrapper(true, List.of((ScanningRecipe<?>) httpclient("4.5.13"))), httpclient("4.5.14"));
+              outcomes("4.5.13 Superseded", "4.5.14 Chosen").accept(spec);
+          },
+          buildGradle(httpclientBuild("4.5.10"), httpclientBuild("4.5.14"))
         );
     }
 

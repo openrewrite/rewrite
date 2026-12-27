@@ -39,6 +39,7 @@ import java.util.function.Supplier;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptySet;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
+import static org.openrewrite.maven.internal.WrappedRecipes.editsWhatItScanned;
 
 /**
  * What the upgrade recipes of this cycle will do to a Gradle build. An upgrade is superseded when a later recipe is
@@ -183,7 +184,8 @@ public class DependencyPlan {
                             candidates.addAll(filesOf(coordinate));
                         }
                     }
-                    candidates.removeIf(path -> !applies(change, path, changes == renames));
+                    boolean rename = changes == renames;
+                    candidates.removeIf(path -> !applies(change, path, rename) || !rename && !editsWhatItScanned(change.getRecipe()));
                     appliesTo.put(change, candidates);
                 }
             }
@@ -270,7 +272,7 @@ public class DependencyPlan {
             Map.Entry<Integer, Change> rename = nextRename(coordinate, paths, addedTo);
             for (Map.Entry<Integer, Set<Change>> changes : upgrades.tailMap(c.getRecipePosition(), false).entrySet()) {
                 for (Change later : changes.getValue()) {
-                    if (!later.matches(coordinate) || !appliesToAny(later, paths, addedTo)) {
+                    if (!later.matches(coordinate) || !appliesToAny(later, paths, addedTo) || !editsWhatItScanned(later.getRecipe())) {
                         continue;
                     }
                     Map<@Nullable String, String> higher = higherVersions(later, coordinate, planned, repositories, ctx);
