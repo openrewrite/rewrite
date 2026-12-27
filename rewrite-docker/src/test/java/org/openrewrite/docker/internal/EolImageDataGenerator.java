@@ -99,7 +99,7 @@ public class EolImageDataGenerator {
     // Ubuntu codename mapping
     private static final Map<String, String> UBUNTU_CODENAMES = new LinkedHashMap<>();
     static {
-        UBUNTU_CODENAMES.put("26.04", "plucky");  // placeholder, name TBD
+        UBUNTU_CODENAMES.put("26.04", "resolute");
         UBUNTU_CODENAMES.put("25.10", "questing");
         UBUNTU_CODENAMES.put("25.04", "plucky");
         UBUNTU_CODENAMES.put("24.10", "oracular");

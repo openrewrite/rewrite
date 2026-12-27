@@ -49,7 +49,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: debian:buster (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:buster
+              ~~(`debian:buster` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:buster
               RUN apt-get update
               """
           )
@@ -72,7 +72,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: debian:buster-slim (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:buster-slim
+              ~~(`debian:buster-slim` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:buster-slim
               RUN apt-get update
               """
           )
@@ -88,7 +88,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: debian:stretch (ended 2022-07-01, suggest trixie (13)))~~>FROM debian:stretch
+              ~~(`debian:stretch` reached end of life on 2022-07-01. Move to trixie (13).)~~>FROM debian:stretch
               RUN apt-get update
               """
           )
@@ -104,7 +104,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: ubuntu:16.04 (ended 2021-04-02, suggest plucky (26.04)))~~>FROM ubuntu:16.04
+              ~~(`ubuntu:16.04` reached end of life on 2021-04-02. Move to resolute (26.04).)~~>FROM ubuntu:16.04
               RUN apt-get update
               """
           )
@@ -120,7 +120,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: ubuntu:bionic (ended 2023-05-31, suggest plucky (26.04)))~~>FROM ubuntu:bionic
+              ~~(`ubuntu:bionic` reached end of life on 2023-05-31. Move to resolute (26.04).)~~>FROM ubuntu:bionic
               RUN apt-get update
               """
           )
@@ -136,7 +136,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apk update
               """,
             """
-              ~~(EOL: alpine:3.14 (ended 2023-05-01, suggest 3.25 or 3.24))~~>FROM alpine:3.14
+              ~~(`alpine:3.14` reached end of life on 2023-05-01. Move to 3.25 or 3.24.)~~>FROM alpine:3.14
               RUN apk update
               """
           )
@@ -152,7 +152,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN pip install flask
               """,
             """
-              ~~(EOL: python:3.7 (ended 2023-06-27, suggest 3.15 or 3.14))~~>FROM python:3.7
+              ~~(`python:3.7` reached end of life on 2023-06-27. Move to 3.15 or 3.14.)~~>FROM python:3.7
               RUN pip install flask
               """
           )
@@ -168,7 +168,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN pip install flask
               """,
             """
-              ~~(EOL: python:3.7-alpine (ended 2023-06-27, suggest 3.15 or 3.14))~~>FROM python:3.7-alpine
+              ~~(`python:3.7-alpine` reached end of life on 2023-06-27. Move to 3.15 or 3.14.)~~>FROM python:3.7-alpine
               RUN pip install flask
               """
           )
@@ -184,7 +184,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN npm install
               """,
             """
-              ~~(EOL: node:14-slim (ended 2023-04-30, suggest 26 or 24))~~>FROM node:14-slim
+              ~~(`node:14-slim` reached end of life on 2023-04-30. Move to 26 or 24.)~~>FROM node:14-slim
               RUN npm install
               """
           )
@@ -200,7 +200,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN npm install
               """,
             """
-              ~~(EOL: node:16 (ended 2023-09-11, suggest 26 or 24))~~>FROM node:16
+              ~~(`node:16` reached end of life on 2023-09-11. Move to 26 or 24.)~~>FROM node:16
               RUN npm install
               """
           )
@@ -266,10 +266,10 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               COPY --from=builder /app /app
               """,
             """
-              ~~(EOL: node:14 (ended 2023-04-30, suggest 26 or 24))~~>FROM node:14 AS builder
+              ~~(`node:14` reached end of life on 2023-04-30. Move to 26 or 24.)~~>FROM node:14 AS builder
               RUN npm run build
 
-              ~~(EOL: debian:buster (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:buster
+              ~~(`debian:buster` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:buster
               COPY --from=builder /app /app
               """
           )
@@ -298,7 +298,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               FROM debian:trixie AS builder
               RUN ./build.sh
 
-              ~~(EOL: debian:buster (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:buster
+              ~~(`debian:buster` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:buster
               COPY --from=builder /app /app
               """
           )
@@ -326,7 +326,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: debian:10 (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:10
+              ~~(`debian:10` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:10
               RUN apt-get update
               """
           )
@@ -351,7 +351,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               """,
             """
               ARG DEBIAN_VERSION=buster
-              ~~(EOL: debian:buster by default (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:${DEBIAN_VERSION}
+              ~~(`debian:buster`, the default here, reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:${DEBIAN_VERSION}
               RUN apt-get update
               """
           )
