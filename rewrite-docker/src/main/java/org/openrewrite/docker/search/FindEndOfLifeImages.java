@@ -104,8 +104,9 @@ public class FindEndOfLifeImages extends Recipe {
                     ));
 
                     // Build search result message
-                    String message = String.format("EOL: %s:%s%s (ended %s, suggest %s)",
-                            imageName, tag, resolved == image ? "" : " by default",
+                    String message = String.format("`%s:%s`%s %s end of life on %s. Move to %s.",
+                            imageName, tag, resolved == image ? "" : ", the default here,",
+                            eol.getEolDate().isAfter(LocalDate.now()) ? "reaches" : "reached",
                             eol.getEolDate(), eol.getSuggestedReplacement());
 
                     return SearchResult.found(from, message);

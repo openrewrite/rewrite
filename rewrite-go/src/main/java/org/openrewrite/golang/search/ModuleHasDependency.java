@@ -117,7 +117,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
             public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree != null && tree.getMarkers().findFirst(GoProject.class)
                         .filter(acc.projectsWithDependency::contains).isPresent()) {
-                    return SearchResult.found(tree, "Module has dependency: " + modulePattern + (version == null ? "" : "@" + version));
+                    return SearchResult.found(tree, "This module depends on `" + modulePattern + (version == null ? "" : "@" + version) + "`.");
                 }
                 return tree;
             }

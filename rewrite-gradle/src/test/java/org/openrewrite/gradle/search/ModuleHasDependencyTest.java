@@ -58,7 +58,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module has dependency: org.openrewrite.recipe:rewrite-spring)~~>*/plugins {
+                  /*~~(This module depends on `org.openrewrite.recipe:rewrite-spring`.)~~>*/plugins {
                       id 'java'
                   }
                   repositories {
@@ -74,7 +74,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                     class A {}
                     """,
                   """
-                    /*~~(Module has dependency: org.openrewrite.recipe:rewrite-spring)~~>*/class A {}
+                    /*~~(This module depends on `org.openrewrite.recipe:rewrite-spring`.)~~>*/class A {}
                     """)
               )
             ),
@@ -149,7 +149,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                 }
                 """,
               """
-                /*~~(Module has dependency: org.springframework:spring-beans)~~>*/plugins {
+                /*~~(This module depends on `org.springframework:spring-beans`.)~~>*/plugins {
                     id 'java'
                 }
                 repositories {
@@ -165,7 +165,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                 class A {}
                 """,
                 """
-                /*~~(Module has dependency: org.springframework:spring-beans)~~>*/class A {}
+                /*~~(This module depends on `org.springframework:spring-beans`.)~~>*/class A {}
                 """)
             )
           )
@@ -191,7 +191,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                 }
                 """,
               """
-                /*~~(Module has dependency: org.springframework:spring-beans:6.x in configuration compileClasspath)~~>*/plugins {
+                /*~~(This module depends on `org.springframework:spring-beans:6.x` in the `compileClasspath` configuration.)~~>*/plugins {
                     id 'java'
                 }
                 repositories {
