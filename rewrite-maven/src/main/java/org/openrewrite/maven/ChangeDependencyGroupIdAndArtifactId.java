@@ -307,7 +307,6 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
             private List<ResolvedDependency> existingOldDirectDependencies = new ArrayList<>();
             private final boolean configuredToOverrideManagedVersion = overrideManagedVersion != null && overrideManagedVersion; // False by default
             private final boolean configuredToChangeManagedDependency = changeManagedDependency == null || changeManagedDependency;  // True by default
-            private boolean keptOldDependency;
 
             @Override
             public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -330,7 +329,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     doAfterVisit(new MavenVisitor<ExecutionContext>() {
                         @Override
                         public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                            if (keptOldDependency || (Boolean.FALSE.equals(changePluginDependencies) && isPluginDependencyTag())) {
+                            if (Boolean.FALSE.equals(changePluginDependencies) && isPluginDependencyTag()) {
                                 return tag;
                             }
                             Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
@@ -415,14 +414,10 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     if (newVersion != null && isImplicitlyDefinedVersionProperty(declaration.getDeclaredVersion())) {
                         return t;
                     }
+                    boolean unmanagedAfterRename = false;
                     if (newVersion == null && isOldDependencyTag && declaration.getDeclaredVersion() == null) {
                         ResolvedManagedDependency managed = findManagedDependency(t);
-                        if (managed != null && !isManagedAfterRename(managed)) {
-                            keptOldDependency = true;
-                            return isGlobPattern() ? t : Markup.warn(t, new IllegalStateException(String.format(
-                                    "Not changed to %s:%s, as nothing manages its version and no newVersion is set",
-                                    effectiveNewGroupId, effectiveNewArtifactId)));
-                        }
+                        unmanagedAfterRename = managed != null && !isManagedAfterRename(managed);
                     }
 
                     String groupId = newGroupId;
@@ -438,6 +433,12 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         artifactId = requireNonNull(declaration.getDeclaredArtifactId());
                     }
                     t = declaration.getTree();
+                    if (unmanagedAfterRename && !isGlobPattern()) {
+                        // Renamed anyway, as a later recipe in the run, such as a Spring Boot upgrade, may manage it
+                        t = Markup.warn(t, new IllegalStateException(String.format(
+                                "Nothing manages the version of %s:%s and no newVersion is set",
+                                effectiveNewGroupId, effectiveNewArtifactId)));
+                    }
 
                     String currentVersion = declaration.getDeclaredVersion();
                     if (newVersion != null) {

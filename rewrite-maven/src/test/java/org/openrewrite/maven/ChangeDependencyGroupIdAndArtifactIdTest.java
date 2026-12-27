@@ -1540,9 +1540,9 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       </dependencies>
                   </dependencyManagement>
                   <dependencies>
-                      <!--~~(Not changed to com.squareup.okhttp3:mockwebserver3, as nothing manages its version and no newVersion is set)~~>--><dependency>
+                      <!--~~(Nothing manages the version of com.squareup.okhttp3:mockwebserver3 and no newVersion is set)~~>--><dependency>
                           <groupId>com.squareup.okhttp3</groupId>
-                          <artifactId>mockwebserver</artifactId>
+                          <artifactId>mockwebserver3</artifactId>
                       </dependency>
                   </dependencies>
               </project>
@@ -2288,9 +2288,9 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                         </dependencies>
                     </dependencyManagement>
                     <dependencies>
-                        <!--~~(Not changed to com.squareup.okhttp3:mockwebserver3, as nothing manages its version and no newVersion is set)~~>--><dependency>
+                        <!--~~(Nothing manages the version of com.squareup.okhttp3:mockwebserver3 and no newVersion is set)~~>--><dependency>
                             <groupId>com.squareup.okhttp3</groupId>
-                            <artifactId>mockwebserver</artifactId>
+                            <artifactId>mockwebserver3</artifactId>
                         </dependency>
                     </dependencies>
                 </project>
@@ -2351,9 +2351,9 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       </dependencies>
                   </dependencyManagement>
                   <dependencies>
-                      <!--~~(Not changed to io.swagger.core.v3:swagger-annotations-jakarta, as nothing manages its version and no newVersion is set)~~>--><dependency>
+                      <!--~~(Nothing manages the version of io.swagger.core.v3:swagger-annotations-jakarta and no newVersion is set)~~>--><dependency>
                           <groupId>io.swagger.core.v3</groupId>
-                          <artifactId>swagger-annotations</artifactId>
+                          <artifactId>swagger-annotations-jakarta</artifactId>
                       </dependency>
                   </dependencies>
               </project>
@@ -2427,7 +2427,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
     }
 
     @Test
-    void noSiblingExclusionWhenDependencyIsNotChanged() {
+    void siblingExclusionAddedWhenNewCoordinatesAreUnmanaged() {
         rewriteRun(
           spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
             "com.squareup.okhttp3",
@@ -2489,9 +2489,9 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       </dependencies>
                   </dependencyManagement>
                   <dependencies>
-                      <!--~~(Not changed to com.squareup.okhttp3:mockwebserver3, as nothing manages its version and no newVersion is set)~~>--><dependency>
+                      <!--~~(Nothing manages the version of com.squareup.okhttp3:mockwebserver3 and no newVersion is set)~~>--><dependency>
                           <groupId>com.squareup.okhttp3</groupId>
-                          <artifactId>mockwebserver</artifactId>
+                          <artifactId>mockwebserver3</artifactId>
                       </dependency>
                       <dependency>
                           <groupId>com.squareup.okhttp3</groupId>
@@ -2500,6 +2500,10 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                               <exclusion>
                                   <groupId>com.squareup.okhttp3</groupId>
                                   <artifactId>mockwebserver</artifactId>
+                              </exclusion>
+                              <exclusion>
+                                  <groupId>com.squareup.okhttp3</groupId>
+                                  <artifactId>mockwebserver3</artifactId>
                               </exclusion>
                           </exclusions>
                       </dependency>
@@ -2511,7 +2515,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
     }
 
     @Test
-    void globSkipsManagedDependencyWhoseNewCoordinatesAreUnmanaged() {
+    void globDoesNotWarnWhenNewCoordinatesAreUnmanaged() {
         rewriteRun(
           spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
             "com.fasterxml.jackson.core",
@@ -2541,6 +2545,30 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <dependencies>
                       <dependency>
                           <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-databind</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.springframework.boot</groupId>
+                              <artifactId>spring-boot-dependencies</artifactId>
+                              <version>2.7.18</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>tools.jackson.core</groupId>
                           <artifactId>jackson-databind</artifactId>
                       </dependency>
                   </dependencies>
