@@ -2131,7 +2131,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-dependencies</artifactId>
-                  <version>2.5.15</version>
+                  <version>3.1.12</version>
                 </parent>
               </project>
               """,
@@ -2145,7 +2145,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>2.5.15</version>
+                  <version>3.1.12</version>
                 </parent>
               </project>
               """
