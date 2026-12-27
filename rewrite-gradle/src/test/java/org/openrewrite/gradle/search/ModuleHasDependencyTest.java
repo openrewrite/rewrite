@@ -171,4 +171,38 @@ class ModuleHasDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void namesTheConfigurationSearched() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(new ModuleHasDependency("org.springframework", "spring-beans", "6.x", "compileClasspath", null)),
+          mavenProject("project",
+            buildGradle(
+              """
+                plugins {
+                    id 'java'
+                }
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation 'org.springframework:spring-beans:6.0.0'
+                }
+                """,
+              """
+                /*~~(Module has dependency: org.springframework:spring-beans:6.x in configuration compileClasspath)~~>*/plugins {
+                    id 'java'
+                }
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation 'org.springframework:spring-beans:6.0.0'
+                }
+                """
+            )
+          )
+        );
+    }
 }
