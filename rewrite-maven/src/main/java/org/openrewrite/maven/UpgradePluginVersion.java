@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.search.FindPlugin;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.GroupArtifact;
@@ -45,7 +46,7 @@ import java.util.UUID;
  */
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class UpgradePluginVersion extends Recipe {
+public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.Accumulator> {
     @EqualsAndHashCode.Exclude
     MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
@@ -112,7 +113,31 @@ public class UpgradePluginVersion extends Recipe {
                "allowing more precise control over version updates to patch or minor releases.";
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+    public Accumulator getInitialValue(ExecutionContext ctx) {
+        return new Accumulator();
+    }
+
+    private DependencyPlan.SelectFrom selectPlanned() {
+        return (gav, mrr, ctx) -> VersionSelector.of(newVersion, versionPattern, null).upgrade(gav, MavenPomDownloader.of(mrr, ctx),
+                mrr.getPom().getPluginRepositories(), ctx);
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        return new MavenIsoVisitor<ExecutionContext>() {
+            @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null) {
+                    plan.upgradesPlugins(groupId, artifactId, newVersion, selectPlanned());
+                }
+                return document;
+            }
+        };
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
         return Preconditions.check(new FindPlugin(groupId, artifactId), new MavenVisitor<ExecutionContext>() {
             @Override
             public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
@@ -147,7 +172,15 @@ public class UpgradePluginVersion extends Recipe {
                                 }
                             }
 
-                            findNewerDependencyVersion(tagGroupId, tagArtifactId, versionLookup, ctx).ifPresent(newer ->
+                            Optional<String> selected = findNewerDependencyVersion(tagGroupId, tagArtifactId, versionLookup, ctx);
+                            DependencyPlan plan = DependencyPlan.current(ctx);
+                            if (plan != null && maybeVersionValue.isPresent() && plan.laterPluginVersion(
+                                    getCursor().firstEnclosingOrThrow(Xml.Document.class),
+                                    new GroupArtifactVersion(tagGroupId, tagArtifactId, versionLookup), getResolutionResult(),
+                                    c -> selected.orElse(null), ctx) != null) {
+                                return tag;
+                            }
+                            selected.ifPresent(newer ->
                                     doAfterVisit(new ChangePluginVersionVisitor(tagGroupId, tagArtifactId, newer,
                                             Boolean.TRUE.equals(addVersionIfMissing), overrideInheritedVersion, tag.getId()))
                             );
@@ -245,5 +278,11 @@ public class UpgradePluginVersion extends Recipe {
             }
             return super.visitTag(tag, ctx);
         }
+    }
+
+    /**
+     * Holds nothing, since the scan only tells the plan what this recipe does.
+     */
+    public static class Accumulator {
     }
 }

@@ -152,7 +152,13 @@ public class MavenPomDownloader {
      * @return A downloader with the settings and active profiles of this model, which does not look in the project itself.
      */
     public static MavenPomDownloader of(MavenResolutionResult model, ExecutionContext ctx) {
-        MavenSettings settings = MavenExecutionContextView.view(ctx).effectiveSettings(model);
+        return of(MavenExecutionContextView.view(ctx).effectiveSettings(model), ctx);
+    }
+
+    /**
+     * Like {@link #of(MavenResolutionResult, ExecutionContext)}, for a model's effective settings.
+     */
+    public static MavenPomDownloader of(@Nullable MavenSettings settings, ExecutionContext ctx) {
         return new MavenPomDownloader(emptyMap(), ctx, settings,
                 settings == null || settings.getActiveProfiles() == null ? null : settings.getActiveProfiles().getActiveProfiles());
     }

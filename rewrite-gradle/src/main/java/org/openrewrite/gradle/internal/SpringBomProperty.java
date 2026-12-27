@@ -60,6 +60,11 @@ public class SpringBomProperty {
     String name;
 
     /**
+     * The BOM at the version the project imports now.
+     */
+    GroupArtifactVersion bom;
+
+    /**
      * Every artifact whose version the BOM derives from this property, directly or through a nested BOM import.
      */
     Set<GroupArtifact> governed;
@@ -119,7 +124,7 @@ public class SpringBomProperty {
                 Pom bom = downloader.download(bomGav, null, null, repositories);
                 String name = governingProperty(bom, ga, downloader, repositories);
                 if (name != null && honorsOverrideOf(project.getImportedProperties(), name)) {
-                    return new SpringBomProperty(name, governedBy(bom, name, downloader, repositories));
+                    return new SpringBomProperty(name, bomGav, governedBy(bom, name, downloader, repositories));
                 }
             } catch (MavenDownloadingException ignored) {
                 // A BOM we cannot read cannot be overridden through its properties either

@@ -20,7 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
-import org.openrewrite.Recipe;
+import org.openrewrite.ScanningRecipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.Validated;
 import org.openrewrite.maven.table.MavenMetadataFailures;
@@ -31,7 +31,7 @@ import org.openrewrite.xml.tree.Xml;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class ChangePluginGroupIdAndArtifactId extends Recipe {
+public class ChangePluginGroupIdAndArtifactId extends ScanningRecipe<ChangePluginGroupIdAndArtifactId.Accumulator> {
     @EqualsAndHashCode.Exclude
     MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
@@ -89,7 +89,26 @@ public class ChangePluginGroupIdAndArtifactId extends Recipe {
     }
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+    public Accumulator getInitialValue(ExecutionContext ctx) {
+        return new Accumulator();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        return new MavenIsoVisitor<ExecutionContext>() {
+            @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null) {
+                    plan.renamesPlugins(oldGroupId, oldArtifactId);
+                }
+                return document;
+            }
+        };
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
         return new MavenVisitor<ExecutionContext>() {
             @Override
             public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
@@ -138,5 +157,11 @@ public class ChangePluginGroupIdAndArtifactId extends Recipe {
                         currentVersion, pomDownloader(ctx), resolvedPom.getPluginRepositories(), ctx);
             }
         };
+    }
+
+    /**
+     * Holds nothing, since the scan only tells the plan what this recipe does.
+     */
+    public static class Accumulator {
     }
 }
