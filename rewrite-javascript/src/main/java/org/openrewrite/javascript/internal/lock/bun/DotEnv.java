@@ -18,6 +18,7 @@ package org.openrewrite.javascript.internal.lock.bun;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.HostEnvironment;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -26,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -77,9 +79,33 @@ public final class DotEnv {
         }
         Map<String, String> decoded = new LinkedHashMap<>();
         for (Map.Entry<String, String> variable : map.entrySet()) {
-            decoded.put(variable.getKey(), new String(variable.getValue().getBytes(ISO_8859_1), UTF_8));
+            decoded.put(variable.getKey(), text(variable.getValue()));
         }
         return process.with(decoded, unknown);
+    }
+
+    /**
+     * The variables {@code release} reads of a file, each a name and its value as the file gives it, quotes and all.
+     */
+    static List<String[]> variables(String contents, BunRelease release) {
+        List<String[]> variables = new ArrayList<>();
+        Parser parser = new Parser(bytes(contents), HostEnvironment.UNKNOWN, new HashSet<>(), release);
+        parser.variables((name, value) -> variables.add(new String[]{text(name), text(value)}), true);
+        return variables;
+    }
+
+    /**
+     * The variables {@code release} reads of a file, each a name and its value before anything in it is expanded.
+     */
+    static List<List<String>> unexpanded(String contents, BunRelease release) {
+        List<List<String>> variables = new ArrayList<>();
+        Parser parser = new Parser(bytes(contents), HostEnvironment.UNKNOWN, new HashSet<>(), release);
+        parser.variables((name, value) -> variables.add(Arrays.asList(name, value)), false);
+        return variables;
+    }
+
+    private static String text(String bytes) {
+        return new String(bytes.getBytes(ISO_8859_1), UTF_8);
     }
 
     // the loader reads UTF-8 bytes, so its white space 0xa0 is a byte, never the c2 before it in U+00A0
@@ -111,18 +137,11 @@ public final class DotEnv {
         void parse(Map<String, String> map) {
             int count = map.size();
             Set<String> before = new HashSet<>(map.keySet());
-            while (pos < src.length()) {
-                String key = parseKey(true);
-                if (key == null) {
-                    skipLine();
-                    continue;
+            variables((key, value) -> {
+                if (!before.contains(key)) {
+                    map.put(key, value);
                 }
-                String value = parseValue();
-                if (before.contains(key)) {
-                    continue;
-                }
-                map.put(key, value);
-            }
+            }, false);
             int i = 0;
             for (Map.Entry<String, String> entry : map.entrySet()) {
                 if (i++ < count) {
@@ -137,6 +156,20 @@ public final class DotEnv {
                 if (expandsUnknown) {
                     unknown.add(entry.getKey());
                 }
+            }
+        }
+
+        // each value as the file gives it when raw
+        void variables(BiConsumer<String, String> variable, boolean raw) {
+            while (pos < src.length()) {
+                String key = parseKey(true);
+                if (key == null) {
+                    skipLine();
+                    continue;
+                }
+                int start = pos;
+                String value = parseValue();
+                variable.accept(key, raw ? Strings.trim(src.substring(start, pos), ASCII_WHITESPACE) : value);
             }
         }
 

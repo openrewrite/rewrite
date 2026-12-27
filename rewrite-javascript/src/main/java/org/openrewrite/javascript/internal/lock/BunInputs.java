@@ -17,8 +17,9 @@ package org.openrewrite.javascript.internal.lock;
 
 import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
-import org.openrewrite.javascript.internal.lock.bun.BunLockRegenerator;
+import org.openrewrite.javascript.internal.lock.bun.BunLockPrinter;
 import org.openrewrite.javascript.internal.lock.bun.BunLockRegenerator.Inputs;
+import org.openrewrite.javascript.internal.lock.bun.BunLockRegenerator;
 import org.openrewrite.javascript.internal.lock.bun.BunManifestRules;
 import org.openrewrite.javascript.internal.lock.bun.BunRelease;
 import org.openrewrite.javascript.internal.lock.bun.BunReleases;
@@ -28,7 +29,9 @@ import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
 import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
@@ -56,6 +59,11 @@ final class BunInputs implements Port {
     @Override
     public boolean readsOnlyBesideLock(String fileName) {
         return ".npmrc".equals(fileName) || "bunfig.toml".equals(fileName) || DotEnv.FILES.contains(fileName);
+    }
+
+    @Override
+    public List<LockPrinter> printers(String written) {
+        return Collections.singletonList(new BunLockPrinter());
     }
 
     @Override

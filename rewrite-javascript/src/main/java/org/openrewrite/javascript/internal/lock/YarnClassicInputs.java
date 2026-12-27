@@ -18,8 +18,9 @@ package org.openrewrite.javascript.internal.lock;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
-import org.openrewrite.javascript.internal.lock.yarnclassic.YarnClassicLockRegenerator;
+import org.openrewrite.javascript.internal.lock.yarnclassic.YarnClassicLockPrinter;
 import org.openrewrite.javascript.internal.lock.yarnclassic.YarnClassicLockRegenerator.Inputs;
+import org.openrewrite.javascript.internal.lock.yarnclassic.YarnClassicLockRegenerator;
 import org.openrewrite.javascript.internal.lock.yarnclassic.YarnClassicManifestRules;
 import org.openrewrite.javascript.internal.lock.yarnclassic.YarnClassicRelease;
 import org.openrewrite.javascript.internal.lock.yarnclassic.YarnClassicReleases;
@@ -28,6 +29,7 @@ import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +83,11 @@ final class YarnClassicInputs implements Port {
     // the release the NodeRuntime marker records, none without one
     private static @Nullable YarnClassicRelease release(@Nullable String version) {
         return version == null ? null : YarnClassicReleases.installedAs(version);
+    }
+
+    @Override
+    public List<LockPrinter> printers(String written) {
+        return Collections.singletonList(new YarnClassicLockPrinter(written, written.contains("\r\n") ? "\r\n" : "\n"));
     }
 
     @Override

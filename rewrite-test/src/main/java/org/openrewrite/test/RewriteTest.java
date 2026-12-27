@@ -283,7 +283,7 @@ public interface RewriteTest extends SourceSpecs {
 
         RecipeQualityValidation quality = RecipeQualityValidation.of(testMethodSpec, testClassSpec);
 
-        Map<Parser.Builder, List<SourceSpec<?>>> sourceSpecsByParser = new HashMap<>();
+        Map<Parser.Builder, List<SourceSpec<?>>> sourceSpecsByParser = new LinkedHashMap<>();
         List<Parser.Builder> methodSpecParsers = testMethodSpec.parsers;
         // Clone class-level parsers to ensure that no state leaks between tests
         List<Parser.Builder> testClassSpecParsers = testClassSpec.parsers.stream()

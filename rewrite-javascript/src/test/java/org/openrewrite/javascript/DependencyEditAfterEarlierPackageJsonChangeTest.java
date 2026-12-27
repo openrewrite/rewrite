@@ -23,6 +23,7 @@ import org.openrewrite.config.CompositeRecipe;
 import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
+import org.openrewrite.javascript.marker.NodeRuntime;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.json.ChangeValue;
 import org.openrewrite.json.JsonParser;
@@ -219,6 +220,58 @@ class DependencyEditAfterEarlierPackageJsonChangeTest implements RewriteTest {
             }
             for (NodeLockRegenerationFailures.Row row : run.getDataTableRows(NodeLockRegenerationFailures.class)) {
                 failures.add(order + ": " + row.getSourcePath() + " failed to regenerate: " + row.getDetail());
+            }
+        }
+        assertThat(failures).isEmpty();
+    }
+
+    /**
+     * The root's regeneration reads the manifest of a project beneath it, whose own lock rejects that project's edit.
+     * The root's edit and lock land together in every visit order, without the project's edit.
+     */
+    @Test
+    void rootEditLandsWhenTheLockOfAProjectItReadsRejectsThatProjectsEdit() {
+        Map<String, String> before = new LinkedHashMap<>();
+        before.put("package.json", fixture("pkg-before"));
+        before.put("package-lock.json", fixture("before"));
+        before.put("packages/b/package.json", fixture("pkg-before"));
+        before.put("packages/b/package-lock.json", fixture("before"));
+        Recipe recipe = new RemoveDependency("is-number", null, null);
+
+        List<String> failures = new ArrayList<>();
+        for (List<String> order : orders(new ArrayList<>(before.keySet()))) {
+            ExecutionContext ctx = addLeafRegistry();
+            List<SourceFile> sources = new ArrayList<>();
+            for (String path : order) {
+                SourceFile sf = parse(ctx, path, before.get(path));
+                if ("packages/b/package.json".equals(path)) {
+                    // npm 6 is no release the engine reproduces, so this project's lock rejects its edit
+                    sf = sf.withMarkers(sf.getMarkers().add(new NodeRuntime(Tree.randomId(), "v22.12.0", "linux",
+                            "x64", "glibc", PackageManager.Npm, "6.14.18")));
+                }
+                sources.add(sf);
+            }
+            RecipeRun run = recipe.run(new InMemoryLargeSourceSet(sources), ctx);
+            Map<String, String> actual = new LinkedHashMap<>(before);
+            for (Result result : run.getChangeset().getAllResults()) {
+                SourceFile sf = Objects.requireNonNull(result.getAfter());
+                actual.put(sf.getSourcePath().toString(),
+                        sf.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.SANITIZED)));
+            }
+            for (String path : Arrays.asList("package.json", "package-lock.json")) {
+                if (actual.get(path).contains("is-number")) {
+                    failures.add(order + ": " + path + " is\n" + actual.get(path));
+                }
+            }
+            for (String path : Arrays.asList("packages/b/package.json", "packages/b/package-lock.json")) {
+                if (!actual.get(path).contains("is-number")) {
+                    failures.add(order + ": " + path + " is\n" + actual.get(path));
+                }
+            }
+            for (NodeLockRegenerationFailures.Row row : run.getDataTableRows(NodeLockRegenerationFailures.class)) {
+                if (!"packages/b/package.json".equals(row.getSourcePath()) || !row.getDetail().contains("npm 6.14.18")) {
+                    failures.add(order + ": " + row.getSourcePath() + " failed to regenerate: " + row.getDetail());
+                }
             }
         }
         assertThat(failures).isEmpty();

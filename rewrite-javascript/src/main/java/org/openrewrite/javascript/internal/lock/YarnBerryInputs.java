@@ -19,13 +19,16 @@ import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
 import org.openrewrite.javascript.internal.lock.berry.BerryManifestRules;
 import org.openrewrite.javascript.internal.lock.berry.Configuration;
-import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator;
+import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockPrinter;
 import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator.Inputs;
+import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
 import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -70,6 +73,11 @@ final class YarnBerryInputs implements Port {
     @Override
     public InstallRoot installRoot(LockDirectory dir) {
         return YarnBerryLockRegenerator.installRoot(holds(dir), dir.depth());
+    }
+
+    @Override
+    public List<LockPrinter> printers(String written) {
+        return Collections.singletonList(new YarnBerryLockPrinter(written.contains("\r\n") ? "\r\n" : "\n"));
     }
 
     @Override

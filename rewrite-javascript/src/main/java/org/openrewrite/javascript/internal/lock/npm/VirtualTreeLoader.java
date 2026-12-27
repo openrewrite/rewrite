@@ -53,6 +53,12 @@ public final class VirtualTreeLoader {
         private final @Nullable String yarnLock;
 
         /**
+         * The yarn.lock as npm parses it, where its text is not given.
+         */
+        @Getter
+        private final YarnLock.@Nullable Read yarnLockRead;
+
+        /**
          * The manifests the host supplied, by location.
          */
         @Getter
@@ -93,12 +99,14 @@ public final class VirtualTreeLoader {
         private final Map<String, Object> read = new HashMap<>();
 
         @Builder
-        ProjectFiles(@Nullable LockFile lock, @Nullable String yarnLock, @Singular Map<String, String> manifests,
+        ProjectFiles(@Nullable LockFile lock, @Nullable String yarnLock, YarnLock.@Nullable Read yarnLockRead,
+                     @Singular Map<String, String> manifests,
                      @Singular Map<String, Map<String, Object>> parsedManifests,
                      @Singular("unread") Set<String> unread, @Singular("unknown") Map<String, CannotKnow> unknown,
                      @Nullable Integer depth, @Nullable NpmRelease release, @Nullable Set<String> paths) {
             this.lock = lock;
             this.yarnLock = yarnLock;
+            this.yarnLockRead = yarnLockRead;
             this.manifests = manifests;
             this.parsedManifests = parsedManifests;
             this.unread = unread;
@@ -113,7 +121,15 @@ public final class VirtualTreeLoader {
          * does not say).
          */
         ProjectFiles readBy(NpmRelease release, @Nullable Set<String> paths) {
-            return new ProjectFiles(lock, yarnLock, manifests, parsedManifests, unread, unknown, depth, release,
+            return new ProjectFiles(lock, yarnLock, yarnLockRead, manifests, parsedManifests, unread, unknown, depth,
+                    release, paths);
+        }
+
+        /**
+         * These files with the yarn.lock as npm parses it, where its text is not given.
+         */
+        ProjectFiles withYarnLockRead(YarnLock.@Nullable Read read) {
+            return new ProjectFiles(lock, yarnLock, read, manifests, parsedManifests, unread, unknown, depth, release,
                     paths);
         }
 

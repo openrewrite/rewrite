@@ -77,8 +77,10 @@ class UpgradeDependencyVersionsOnlyIfDeclaringTest implements RewriteTest {
           new NodeRegistry(null, REGISTRY, null, null, null, null, false, null, true, false)));
         spec.executionContext(ctx)
           .recipe(new UpgradeDependencyVersions(VERSIONS, null, List.of("@angular/core")))
-          // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected
-          .recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false).build());
+          // the npm recipes cache parsed catalogs behind soft references, and parse them again once collected; and they
+          // keep a lock's verdict for the next cycle when the edits it installs are visited first
+          .recipeQualityValidation(RecipeQualityValidation.builder().lightweightAccumulators(false)
+            .executionContextUnchanged(false).build());
     }
 
     @Test

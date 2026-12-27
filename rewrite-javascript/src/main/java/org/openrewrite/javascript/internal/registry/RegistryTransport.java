@@ -15,6 +15,7 @@
  */
 package org.openrewrite.javascript.internal.registry;
 
+import lombok.EqualsAndHashCode;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
@@ -36,6 +37,7 @@ import java.util.Map;
  * A manager's resolved request routes. Deliberately has no printable value representation: proxy URLs may contain
  * credentials. Bind only after the manager has applied its source trust and configuration precedence.
  */
+@EqualsAndHashCode
 public final class RegistryTransport {
     public static final RegistryTransport DEFAULT = new RegistryTransport(null, null, null);
 

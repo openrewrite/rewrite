@@ -30,11 +30,15 @@ import org.openrewrite.marker.Markers;
 import org.openrewrite.quark.Quark;
 import org.openrewrite.tree.ParseError;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayDeque;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -46,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.function.Function;
 
 import static java.util.Collections.emptyList;
@@ -63,18 +68,118 @@ public final class NodeDependencyScan {
     public static final class Accumulator {
         public final Map<Path, ProjectState> projects = new TreeMap<>();
         public final Map<Path, Path> lockToPackage = new HashMap<>();
-        public final Map<Path, String> locks = new HashMap<>();
-        public final Map<Path, String> packageManagerFiles = new HashMap<>();
+        final Map<Path, LockFacts> locks = new HashMap<>();
+        final Map<Path, ConfigFileFacts> packageManagerFiles = new HashMap<>();
         /** Every file the scan visited: what the host holds of the repository. */
         public final Set<Path> paths = new HashSet<>();
         /** Each package manager's answer to where it installs when run beside a package.json, by {@link #lockFor}. */
         final Map<Path, LockFileRegeneration.InstallRoot> installRoots = new HashMap<>();
         /** A file read only beside a lock, kept until the scan ends and the locks its edits write are known. */
-        final Map<Path, String> besideLock = new HashMap<>();
+        final Map<Path, ConfigFileFacts> besideLock = new HashMap<>();
         /** Each lock's importers by {@link #lockFor}, once asked for; null until then and while the scan goes on. */
         @Nullable Map<Path, List<Path>> importers;
         /** The package manager that installs each manifest, by {@link #packageManager}, once asked for. */
         final Map<Path, Optional<PackageManager>> packageManagers = new HashMap<>();
+        /** What the regenerations of each project read, by {@link #reads}, once asked for. */
+        final Map<List<Object>, Reads> reads = new HashMap<>();
+        /** The same paths read by several projects, held once. */
+        final Map<List<Path>, Path[]> shared = new HashMap<>();
+        /** {@link #paths} by directory, kept only while the edits are decided. */
+        @Nullable Map<Path, List<Path>> byDirectory;
+    }
+
+    /**
+     * Drop what was kept only to decide the edits.
+     */
+    static void decided(Accumulator acc) {
+        acc.byDirectory = null;
+    }
+
+    private static Map<Path, List<Path>> byDirectory(Accumulator acc) {
+        if (acc.byDirectory == null) {
+            Map<Path, List<Path>> byDirectory = new LinkedHashMap<>();
+            for (Path path : acc.paths) {
+                byDirectory.computeIfAbsent(directory(path), k -> new ArrayList<>()).add(path);
+            }
+            acc.byDirectory = byDirectory;
+        }
+        return acc.byDirectory;
+    }
+
+    /**
+     * Which files the regeneration of a lock reads, the same for each of its importers, to tell whether what it read
+     * changed without writing the files out.
+     */
+    static final class Reads {
+        /** The project's manifests and those its dependencies name by directory. */
+        final Path[] own;
+        /** Every other manifest it is given, for the package manager's walk; an array several projects share. */
+        final Path[] around;
+        final Path[] packageManagerFiles;
+        /** A digest of the paths it is told the host holds. */
+        final String paths;
+
+        private Reads(Path[] own, Path[] around, Path[] packageManagerFiles, String paths) {
+            this.own = own;
+            this.around = around;
+            this.packageManagerFiles = packageManagerFiles;
+            this.paths = paths;
+        }
+
+        boolean contains(Path file) {
+            for (Path[] files : Arrays.asList(packageManagerFiles, own, around)) {
+                for (Path read : files) {
+                    if (read.equals(file)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
+    /**
+     * What {@link #projectFiles} reads for an edit of {@code packageJsonPath}, whose lock is {@code lock}.
+     */
+    static Reads reads(Accumulator acc, Path packageJsonPath, Path lock) {
+        Path root = acc.lockToPackage.get(lock);
+        ProjectState rootPs = root == null ? null : acc.projects.get(root);
+        boolean project = rootPs != null && rootPs.capturedPackageJson != null &&
+                          under(directory(packageJsonPath), Collections.singleton(directory(root)));
+        PackageManager pm = packageManager(acc, packageJsonPath);
+        List<Object> key = Arrays.asList(lock, pm, project ? null : packageJsonPath);
+        Reads reads = acc.reads.get(key);
+        if (reads != null) {
+            return reads;
+        }
+        ProjectFiles files = projectFiles(acc, p -> "", packageJsonPath);
+        Set<Path> elsewhere = decidedElsewhere(acc, lock);
+        List<Path> own = new ArrayList<>();
+        List<Path> around = new ArrayList<>();
+        List<Path> packageManagerFiles = new ArrayList<>();
+        Set<Path> manifests = new LinkedHashSet<>(files.getManifests().keySet());
+        manifests.addAll(files.getPackageManagerFiles().keySet());
+        for (Path file : manifests) {
+            if (acc.packageManagerFiles.containsKey(file)) {
+                packageManagerFiles.add(file);
+            } else if (!acc.locks.containsKey(file)) {
+                (elsewhere.contains(file) ? around : own).add(file);
+            }
+        }
+        List<String> held = new ArrayList<>();
+        for (Path path : files.getPaths() == null ? Collections.<Path>emptySet() : files.getPaths()) {
+            held.add(path.toString());
+        }
+        Collections.sort(held);
+        reads = new Reads(own.toArray(new Path[0]), shared(acc, around), packageManagerFiles.toArray(new Path[0]),
+                digest(String.join("\0", held)));
+        acc.reads.put(key, reads);
+        return reads;
+    }
+
+    private static Path[] shared(Accumulator acc, List<Path> paths) {
+        Collections.sort(paths);
+        return acc.shared.computeIfAbsent(paths, k -> k.toArray(new Path[0]));
     }
 
     /**
@@ -106,13 +211,36 @@ public final class NodeDependencyScan {
             this(manifests, packageManagerFiles, paths, packageManager, false);
         }
 
+        /**
+         * Files not in hand, as the package manager parses them, by path.
+         */
+        Map<Path, Object> reads;
+
         ProjectFiles(Map<Path, String> manifests, Map<Path, String> packageManagerFiles, @Nullable Set<Path> paths,
                      @Nullable PackageManager packageManager, boolean runAtLockRoot) {
+            this(manifests, packageManagerFiles, paths, packageManager, runAtLockRoot, emptyMap());
+        }
+
+        private ProjectFiles(Map<Path, String> manifests, Map<Path, String> packageManagerFiles,
+                             @Nullable Set<Path> paths, @Nullable PackageManager packageManager,
+                             boolean runAtLockRoot, Map<Path, Object> reads) {
             this.manifests = manifests;
             this.packageManagerFiles = packageManagerFiles;
             this.paths = paths;
             this.packageManager = packageManager;
             this.runAtLockRoot = runAtLockRoot;
+            this.reads = reads;
+        }
+
+        /**
+         * These files with {@code path} given as the package manager parses it, in place of its text.
+         */
+        ProjectFiles withRead(Path path, Object read) {
+            Map<Path, Object> withRead = new LinkedHashMap<>(reads);
+            withRead.put(path, read);
+            Map<Path, String> withoutText = new LinkedHashMap<>(packageManagerFiles);
+            withoutText.remove(path);
+            return new ProjectFiles(manifests, withoutText, paths, packageManager, runAtLockRoot, withRead);
         }
     }
 
@@ -130,13 +258,25 @@ public final class NodeDependencyScan {
         }
         // a parse error holds no text where the host could not read the file either
         if (!(sf instanceof Quark) && !(sf instanceof ParseError && ((ParseError) sf).getText().isEmpty())) {
-            if (readAwayFromLock(name.toString())) {
-                acc.packageManagerFiles.put(path, PackageJsonHelper.printed(sf));
-            } else {
-                acc.besideLock.put(path, PackageJsonHelper.printed(sf));
-            }
+            (readAwayFromLock(name.toString()) ? acc.packageManagerFiles : acc.besideLock)
+                    .put(path, ConfigFileFacts.of(path, PackageJsonHelper.printed(sf)));
         }
         return true;
+    }
+
+    // a package-manager file at its visit, as the scan keeps it
+    static ConfigFileFacts packageManagerFile(Accumulator acc, SourceFile sf) {
+        ConfigFileFacts file = ConfigFileFacts.of(sf.getSourcePath(), PackageJsonHelper.printed(sf));
+        return keepsPatchEffects(acc) || !isPatch(sf.getSourcePath()) ? file : file.withoutPatchEffects();
+    }
+
+    // Berry applies a patch and hashes its effects, the others read a digest of it
+    private static boolean keepsPatchEffects(Accumulator acc) {
+        return acc.locks.values().stream().anyMatch(lock -> lock.getWrittenBy().contains(PackageManager.YarnBerry));
+    }
+
+    private static boolean isPatch(Path file) {
+        return String.valueOf(file.getFileName()).endsWith(".patch");
     }
 
     private static boolean readByAny(String fileName) {
@@ -189,19 +329,32 @@ public final class NodeDependencyScan {
 
     public static final class ProjectState {
         public @Nullable Manifest capturedPackageJson;
-        public @Nullable String capturedLockContent;
     }
 
     /**
-     * A package.json kept in place of its tree: its text, the dependencies it declares, and what the recipes read of
-     * its markers, which parsing the text again does not give back.
+     * What the recipes keep of a lock in place of its text, which they read only from the lock in hand at its visit.
+     */
+    @Value
+    static class LockFacts {
+        /** The package managers that write a lock of its name holding what it holds. */
+        Set<PackageManager> writtenBy;
+
+        /** A digest of its text as scanned, to tell whether a verdict made from it still stands. */
+        String digest;
+    }
+
+    /**
+     * A package.json kept in place of its tree: its {@link PackageJsonFacts}, the dependencies it declares, and what
+     * the recipes read of its markers, which parsing its facts again does not give back.
      */
     public static final class Manifest {
+        private static final UUID NO_ID = new UUID(0, 0);
+
         @Getter
         private final Path path;
 
         @Getter
-        private final String text;
+        private final PackageJsonFacts facts;
 
         private final boolean json;
 
@@ -226,12 +379,14 @@ public final class NodeDependencyScan {
 
         private final boolean resolves;
 
+        private final String host;
+
         private @Nullable List<Path> linkTargets;
 
         private Manifest(SourceFile packageJson, @Nullable String resolved) {
             NodeResolutionResult marker = packageJson.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
             this.path = packageJson.getSourcePath();
-            this.text = PackageJsonHelper.printed(packageJson);
+            this.facts = PackageJsonFacts.of(packageJson);
             this.json = packageJson instanceof Json.Document;
             this.declared = PackageJsonHelper.declaredDependencies(packageJson);
             this.resolvedVersions = resolvedVersions(marker);
@@ -240,6 +395,17 @@ public final class NodeDependencyScan {
             this.npmrcConfigs = marker == null ? null : marker.getNpmrcConfigs();
             this.runtime = packageJson.getMarkers().findFirst(NodeRuntime.class).orElse(null);
             this.resolves = resolved == null || resolves(marker, resolved);
+            // digested, as npmrc settings may hold credentials
+            this.host = digest(packageManager + "\0" + npmrcConfigs + '\0' +
+                               (runtime == null ? null : runtime.withId(NO_ID)));
+        }
+
+        /**
+         * A digest of what a regeneration reads of its markers: the package manager, the npmrc settings and the
+         * machine and release that built the LST.
+         */
+        String host() {
+            return host;
         }
 
         public static Manifest of(SourceFile packageJson) {
@@ -311,14 +477,14 @@ public final class NodeDependencyScan {
                     npmrcConfigs) : null;
         }
 
-        /** Its text parsed again, with its NodeRuntime and {@link #marker()}; null when it is no JSON. */
+        /** Its facts written out and parsed, with its NodeRuntime and {@link #marker()}; null when it is no JSON. */
         public Json.@Nullable Document document() {
-            return document(text);
+            return document(facts);
         }
 
-        /** {@code text}, another revision of it, parsed as {@link #document()} is. */
-        public Json.@Nullable Document document(String text) {
-            Json.Document document = parse(text);
+        /** {@code facts}, of another revision of it, parsed as {@link #document()} is. */
+        Json.@Nullable Document document(PackageJsonFacts facts) {
+            Json.Document document = parse(facts);
             if (document == null) {
                 return null;
             }
@@ -334,10 +500,16 @@ public final class NodeDependencyScan {
         }
 
         /**
-         * {@code text}, another revision of it, parsed without markers. Null when either is no JSON.
+         * {@code facts}, of another revision of it, written out and parsed without markers. Null when either is no
+         * JSON.
          */
-        public Json.@Nullable Document parse(String text) {
-            return json ? PackageJsonHelper.parseJson(path, text) : null;
+        Json.@Nullable Document parse(PackageJsonFacts facts) {
+            return parse(facts.toJson());
+        }
+
+        // JSON written out from facts, parsed as the file at its path
+        Json.@Nullable Document parse(String json) {
+            return this.json ? PackageJsonHelper.parseJson(path, json) : null;
         }
 
         // the package.json of each directory in the repository that a dependency of the manifest names, once
@@ -353,7 +525,15 @@ public final class NodeDependencyScan {
     public static void captureLock(Accumulator acc, SourceFile lock) {
         Path packagePath = PackageJsonHelper.correspondingPackageJsonPath(lock.getSourcePath());
         acc.projects.computeIfAbsent(packagePath, k -> new ProjectState());
-        acc.locks.put(lock.getSourcePath(), PackageJsonHelper.printed(lock));
+        String text = PackageJsonHelper.printed(lock);
+        String name = String.valueOf(lock.getSourcePath().getFileName());
+        Set<PackageManager> writtenBy = new HashSet<>();
+        for (LockFileRegeneration regeneration : LockFileRegeneration.ALL) {
+            if (name.equals(regeneration.getLockFile()) && regeneration.writes(text)) {
+                writtenBy.add(regeneration.getPackageManager());
+            }
+        }
+        acc.locks.put(lock.getSourcePath(), new LockFacts(writtenBy, digest(text)));
         acc.lockToPackage.put(lock.getSourcePath(), packagePath);
     }
 
@@ -365,20 +545,26 @@ public final class NodeDependencyScan {
         acc.installRoots.clear();
         acc.packageManagers.clear();
         acc.importers = null;
+        acc.reads.clear();
+        decided(acc);
+        acc.shared.clear();
         Set<Path> written = new HashSet<>();
+        Map<Path, String> texts = new HashMap<>();
         for (Map.Entry<Path, ProjectState> project : acc.projects.entrySet()) {
-            Path lock = lockFor(acc, project.getKey());
-            project.getValue().capturedLockContent = lock == null ? null : acc.locks.get(lock);
+            Path lock = lockFor(acc, project.getKey(), texts);
             if (lock != null) {
                 written.add(lock);
             }
         }
-        for (Map.Entry<Path, String> file : acc.besideLock.entrySet()) {
+        for (Map.Entry<Path, ConfigFileFacts> file : acc.besideLock.entrySet()) {
             if (readBesideOneOf(file.getKey(), written)) {
                 acc.packageManagerFiles.put(file.getKey(), file.getValue());
             }
         }
         acc.besideLock.clear();
+        if (!keepsPatchEffects(acc)) {
+            acc.packageManagerFiles.replaceAll((path, file) -> isPatch(path) ? file.withoutPatchEffects() : file);
+        }
     }
 
     /**
@@ -386,10 +572,15 @@ public final class NodeDependencyScan {
      * a walk that stops goes to the lock it names, else the nearest, whose regeneration reports why.
      */
     public static @Nullable Path lockFor(Accumulator acc, Path packageJsonPath) {
+        return lockFor(acc, packageJsonPath, new HashMap<>());
+    }
+
+    // texts: the manifests written out so far, as each is for the walk from every other
+    private static @Nullable Path lockFor(Accumulator acc, Path packageJsonPath, Map<Path, String> texts) {
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
-                packageJsonPath));
+                packageJsonPath, texts));
         Path own = lockBeside(acc, packageJsonPath, regeneration);
-        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath, texts);
         if (regeneration == null || walked == null) {
             return own;
         }
@@ -403,19 +594,20 @@ public final class NodeDependencyScan {
         return lock;
     }
 
-    private static LockFileRegeneration.@Nullable InstallRoot walked(Accumulator acc, Path packageJsonPath) {
+    private static LockFileRegeneration.@Nullable InstallRoot walked(Accumulator acc, Path packageJsonPath,
+                                                                     Map<Path, String> texts) {
         ProjectState ps = acc.projects.get(packageJsonPath);
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
-                packageJsonPath));
+                packageJsonPath, texts));
         if (regeneration == null || ps == null || ps.capturedPackageJson == null) {
             return null;
         }
         return acc.installRoots.computeIfAbsent(packageJsonPath, k -> installRoot(acc, packageJsonPath, ps,
-                lockBeside(acc, packageJsonPath, regeneration), regeneration));
+                lockBeside(acc, packageJsonPath, regeneration), regeneration, texts));
     }
 
-    private static boolean runsAtLockRoot(Accumulator acc, Path packageJsonPath) {
-        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+    static boolean runsAtLockRoot(Accumulator acc, Path packageJsonPath) {
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath, new HashMap<>());
         return walked != null && walked.isOnlyWhenRunThere() &&
                lockBeside(acc, packageJsonPath, LockFileRegeneration.forPackageManager(
                        packageManager(acc, packageJsonPath))) == null;
@@ -430,7 +622,7 @@ public final class NodeDependencyScan {
     public static @Nullable Path workspaceLockLeftStale(Accumulator acc, Path packageJsonPath) {
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
                 packageJsonPath));
-        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath, new HashMap<>());
         if (walked == null || !walked.isOnlyWhenRunThere() ||
             lockBeside(acc, packageJsonPath, regeneration) == null) {
             return null;
@@ -448,10 +640,12 @@ public final class NodeDependencyScan {
         if (ps == null || ps.capturedPackageJson == null || regeneration == null) {
             return packageJsonPath;
         }
+        Map<Path, String> texts = new HashMap<>();
         LockFileRegeneration.InstallRoot walked = pm == packageManager(acc, packageJsonPath) ?
                 acc.installRoots.computeIfAbsent(packageJsonPath, k -> installRoot(acc, packageJsonPath, ps,
-                        lockBeside(acc, packageJsonPath, regeneration), regeneration)) :
-                installRoot(acc, packageJsonPath, ps, lockBeside(acc, packageJsonPath, regeneration), regeneration);
+                        lockBeside(acc, packageJsonPath, regeneration), regeneration, texts)) :
+                installRoot(acc, packageJsonPath, ps, lockBeside(acc, packageJsonPath, regeneration), regeneration,
+                        texts);
         if (!walked.isStopped()) {
             return walked.isOnlyWhenRunThere() && lockBeside(acc, packageJsonPath, regeneration) != null ?
                     packageJsonPath : up(packageJsonPath, walked.getDepth());
@@ -469,15 +663,21 @@ public final class NodeDependencyScan {
      * installed node_modules marked it as npm's, whatever its workspace is. Else its marker's.
      */
     public static @Nullable PackageManager packageManager(Accumulator acc, Path packageJsonPath) {
+        return packageManager(acc, packageJsonPath, new HashMap<>());
+    }
+
+    private static @Nullable PackageManager packageManager(Accumulator acc, Path packageJsonPath,
+                                                           Map<Path, String> texts) {
         ProjectState ps = acc.projects.get(packageJsonPath);
         if (ps == null || ps.capturedPackageJson == null) {
             return null;
         }
         return acc.packageManagers.computeIfAbsent(packageJsonPath,
-                k -> Optional.ofNullable(packageManager(acc, packageJsonPath, ps))).orElse(null);
+                k -> Optional.ofNullable(packageManager(acc, packageJsonPath, ps, texts))).orElse(null);
     }
 
-    private static @Nullable PackageManager packageManager(Accumulator acc, Path packageJsonPath, ProjectState ps) {
+    private static @Nullable PackageManager packageManager(Accumulator acc, Path packageJsonPath, ProjectState ps,
+                                                           Map<Path, String> texts) {
         Manifest marked = marked(ps);
         PackageManager named = marked == null ? lockWriterBeside(acc, packageJsonPath) : marked.getPackageManager();
         LockFileRegeneration own = LockFileRegeneration.forPackageManager(named);
@@ -497,7 +697,8 @@ public final class NodeDependencyScan {
             if (pm == named) {
                 return named;
             }
-            LockFileRegeneration.InstallRoot walked = installRoot(acc, packageJsonPath, ps, null, regeneration);
+            LockFileRegeneration.InstallRoot walked = installRoot(acc, packageJsonPath, ps, null, regeneration,
+                    texts);
             if (walked.isStopped() || walked.getDepth() == depth) {
                 return pm;
             }
@@ -510,8 +711,8 @@ public final class NodeDependencyScan {
         for (LockFileRegeneration regeneration : Arrays.asList(LockFileRegeneration.NPM, LockFileRegeneration.BUN,
                 LockFileRegeneration.PNPM, LockFileRegeneration.YARN_BERRY, LockFileRegeneration.YARN_CLASSIC)) {
             Path lock = lockBeside(acc, packageJsonPath, regeneration);
-            String text = lock == null ? null : acc.locks.get(lock);
-            if (text != null && regeneration.writes(text)) {
+            LockFacts facts = lock == null ? null : acc.locks.get(lock);
+            if (facts != null && facts.getWrittenBy().contains(regeneration.getPackageManager())) {
                 return regeneration.getPackageManager();
             }
         }
@@ -526,14 +727,21 @@ public final class NodeDependencyScan {
 
     private static LockFileRegeneration.InstallRoot installRoot(Accumulator acc, Path packageJsonPath,
                                                                 ProjectState ps, @Nullable Path lock,
-                                                                LockFileRegeneration regeneration) {
+                                                                LockFileRegeneration regeneration,
+                                                                Map<Path, String> texts) {
         Manifest captured = requireNonNull(ps.capturedPackageJson);
-        String manifest = print(p -> null, packageJsonPath, ps);
-        ProjectFiles files = projectFiles(acc, p -> null, packageJsonPath, singletonMap(packageJsonPath, manifest),
+        Function<Path, @Nullable String> text = p -> {
+            ProjectState at = acc.projects.get(p);
+            return at == null || at.capturedPackageJson == null ? null :
+                    texts.computeIfAbsent(p, k -> at.capturedPackageJson.getFacts().toJson());
+        };
+        String manifest = print(text, packageJsonPath, ps);
+        ProjectFiles files = projectFiles(acc, text, packageJsonPath, singletonMap(packageJsonPath, manifest),
                 regeneration.getPackageManager());
         return regeneration.installRoot(LockFileRegeneration.Request.builder()
                 .packageJson(manifest)
-                .lock(lock == null ? null : acc.locks.get(lock))
+                // where it installs depends only on whether there is a lock
+                .lock(lock == null ? null : "")
                 .marker(captured.marker())
                 .runtime(captured.getRuntime())
                 .packageJsonPath(packageJsonPath)
@@ -569,12 +777,11 @@ public final class NodeDependencyScan {
     private static @Nullable Path lockBeside(Accumulator acc, Path packageJsonPath,
                                              @Nullable LockFileRegeneration regeneration) {
         Path found = null;
-        for (Map.Entry<Path, Path> lock : acc.lockToPackage.entrySet()) {
-            Path name = lock.getKey().getFileName();
-            if (lock.getValue().equals(packageJsonPath) && name != null &&
-                (regeneration == null ? found == null || lock.getKey().compareTo(found) < 0 :
-                        regeneration.getLockFile().equals(name.toString()))) {
-                found = lock.getKey();
+        for (LockFileRegeneration writer : regeneration == null ? LockFileRegeneration.ALL :
+                Collections.singletonList(regeneration)) {
+            Path lock = packageJsonPath.resolveSibling(writer.getLockFile());
+            if (packageJsonPath.equals(acc.lockToPackage.get(lock)) && (found == null || lock.compareTo(found) < 0)) {
+                found = lock;
             }
         }
         return found;
@@ -623,7 +830,7 @@ public final class NodeDependencyScan {
         }
         directories.add(directory(packageJsonPath));
         Map<Path, String> files = new LinkedHashMap<>();
-        for (Map.Entry<Path, String> file : acc.packageManagerFiles.entrySet()) {
+        for (Map.Entry<Path, ConfigFileFacts> file : acc.packageManagerFiles.entrySet()) {
             Path dir = directory(file.getKey());
             if (!readBy(regeneration, file.getKey())) {
                 continue;
@@ -632,41 +839,53 @@ public final class NodeDependencyScan {
             if (directories.contains(dir) || above(dir, directories) || file.getKey().toString().endsWith(".patch") ||
                 readAsManifest(regeneration, file.getKey()) && under(dir, directories)) {
                 String text = before.apply(file.getKey());
-                files.put(file.getKey(), text == null ? file.getValue() : text);
+                text = text == null ? file.getValue().print() : text;
+                if (text != null) {
+                    files.put(file.getKey(), text);
+                }
             }
         }
         Path root = directory(manifests.isEmpty() ? packageJsonPath : manifests.keySet().iterator().next());
         Path edited = directory(packageJsonPath);
-        for (Map.Entry<Path, String> lock : acc.locks.entrySet()) {
-            if (regeneration != null && directory(lock.getKey()).equals(root) &&
-                regeneration.writesBesideLock(String.valueOf(lock.getKey().getFileName()))) {
-                String text = before.apply(lock.getKey());
-                files.put(lock.getKey(), text == null ? lock.getValue() : text);
+        // another lock is read only in hand, so a port that reads one not in hand finds it held but unread
+        for (Path lock : acc.locks.keySet()) {
+            if (regeneration != null && directory(lock).equals(root) &&
+                regeneration.writesBesideLock(String.valueOf(lock.getFileName()))) {
+                String text = before.apply(lock);
+                if (text != null) {
+                    files.put(lock, text);
+                }
             }
         }
         if (regeneration != null && regeneration.readsOtherLocks()) {
             Path own = root.resolve(regeneration.getLockFile());
-            for (Map.Entry<Path, String> lock : acc.locks.entrySet()) {
-                if (!lock.getKey().equals(own) &&
-                    regeneration.getLockFile().equals(String.valueOf(lock.getKey().getFileName()))) {
-                    files.put(lock.getKey(), lock.getValue());
+            for (Path lock : acc.locks.keySet()) {
+                String text = lock.equals(own) ? null : before.apply(lock);
+                if (text != null && regeneration.getLockFile().equals(String.valueOf(lock.getFileName()))) {
+                    files.put(lock, text);
                 }
             }
         }
         // the walk of a package manager maps an ancestor's workspaces over every package.json under it
         Set<Path> ancestors = new LinkedHashSet<>();
-        for (Path path : acc.paths) {
-            Path dir = directory(path);
-            if (isPackageJson(path) && !dir.equals(root) && above(dir, Collections.singleton(root))) {
+        for (Path dir = root.toString().isEmpty() ? null : directory(root); dir != null;
+             dir = dir.toString().isEmpty() ? null : directory(dir)) {
+            if (acc.paths.contains(dir.resolve("package.json"))) {
                 ancestors.add(dir);
             }
         }
         Set<Path> roots = new LinkedHashSet<>(Arrays.asList(root, edited));
         Set<Path> paths = new LinkedHashSet<>();
-        for (Path path : acc.paths) {
-            Path dir = directory(path);
-            if (under(dir, roots) || above(dir, roots) || isPackageJson(path) && under(dir, ancestors)) {
-                paths.add(path);
+        for (Map.Entry<Path, List<Path>> held : byDirectory(acc).entrySet()) {
+            Path dir = held.getKey();
+            if (under(dir, roots) || above(dir, roots)) {
+                paths.addAll(held.getValue());
+            } else if (under(dir, ancestors)) {
+                for (Path path : held.getValue()) {
+                    if (isPackageJson(path)) {
+                        paths.add(path);
+                    }
+                }
             }
         }
         // each package.json among those paths that the scan read, with its text
@@ -680,6 +899,52 @@ public final class NodeDependencyScan {
         linkTargets(acc, before, manifests.isEmpty() ? Collections.singleton(packageJsonPath) : manifests.keySet(),
                 files, paths);
         return new ProjectFiles(manifests, files, paths, pm);
+    }
+
+    /**
+     * The manifests that {@code lock}'s package manager reads only as files around it: none is an importer of
+     * {@code lock} or a directory one of its importers depends on. Their edits are decided by their own lock, or by
+     * none.
+     */
+    static Set<Path> decidedElsewhere(Accumulator acc, Path lock) {
+        Set<Path> own = new HashSet<>(lockImporters(acc, lock));
+        Map<Path, String> targets = new HashMap<>();
+        linkTargets(acc, p -> null, own, targets, new HashSet<>());
+        Set<Path> others = new HashSet<>();
+        for (Map.Entry<Path, ProjectState> project : acc.projects.entrySet()) {
+            if (project.getValue().capturedPackageJson != null && !own.contains(project.getKey()) &&
+                !targets.containsKey(project.getKey())) {
+                others.add(project.getKey());
+            }
+        }
+        return others;
+    }
+
+    /**
+     * The locks above {@code manifest}, whose own is {@code own}, whose install takes it too: it is a member of their
+     * workspace with a lock of its own.
+     */
+    static Set<Path> installedToo(Accumulator acc, Path manifest, Path own) {
+        Set<Path> locks = new HashSet<>();
+        PackageManager installs = packageManager(acc, manifest);
+        Path stale = workspaceLockLeftStale(acc, manifest);
+        if (stale != null) {
+            locks.add(stale);
+        }
+        Path dir = directory(manifest);
+        for (int depth = dir.toString().isEmpty() ? 0 : dir.getNameCount(); depth > 0; depth--) {
+            Path above = up(manifest, depth);
+            for (LockFileRegeneration regeneration : LockFileRegeneration.ALL) {
+                Path lock = lockBeside(acc, above, regeneration);
+                List<Path> importers = lock == null || lock.equals(own) ? emptyList() : lockImporters(acc, lock);
+                PackageManager pm = importers.isEmpty() ? null : packageManager(acc, importers.get(0));
+                // its own package manager's walk is what gave it its own lock
+                if (pm != null && pm != installs && installRootOf(acc, manifest, pm).equals(above)) {
+                    locks.add(lock);
+                }
+            }
+        }
+        return locks;
     }
 
     // a dependency on a directory makes the package manager read the package.json there, wherever in the repository
@@ -760,10 +1025,19 @@ public final class NodeDependencyScan {
         return false;
     }
 
+    static String digest(String text) {
+        try {
+            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     // the manifest as the caller's recipe reads it, else as scanned
     private static String print(Function<Path, @Nullable String> before, Path path, ProjectState ps) {
         String text = before.apply(path);
-        return text != null ? text : requireNonNull(ps.capturedPackageJson).getText();
+        return text != null ? text : requireNonNull(ps.capturedPackageJson).getFacts().toJson();
     }
 
     /**

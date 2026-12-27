@@ -36,7 +36,6 @@ import org.openrewrite.yaml.tree.Yaml;
 
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
@@ -66,14 +65,36 @@ public class PackageJsonHelper {
     /**
      * A recipe's edits of the manifests and the package-manager files beside them, such as pnpm-workspace.yaml.
      */
-    @FunctionalInterface
-    public interface FileEditor {
+    interface FileEditor {
 
         /**
-         * The text of the file at {@code path}, {@code text} as the recipes before this one in the cycle left it, with
-         * this recipe's edits.
+         * The facts of the package-manager file at {@code path}, {@code facts} as the recipes before this one in the
+         * cycle left them, with this recipe's edits.
          */
-        String edit(ExecutionContext ctx, Path path, String text);
+        ConfigFileFacts edit(ExecutionContext ctx, Path path, ConfigFileFacts facts);
+
+        /**
+         * The facts of the manifest at {@code path}, {@code facts} as the recipes before this one in the cycle left
+         * them, with this recipe's edits.
+         */
+        PackageJsonFacts edit(ExecutionContext ctx, Path path, PackageJsonFacts facts);
+
+        /**
+         * Whether this recipe left its edits of the file at {@code path} for the next cycle, so that the file in hand
+         * does not hold them yet.
+         */
+        boolean waits(Path path);
+
+        /**
+         * A count that grows whenever what this editor answers may have changed.
+         */
+        long revision();
+
+        /**
+         * The digest of the lock at {@code path}, or of a file rewritten beside one, that {@code digest} is the digest
+         * of, once this recipe's edits are installed; null while it is not known.
+         */
+        @Nullable String lockAfter(ExecutionContext ctx, Path path, String digest);
     }
 
     private static final String FILE_EDITORS = "org.openrewrite.javascript.packageManagerFileEditors";
@@ -88,7 +109,7 @@ public class PackageJsonHelper {
     /**
      * Add {@code editor} to this cycle's editors of manifests and package-manager files, after those added before it.
      */
-    public static void addFileEditor(ExecutionContext ctx, FileEditor editor) {
+    static void addFileEditor(ExecutionContext ctx, FileEditor editor) {
         List<FileEditor> editors = fileEditors(ctx);
         if (!editors.contains(editor)) {
             editors.add(editor);
@@ -99,8 +120,9 @@ public class PackageJsonHelper {
      * {@code scanned}, the text of the file at {@code path}, as the editors added this cycle before {@code editor}
      * leave it, in the order they were added.
      */
-    public static String editedBefore(ExecutionContext ctx, FileEditor editor, Path path, String scanned) {
-        String text = scanned;
+    static ConfigFileFacts editedBefore(ExecutionContext ctx, FileEditor editor, Path path,
+                                        ConfigFileFacts scanned) {
+        ConfigFileFacts text = scanned;
         for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
             if (earlier == editor) {
                 break;
@@ -110,7 +132,104 @@ public class PackageJsonHelper {
         return text;
     }
 
-    private static List<FileEditor> fileEditors(ExecutionContext ctx) {
+    /**
+     * {@code scanned}, the facts of the manifest at {@code path}, as the editors added this cycle before {@code editor}
+     * leave them, in the order they were added.
+     */
+    static PackageJsonFacts editedBefore(ExecutionContext ctx, FileEditor editor, Path path,
+                                                PackageJsonFacts scanned) {
+        PackageJsonFacts facts = scanned;
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor) {
+                break;
+            }
+            facts = earlier.edit(ctx, path, facts);
+        }
+        return facts;
+    }
+
+    /**
+     * {@code inHand}, the facts of the manifest at {@code path} as visited, with the edits of the editors added this
+     * cycle before {@code editor} that left theirs for the next cycle.
+     */
+    static PackageJsonFacts waitingBefore(ExecutionContext ctx, FileEditor editor, Path path,
+                                                 PackageJsonFacts inHand) {
+        PackageJsonFacts facts = inHand;
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor) {
+                break;
+            }
+            if (earlier.waits(path)) {
+                facts = earlier.edit(ctx, path, facts);
+            }
+        }
+        return facts;
+    }
+
+    /**
+     * {@code inHand}, the text of the package-manager file at {@code path} as visited, with the edits of the editors
+     * added this cycle before {@code editor} that left theirs for the next cycle.
+     */
+    static ConfigFileFacts waitingBefore(ExecutionContext ctx, FileEditor editor, Path path, ConfigFileFacts inHand) {
+        ConfigFileFacts text = inHand;
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor) {
+                break;
+            }
+            if (earlier.waits(path)) {
+                text = earlier.edit(ctx, path, text);
+            }
+        }
+        return text;
+    }
+
+    /**
+     * Whether an editor added this cycle before {@code editor} left its edits of the file at {@code path} for the next
+     * cycle.
+     */
+    static boolean waitedBefore(ExecutionContext ctx, FileEditor editor, Path path) {
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor) {
+                return false;
+            }
+            if (earlier.waits(path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static long revisionBefore(ExecutionContext ctx, FileEditor editor) {
+        long revision = 0;
+        for (FileEditor earlier : fileEditors(ctx)) {
+            if (earlier == editor) {
+                break;
+            }
+            revision += earlier.revision();
+        }
+        return revision;
+    }
+
+    /**
+     * The digest of the lock at {@code path} as the editors added this cycle before {@code editor} leave it, from
+     * {@code digest}, as scanned or, when {@code visited}, as in hand after the edits they did not hold back; null
+     * while one of them does not know what it leaves.
+     */
+    static @Nullable String lockBefore(ExecutionContext ctx, FileEditor editor, Path path, String digest,
+                                       boolean visited) {
+        String at = digest;
+        for (FileEditor earlier : new ArrayList<>(fileEditors(ctx))) {
+            if (earlier == editor || at == null) {
+                break;
+            }
+            if (!visited || earlier.waits(path)) {
+                at = earlier.lockAfter(ctx, path, at);
+            }
+        }
+        return at;
+    }
+
+    static List<FileEditor> fileEditors(ExecutionContext ctx) {
         FileEditors editors = ctx.computeMessageIfAbsent(FILE_EDITORS, k -> new FileEditors());
         Object cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
         if (editors.cycle != cycle) {
@@ -252,6 +371,7 @@ public class PackageJsonHelper {
         return overrides;
     }
 
+    // the last of repeated members, as JSON.parse reads them
     private static @Nullable Json memberValue(Json.JsonObject object, String name) {
         Json value = null;
         for (Json m : object.getMembers()) {
@@ -461,16 +581,8 @@ public class PackageJsonHelper {
     }
 
     private static Json.@Nullable JsonObject findObjectMember(Json.JsonObject obj, String name) {
-        for (Json m : obj.getMembers()) {
-            if (m instanceof Json.Member) {
-                Json.Member member = (Json.Member) m;
-                if (name.equals(literalString(member.getKey()))
-                        && member.getValue() instanceof Json.JsonObject) {
-                    return (Json.JsonObject) member.getValue();
-                }
-            }
-        }
-        return null;
+        Json value = memberValue(obj, name);
+        return value instanceof Json.JsonObject ? (Json.JsonObject) value : null;
     }
 
     private static @Nullable String literalString(@Nullable Object node) {
@@ -482,39 +594,13 @@ public class PackageJsonHelper {
     }
 
     /**
-     * Re-derive {@code resolvedDependencies} on the marker from {@code lockContent}; throws on a parse failure, which
-     * {@link #editAndRegenerate} surfaces as a warning.
+     * {@code pkg} with its marker's dependencies relinked into {@code parsed}, a regenerated lock's packages.
      */
-    public static SourceFile overlayResolvedDeps(SourceFile pkg,
-                                                 String lockContent,
-                                                 NodeResolutionResult.PackageManager pm) {
-        NodeResolutionResult marker = pkg.getMarkers()
-                .findFirst(NodeResolutionResult.class).orElse(null);
+    static SourceFile overlayResolvedDeps(SourceFile pkg, LockFileParser.ParseResult parsed) {
+        NodeResolutionResult marker = pkg.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
         if (marker == null) {
             return pkg;
         }
-        String npmV3;
-        switch (pm) {
-            case Npm:
-                npmV3 = lockContent;
-                break;
-            case Bun:
-                npmV3 = BunLockAdapter.toNpmV3(lockContent);
-                break;
-            case YarnClassic:
-                npmV3 = YarnClassicLockAdapter.toNpmV3(lockContent);
-                break;
-            case YarnBerry:
-                npmV3 = YarnBerryLockAdapter.toNpmV3(lockContent);
-                break;
-            case Pnpm:
-                npmV3 = PnpmLockAdapter.toNpmV3(lockContent);
-                break;
-            default:
-                return pkg; // unsupported PM
-        }
-        LockFileParser.ParseResult parsed = LockFileParser.parse(npmV3);
-
         // Relink declared deps into the parsed graph; the graph itself is
         // already fully linked (transitive deps included) by LockFileParser.
         NodeResolutionResult updated = marker
@@ -809,9 +895,11 @@ public class PackageJsonHelper {
     /** Append {@code newMember} to {@code obj}, moving the trailing space so the closing brace keeps its indent. */
     private static Json.JsonObject appendMember(Json.JsonObject obj, Json.Member newMember) {
         List<JsonRightPadded<Json>> members = new ArrayList<>(obj.getPadding().getMembers());
-        if (members.isEmpty()) {
-            // Empty scope: use the object's own first-member indent (fallback).
-            members.add(JsonRightPadded.build((Json) newMember));
+        // {} parses as a single Json.Empty member, which an append would print as {,}
+        if (members.stream().allMatch(m -> m.getElement() instanceof Json.Empty)) {
+            members.clear();
+            members.add(JsonRightPadded.build((Json) newMember.withPrefix(
+                    Space.build("\n" + detectIndentUnit(obj), emptyList()))).withAfter(Space.build("\n", emptyList())));
         } else {
             int prevLastIdx = members.size() - 1;
             JsonRightPadded<Json> prevLast = members.get(prevLastIdx);
@@ -842,7 +930,8 @@ public class PackageJsonHelper {
 
     private static Json.JsonObject replaceMember(Json.JsonObject root, String key, JsonValue newValue) {
         List<JsonRightPadded<Json>> members = new ArrayList<>(root.getPadding().getMembers());
-        for (int i = 0; i < members.size(); i++) {
+        // the last of repeated members, as JSON.parse reads them
+        for (int i = members.size() - 1; i >= 0; i--) {
             Json elem = members.get(i).getElement();
             if (elem instanceof Json.Member &&
                     key.equals(literalString(((Json.Member) elem).getKey()))) {
@@ -960,12 +1049,8 @@ public class PackageJsonHelper {
         if (!(doc.getValue() instanceof Json.JsonObject)) {
             return false;
         }
-        for (Json m : ((Json.JsonObject) doc.getValue()).getMembers()) {
-            if (m instanceof Json.Member && key.equals(literalString(((Json.Member) m).getKey()))) {
-                return !(((Json.Member) m).getValue() instanceof Json.JsonObject);
-            }
-        }
-        return false;
+        Json value = memberValue((Json.JsonObject) doc.getValue(), key);
+        return value != null && !(value instanceof Json.JsonObject);
     }
 
     /**
@@ -1114,65 +1199,6 @@ public class PackageJsonHelper {
                 spacedValue);
     }
 
-    @Value
-    public static class EditAndRegenerateResult {
-        /**
-         * The package.json as the edit leaves it; null when the edit changes only {@link #editedFiles}.
-         */
-        @Nullable SourceFile modifiedPackageJson;
-
-        LockFileRegeneration.@Nullable Result regenResult;
-
-        /**
-         * The package-manager files the edit changes or creates, by path, which travel to the visitor as the lock does.
-         */
-        Map<Path, String> editedFiles;
-
-        /**
-         * Whether the edit changes the package.json or one of {@link #editedFiles}, and so the lock was regenerated.
-         */
-        public boolean isChanged() { return modifiedPackageJson != null || !editedFiles.isEmpty(); }
-
-        /**
-         * {@code visited} as the edit leaves it, parsed as it was, when it is one of {@link #editedFiles}; else null.
-         */
-        public @Nullable SourceFile editedFile(SourceFile visited) {
-            String content = editedFiles.get(visited.getSourcePath());
-            return content == null ? null : reparseLock(visited, content);
-        }
-
-        public static EditAndRegenerateResult unchanged() {
-            return new EditAndRegenerateResult(null, null, Collections.emptyMap());
-        }
-    }
-
-    /**
-     * Apply a recipe's edit to a package.json and the package-manager files it edits ({@code editedFiles}, by path),
-     * refresh its marker and regenerate the captured lock over {@code projectFiles}, the rest of the project.
-     */
-    public static EditAndRegenerateResult editAndRegenerate(
-            SourceFile packageJson,
-            Function<Json.Document, Json.Document> editFn,
-            Map<Path, String> editedFiles,
-            @Nullable String capturedLockContent,
-            NodeDependencyScan.ProjectFiles projectFiles,
-            ExecutionContext ctx) {
-        if (!(packageJson instanceof Json.Document)) {
-            return EditAndRegenerateResult.unchanged();
-        }
-        Json.Document before = (Json.Document) packageJson;
-        Json.Document after = editFn.apply(before);
-        Map<Path, String> changed = changedFiles(editedFiles, projectFiles);
-        if (after == before && changed.isEmpty()) {
-            return EditAndRegenerateResult.unchanged();
-        }
-        SourceFile refreshed = refreshMarker(after);
-        LockFileRegeneration.Result regen = capturedLockContent == null ? null
-                : regenerateLockContent(refreshed, capturedLockContent, projectFiles, changed, ctx);
-        return new EditAndRegenerateResult(after == before ? null :
-                withResolvedDeps(refreshed, regen, projectFiles.getPackageManager()), regen, changed);
-    }
-
     static Map<Path, String> changedFiles(Map<Path, String> editedFiles,
                                           NodeDependencyScan.ProjectFiles projectFiles) {
         Map<Path, String> changed = new LinkedHashMap<>();
@@ -1188,34 +1214,61 @@ public class PackageJsonHelper {
         return changed;
     }
 
-    // installs: the package manager that installs the manifest where its marker names another; null for the marker's
-    static SourceFile withResolvedDeps(SourceFile refreshed, LockFileRegeneration.@Nullable Result regen,
+    /**
+     * The packages a regenerated lock resolves, parsed once for every manifest it installs, or why they cannot be.
+     */
+    @Value
+    static class Resolved {
+        LockFileParser.@Nullable ParseResult parsed;
+        @Nullable String error;
+    }
+
+    /**
+     * What {@link #withResolvedDeps(SourceFile, Resolved)} reads of {@code regen} for {@code refreshed}; null when
+     * it leaves the manifest as it is.
+     */
+    static @Nullable Resolved resolved(SourceFile refreshed, LockFileRegeneration.@Nullable Result regen,
                                        NodeResolutionResult.@Nullable PackageManager installs) {
-        if (regen == null || !regen.isSuccess()) {
-            return refreshed;
+        if (regen == null || !regen.isSuccess() || regen.getLockFileContent() == null) {
+            return null;
         }
-        NodeResolutionResult marker = refreshed.getMarkers()
-                .findFirst(NodeResolutionResult.class).orElse(null);
+        NodeResolutionResult marker = refreshed.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
         NodeResolutionResult.PackageManager pm = installs != null || marker == null ? installs :
                 marker.getPackageManager();
         if (marker == null || pm == null || !isOverlaySupported(pm)) {
-            return refreshed;
+            return null;
         }
         try {
-            return overlayResolvedDeps(refreshed, regen.getLockFileContent(), pm);
+            return new Resolved(LockFileParser.parse(npmV3(regen.getLockFileContent(), pm)), null);
         } catch (RuntimeException e) {
-            return Markup.markup(refreshed,
-                    new Markup.Warn(Tree.randomId(), "lock parse failed: " + e.getMessage(), null));
+            return new Resolved(null, e.getMessage());
         }
     }
 
-    public static LockFileRegeneration.@Nullable Result regenerateLockContent(
-            SourceFile packageJson,
-            @Nullable String capturedLockContent,
-            NodeDependencyScan.ProjectFiles projectFiles,
-            Map<Path, String> editedFiles,
-            ExecutionContext ctx) {
-        return regenerateLockContent(packageJson, capturedLockContent, projectFiles, editedFiles, ctx, false);
+    static SourceFile withResolvedDeps(SourceFile refreshed, @Nullable Resolved resolved) {
+        if (resolved == null) {
+            return refreshed;
+        }
+        if (resolved.getParsed() == null) {
+            return Markup.markup(refreshed,
+                    new Markup.Warn(Tree.randomId(), "lock parse failed: " + resolved.getError(), null));
+        }
+        return overlayResolvedDeps(refreshed, resolved.getParsed());
+    }
+
+    private static String npmV3(String lockContent, NodeResolutionResult.PackageManager pm) {
+        switch (pm) {
+            case Bun:
+                return BunLockAdapter.toNpmV3(lockContent);
+            case YarnClassic:
+                return YarnClassicLockAdapter.toNpmV3(lockContent);
+            case YarnBerry:
+                return YarnBerryLockAdapter.toNpmV3(lockContent);
+            case Pnpm:
+                return PnpmLockAdapter.toNpmV3(lockContent);
+            default:
+                return lockContent;
+        }
     }
 
     public static LockFileRegeneration.@Nullable Result regenerateLockContent(
@@ -1247,6 +1300,7 @@ public class PackageJsonHelper {
                 .editedFiles(editedFiles)
                 .projectPaths(projectFiles.getPaths())
                 .runAtLockRoot(projectFiles.isRunAtLockRoot())
+                .reads(projectFiles.getReads())
                 .build(), ctx, reconcileNpmPeerDependencies);
     }
 }

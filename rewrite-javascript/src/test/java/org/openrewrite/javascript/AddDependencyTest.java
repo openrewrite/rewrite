@@ -17,12 +17,20 @@ package org.openrewrite.javascript;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 /**
  * {@link AddDependency} saves the manifest as each package manager's add does, recorded under {@code lock/catalogs/}.
  */
 class AddDependencyTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the dependency recipes keep a lock's verdict for the next cycle when the edits it installs are visited first
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build());
+    }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """

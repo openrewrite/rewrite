@@ -22,6 +22,8 @@ import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import java.io.ByteArrayInputStream;
@@ -41,6 +43,12 @@ import static org.openrewrite.javascript.Assertions.packageJson;
 import static org.openrewrite.javascript.Assertions.packageLock;
 
 class RegistryLockRegenTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the dependency recipes keep a lock's verdict for the next cycle when the edits it installs are visited first
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build());
+    }
 
     private ExecutionContext ctx;
     private final Map<String, String> routes = new HashMap<>();

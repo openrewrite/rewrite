@@ -27,6 +27,8 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.NpmrcScope;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import java.io.ByteArrayInputStream;
@@ -56,6 +58,12 @@ import static org.openrewrite.javascript.Assertions.packageLock;
  * reports the placeholder that could not be resolved.
  */
 class NpmrcUnresolvedCredentialsLockRegenTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the dependency recipes keep a lock's verdict for the next cycle when the edits it installs are visited first
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build());
+    }
 
     // Deliberately a variable no environment sets, so Environment.SYSTEM leaves it unresolved
     private static final String UNSET_TOKEN = "${REWRITE_TEST_UNSET_NPM_TOKEN}";

@@ -31,7 +31,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * A regeneration's request seen from the lock's directory: manifests, package-manager files and held paths by path
@@ -40,8 +39,6 @@ import java.util.regex.Pattern;
 @Getter
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LockDirectory {
-
-    private static final Pattern ABOVE = Pattern.compile("(\\.\\./)+[^/]+");
 
     /**
      * The lock's directory relative to the repository's root; {@code ""} is the root.
@@ -79,6 +76,11 @@ public final class LockDirectory {
     private final NodeRuntime runtime;
 
     /**
+     * Files beside the lock not in hand, as the package manager parses them, by path relative to it.
+     */
+    private final Map<String, Object> reads;
+
+    /**
      * The marker's project npmrc, which it read from the repository's root ({@code readNpmrcConfigs(relativeTo ||
      * dir)}), stands in for the root's .npmrc when the host did not read that file itself.
      */
@@ -94,15 +96,15 @@ public final class LockDirectory {
         }
         Map<String, String> manifests = new LinkedHashMap<>();
         for (Map.Entry<Path, String> manifest : request.getManifests().entrySet()) {
-            manifests.put(relative(path, directory(manifest.getKey())), manifest.getValue());
+            manifests.put(RootRelativePath.relative(path, directory(manifest.getKey())), manifest.getValue());
         }
-        manifests.put(relative(path, editedDir), request.getPackageJson());
+        manifests.put(RootRelativePath.relative(path, editedDir), request.getPackageJson());
 
         Map<String, String> files = new LinkedHashMap<>();
         for (Map.Entry<Path, String> file : request.getPackageManagerFiles().entrySet()) {
-            files.put(relative(path, normalize(file.getKey())), file.getValue());
+            files.put(RootRelativePath.relative(path, normalize(file.getKey())), file.getValue());
         }
-        String rootNpmrc = relative(path, ".npmrc");
+        String rootNpmrc = RootRelativePath.relative(path, ".npmrc");
         String markerNpmrc = projectNpmrc(request.getMarker());
         if (markerNpmrc != null && !files.containsKey(rootNpmrc)) {
             files.put(rootNpmrc, markerNpmrc);
@@ -112,11 +114,15 @@ public final class LockDirectory {
         if (request.getProjectPaths() != null) {
             paths = new LinkedHashSet<>();
             for (Path held : request.getProjectPaths()) {
-                paths.add(relative(path, normalize(held)));
+                paths.add(RootRelativePath.relative(path, normalize(held)));
             }
         }
+        Map<String, Object> reads = new LinkedHashMap<>();
+        for (Map.Entry<Path, Object> read : request.getReads().entrySet()) {
+            reads.put(RootRelativePath.relative(path, normalize(read.getKey())), read.getValue());
+        }
         return new LockDirectory(path, request.getLock(), manifests, files, paths,
-                request.isRunAtLockRoot() ? "" : relative(path, editedDir), request.getRuntime());
+                request.isRunAtLockRoot() ? "" : RootRelativePath.relative(path, editedDir), request.getRuntime(), reads);
     }
 
     /**
@@ -137,6 +143,13 @@ public final class LockDirectory {
 
     public @Nullable String file(String relativePath) {
         return files.get(relativePath);
+    }
+
+    /**
+     * A file beside the lock not in hand, as the package manager parses it; null when it is not given so.
+     */
+    @Nullable Object read(String relativePath) {
+        return reads.get(relativePath);
     }
 
     /**
@@ -287,13 +300,15 @@ public final class LockDirectory {
      * {@code dir}, a directory relative to the lock's, relative to the repository's root.
      */
     public String fromRoot(String dir) {
-        return normalize(Paths.get(path.isEmpty() ? "." : path).resolve(dir.isEmpty() ? "." : dir));
+        return RootRelativePath.join(path, dir);
     }
 
     // relativePath from dir when it is directly in a directory above dir
     private @Nullable String above(String dir, String relativePath) {
-        String relative = relative(fromRoot(dir), fromRoot(relativePath));
-        return ABOVE.matcher(relative).matches() ? relative : null;
+        String root = fromRoot(dir);
+        String file = fromRoot(relativePath);
+        String parent = RootRelativePath.dirname(file);
+        return root.equals(parent) || !contains(parent, root) ? null : RootRelativePath.relative(root, file);
     }
 
     private @Nullable String under(String dir, String relativePath) {
@@ -305,33 +320,21 @@ public final class LockDirectory {
         return file.startsWith(root + "/") ? file.substring(root.length() + 1) : null;
     }
 
-    private static String normalize(Path file) {
-        String normalized = rootRelative(file).toString().replace('\\', '/');
-        return ".".equals(normalized) ? "" : normalized;
-    }
-
     private static String directory(Path file) {
-        Path dir = rootRelative(file).getParent();
-        return dir == null ? "" : dir.toString().replace('\\', '/');
+        return RootRelativePath.dirname(normalize(file));
     }
 
     /**
      * An absolute source path, as a test's temporary directory gives, is seen from the file system's root, which then
      * stands in for the repository's.
      */
-    private static Path rootRelative(Path file) {
-        Path normalized = file.normalize();
-        Path root = normalized.getRoot();
-        return root == null ? normalized : root.relativize(normalized);
+    private static String normalize(Path file) {
+        Path root = file.getRoot();
+        return RootRelativePath.normalize((root == null ? file : root.relativize(file)).toString().replace('\\', '/'));
     }
 
     private static boolean contains(String dir, String other) {
         return dir.isEmpty() || other.equals(dir) || other.startsWith(dir + "/");
-    }
-
-    private static String relative(String root, String file) {
-        String relative = Paths.get(root).relativize(Paths.get(file)).toString().replace('\\', '/');
-        return ".".equals(relative) ? "" : relative;
     }
 
     private static @Nullable String projectNpmrc(@Nullable NodeResolutionResult marker) {

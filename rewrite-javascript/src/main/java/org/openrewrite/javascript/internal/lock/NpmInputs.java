@@ -18,18 +18,22 @@ package org.openrewrite.javascript.internal.lock;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
+import org.openrewrite.javascript.internal.lock.npm.NpmLockPrinter;
 import org.openrewrite.javascript.internal.lock.npm.NpmLockRegenerator;
 import org.openrewrite.javascript.internal.lock.npm.NpmLockRegenerator.Inputs;
 import org.openrewrite.javascript.internal.lock.npm.NpmManifestRules;
 import org.openrewrite.javascript.internal.lock.npm.NpmRelease;
 import org.openrewrite.javascript.internal.lock.npm.NpmReleases;
 import org.openrewrite.javascript.internal.lock.npm.Shrinkwrap;
+import org.openrewrite.javascript.internal.lock.npm.YarnLock;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
 import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -66,6 +70,17 @@ final class NpmInputs implements Port {
     }
 
     @Override
+    public @Nullable Object readBeside(String fileName, String text) {
+        // Shrinkwrap#load keeps only the entries it parses
+        return "yarn.lock".equals(fileName) ? YarnLock.Read.of(text) : null;
+    }
+
+    @Override
+    public List<LockPrinter> printers(String written) {
+        return Collections.singletonList(NpmLockPrinter.of(written));
+    }
+
+    @Override
     public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
         return regenerate(dir, host, client, false);
     }
@@ -99,6 +114,7 @@ final class NpmInputs implements Port {
                 .release(NpmReleases.installedAs(host.packageManagerVersion(PackageManager.Npm)))
                 .lock(dir.getLock())
                 .yarnLock(dir.file("yarn.lock"))
+                .yarnLockRead((YarnLock.Read) dir.read("yarn.lock"))
                 .npmrc(dir.file(".npmrc"))
                 .userNpmrc(host.userNpmrcWithNetwork(HostInputs.GLOBAL_AND_USER))
                 .paths(dir.getPaths())

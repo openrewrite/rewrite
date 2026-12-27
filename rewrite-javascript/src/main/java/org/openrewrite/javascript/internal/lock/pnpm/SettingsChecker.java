@@ -19,6 +19,7 @@ import lombok.Builder;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
+import org.openrewrite.javascript.internal.lock.PatchDigest;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 
 import java.util.ArrayList;
@@ -264,7 +265,7 @@ final class SettingsChecker {
             if (content == null) {
                 throw new CannotKnow("the patch file " + patch.getValue() + " (not among the files the host gave)");
             }
-            hashes.put(patch.getKey(), DepPath.createHexHash(content.replace("\r\n", "\n")));
+            hashes.put(patch.getKey(), PatchDigest.hex(content));
         }
         return hashes;
     }

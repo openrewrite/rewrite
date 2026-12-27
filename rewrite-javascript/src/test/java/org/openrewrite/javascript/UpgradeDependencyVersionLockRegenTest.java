@@ -25,6 +25,8 @@ import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.test.RecipeQualityValidation;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import java.io.ByteArrayInputStream;
@@ -50,6 +52,12 @@ import static org.openrewrite.test.SourceSpecs.text;
  * npm or pnpm wrote; a bump whose lock cannot be regenerated leaves the manifest untouched and warns.
  */
 class UpgradeDependencyVersionLockRegenTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        // the dependency recipes keep a lock's verdict for the next cycle when the edits it installs are visited first
+        spec.recipeQualityValidation(RecipeQualityValidation.builder().executionContextUnchanged(false).build());
+    }
 
     private ExecutionContext ctx;
     private final Map<String, String> routes = new HashMap<>();

@@ -114,6 +114,10 @@ public final class YarnLock {
 
     @SuppressWarnings("unchecked")
     public YarnLock parse(String data) {
+        return parse(data, release.readsCrlfYarnLock());
+    }
+
+    private YarnLock parse(String data, boolean crlf) {
         Map<String, Entry> entries = new LinkedHashMap<>();
         this.entries = entries;
         current = null;
@@ -121,7 +125,7 @@ public final class YarnLock {
         if (!data.endsWith("\n")) {
             data += "\n";
         }
-        Matcher match = (release.readsCrlfYarnLock() ? LINE : LINE_TO_LF).matcher(data);
+        Matcher match = (crlf ? LINE : LINE_TO_LF).matcher(data);
         while (match.find()) {
             String line = match.group(1);
             lineNum++;
@@ -220,6 +224,50 @@ public final class YarnLock {
             printed.sort(LocaleCompare::en);
         }
         return PREFIX + String.join("\n\n", printed) + "\n";
+    }
+
+    /**
+     * What npm reads of a yarn.lock, without its text: the entries it parses to, as far as the parse gets, under
+     * either reading of line ends a release may have.
+     */
+    public static final class Read {
+        private final Map<String, Entry> crlf;
+        private final Map<String, Entry> lf;
+
+        private Read(Map<String, Entry> crlf, Map<String, Entry> lf) {
+            this.crlf = crlf;
+            this.lf = lf;
+        }
+
+        /**
+         * Null where npm reads no yarn.lock: none, or an empty one.
+         */
+        public static @Nullable Read of(@Nullable String text) {
+            if (!truthy(text)) {
+                return null;
+            }
+            Map<String, Entry> lf = entries(text, false);
+            return new Read(text.indexOf('\r') < 0 ? lf : entries(text, true), lf);
+        }
+
+        // Shrinkwrap#load ignores a parse that fails and keeps the entries it got to
+        private static Map<String, Entry> entries(String text, boolean crlf) {
+            YarnLock read = new YarnLock();
+            try {
+                read.parse(text, crlf);
+            } catch (RuntimeException ignored) {
+            }
+            return Objects.requireNonNull(read.entries);
+        }
+
+        /**
+         * As npm {@code release} reads it.
+         */
+        YarnLock in(NpmRelease release) {
+            YarnLock yarnLock = new YarnLock(release);
+            yarnLock.entries = release.readsCrlfYarnLock() ? crlf : lf;
+            return yarnLock;
+        }
     }
 
     public YarnLock fromTree(Node tree) {

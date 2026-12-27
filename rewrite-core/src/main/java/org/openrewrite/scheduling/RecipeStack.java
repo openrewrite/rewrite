@@ -31,6 +31,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
+import static java.util.Collections.emptyList;
+import static java.util.Collections.unmodifiableList;
 import static org.openrewrite.Recipe.PANIC;
 
 class RecipeStack {
@@ -64,6 +66,17 @@ class RecipeStack {
     @Nullable
     Recipe currentRecipe;
 
+    @NonFinal
+    @Nullable
+    private RecipePath currentPath;
+
+    /**
+     * The path from the root recipe to {@link #getCurrentRecipe()}, empty when no single recipe is responsible.
+     */
+    List<Recipe> getCurrentRecipeStack() {
+        return currentPath == null || currentPath.leaf() != currentRecipe ? emptyList() : unmodifiableList(currentPath);
+    }
+
     public <T> @Nullable T reduce(LargeSourceSet sourceSet, Recipe recipe, ExecutionContext ctx,
                                   BiFunction<@Nullable T, List<Recipe>, @Nullable T> consumer, @Nullable T acc) {
         init(recipe);
@@ -80,6 +93,7 @@ class RecipeStack {
                 recurseRecipeList(recipePath);
                 this.nextRecipe = allRecipesStack.isEmpty() ? null : allRecipesStack.peek().leaf();
                 this.currentRecipe = recipePath.leaf();
+                this.currentPath = recipePath;
                 acc = consumer.apply(acc, recipePath);
             } else {
                 this.recipePosition = recipePosition.getAndAdd(countRecipes(recipePath.leaf()));
@@ -87,6 +101,7 @@ class RecipeStack {
         }
         this.nextRecipe = null;
         this.currentRecipe = null;
+        this.currentPath = null;
         return acc;
     }
 
