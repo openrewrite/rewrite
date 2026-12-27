@@ -16,7 +16,6 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
@@ -35,7 +34,6 @@ import org.openrewrite.maven.tree.Pom;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.*;
@@ -46,8 +44,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Non-pinned metadata reads during collection route through {@code MavenPomCache}'s metadata region ({@link
- * RegionMetadataResolver}), like the pom-bytes flow: a cold collect populates the region from the network, and a fresh
- * collect (fresh {@code RepositorySystem}/session/LRM) resolving the same {@code RELEASE} metaversion is served from the
+ * RepositoryMetadataReader}), like the pom-bytes flow: a cold collect populates the region from the network, and a fresh
+ * collect (fresh {@code RepositorySystem}/session) resolving the same {@code RELEASE} metaversion is served from the
  * warm region with zero metadata network.
  */
 class MetadataRegionRoutingTest {
@@ -55,7 +53,7 @@ class MetadataRegionRoutingTest {
     private static final String G = "test";
 
     @Test
-    void metaversionResolvesFromWarmRegionWithoutNetwork(@TempDir Path tmp) throws Exception {
+    void metaversionResolvesFromWarmRegionWithoutNetwork() throws Exception {
         String metaXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
                 "<metadata><groupId>test</groupId><artifactId>c</artifactId><versioning>" +
                 "<latest>1.0</latest><release>1.0</release><versions><version>1.0</version></versions>" +
@@ -69,7 +67,7 @@ class MetadataRegionRoutingTest {
             ExecutionContext ctx = ctx(cache);
 
             // Pass 1 (cold): resolves RELEASE over the network and primes the metadata region.
-            CollectedGraph cold = collect(server, tmp.resolve("cold"), ctx, rootXml);
+            CollectedGraph cold = collect(server, ctx, rootXml);
             assertTrue(hasArtifact(cold.getRoot(), "c", "1.0"), "cold collect resolves RELEASE to 1.0");
             assertTrue(server.requests.stream().anyMatch(r -> r.contains("maven-metadata")),
                     () -> "cold collect reads GA metadata over the network: " + server.requests);
@@ -81,9 +79,9 @@ class MetadataRegionRoutingTest {
             assertTrue(region.isPresent());
             assertEquals("1.0", region.get().getVersioning().getRelease());
 
-            // Pass 2 (warm region, fresh collector → fresh RepositorySystem/session/LRM): served from the region.
+            // Pass 2 (warm region, fresh collector → fresh RepositorySystem/session): served from the region.
             server.requests.clear();
-            CollectedGraph warm = collect(server, tmp.resolve("warm"), ctx, rootXml);
+            CollectedGraph warm = collect(server, ctx, rootXml);
             assertTrue(hasArtifact(warm.getRoot(), "c", "1.0"), "warm collect still resolves RELEASE to 1.0");
             assertTrue(server.requests.stream().noneMatch(r -> r.contains("maven-metadata")),
                     () -> "the metaversion must resolve from the region, not the network: " + server.requests);
@@ -92,19 +90,19 @@ class MetadataRegionRoutingTest {
 
     // ---- harness (mirrors DependencyGraphCollectorTest) ----
 
-    private CollectedGraph collect(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml)
+    private CollectedGraph collect(MockMavenServer server, ExecutionContext ctx, String rootXml)
             throws Exception {
-        Model model = buildRootModel(server, tmp, ctx, rootXml);
+        Model model = buildRootModel(server, ctx, rootXml);
         try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
             return collector.collect(model, requested(rootXml), repos(server), settings(),
-                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("collect"), ctx);
+                    TestResolverSettings.of(ctx), emptyReactor(), ctx);
         }
     }
 
-    private Model buildRootModel(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml)
+    private Model buildRootModel(MockMavenServer server, ExecutionContext ctx, String rootXml)
             throws Exception {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), TestResolverSettings.of(sender()))) {
+             CloseableSession session = factory.newSession(TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
                     repos(server), null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),

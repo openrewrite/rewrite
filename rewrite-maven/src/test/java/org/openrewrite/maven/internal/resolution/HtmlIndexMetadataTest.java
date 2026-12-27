@@ -29,7 +29,7 @@ import static org.openrewrite.maven.internal.resolution.SyntheticHarness.rootPom
  * Metadata derivation from a Nexus/Artifactory-style HTML index when {@code maven-metadata.xml}
  * 404s. This AUGMENTS Maven — real Maven has no equivalent, and the
  * behavior is deliberately kept: it only produces an answer where Maven produces an error.
- * Derivation happens at the metadata-not-found seam ({@code RegionMetadataResolver}).
+ * Derivation happens at the metadata-not-found seam ({@code RepositoryMetadataReader}).
  */
 class HtmlIndexMetadataTest {
     private static final String G = "org.example";

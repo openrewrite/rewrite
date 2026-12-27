@@ -822,7 +822,7 @@ class UpgradePluginVersionTest implements RewriteTest {
         void doesNotPinPropertyManagedVersions() {
             rewriteRun(
               spec -> spec
-                .recipe(new UpgradePluginVersion("org.springframework.boot", "2.5.x", null)),
+                .recipe(new UpgradePluginVersion("org.springframework.boot", "2.5.15", null)),
               buildGradle(
                 """
                   plugins {

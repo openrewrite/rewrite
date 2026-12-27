@@ -16,7 +16,6 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.ExecutionContext;
@@ -35,7 +34,6 @@ import org.openrewrite.maven.tree.*;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.*;
@@ -106,7 +104,7 @@ class DependencyGraphMapperTest {
     // (d) A direct dependency failing in one scope keeps the complete model: the resolvable scopes are fully populated
     // (partialResult), the failing scope is omitted, and the error is surfaced deduped by (root GA, failed GAV).
     @Test
-    void partialFailureKeepsCompleteModelAndSurfacesError(@TempDir Path tmp) throws Exception {
+    void partialFailureKeepsCompleteModelAndSurfacesError() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             // test:down answers with a server error, so its POM is unavailable rather than missing
             server.pom(G, "present", "1", project("present", "jar", ""))
@@ -122,7 +120,7 @@ class DependencyGraphMapperTest {
             Map<Scope, List<ResolvedDependency>> partial = null;
             ExecutionContext ctx = ctx();
             try {
-                map(server, tmp, ctx, rootXml);
+                map(server, ctx, rootXml);
                 fail("expected a MavenDownloadingExceptions for the unavailable test-scoped dependency");
             } catch (MavenDownloadingExceptions e) {
                 thrown = e;
@@ -144,7 +142,7 @@ class DependencyGraphMapperTest {
     // Maven gives a conflict winner the widest scope in its conflict group. c:2.0 wins under the test-scoped x, but
     // c:1.0 loses on a compile path, so c:2.0 is on the compile classpath, where the loser is.
     @Test
-    void winnerJoinsAScopeWhereALoserIs(@TempDir Path tmp) throws Exception {
+    void winnerJoinsAScopeWhereALoserIs() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "x", "1", project("x", "jar", "<dependencies>" + dep("c", "2.0") + "</dependencies>"))
                     .pom(G, "y", "1", project("y", "jar", "<dependencies>" + dep("z", "1") + "</dependencies>"))
@@ -154,7 +152,7 @@ class DependencyGraphMapperTest {
             String rootXml = project("root", "jar", "<dependencies>" + scoped("x", "1", "test") + dep("y", "1") +
                                                     "</dependencies>");
 
-            Map<Scope, List<ResolvedDependency>> dependencies = map(server, tmp, ctx(), rootXml);
+            Map<Scope, List<ResolvedDependency>> dependencies = map(server, ctx(), rootXml);
 
             assertThat(coordinates(dependencies.get(Scope.Compile))).containsExactly("c", "y", "z");
             assertThat(byArtifact(dependencies.get(Scope.Compile), "c").getVersion()).isEqualTo("2.0");
@@ -165,7 +163,7 @@ class DependencyGraphMapperTest {
     }
 
     @Test
-    void jarAndTestJarOfOneArtifactKeepTheirOwnDeclarations(@TempDir Path tmp) throws Exception {
+    void jarAndTestJarOfOneArtifactKeepTheirOwnDeclarations() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "core", "1", project("core", "jar", ""));
             String rootXml = project("root", "jar", "<dependencies>" + dep("core", "1") +
@@ -173,7 +171,7 @@ class DependencyGraphMapperTest {
                                                     "<version>1</version><type>test-jar</type><scope>test</scope></dependency>" +
                                                     "</dependencies>");
 
-            Map<Scope, List<ResolvedDependency>> dependencies = map(server, tmp, ctx(), rootXml);
+            Map<Scope, List<ResolvedDependency>> dependencies = map(server, ctx(), rootXml);
 
             assertThat(dependencies.get(Scope.Compile)).singleElement()
                     .satisfies(core -> assertThat(core.getType()).isNotEqualTo("test-jar"));
@@ -184,7 +182,7 @@ class DependencyGraphMapperTest {
 
     // A dependency's POM that declares an artifact's test-jar before the artifact itself
     @Test
-    void transitiveTestJarDeclaredFirst(@TempDir Path tmp) throws Exception {
+    void transitiveTestJarDeclaredFirst() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", "<dependencies>" +
                                                         "<dependency><groupId>" + G + "</groupId><artifactId>core</artifactId>" +
@@ -193,7 +191,7 @@ class DependencyGraphMapperTest {
                     .pom(G, "core", "1", project("core", "jar", ""));
             String rootXml = project("root", "jar", "<dependencies>" + dep("a", "1") + "</dependencies>");
 
-            Map<Scope, List<ResolvedDependency>> dependencies = map(server, tmp, ctx(), rootXml);
+            Map<Scope, List<ResolvedDependency>> dependencies = map(server, ctx(), rootXml);
 
             assertThat(coordinates(dependencies.get(Scope.Compile))).containsExactly("a", "core");
             assertThat(byArtifact(dependencies.get(Scope.Compile), "core").getRequested().getVersion()).isEqualTo("1");
@@ -204,7 +202,7 @@ class DependencyGraphMapperTest {
     // management supplies the version, matched through a ${project.groupId} groupId, with ${project.parent.*}
     // interpolated and an empty classifier kept empty
     @Test
-    void transitiveRequestedIsTheDeclaration(@TempDir Path tmp) throws Exception {
+    void transitiveRequestedIsTheDeclaration() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             String header = "<project xmlns='http://maven.apache.org/POM/4.0.0'><modelVersion>4.0.0</modelVersion>";
             server.pom(G, "p", "7", header + "<groupId>" + G + "</groupId><artifactId>p</artifactId>" +
@@ -225,7 +223,7 @@ class DependencyGraphMapperTest {
                     .pom(G, "d", "7", project("d", "jar", ""));
             String rootXml = project("root", "jar", "<dependencies>" + dep("a", "1") + "</dependencies>");
 
-            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+            List<ResolvedDependency> compile = map(server, ctx(), rootXml).get(Scope.Compile);
 
             assertThat(coordinates(compile)).containsExactly("a", "c", "d");
             assertThat(byArtifact(compile, "c").getRequested().getVersion()).isNull();
@@ -235,7 +233,7 @@ class DependencyGraphMapperTest {
     }
 
     @Test
-    void transitiveRequestedKeepsDeclaredScopeAndExclusions(@TempDir Path tmp) throws Exception {
+    void transitiveRequestedKeepsDeclaredScopeAndExclusions() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "direct", "1", project("direct", "jar", """
                     <dependencies>
@@ -267,7 +265,7 @@ class DependencyGraphMapperTest {
                     </dependencies>
                     """.formatted(G));
 
-            List<ResolvedDependency> runtime = map(server, tmp, ctx(), rootXml).get(Scope.Runtime);
+            List<ResolvedDependency> runtime = map(server, ctx(), rootXml).get(Scope.Runtime);
 
             assertThat(byArtifact(runtime, "runtime-transitive").getRequested().getScope()).isEqualTo("runtime");
             assertThat(byArtifact(runtime, "transitive").getRequested().getExclusions())
@@ -278,7 +276,7 @@ class DependencyGraphMapperTest {
     }
 
     @Test
-    void transitiveExclusionWithoutArtifactIdExcludesNothing(@TempDir Path tmp) throws Exception {
+    void transitiveExclusionWithoutArtifactIdExcludesNothing() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "direct", "1", project("direct", "jar", """
                     <dependencies>
@@ -297,7 +295,7 @@ class DependencyGraphMapperTest {
                     .pom(G, "nested-transitive", "1", project("nested-transitive", "jar", ""));
             String rootXml = project("root", "jar", "<dependencies>" + dep("direct", "1") + "</dependencies>");
 
-            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+            List<ResolvedDependency> compile = map(server, ctx(), rootXml).get(Scope.Compile);
 
             assertThat(coordinates(compile)).containsExactly("direct", "nested-transitive", "transitive");
             assertThat(byArtifact(compile, "direct").findDependency(G, "nested-transitive")).isNotNull();
@@ -306,7 +304,7 @@ class DependencyGraphMapperTest {
     }
 
     @Test
-    void directExclusionWithoutArtifactIdExcludesNothing(@TempDir Path tmp) throws Exception {
+    void directExclusionWithoutArtifactIdExcludesNothing() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "direct", "1", project("direct", "jar",
                             "<dependencies>" + dep("nested", "1") + "</dependencies>"))
@@ -324,7 +322,7 @@ class DependencyGraphMapperTest {
                     </dependencies>
                     """.formatted(G));
 
-            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+            List<ResolvedDependency> compile = map(server, ctx(), rootXml).get(Scope.Compile);
 
             assertThat(coordinates(compile)).containsExactly("direct", "nested");
             ResolvedDependency direct = byArtifact(compile, "direct");
@@ -335,7 +333,7 @@ class DependencyGraphMapperTest {
     }
 
     @Test
-    void effectiveExclusionsNameWhatTheDeclarerPruned(@TempDir Path tmp) throws Exception {
+    void effectiveExclusionsNameWhatTheDeclarerPruned() throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", "<dependencies>" + dep("b", "1") + "</dependencies>"))
                     .pom(G, "b", "1", project("b", "jar", "<dependencies>" + dep("c", "1") + "</dependencies>"))
@@ -345,7 +343,7 @@ class DependencyGraphMapperTest {
                                                     "<groupId>" + G + "</groupId><artifactId>c</artifactId>" +
                                                     "</exclusion></exclusions></dependency></dependencies>");
 
-            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+            List<ResolvedDependency> compile = map(server, ctx(), rootXml).get(Scope.Compile);
 
             assertThat(coordinates(compile)).containsExactly("a", "b");
             assertThat(byArtifact(compile, "a").getEffectiveExclusions()).containsExactly(new GroupArtifact(G, "c"));
@@ -359,8 +357,7 @@ class DependencyGraphMapperTest {
       "te*, nested"
     })
     @ParameterizedTest
-    void exclusionMatchesOnlyExactNameOrBareWildcard(String groupId, String artifactId,
-                                                     @TempDir Path tmp) throws Exception {
+    void exclusionMatchesOnlyExactNameOrBareWildcard(String groupId, String artifactId) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "direct", "1", project("direct", "jar",
                             "<dependencies>" + dep("nested", "1") + "</dependencies>"))
@@ -378,7 +375,7 @@ class DependencyGraphMapperTest {
                     </dependencies>
                     """.formatted(G, groupId, artifactId));
 
-            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+            List<ResolvedDependency> compile = map(server, ctx(), rootXml).get(Scope.Compile);
 
             assertThat(coordinates(compile)).containsExactly("direct", "nested");
             assertThat(byArtifact(compile, "direct").findDependency(G, "nested")).isNotNull();
@@ -388,7 +385,7 @@ class DependencyGraphMapperTest {
 
     // ---- harness ----
 
-    private Map<Scope, List<ResolvedDependency>> map(MockMavenServer server, Path tmp, ExecutionContext ctx,
+    private Map<Scope, List<ResolvedDependency>> map(MockMavenServer server, ExecutionContext ctx,
                                                      String rootXml) throws Exception {
         Pom requested = parse(rootXml);
         List<MavenRepository> repositories = singletonList(
@@ -397,7 +394,7 @@ class DependencyGraphMapperTest {
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Pom, byte[]>) p -> null);
 
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
+             CloseableSession session = factory.newSession(TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder effectivePom = new EffectiveModelBuilder(
                     factory.getRepositorySystem(), session, repositories, null, true);
             ModelBuildingOutcome outcome = effectivePom.build(
@@ -411,8 +408,7 @@ class DependencyGraphMapperTest {
 
             try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
                 CollectedGraph collectOutcome = collector.collect(
-                        effective, requested, repositories, settings, TestResolverSettings.of(ctx), reactor,
-                        tmp.resolve("collect"), ctx);
+                        effective, requested, repositories, settings, TestResolverSettings.of(ctx), reactor, ctx);
                 return new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache())
                         .map(collectOutcome, pom, requested, ctx);
             }
