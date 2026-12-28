@@ -29,7 +29,7 @@ import java.util.List;
 import static java.util.Collections.emptyList;
 
 /**
- * Represents a known end-of-life Docker base image.
+ * Represents a Docker base image version whose end-of-life date is known. That date may still be ahead.
  * <p>
  * Data is loaded from the classpath resource {@code eol-images.yaml}.
  * <p>
@@ -64,12 +64,16 @@ public class EolImage {
         }
     }
 
+    static List<EolImage> all() {
+        return EOL_IMAGES;
+    }
+
     /**
      * Find the EOL entry matching the given image name and tag.
      *
      * @param imageName The Docker image name (without tag)
      * @param tag       The image tag, or null if no tag specified
-     * @return The matching EolImage, or null if no match
+     * @return The matching EolImage, whose date may still be ahead, or null if no match
      */
     public static @Nullable EolImage findMatch(String imageName, @Nullable String tag) {
         if (tag == null) {

@@ -17,12 +17,18 @@ package org.openrewrite.docker.search;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.docker.table.EolDockerImages;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import java.time.LocalDate;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.docker.Assertions.docker;
 
 class FindEndOfLifeImagesTest implements RewriteTest {
@@ -207,10 +213,10 @@ class FindEndOfLifeImagesTest implements RewriteTest {
         );
     }
 
-    // Every tag here has to be one eol-images.yaml does not list; a release reaching EOL is added to
-    // that file, at which point it belongs among the flagged cases above and a newer tag replaces it.
+    // Every tag here has to be one eol-images.yaml does not list, which are the versions it suggests moving to.
+    // Once a newer version takes that place, the tag here has to follow.
     @ParameterizedTest
-    @ValueSource(strings = {"debian:trixie", "ubuntu:24.04", "alpine:3.23", "python:3.12", "node:22"})
+    @ValueSource(strings = {"debian:trixie", "ubuntu:26.04", "alpine:3.25", "python:3.15", "node:26"})
     void currentImageNotFlagged(String image) {
         rewriteRun(
           docker(
@@ -369,5 +375,51 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"debian,bookworm", "ubuntu,24.04", "alpine,3.23", "python,3.12", "node,22"})
+    void dataListsVersionsStillInSupport(String imageName, String tag) {
+        assertThat(EolImage.findMatch(imageName, tag)).isNotNull();
+    }
+
+    @Test
+    void everyVersionHasSuggestedReplacement() {
+        assertThat(EolImage.all())
+          .isNotEmpty()
+          .allSatisfy(image -> assertThat(image.getSuggestedReplacement()).isNotBlank());
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void detectApproachingEndOfLife(EolImage image) {
+        String from = "FROM " + image.getImageName() + ":" + image.getTagPatterns().getFirst();
+        rewriteRun(
+          spec -> spec.recipe(new FindEndOfLifeImages(true)),
+          docker(
+            from,
+            "~~(`%s:%s` reaches end of life on %s. Move to %s.)~~>%s".formatted(
+              image.getImageName(), image.getTagPatterns().getFirst(),
+              image.getEolDate(), image.getSuggestedReplacement(), from)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("detectApproachingEndOfLife")
+    void approachingEndOfLifeNotFlaggedByDefault(EolImage image) {
+        rewriteRun(
+          docker(
+            "FROM " + image.getImageName() + ":" + image.getTagPatterns().getFirst()
+          )
+        );
+    }
+
+    // Only the data knows which versions these are on the day the test runs.
+    static Stream<EolImage> detectApproachingEndOfLife() {
+        LocalDate today = LocalDate.now();
+        return EolImage.all().stream()
+          .filter(image -> image.getEolDate().isAfter(today.plusDays(1)) &&
+                           image.getEolDate().isBefore(today.plusMonths(6)));
     }
 }

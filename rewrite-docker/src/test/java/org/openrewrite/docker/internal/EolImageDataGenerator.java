@@ -30,6 +30,7 @@ import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Fetches end-of-life data from <a href="https://endoflife.date">endoflife.date</a>
@@ -99,6 +100,7 @@ public class EolImageDataGenerator {
     // Ubuntu codename mapping
     private static final Map<String, String> UBUNTU_CODENAMES = new LinkedHashMap<>();
     static {
+        UBUNTU_CODENAMES.put("26.10", "stonking");
         UBUNTU_CODENAMES.put("26.04", "resolute");
         UBUNTU_CODENAMES.put("25.10", "questing");
         UBUNTU_CODENAMES.put("25.04", "plucky");
@@ -231,22 +233,23 @@ public class EolImageDataGenerator {
             }
 
             List<VersionInfo> parsed = parseVersions(versions);
-            List<VersionInfo> eolVersions = filterEolVersions(parsed);
             List<VersionInfo> activeVersions = parsed.stream()
                     .filter(v -> !v.isEol)
                     .collect(Collectors.toList());
+            List<VersionInfo> replacements = findReplacements(product, activeVersions);
+            List<VersionInfo> datedVersions = filterDatedVersions(parsed, replacements);
 
-            if (eolVersions.isEmpty()) {
+            if (datedVersions.isEmpty()) {
                 continue;
             }
 
-            String replacement = computeReplacement(product, activeVersions, parsed);
+            String replacement = describeReplacements(product, replacements);
 
             if (!product.comment.isEmpty()) {
                 yaml.append(product.comment).append('\n');
             }
 
-            for (VersionInfo v : eolVersions) {
+            for (VersionInfo v : datedVersions) {
                 List<String> tagPatterns = buildTagPatterns(product, v);
                 yaml.append("- imageName: ").append(product.imageName).append('\n');
                 yaml.append("  tagPatterns: ").append(formatTagPatterns(tagPatterns)).append('\n');
@@ -322,23 +325,25 @@ public class EolImageDataGenerator {
                 isLts = !((String) ltsObj).isEmpty();
             }
 
-            if (!eolDate.isEmpty()) {
-                result.add(new VersionInfo(cycle, eolDate, isEol, isLts));
-            }
+            result.add(new VersionInfo(cycle, eolDate, isEol, isLts));
         }
         result.sort(VersionInfo::compareTo);
         return result;
     }
 
     /**
-     * Only include EOL versions with a real EOL date from 2015 onward.
+     * Only include versions with a real EOL date from 2015 onward.
      * Older versions predate Docker Hub and produce noise.
      */
     private static final LocalDate MIN_EOL_DATE = LocalDate.of(2015, 1, 1);
 
-    private static List<VersionInfo> filterEolVersions(List<VersionInfo> versions) {
+    /**
+     * Versions whose support has yet to end are included, so that {@code FindEndOfLifeImages} can report them
+     * ahead of time. The versions we suggest moving to are not.
+     */
+    private static List<VersionInfo> filterDatedVersions(List<VersionInfo> versions, List<VersionInfo> replacements) {
         return versions.stream()
-                .filter(v -> v.isEol)
+                .filter(v -> !replacements.contains(v))
                 .filter(v -> {
                     try {
                         return !LocalDate.parse(v.eolDate).isBefore(MIN_EOL_DATE);
@@ -349,74 +354,43 @@ public class EolImageDataGenerator {
                 .collect(Collectors.toList());
     }
 
-    private static String computeReplacement(TrackedProduct product,
-                                             List<VersionInfo> activeVersions,
-                                             List<VersionInfo> allVersions) {
+    private static List<VersionInfo> findReplacements(TrackedProduct product, List<VersionInfo> activeVersions) {
+        Stream<VersionInfo> newestFirst = activeVersions.stream().sorted(Comparator.reverseOrder());
         return switch (product.replacementStrategy) {
-            case TWO_NEWEST -> {
-                List<VersionInfo> sorted = new ArrayList<>(activeVersions);
-                sorted.sort(Comparator.reverseOrder());
-                yield sorted.stream()
-                        .limit(2)
-                        .map(v -> v.cycle)
-                        .collect(Collectors.joining(" or "));
-            }
-            case TWO_NEWEST_LTS -> {
-                // For Ubuntu, LTS versions end in .04
-                if ("ubuntu".equals(product.imageName)) {
-                    List<VersionInfo> lts = activeVersions.stream()
-                            .filter(v -> v.cycle.endsWith(".04"))
-                            .sorted(Comparator.reverseOrder())
-                            .toList();
-                    if (lts.size() >= 2) {
-                        String newest = lts.get(0).cycle;
-                        String codename = UBUNTU_CODENAMES.getOrDefault(newest, "");
-                        yield codename.isEmpty() ? newest : codename + " (" + newest + ")";
-                    }
-                    if (!lts.isEmpty()) {
-                        String newest = lts.get(0).cycle;
-                        String codename = UBUNTU_CODENAMES.getOrDefault(newest, "");
-                        yield codename.isEmpty() ? newest : codename + " (" + newest + ")";
-                    }
-                    yield "latest LTS";
-                }
-                // For Node.js, LTS = even major versions
-                if ("node".equals(product.imageName)) {
-                    List<VersionInfo> lts = activeVersions.stream()
-                            .filter(v -> {
-                                try { return Integer.parseInt(v.cycle) % 2 == 0; }
-                                catch (NumberFormatException e) { return v.isLts; }
-                            })
-                            .sorted(Comparator.reverseOrder())
-                            .toList();
-                    if (lts.size() >= 2) {
-                        yield lts.get(0).cycle + " or " + lts.get(1).cycle;
-                    }
-                    yield lts.isEmpty() ? "latest LTS" : lts.get(0).cycle;
-                }
-                // For Java distributions, use LTS flag
-                List<VersionInfo> lts = activeVersions.stream()
-                        .filter(v -> v.isLts)
-                        .sorted(Comparator.reverseOrder())
-                        .toList();
-                if (lts.size() >= 2) {
-                    yield lts.get(0).cycle + " or " + lts.get(1).cycle + " (LTS)";
-                }
-                yield lts.isEmpty() ? "latest LTS" : lts.get(0).cycle + " (LTS)";
-            }
-            case CENTOS_REPLACEMENT -> "almalinux:9 or rockylinux:9";
-            case DEBIAN_LATEST -> {
-                // Find the newest non-EOL Debian version
-                List<VersionInfo> active = new ArrayList<>(activeVersions);
-                active.sort(Comparator.reverseOrder());
-                if (!active.isEmpty()) {
-                    String ver = active.get(0).cycle;
-                    String codename = DEBIAN_CODENAMES.getOrDefault(ver, "");
-                    yield codename.isEmpty() ? ver : codename + " (" + ver + ")";
-                }
-                yield "trixie (13)";
-            }
+            case TWO_NEWEST -> newestFirst.limit(2).toList();
+            case TWO_NEWEST_LTS -> switch (product.imageName) {
+                case "ubuntu" -> newestFirst.filter(v -> v.isLts).limit(1).toList();
+                // Even major versions become LTS half a year after their release
+                case "node" -> newestFirst.filter(v -> parseIntSafe(v.cycle) % 2 == 0).limit(2).toList();
+                default -> newestFirst.filter(v -> v.isLts).limit(2).toList();
+            };
+            case DEBIAN_LATEST -> newestFirst.limit(1).toList();
+            case CENTOS_REPLACEMENT -> List.of();
         };
+    }
+
+    private static String describeReplacements(TrackedProduct product, List<VersionInfo> replacements) {
+        if (product.replacementStrategy == ReplacementStrategy.CENTOS_REPLACEMENT) {
+            return "almalinux:9 or rockylinux:9";
+        }
+        if (replacements.isEmpty()) {
+            throw new IllegalStateException("No supported version of " + product.imageName + " to suggest");
+        }
+        String versions = replacements.stream()
+                .map(v -> switch (product.tagStyle) {
+                    case DEBIAN -> withCodename(v.cycle, DEBIAN_CODENAMES);
+                    case UBUNTU -> withCodename(v.cycle, UBUNTU_CODENAMES);
+                    default -> v.cycle;
+                })
+                .collect(Collectors.joining(" or "));
+        boolean isJava = product.replacementStrategy == ReplacementStrategy.TWO_NEWEST_LTS &&
+                         product.tagStyle == TagStyle.MAJOR && !"node".equals(product.imageName);
+        return isJava ? versions + " (LTS)" : versions;
+    }
+
+    private static String withCodename(String version, Map<String, String> codenames) {
+        String codename = codenames.get(version);
+        return codename == null ? version : codename + " (" + version + ")";
     }
 
     private static List<String> buildTagPatterns(TrackedProduct product, VersionInfo version) {
