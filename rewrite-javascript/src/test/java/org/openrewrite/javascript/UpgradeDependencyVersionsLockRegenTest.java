@@ -108,6 +108,109 @@ class UpgradeDependencyVersionsLockRegenTest implements RewriteTest {
           "legacy-consumer");
     }
 
+    @Test
+    void theLockOfARejectedProjectIsKeptWhenALibraryItDoesNotInstallIsUpgraded() {
+        String manifest = manifest("1.0.0", true);
+        String lock = lockVersion1();
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersions(Map.of("builder", "2.0.0", "compiler", "2.0.0"), true))
+            .executionContext(ctx)
+            .dataTable(NodeLockRegenerationFailures.Row.class, rows -> assertThat(rows).singleElement()
+              .satisfies(row -> assertThat(row.getReason()).isEqualTo("PEER_CONFLICT"))),
+          packageJson(manifest, null, nodeResolutionResult(PackageManager.Npm), spec -> spec.after(actual -> {
+              assertThat(actual).contains("lock regeneration failed").endsWith(manifest);
+              return actual;
+          })),
+          packageLock(lock, null, spec -> spec.after(actual -> {
+              assertThat(withoutWarning(actual)).isEqualTo(lock);
+              return actual;
+          })),
+          packageJson(library("^1.0.0"), library("2.0.0"), nodeResolutionResult(PackageManager.Npm),
+            spec -> spec.path("projects/library/package.json"))
+        );
+    }
+
+    @Test
+    void theLockOfAnUnrelatedProjectIsKeptWhenTheProjectAboveIsUpgraded() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersions(Map.of("builder", "2.0.0", "compiler", "2.0.0"), true))
+            .executionContext(ctx)
+            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).isEmpty()),
+          packageJson(manifest("1.0.0", false), manifest("2.0.0", false), nodeResolutionResult(PackageManager.Npm)),
+          packageLock(lock(false), null, spec -> spec.noTrim().after(actual -> {
+              assertThat(actual).contains("\"node_modules/compiler\": {\n      \"version\": \"2.0.0\"");
+              return actual;
+          })),
+          packageJson("{\"name\":\"api\",\"version\":\"1.0.0\"}", null, nodeResolutionResult(PackageManager.Npm),
+            spec -> spec.path("api/package.json")),
+          packageLock("{\"name\":\"api\",\"version\":\"1.0.0\",\"lockfileVersion\":1}", null,
+            spec -> spec.path("api/package-lock.json").noTrim())
+        );
+    }
+
+    @Test
+    void anEditOfTheDirectoryADependencyNamesUpdatesTheLockThatInstallsIt() {
+        String root = "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{\"library\":\"file:projects/library\"}}";
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersions(Map.of("compiler", "2.0.0"), true)).executionContext(ctx)
+            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).isEmpty()),
+          packageJson(root, null, nodeResolutionResult(PackageManager.Npm)),
+          packageLock("{\"name\":\"root\",\"version\":\"1.0.0\",\"lockfileVersion\":3,\"requires\":true,\"packages\":{" +
+                      "\"\":" + root + "," +
+                      "\"node_modules/compiler\":{\"version\":\"1.0.0\"}," +
+                      "\"node_modules/library\":{\"resolved\":\"projects/library\",\"link\":true}," +
+                      "\"projects/library\":" + linked("1.0.0") + "}}", null, spec -> spec.noTrim().after(actual -> {
+              assertThat(actual).contains("\"node_modules/compiler\": {\n      \"version\": \"2.0.0\"")
+                .doesNotContain("\"compiler\": \"1.0.0\"");
+              return actual;
+          })),
+          packageJson(linked("1.0.0"), linked("2.0.0"), nodeResolutionResult(PackageManager.Npm),
+            spec -> spec.path("projects/library/package.json"))
+        );
+    }
+
+    @Test
+    void aLockThatCannotBeRegeneratedIsWarnedWhenTheDirectoryADependencyNamesIsEdited() {
+        String root = "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{" +
+                      "\"library\":\"file:projects/library\",\"unpublished\":\"1.0.0\"}}";
+        String lock = "{\"name\":\"root\",\"version\":\"1.0.0\",\"lockfileVersion\":3,\"requires\":true,\"packages\":{" +
+                      "\"\":" + root + "," +
+                      "\"node_modules/compiler\":{\"version\":\"1.0.0\"}," +
+                      "\"node_modules/library\":{\"resolved\":\"projects/library\",\"link\":true}," +
+                      "\"projects/library\":" + linked("1.0.0") + "}}";
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersions(Map.of("compiler", "2.0.0"), true)).executionContext(ctx),
+          packageJson(root, null, nodeResolutionResult(PackageManager.Npm)),
+          packageLock(lock, null, spec -> spec.after(actual -> {
+              assertThat(actual).contains("lock regeneration failed").contains("unpublished");
+              assertThat(withoutWarning(actual)).isEqualTo(lock);
+              return actual;
+          })),
+          packageJson(linked("1.0.0"), linked("2.0.0"), nodeResolutionResult(PackageManager.Npm),
+            spec -> spec.path("projects/library/package.json"))
+        );
+    }
+
+    private static String withoutWarning(String lock) {
+        return lock.replaceFirst("(?s)^/\\*~~\\(.*?\\)~~>\\*/", "");
+    }
+
+    private static String library(String range) {
+        return "{\"name\":\"library\",\"version\":\"1.0.0\",\"peerDependencies\":{\"compiler\":\"" + range + "\"}}";
+    }
+
+    private static String linked(String version) {
+        return "{\"name\":\"library\",\"version\":\"1.0.0\",\"dependencies\":{\"compiler\":\"" + version + "\"}}";
+    }
+
+    private static String lockVersion1() {
+        return "{\"name\":\"root\",\"version\":\"1.0.0\",\"lockfileVersion\":1,\"requires\":true,\"dependencies\":{" +
+               "\"builder\":{\"version\":\"1.0.0\",\"requires\":{\"tools\":\"1.0.0\"}}," +
+               "\"compiler\":{\"version\":\"1.0.0\"}," +
+               "\"legacy-consumer\":{\"version\":\"1.0.0\"}," +
+               "\"tools\":{\"version\":\"1.0.0\"}}}";
+    }
+
     private void rejected(UpgradeDependencyVersions recipe, boolean blocker, String expectedBlocker,
                           @Nullable String expectedPackageName) {
         String manifest = manifest("1.0.0", blocker);

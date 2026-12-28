@@ -96,6 +96,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private final Map<Path, NodeDependencyScan.Manifest> visitedManifests = new HashMap<>();
     private final Map<Path, String> left = new LinkedHashMap<>();
     private final Map<Path, Regeneration> regenerations = new HashMap<>();
+    private final Map<List<Object>, LockFileRegeneration.Result> uneditedResults = new HashMap<>();
     private final Map<Path, LockFileRegeneration.Failure> rejectedLocks = new HashMap<>();
     private final Map<Path, LockFileRegeneration.Failure> rejectedEdits = new HashMap<>();
     private final Set<Path> warnedStale = new HashSet<>();
@@ -505,7 +506,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     // the importer whose regeneration the lock takes: the first that edits its own manifest, else the last whose
-    // regeneration reads a file this cycle's decisions edit
+    // regeneration this cycle's decisions affect; none once one shows that they leave the lock as it is
     private @Nullable Path importerOf(ExecutionContext ctx, List<Path> importers) {
         for (Path importer : importers) {
             Decision decision = decisions.get(importer);
@@ -516,7 +517,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
         for (int i = importers.size() - 1; i >= 0; i--) {
             Path importer = importers.get(i);
-            if (captured(importer) != null && regeneration(ctx, importer).result != null) {
+            Regeneration regeneration = captured(importer) == null ? null : regeneration(ctx, importer);
+            if (regeneration != null && regeneration.unaffected) {
+                return null;
+            }
+            if (regeneration != null && regeneration.result != null) {
                 return importer;
             }
         }
@@ -911,7 +916,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         } while (cancelled);
     }
 
-    // importer's regeneration from the revisions before this recipe and this cycle's edits, again when they change
+    // importer's regeneration from the revisions before this recipe and this cycle's edits, again when they change; no
+    // result where only other manifests are edited and the lock comes out the same without any recipe's edits
     private Regeneration regeneration(ExecutionContext ctx, Path importer) {
         NodeDependencyScan.ProjectState ps = requireNonNull(scan.projects.get(importer));
         String pkg = requireNonNull(before(ctx, importer));
@@ -930,14 +936,40 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                                              ps.capturedLockContent == null ? null :
                 PackageJsonHelper.regenerateLockContent(PackageJsonHelper.refreshMarker(after),
                         ps.capturedLockContent, files, changed, ctx, reconcileNpmPeerDependencies);
+        boolean unaffected = result != null && result.isSuccess() && after == before &&
+                             changed.keySet().stream().allMatch(path -> path.endsWith("package.json")) &&
+                             leavesAsScanned(ctx, importer, result) &&
+                             result.equals(uneditedResult(ctx, importer, before, files));
+        if (unaffected) {
+            result = null;
+        }
         Set<Path> readFiles = new HashSet<>(files.getManifests().keySet());
         readFiles.addAll(files.getPackageManagerFiles().keySet());
         readFiles.addAll(edited.keySet());
         Map<Path, String> packageManagerFiles = new HashMap<>(files.getPackageManagerFiles());
         packageManagerFiles.putAll(edited);
-        Regeneration r = new Regeneration(inputs, result, files.getPackageManager(), readFiles, packageManagerFiles);
+        Regeneration r = new Regeneration(inputs, result, unaffected, files.getPackageManager(), readFiles,
+                packageManagerFiles);
         regenerations.put(importer, r);
         return r;
+    }
+
+    // whether result is the regeneration of importer's project as scanned, which no recipe before this one changed
+    private boolean leavesAsScanned(ExecutionContext ctx, Path importer, LockFileRegeneration.Result result) {
+        NodeDependencyScan.Manifest captured = captured(importer);
+        Json.Document scanned = captured == null ? null : captured.document();
+        return scanned != null && result.equals(uneditedResult(ctx, importer, scanned,
+                NodeDependencyScan.projectFiles(scan, p -> null, importer)));
+    }
+
+    // importer's regeneration from packageJson and files, without this cycle's edits
+    private LockFileRegeneration.@Nullable Result uneditedResult(ExecutionContext ctx, Path importer,
+                                                                 Json.Document packageJson,
+                                                                 NodeDependencyScan.ProjectFiles files) {
+        return uneditedResults.computeIfAbsent(Arrays.asList(importer, print(packageJson), files), k ->
+                PackageJsonHelper.regenerateLockContent(PackageJsonHelper.refreshMarker(packageJson),
+                        requireNonNull(scan.projects.get(importer)).capturedLockContent, files,
+                        Collections.emptyMap(), ctx, reconcileNpmPeerDependencies));
     }
 
     // the edit this cycle's decision makes of a manifest, with the catalog edits of Bun's root manifest
@@ -1604,6 +1636,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private static final class Regeneration {
         final List<Object> inputs;
         final LockFileRegeneration.@Nullable Result result;
+
+        // whether result is left out because the edits of other manifests do not change the lock
+        final boolean unaffected;
         final Set<Path> readFiles;
 
         // the package-manager files it read, as edited
@@ -1612,11 +1647,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         // the package manager that installs the manifest where its marker names another; null for the marker's
         final @Nullable PackageManager installs;
 
-        Regeneration(List<Object> inputs, LockFileRegeneration.@Nullable Result result,
+        Regeneration(List<Object> inputs, LockFileRegeneration.@Nullable Result result, boolean unaffected,
                      @Nullable PackageManager installs, Set<Path> readFiles,
                      Map<Path, String> packageManagerFiles) {
             this.inputs = inputs;
             this.result = result;
+            this.unaffected = unaffected;
             this.installs = installs;
             this.readFiles = readFiles;
             this.packageManagerFiles = packageManagerFiles;
