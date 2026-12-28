@@ -30,10 +30,10 @@ import org.openrewrite.test.MockHttpSender;
 
 import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.singletonList;
@@ -49,7 +49,10 @@ class LibraryClasspathTest {
      */
     private final Map<String, String> repository = new HashMap<>();
 
-    private final List<String> downloads = new ArrayList<>();
+    /**
+     * Gradle downloads files on several threads.
+     */
+    private final List<String> downloads = new CopyOnWriteArrayList<>();
 
     @TempDir
     Path gradleUserHome;
