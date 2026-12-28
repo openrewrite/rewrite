@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Timer;
@@ -337,6 +338,10 @@ public class MavenPomDownloader {
                         //If we have a 400-404, cache an empty result.
                         cacheEmptyResult = true;
                     }
+                } catch (JsonProcessingException e) {
+                    // Not metadata, such as a maintenance page answered with a 200
+                    repositoryResponses.put(repo, e.getMessage());
+                    cacheEmptyResult = true;
                 } catch (IOException e) {
                     repositoryResponses.put(repo, e.getMessage());
                 }
