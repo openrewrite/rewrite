@@ -45,6 +45,9 @@ import static org.openrewrite.maven.internal.WrappedRecipes.editsWhatItScanned;
 /**
  * What the upgrade recipes of this cycle will do to a Gradle build. An upgrade is superseded when a later recipe is
  * going to write a higher version.
+ * <p>
+ * {@link org.openrewrite.marketplace.RecipeClassLoader} loads this class from the host, so whatever recipes call here
+ * must be public and take only types that come from the host too.
  */
 public class DependencyPlan {
     public static final String DEPENDENCY = "Dependency";
@@ -68,7 +71,7 @@ public class DependencyPlan {
     private final Map<Coordinate, Map<@Nullable String, Write>> written = new HashMap<>();
     private final Set<DependencyExplain.Row> explained = new HashSet<>();
     private final Map<GroupArtifactVersion, Map<GroupArtifact, String>> managedByPlatform = new HashMap<>();
-    private final Map<String, Object> answers = new HashMap<>();
+    private final Map<List<@Nullable Object>, Object> answers = new HashMap<>();
     private boolean settled;
 
     private DependencyPlan(RecipeRunCycle<?> cycle) {
@@ -91,12 +94,13 @@ public class DependencyPlan {
     }
 
     /**
-     * Ask a server that hosts Gradle something only once per cycle, however many recipes want to know.
+     * Ask a server that hosts Gradle something only once per cycle, however many recipes want to know. Each recipe
+     * bundle asks for itself, since the answer can be of a class that it loads its own copy of.
      */
     @SuppressWarnings("unchecked")
     public static <T> T askOnce(String url, Supplier<T> ask, ExecutionContext ctx) {
         DependencyPlan plan = current(ctx);
-        return plan == null ? ask.get() : (T) plan.answers.computeIfAbsent(url, k -> ask.get());
+        return plan == null ? ask.get() : (T) plan.answers.computeIfAbsent(Arrays.asList(url, ask.getClass().getClassLoader()), k -> ask.get());
     }
 
     /**
@@ -437,34 +441,38 @@ public class DependencyPlan {
      *
      * @param current  The dependency at the version it has now.
      * @param selected What the recipe running now would override it with.
+     * @param classpathRepositories Where plugins resolve from.
      */
     public boolean isManagedLater(GroupArtifactVersion current, String selected, GroupArtifactVersion bom,
-                                  ProjectRepositories repositories, String requested, ExecutionContext ctx) {
+                                  List<MavenRepository> repositories, List<MavenRepository> classpathRepositories,
+                                  String requested, ExecutionContext ctx) {
         settle();
         return isManagedLater(DEPENDENCY, filesOf(new Coordinate(DEPENDENCY, current.asGroupArtifact())), current, selected, bom,
-                repositories, requested, ctx);
+                repositories, classpathRepositories, requested, ctx);
     }
 
     /**
      * Like {@link #isManagedLater}, for a transitive dependency in one configuration of a file.
      */
     public boolean isTransitiveManagedLater(Path path, String configuration, GroupArtifactVersion current, String selected,
-                                            GroupArtifactVersion bom, ProjectRepositories repositories, String requested,
-                                            ExecutionContext ctx) {
+                                            GroupArtifactVersion bom, List<MavenRepository> repositories,
+                                            List<MavenRepository> classpathRepositories, String requested, ExecutionContext ctx) {
         settle();
-        return isManagedLater(transitiveIn(configuration), Collections.singleton(path), current, selected, bom, repositories, requested, ctx);
+        return isManagedLater(transitiveIn(configuration), Collections.singleton(path), current, selected, bom,
+                repositories, classpathRepositories, requested, ctx);
     }
 
     private boolean isManagedLater(String kind, Set<Path> paths, GroupArtifactVersion current, String selected, GroupArtifactVersion bom,
-                                   ProjectRepositories repositories, String requested, ExecutionContext ctx) {
-        Write laterBom = laterBom(bom, repositories, ctx);
+                                   List<MavenRepository> repositories, List<MavenRepository> classpathRepositories,
+                                   String requested, ExecutionContext ctx) {
+        Write laterBom = laterBom(bom, repositories, classpathRepositories, ctx);
         String managed = laterBom == null ? null :
-                managedVersions(bom.withVersion(laterBom.getVersion()), repositories.getRepositories(), ctx).get(current.asGroupArtifact());
+                managedVersions(bom.withVersion(laterBom.getVersion()), repositories, ctx).get(current.asGroupArtifact());
         if (managed == null || BY_VERSION.compare(managed, selected) < 0) {
             return false;
         }
         // Null when the BOM as it is now can't be resolved, as happens with milestones
-        String managedNow = managedVersions(bom, repositories.getRepositories(), ctx).get(current.asGroupArtifact());
+        String managedNow = managedVersions(bom, repositories, ctx).get(current.asGroupArtifact());
         if (managedNow != null && !managedNow.equals(current.getVersion())) {
             // Whatever else sets the version now would outlast the BOM's upgrade
             return false;
@@ -479,16 +487,17 @@ public class DependencyPlan {
         return true;
     }
 
-    private @Nullable Write laterBom(GroupArtifactVersion bom, ProjectRepositories repositories, ExecutionContext ctx) {
+    private @Nullable Write laterBom(GroupArtifactVersion bom, List<MavenRepository> repositories,
+                                     List<MavenRepository> classpathRepositories, ExecutionContext ctx) {
         Coordinate declared = new Coordinate(DEPENDENCY, bom.asGroupArtifact());
         if (declaredIn.containsKey(declared)) {
-            return laterVersion(declared, bom.getVersion(), repositories.getRepositories(), ctx);
+            return laterVersion(declared, bom.getVersion(), repositories, ctx);
         } else if ("org.springframework.boot".equals(bom.getGroupId()) && "spring-boot-dependencies".equals(bom.getArtifactId())) {
             // Spring Boot's plugin decides which version of its BOM is imported
             Coordinate plugin = new Coordinate(PLUGIN, new GroupArtifact(bom.getGroupId(), "org.springframework.boot.gradle.plugin"));
             Coordinate classpath = new Coordinate(DEPENDENCY, new GroupArtifact(bom.getGroupId(), "spring-boot-gradle-plugin"));
             return laterVersion(declaredIn.containsKey(plugin) ? plugin : classpath, bom.getVersion(),
-                    repositories.getClasspathRepositories(), ctx);
+                    classpathRepositories, ctx);
         }
         return null;
     }

@@ -1498,7 +1498,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             if (plan != null && !acc.declaredExtProperties.contains(property.getName()) &&
                     !acc.gradlePropertiesKeys.contains(property.getName()) &&
                     plan.isManagedLater(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), candidate.getResolvedVersion()),
-                            selected, property.getBom(), project.getRepositories(), requested(), ctx)) {
+                            selected, property.getBom(), project.getRepositories().getRepositories(),
+                            project.getRepositories().getClasspathRepositories(), requested(), ctx)) {
                 continue;
             }
             acc.gaToNewVersion.put(ga, selected);
