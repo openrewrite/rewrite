@@ -28,6 +28,7 @@ import org.openrewrite.ScanningRecipe;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.internal.DependencyPlan;
 import org.openrewrite.maven.internal.Wrapper;
 import org.openrewrite.maven.table.DependencyExplain;
 import org.openrewrite.maven.tree.MavenResolutionResult;

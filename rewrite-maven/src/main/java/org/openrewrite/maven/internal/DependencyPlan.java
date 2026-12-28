@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.openrewrite.maven;
+package org.openrewrite.maven.internal;
 
 import lombok.Value;
 import lombok.With;
@@ -23,6 +23,9 @@ import org.openrewrite.Recipe;
 import org.openrewrite.SourceFile;
 import org.openrewrite.config.ScannedPreconditions.Applicability;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.MavenExecutionContextView;
+import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.table.DependencyExplain;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
@@ -47,8 +50,11 @@ import static org.openrewrite.maven.internal.WrappedRecipes.editsWhatItScanned;
 
 /**
  * What every recipe in this cycle asked for while scanning. The highest version is chosen, whoever asked for it.
+ * <p>
+ * {@link org.openrewrite.marketplace.RecipeClassLoader} loads this class from the host, so whatever recipes call here
+ * must be public and take only types that come from the host too.
  */
-class DependencyPlan {
+public class DependencyPlan {
     private static final String CURRENT = DependencyPlan.class.getName();
 
     private static final Comparator<String> BY_VERSION = new LatestRelease(null)::compare;
@@ -75,7 +81,7 @@ class DependencyPlan {
     /**
      * @return The plan for the current cycle, or null outside a recipe run.
      */
-    static @Nullable DependencyPlan current(ExecutionContext ctx) {
+    public static @Nullable DependencyPlan current(ExecutionContext ctx) {
         RecipeRunCycle<?> cycle = ctx.getMessage(ExecutionContext.CURRENT_CYCLE);
         if (cycle == null) {
             return null;
@@ -90,7 +96,7 @@ class DependencyPlan {
     /**
      * Say that the recipe running now is scanning a pom, so that the plan knows whether its preconditions hold there.
      */
-    void scanned(SourceFile pom) {
+    public void scanned(SourceFile pom) {
         RecipeRunCycle<?> c = cycle.get();
         if (c != null && !explained) {
             c.getPreconditions().scan(c.getCurrentRecipe(), pom);
@@ -103,7 +109,7 @@ class DependencyPlan {
      * @param parent   The parent with the version it has now.
      * @param selected The version chosen for {@code requested}, or null when nothing newer was found.
      */
-    void requestParent(SourceFile pom, ResolvedGroupArtifactVersion pomGav, Parent parent, String before, String requested, @Nullable String selected) {
+    public void requestParent(SourceFile pom, ResolvedGroupArtifactVersion pomGav, Parent parent, String before, String requested, @Nullable String selected) {
         scanned(pom);
         GroupArtifact ga = parent.getGav().asGroupArtifact();
         request(new Slot(pom.getSourcePath(), "Parent", ga), ga, before, requested, emptyList(), ctx -> selected, pomGav, parent);
@@ -115,8 +121,8 @@ class DependencyPlan {
      * @param retainVersions What to keep managing if the new version of a BOM no longer does.
      * @param select         Chooses the version, once it is known that the recipe applies.
      */
-    void requestDependency(SourceFile pom, GroupArtifact dependency, @Nullable String before, String requested,
-                           @Nullable List<String> retainVersions, Select select) {
+    public void requestDependency(SourceFile pom, GroupArtifact dependency, @Nullable String before, String requested,
+                                  @Nullable List<String> retainVersions, Select select) {
         scanned(pom);
         request(new Slot(pom.getSourcePath(), "Dependency", dependency), dependency, before, requested,
                 retainVersions == null ? emptyList() : retainVersions, select, null, null);
@@ -125,21 +131,21 @@ class DependencyPlan {
     /**
      * Ask for a property that sets the version of dependencies in other poms to be at least a version.
      */
-    void requestProperty(Path declaringPom, String property, GroupArtifact dependency, @Nullable String before, String requested, Select select) {
+    public void requestProperty(Path declaringPom, String property, GroupArtifact dependency, @Nullable String before, String requested, Select select) {
         request(new Slot(declaringPom, "Property " + property, null), dependency, before, requested, emptyList(), select, null, null);
     }
 
     /**
      * Say which dependencies the recipe upgrades, for those that other recipes add after the scan.
      */
-    void upgradesDependencies(String groupId, String artifactId, String requested, SelectFrom select) {
+    public void upgradesDependencies(String groupId, String artifactId, String requested, SelectFrom select) {
         upgrades("Dependency", groupId, artifactId, requested, select);
     }
 
     /**
      * Say which plugins the recipe upgrades.
      */
-    void upgradesPlugins(String groupId, String artifactId, String requested, SelectFrom select) {
+    public void upgradesPlugins(String groupId, String artifactId, String requested, SelectFrom select) {
         upgrades("Plugin", groupId, artifactId, requested, select);
     }
 
@@ -154,7 +160,7 @@ class DependencyPlan {
      * Say which dependencies the recipe replaces with others. An upgrade before that can't leave the version to one
      * after it, which no longer finds the dependency.
      */
-    void renamesDependencies(SourceFile pom, String groupId, String artifactId) {
+    public void renamesDependencies(SourceFile pom, String groupId, String artifactId) {
         scanned(pom);
         renames("Dependency", groupId, artifactId);
     }
@@ -162,7 +168,7 @@ class DependencyPlan {
     /**
      * Like {@link #renamesDependencies}, for plugins.
      */
-    void renamesPlugins(String groupId, String artifactId) {
+    public void renamesPlugins(String groupId, String artifactId) {
         renames("Plugin", groupId, artifactId);
     }
 
@@ -180,7 +186,7 @@ class DependencyPlan {
     /**
      * Say which managed dependencies the recipe removes, whatever their scope.
      */
-    void removesManagedDependencies(String groupId, String artifactId) {
+    public void removesManagedDependencies(String groupId, String artifactId) {
         RecipeRunCycle<?> c = cycle.get();
         if (c != null) {
             removals.putIfAbsent(c.getRecipePosition(), new Removal(groupId, artifactId, c.getCurrentRecipe()));
@@ -191,7 +197,7 @@ class DependencyPlan {
      * @return The settings to look up versions with for a pom, shared by every pom with the same settings.
      */
     @Nullable
-    MavenSettings settings(MavenResolutionResult mrr, ExecutionContext ctx) {
+    public MavenSettings settings(MavenResolutionResult mrr, ExecutionContext ctx) {
         MavenSettings effective = MavenExecutionContextView.view(ctx).effectiveSettings(mrr);
         // Two settings are always equal to each other, so compare what is in them
         return effective == null ? null : settings.computeIfAbsent(Arrays.asList(
@@ -216,7 +222,7 @@ class DependencyPlan {
     /**
      * Settle the plan and write one row per request, the first time this is called in a cycle.
      */
-    void explain(ExecutionContext ctx) {
+    public void explain(ExecutionContext ctx) {
         if (explained) {
             return;
         }
@@ -304,8 +310,8 @@ class DependencyPlan {
      * @return A later version that another recipe is going to write, or null for the recipe running now to go ahead.
      */
     @Nullable
-    String laterDependencyVersion(SourceFile pom, GroupArtifactVersion current, MavenResolutionResult mrr, Select own,
-                                  ExecutionContext ctx) throws MavenDownloadingException {
+    public String laterDependencyVersion(SourceFile pom, GroupArtifactVersion current, MavenResolutionResult mrr, Select own,
+                                         ExecutionContext ctx) throws MavenDownloadingException {
         explain(ctx);
         RequestKey key = ownKey(new Slot(pom.getSourcePath(), "Dependency", current.asGroupArtifact()));
         Request request = requests.get(key);
@@ -316,8 +322,8 @@ class DependencyPlan {
      * Like {@link #laterDependencyVersion}, for a plugin.
      */
     @Nullable
-    String laterPluginVersion(SourceFile pom, GroupArtifactVersion current, MavenResolutionResult mrr, Select own,
-                              ExecutionContext ctx) throws MavenDownloadingException {
+    public String laterPluginVersion(SourceFile pom, GroupArtifactVersion current, MavenResolutionResult mrr, Select own,
+                                     ExecutionContext ctx) throws MavenDownloadingException {
         return laterVersion("Plugin", pom, current, mrr, own, ctx);
     }
 
@@ -325,7 +331,7 @@ class DependencyPlan {
      * Like {@link #laterDependencyVersion}, for a property.
      */
     @Nullable
-    String laterPropertyVersion(Path declaringPom, String property, ExecutionContext ctx) {
+    public String laterPropertyVersion(Path declaringPom, String property, ExecutionContext ctx) {
         explain(ctx);
         return laterVersion(ownKey(new Slot(declaringPom, "Property " + property, null)));
     }
@@ -334,7 +340,7 @@ class DependencyPlan {
      * Whether adding a managed dependency can be skipped, since a later recipe removes it and no pom that would
      * inherit it declares the dependency.
      */
-    boolean isManagedOnlyUntilRemoved(SourceFile pom, GroupArtifact managed, String requested, MavenResolutionResult mrr, ExecutionContext ctx) {
+    public boolean isManagedOnlyUntilRemoved(SourceFile pom, GroupArtifact managed, String requested, MavenResolutionResult mrr, ExecutionContext ctx) {
         RecipeRunCycle<?> c = cycle.get();
         if (c == null || isDeclared(managed, mrr)) {
             return false;
@@ -395,7 +401,7 @@ class DependencyPlan {
      * Say that the recipe running now upgrades a parent it has no plan for, as when its preconditions depend on every
      * source file.
      */
-    void upgradesParentUnplanned(SourceFile pom, GroupArtifactVersion parent, String requested, String selected, ExecutionContext ctx) {
+    public void upgradesParentUnplanned(SourceFile pom, GroupArtifactVersion parent, String requested, String selected, ExecutionContext ctx) {
         RecipeRunCycle<?> c = cycle.get();
         Recipe recipe = c == null ? null : c.getCurrentRecipe();
         explainSinceScan(new DependencyExplain.Row(pom.getSourcePath().toString(), parent.getGroupId(), parent.getArtifactId(), requested,
@@ -476,7 +482,7 @@ class DependencyPlan {
     /**
      * What every recipe that asked for a BOM wants kept, since the superseded ones no longer do it themselves.
      */
-    List<String> retainVersions(Path pom, GroupArtifact bom, ExecutionContext ctx) {
+    public List<String> retainVersions(Path pom, GroupArtifact bom, ExecutionContext ctx) {
         explain(ctx);
         Slot slot = new Slot(pom, "Dependency", bom);
         return requests.entrySet().stream()
@@ -489,7 +495,7 @@ class DependencyPlan {
     /**
      * What the recipe running now does to the parent of each pom it made a request for.
      */
-    List<ParentWrite> parentWrites(ExecutionContext ctx) {
+    public List<ParentWrite> parentWrites(ExecutionContext ctx) {
         explain(ctx);
         RecipeRunCycle<?> c = cycle.get();
         if (c == null) {
@@ -522,7 +528,7 @@ class DependencyPlan {
     }
 
     @Value
-    static class ParentWrite {
+    public static class ParentWrite {
         Path pom;
         ResolvedGroupArtifactVersion pomGav;
 
@@ -580,12 +586,12 @@ class DependencyPlan {
      * Kept until every file has been scanned, so an implementation must not hold a visitor, tree or model. Neither
      * must a {@link SelectFrom}.
      */
-    interface Select {
+    public interface Select {
         @Nullable
         String select(ExecutionContext ctx) throws MavenDownloadingException;
     }
 
-    interface SelectFrom {
+    public interface SelectFrom {
         @Nullable
         String select(GroupArtifactVersion current, MavenResolutionResult mrr, ExecutionContext ctx) throws MavenDownloadingException;
     }
