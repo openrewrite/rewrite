@@ -32,8 +32,10 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.javascript.EditDependenciesTogether;
 import org.openrewrite.javascript.JavaScriptIsoVisitor;
 import org.openrewrite.javascript.JavaScriptParser;
+import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.marker.ResolvedNames;
 import org.openrewrite.javascript.style.Autodetect;
 import org.openrewrite.javascript.tree.JS;
@@ -1081,6 +1083,53 @@ class JavaScriptRewriteRpcTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(client().prepareRecipe(composite)),
           text("hello world", "farewell world")
+        );
+    }
+
+    /**
+     * The dependency recipes a JS composite groups reach the host as the options of one Java recipe.
+     */
+    @Test
+    void jsCompositeEditingDependenciesTogether() {
+        JavaScriptRewriteRpc.shutdownCurrent();
+        Environment env = Environment.builder().scanRuntimeClasspath("org.openrewrite.javascript").build();
+        JavaScriptRewriteRpc.setFactory(JavaScriptRewriteRpc.builder()
+          .recipeInstallDir(tempDir)
+          .marketplace(env.toMarketplace(RecipeBundle.runtimeClasspath()))
+          .resolvers(List.of(new RuntimeClasspathResolver(env)))
+          .log(tempDir.resolve("rpc.log")));
+        client().installRecipes(new File("rewrite/dist-fixtures/edit-dependencies.js"));
+        Recipe composite = client().prepareRecipe("org.openrewrite.example.npm.edit-dependencies");
+
+        assertThat(composite.getRecipeList()).singleElement().isEqualTo(new EditDependenciesTogether(
+          List.of(
+            Map.of("recipe", "org.openrewrite.javascript.UpgradeDependencyVersions",
+              "options", Map.of("versions", Map.of("@angular/core", "8.x"))),
+            Map.of("recipe", "org.openrewrite.javascript.RemoveDependency",
+              "options", Map.of("packageName", "@angular/http"))),
+          null, List.of("@angular/core")));
+        rewriteRun(
+          spec -> spec.recipe(composite),
+          packageJson(
+            """
+              {
+                "name": "app",
+                "dependencies": {
+                  "@angular/core": "7.2.16",
+                  "@angular/http": "7.2.16"
+                }
+              }
+              """,
+            """
+              {
+                "name": "app",
+                "dependencies": {
+                  "@angular/core": "8.x"
+                }
+              }
+              """,
+            nodeResolutionResult(PackageManager.Npm)
+          )
         );
     }
 

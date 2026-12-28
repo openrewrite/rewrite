@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.javascript.internal.NodeCatalogs;
+import org.openrewrite.javascript.internal.NodeDependencyEdit;
 import org.openrewrite.javascript.internal.NodeDependencyEdits;
 import org.openrewrite.javascript.internal.PackageJsonHelper;
 import org.openrewrite.javascript.internal.lock.Rejected;
@@ -33,10 +34,11 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static java.util.Arrays.asList;
 
 @EqualsAndHashCode(callSuper = false)
 @Value
-public class ChangeDependency extends ScanningRecipe<NodeDependencyEdits> {
+public class ChangeDependency extends ScanningRecipe<NodeDependencyEdits> implements NodeDependencyEdit {
 
     transient NodeLockRegenerationFailures lockRegenerationFailures = new NodeLockRegenerationFailures(this);
     transient NodeDependencyEditsDeclined editsDeclined = new NodeDependencyEditsDeclined(this);
@@ -115,7 +117,8 @@ public class ChangeDependency extends ScanningRecipe<NodeDependencyEdits> {
         return acc.decideAll(ctx, this::decide);
     }
 
-    private void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
+    @Override
+    public void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
         Map<String, Boolean> keepValue = new LinkedHashMap<>();
         for (Map.Entry<String, Map<String, String>> declared :
                 PackageJsonHelper.declaredDependencies(decision.getManifest()).entrySet()) {
@@ -133,7 +136,7 @@ public class ChangeDependency extends ScanningRecipe<NodeDependencyEdits> {
                 } catch (Rejected e) {
                     String why = oldPackageName + " was not renamed: " + e.getMessage();
                     decision.warn(why);
-                    decision.decline(ctx, why);
+                    decision.decline(ctx, oldPackageName, why);
                     continue;
                 }
                 String catalog = catalogs == null ? null : catalogs.catalogOf(value);
@@ -147,7 +150,7 @@ public class ChangeDependency extends ScanningRecipe<NodeDependencyEdits> {
                 if (catalogs != null && catalogs.declined() != null) {
                     String why = oldPackageName + " was not renamed: " + catalogs.declined();
                     decision.warn(why);
-                    decision.decline(ctx, why);
+                    decision.decline(ctx, oldPackageName, why);
                 } else if (catalogs != null && catalogs.isFlowStyle()) {
                     decline(decision, ctx, declared.getKey(), value, spec,
                             "its catalogs are written in flow style, which is not edited in place");
@@ -185,8 +188,15 @@ public class ChangeDependency extends ScanningRecipe<NodeDependencyEdits> {
         String path = decision.getPath().toString();
         decision.insertRow(protocolsSkipped, ctx, new NodeDependencyProtocolsSkipped.Row(path, path, oldPackageName,
                 declaredScope, protocol, value, newVersion == null ? "" : newVersion));
-        decision.warn(oldPackageName + " is declared as " + value + (protocol.isEmpty() ? "" : " (" + protocol +
-                ")") + " and was left unchanged: " + remedy);
+        String why = oldPackageName + " is declared as " + value + (protocol.isEmpty() ? "" : " (" + protocol + ")") +
+                     " and was left unchanged: " + remedy;
+        decision.warn(why);
+        decision.unmade(why);
+    }
+
+    @Override
+    public Collection<String> editedPackages() {
+        return asList(oldPackageName, newPackageName);
     }
 
     @Override

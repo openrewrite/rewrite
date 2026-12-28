@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.javascript.internal.NodeDependencyEdit;
 import org.openrewrite.javascript.internal.NodeDependencyEdits;
 import org.openrewrite.javascript.internal.NodeDependencyScan;
 import org.openrewrite.javascript.internal.PackageJsonHelper;
@@ -38,7 +39,7 @@ import java.util.regex.Pattern;
 
 @EqualsAndHashCode(callSuper = false)
 @Value
-public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulator> {
+public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulator> implements NodeDependencyEdit {
 
     // the specifiers of import and export declarations, require() and import() calls, in a file not parsed as code
     private static final Pattern SPECIFIER = Pattern.compile(
@@ -154,9 +155,16 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
     }
 
     private void decide(Accumulator acc, NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
-        if (kept(acc).contains(decision.getPath())) {
-            return;
+        if (!kept(acc).contains(decision.getPath())) {
+            decide(decision, ctx);
         }
+    }
+
+    /**
+     * Decides the removal regardless of {@link #unlessImporting}, which takes a scan of the sources.
+     */
+    @Override
+    public void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
         Set<String> scopes = new LinkedHashSet<>();
         for (Map.Entry<String, Map<String, String>> declared :
                 PackageJsonHelper.declaredDependencies(decision.getManifest()).entrySet()) {
@@ -167,6 +175,16 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
         if (!scopes.isEmpty()) {
             decision.editManifest(doc -> PackageJsonHelper.removeDependency(doc, packageName, scopes));
         }
+    }
+
+    @Override
+    public Collection<String> editedPackages() {
+        return Collections.singletonList(packageName);
+    }
+
+    @Override
+    public @Nullable String unsupportedTogether() {
+        return importedPatterns().isEmpty() ? null : "`unlessImporting` is not supported";
     }
 
     @Override

@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.javascript.internal.MatchedDependency;
 import org.openrewrite.javascript.internal.NodeCatalogs;
+import org.openrewrite.javascript.internal.NodeDependencyEdit;
 import org.openrewrite.javascript.internal.NodeDependencyEdits;
 import org.openrewrite.javascript.internal.PackageJsonHelper;
 import org.openrewrite.javascript.internal.lock.Rejected;
@@ -37,10 +38,11 @@ import java.util.Map;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
+import static java.util.Collections.singletonList;
 
 @EqualsAndHashCode(callSuper = false)
 @Value
-public class UpgradeDependencyVersion extends ScanningRecipe<NodeDependencyEdits> {
+public class UpgradeDependencyVersion extends ScanningRecipe<NodeDependencyEdits> implements NodeDependencyEdit {
 
     transient NodeLockRegenerationFailures lockRegenerationFailures = new NodeLockRegenerationFailures(this);
     transient NodeDependencyEditsDeclined editsDeclined = new NodeDependencyEditsDeclined(this);
@@ -121,7 +123,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<NodeDependencyEdits
         return acc.decideAll(ctx, this::decide);
     }
 
-    private void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
+    @Override
+    public void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
         decide(decision, ctx, protocolsSkipped);
     }
 
@@ -162,7 +165,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<NodeDependencyEdits
         try {
             catalogs = decision.catalogs();
         } catch (Rejected e) {
-            decision.decline(ctx, name + "'s catalog entry was not upgraded: " + e.getMessage());
+            decision.decline(ctx, name, name + "'s catalog entry was not upgraded: " + e.getMessage());
             return true;
         }
         String catalog = catalogs == null ? null : catalogs.catalogOf(value);
@@ -170,7 +173,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<NodeDependencyEdits
             return false;
         }
         if (catalogs.declined() != null) {
-            decision.decline(ctx, name + "'s catalog entry was not upgraded: " + catalogs.declined());
+            decision.decline(ctx, name, name + "'s catalog entry was not upgraded: " + catalogs.declined());
             return true;
         }
         return decision.editCatalogs(c -> {
@@ -207,6 +210,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<NodeDependencyEdits
         }
         Pattern p = PackageJsonHelper.compileGlobPattern(packagePattern);
         return s -> p.matcher(s).matches();
+    }
+
+    @Override
+    public Collection<String> editedPackages() {
+        return singletonList(packageName != null ? packageName : packagePattern);
     }
 
     @Override
