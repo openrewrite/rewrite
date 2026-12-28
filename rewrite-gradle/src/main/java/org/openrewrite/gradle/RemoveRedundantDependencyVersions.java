@@ -92,7 +92,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
 
     String description = "Remove explicitly-specified dependency versions that are managed by a Gradle `platform`, `enforcedPlatform` " +
                "or the `io.spring.dependency-management` plugin. Also removes redundant " +
-               "direct dependencies and dependency constraints that are already satisfied by transitive dependencies, and versions " +
+               "direct dependencies and dependency constraints that are already satisfied by transitive dependencies, unless they " +
+               "have a configuration block such as `exclude` or `because`, and versions " +
                "pinned by `resolutionStrategy.eachDependency` rules without a `because` that a platform or the plugin manages.";
 
     private static final List<String> DEPENDENCY_MANAGEMENT_METHODS = Arrays.asList(
@@ -262,13 +263,19 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         }
                                         return m;
                                     } else {
+                                        // A second argument is a block such as `exclude` or `because`, which says why the declaration is there
                                         if (!isDependencyManagementMethod(m.getSimpleName()) ||
-                                            m.getArguments().isEmpty() ||
+                                            m.getArguments().size() != 1 ||
+                                            !(m.getArguments().get(0) instanceof J.Literal) ||
                                             m.getArguments().get(0).getType() != JavaType.Primitive.String) {
                                             return m;
                                         }
                                         String value = (String) ((J.Literal) m.getArguments().get(0)).getValue();
                                         Dependency dependency = DependencyNotation.parse(value);
+                                        if (dependency == null || dependency.getClassifier() != null || dependency.getType() != null ||
+                                            isStrictOrDynamic(dependency.getVersion())) {
+                                            return m;
+                                        }
                                         try {
                                             getCursor().dropParentUntil(obj -> obj instanceof J.MethodInvocation && "constraints".equals(((J.MethodInvocation) obj).getSimpleName())).getValue();
                                             if (shouldRemoveRedundantConstraint(dependency, gp.getConfiguration(m.getSimpleName()))) {
@@ -324,8 +331,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                     return DEPENDENCY_MANAGEMENT_METHODS.contains(methodName);
                                 }
 
-                                private boolean shouldRemoveRedundantDependency(@Nullable Dependency dependency, String configurationName, List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
-                                    if (dependency == null || !matchesGlob(dependency.getGroupId(), groupPattern) || !matchesGlob(dependency.getArtifactId(), artifactPattern)) {
+                                private boolean shouldRemoveRedundantDependency(Dependency dependency, String configurationName, List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
+                                    if (!matchesGlob(dependency.getGroupId(), groupPattern) || !matchesGlob(dependency.getArtifactId(), artifactPattern)) {
                                         return false;
                                     }
 
@@ -385,12 +392,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                     return configA.equals(configB);
                                 }
 
-                                boolean shouldRemoveRedundantConstraint(@Nullable Dependency constraint, @Nullable GradleDependencyConfiguration c) {
-                                    if (c == null || constraint == null || constraint.getVersion() == null) {
-                                        return false;
-                                    }
-                                    if (constraint.getVersion().contains("[") || constraint.getVersion().contains("!!")) {
-                                        // https://docs.gradle.org/current/userguide/dependency_versions.html#sec:strict-version
+                                boolean shouldRemoveRedundantConstraint(Dependency constraint, @Nullable GradleDependencyConfiguration c) {
+                                    if (c == null || constraint.getVersion() == null) {
                                         return false;
                                     }
                                     if (!matchesGlob(constraint.getGroupId(), groupPattern) ||
@@ -679,6 +682,15 @@ public class RemoveRedundantDependencyVersions extends Recipe {
         } else {
             return comparator == EQ || comparator == LTE || comparator == GTE;
         }
+    }
+
+    /**
+     * See the <a href="https://docs.gradle.org/current/userguide/dependency_versions.html">Gradle version notations</a>.
+     */
+    private static boolean isStrictOrDynamic(@Nullable String version) {
+        return version != null &&
+               (version.contains("!!") || version.contains("[") || version.contains("(") || version.startsWith("]") ||
+                version.endsWith("+") || version.startsWith("latest."));
     }
 
     private boolean isExact(String managedVersion) {

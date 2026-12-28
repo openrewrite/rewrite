@@ -18,6 +18,7 @@ package org.openrewrite.gradle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -269,9 +270,8 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
               }
               dependencies {
                   constraints {
-                      implementation('org.springframework:spring-core:6.2.1') {
-                          because 'Gradle is resolving 6.2.2 already, this constraint has no effect and can be removed'
-                      }
+                      // Gradle is resolving 6.2.2 already, this constraint has no effect and can be removed
+                      implementation('org.springframework:spring-core:6.2.1')
                   }
                   implementation 'org.springframework.boot:spring-boot:3.4.2'
               }
@@ -309,6 +309,206 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                       }
                   }
                   implementation 'org.springframework.boot:spring-boot:3.4.2'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepConstraintWithConfigurationBlock() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.springframework:spring-core:6.2.1') {
+                          because 'CVE-2024-38820'
+                      }
+                      implementation('org.springframework:spring-jcl:6.2.1') {
+                          version {
+                              reject '6.2.3'
+                          }
+                      }
+                  }
+                  implementation 'org.springframework.boot:spring-boot:3.4.2'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepConstraintWithReasonInKotlin() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation("org.apache.logging.log4j:log4j-api:2.24.1") {
+                          because("CVE-2021-44228")
+                      }
+                  }
+                  implementation("org.apache.logging.log4j:log4j-core:2.24.3")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepDirectDependencyWithConfigurationBlock() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
+                  implementation('org.flywaydb:flyway-core:10.10.0') {
+                      exclude group: 'com.google.code.gson'
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepDirectDependencyWithConfigurationBlockInKotlin() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation("org.flywaydb:flyway-sqlserver:10.10.0")
+                  implementation("org.flywaydb:flyway-core:10.10.0") {
+                      exclude(group = "com.google.code.gson")
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepDirectDependencyOnAnotherArtifact() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
+                  implementation 'org.flywaydb:flyway-core:10.10.0:sources'
+                  runtimeOnly 'org.flywaydb:flyway-core:10.10.0@jar'
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10.9.0!!", "10.+", "[10.0,10.10.0]", "latest.release"})
+    void keepDirectDependencyWithStrictOrDynamicVersion(String version) {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, RemoveRedundantDependencyVersions.Comparator.GTE)),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
+                  implementation 'org.flywaydb:flyway-core:%s'
+              }
+              """.formatted(version)
+          )
+        );
+    }
+
+    @Test
+    void keepDirectDependencyWithConcatenatedVersion() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  def flywayVersion = '10.10.0'
+                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
+                  implementation 'org.flywaydb:flyway-core:' + flywayVersion
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepPlatformThatAlsoArrivesTransitively() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation(platform("com.fasterxml.jackson:jackson-bom:2.17.2"))
+                  testImplementation(platform("com.fasterxml.jackson:jackson-bom:2.17.2")) {
+                      because("Tests need it too")
+                  }
+                  implementation("com.fasterxml.jackson.core:jackson-databind")
               }
               """
           )
@@ -638,9 +838,8 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
               dependencies {
                   constraints {
-                      implementation("org.springframework:spring-core:6.2.1") {
-                          because("Gradle is resolving 6.2.2 already, this constraint has no effect and can be removed")
-                      }
+                      // Gradle is resolving 6.2.2 already, this constraint has no effect and can be removed
+                      implementation("org.springframework:spring-core:6.2.1")
                   }
                   implementation(platform("org.springframework.boot:spring-boot-dependencies:3.4.2"))
                   implementation("org.springframework.boot:spring-boot:3.4.2")
@@ -679,9 +878,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
               dependencies {
                   constraints {
-                      testImplementation("org.junit.jupiter:junit-jupiter-api:5.9.0") {
-                          because("Some reason")
-                      }
+                      testImplementation("org.junit.jupiter:junit-jupiter-api:5.9.0")
                   }
                   testImplementation(platform("org.junit:junit-bom:5.10.1"))
                   testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")
