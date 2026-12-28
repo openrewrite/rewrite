@@ -34,7 +34,7 @@ class FindBuildMetadataTest implements RewriteTest {
           spec -> spec.recipe(new FindBuildMetadata("lstFormatVersion", "2")),
           text(
             "hello world",
-            "~~(Found build metadata)~~>hello world",
+            "~~(The build metadata of this file has `lstFormatVersion` set to `2`.)~~>hello world",
             spec -> spec.mapBeforeRecipe(pt -> pt.withMarkers(pt.getMarkers().add(new BuildMetadata(randomId(),
               Map.of("lstFormatVersion", "2")))))
           )

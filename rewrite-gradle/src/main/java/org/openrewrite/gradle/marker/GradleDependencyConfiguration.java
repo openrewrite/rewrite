@@ -498,13 +498,16 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     public List<GradleDependencyConfiguration> allExtendsFrom() {
         // By name, as hashing a configuration resolves it
         Map<String, GradleDependencyConfiguration> result = new LinkedHashMap<>();
+        addExtendsFrom(result);
+        return new ArrayList<>(result.values());
+    }
+
+    private void addExtendsFrom(Map<String, GradleDependencyConfiguration> result) {
         for (GradleDependencyConfiguration parentConfiguration : getExtendsFrom()) {
-            result.putIfAbsent(parentConfiguration.getName(), parentConfiguration);
-            for (GradleDependencyConfiguration inherited : parentConfiguration.allExtendsFrom()) {
-                result.putIfAbsent(inherited.getName(), inherited);
+            if (result.putIfAbsent(parentConfiguration.getName(), parentConfiguration) == null) {
+                parentConfiguration.addExtendsFrom(result);
             }
         }
-        return new ArrayList<>(result.values());
     }
 
     public @Nullable Dependency findRequestedDependency(@Nullable String groupId, String artifactId) {
@@ -689,6 +692,25 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
             }
             return d;
         }, repositories, ctx);
+    }
+
+    /**
+     * Changes the versions of dependencies that plugins add, such as the tool that {@code checkstyle} runs.
+     */
+    public GradleDependencyConfiguration changePluginDeclaredVersions(
+            Collection<GroupArtifactVersion> gavs,
+            List<MavenRepository> repositories,
+            ExecutionContext ctx
+    ) {
+        List<Dependency> changed = ListUtils.map(pluginDeclared, d -> {
+            for (GroupArtifactVersion gav : gavs) {
+                if (Objects.equals(d.getGroupId(), gav.getGroupId()) && Objects.equals(d.getArtifactId(), gav.getArtifactId())) {
+                    return d.withGav(gav);
+                }
+            }
+            return d;
+        });
+        return changed == pluginDeclared ? this : withPluginDeclared(changed).markForReResolution(repositories, ctx);
     }
 
     public GradleDependencyConfiguration changeDependencyConstraints(

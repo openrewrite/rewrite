@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.internal.SharedDeclarations;
@@ -252,6 +253,10 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null && tree instanceof SourceFile && isAcceptable((SourceFile) tree, ctx)) {
+                    plan.renames((SourceFile) tree, DependencyPlan.DEPENDENCY, oldGroupId, oldArtifactId);
+                }
                 if (tree instanceof SourceFile && scanCatalog.isAcceptable((SourceFile) tree, ctx)) {
                     scanCatalog.visit(tree, ctx);
                 }

@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
@@ -51,6 +52,7 @@ import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.DependencyNotation;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.properties.PropertiesVisitor;
 import org.openrewrite.properties.tree.Properties;
@@ -60,6 +62,7 @@ import org.openrewrite.semver.Semver;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -178,13 +181,18 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
         Map<String, GroupArtifact> versionPropNameToGA = new HashMap<>();
 
         /**
+         * What the scan found to upgrade. The versions are looked up when the first edit needs them.
+         */
+        List<Candidate> candidates = new ArrayList<>();
+
+        /**
          * Per project, the properties of BOMs imported through the Spring dependency management plugin that govern
          * a transitive dependency to upgrade, mapped to the artifact each governs. Overriding the property replaces
          * the resolution rule the plugin would otherwise require.
          */
         Map<String, Map<String, GroupArtifact>> bomPropertiesPerProject = new HashMap<>();
 
-        Set<String> gradlePropertiesKeys = new HashSet<>();
+        Map<String, Set<String>> gradlePropertiesValues = new HashMap<>();
 
         /**
          * BOMs imported by any script in the build, since {@code apply from:} scripts and a root {@code subprojects}
@@ -234,6 +242,26 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
         }
     }
 
+    @Value
+    static class Candidate {
+        String projectKey;
+        Path path;
+
+        /**
+         * From the recipe that scanned, as recipes with different versions can share the state.
+         */
+        VersionSelector versions;
+
+        GroupArtifactVersion gav;
+        List<MavenRepository> repositories;
+        String constraintConfiguration;
+
+        /**
+         * Every configuration a configuration of the project extends, by name.
+         */
+        Map<String, Set<String>> extendsFrom;
+    }
+
     @Override
     public DependencyVersionState getInitialValue(ExecutionContext ctx) {
         return new DependencyVersionState();
@@ -258,8 +286,9 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                     acc.updatesPerProject.putIfAbsent(getGradleProjectKey(gradleProject), new HashMap<>());
 
                     VersionSelector versions = VersionSelector.of(version, versionPattern, metadataFailures).withExactAsGiven(true);
-                    MavenPomDownloader downloader = new MavenPomDownloader(ctx);
                     ProjectRepositories repositories = ProjectRepositories.of(gradleProject);
+                    DependencyPlan plan = DependencyPlan.current(ctx);
+                    Map<String, Set<String>> extendsFrom = null;
 
                     // Determine the configurations used to declare dependencies.
                     // Include both configurations with user-declared dependencies (preferred for constraint target)
@@ -286,56 +315,18 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                             // User-declared direct dependencies are skipped above via getRequested() check.
                             // Plugin-provided direct dependencies should use a different mechanism to upgrade.
                             if (resolved.isTransitive() && dependencyMatcher.matches(resolved.getGroupId(), resolved.getArtifactId(), resolved.getVersion())) {
-                                try {
-                                    String selected = versions.upgrade(resolved.getGav().asGroupArtifactVersion(), downloader,
-                                            repositories.forConfiguration(configuration.getName()), ctx);
-                                    if (selected == null || resolved.getVersion().equals(selected)) {
-                                        continue;
+                                GradleDependencyConfiguration constraintConfig = constraintConfiguration(configuration, declaredConfigurationsWithDeps, allDeclarableConfigurations);
+                                if (constraintConfig != null) {
+                                    if (extendsFrom == null) {
+                                        extendsFrom = extendsFrom(gradleProject);
                                     }
-
-                                    GradleDependencyConfiguration constraintConfig = constraintConfiguration(configuration, declaredConfigurationsWithDeps, allDeclarableConfigurations);
-                                    if (constraintConfig == null) {
-                                        continue;
+                                    acc.candidates.add(new Candidate(getGradleProjectKey(gradleProject), ((JavaSourceFile) tree).getSourcePath(), versions,
+                                            resolved.getGav().asGroupArtifactVersion(), repositories.forConfiguration(configuration.getName()),
+                                            constraintConfig.getName(), extendsFrom));
+                                    if (plan != null) {
+                                        plan.upgradesTransitive((JavaSourceFile) tree, constraintConfig.getName(),
+                                                resolved.getGav().asGroupArtifact(), requested(), planned(versions));
                                     }
-
-                                    GradleProject project = gradleProject;
-                                    acc.updatesPerProject.get(getGradleProjectKey(gradleProject)).merge(
-                                            new GroupArtifact(resolved.getGroupId(), resolved.getArtifactId()),
-                                            singletonMap(constraintConfig.getName(), selected),
-                                            (existing, update) -> {
-                                                Map<String, String> all = new LinkedHashMap<>(existing);
-                                                all.putAll(update);
-                                                all.keySet().removeIf(name -> {
-                                                    GradleDependencyConfiguration c = project.getConfiguration(name);
-                                                    if (c == null) {
-                                                        return true; // TODO ?? how does this happen
-                                                    }
-
-                                                    for (String config : all.keySet()) {
-                                                        for (GradleDependencyConfiguration gc : c.allExtendsFrom()) {
-                                                            if (gc.getName().equals(config)) {
-                                                                return true;
-                                                            }
-                                                        }
-
-                                                        // TODO there has to be a better way!
-                                                        if ("runtimeOnly".equals(name)) {
-                                                            if ("implementation".equals(config)) {
-                                                                return true;
-                                                            }
-                                                        } else if ("testRuntimeOnly".equals(name)) {
-                                                            if ("testImplementation".equals(config) || "implementation".equals(config)) {
-                                                                return true;
-                                                            }
-                                                        }
-                                                    }
-                                                    return false;
-                                                });
-                                                return all;
-                                            }
-                                    );
-                                } catch (MavenDownloadingException e) {
-                                    return Markup.warn((JavaSourceFile) tree, e);
                                 }
                             }
                         }
@@ -523,10 +514,11 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof Properties.File) {
-                    // Only the keys matter: a BOM property defined here is updated in place rather than declared in the script
+                    // A BOM property defined here is updated in place rather than declared in the script
                     for (Properties.Content content : ((Properties.File) tree).getContent()) {
                         if (content instanceof Properties.Entry) {
-                            acc.gradlePropertiesKeys.add(((Properties.Entry) content).getKey());
+                            Properties.Entry entry = (Properties.Entry) content;
+                            acc.gradlePropertiesValues.computeIfAbsent(entry.getKey(), k -> new HashSet<>()).add(entry.getValue().getText());
                         }
                     }
                     return tree;
@@ -552,6 +544,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 Tree t = tree;
                 if (t instanceof SourceFile) {
+                    selectVersions(acc, ctx);
                     resolveBomProperties(acc, dependencyMatcher, ctx);
                     SourceFile sf = (SourceFile) t;
                     if (updateProperties.isAcceptable(sf, ctx)) {
@@ -560,16 +553,33 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                         t = updateGradle.visitNonNull(t, ctx);
                     }
                     Optional<GradleProject> projectMarker = t.getMarkers().findFirst(GradleProject.class);
-                    if (tree != t && projectMarker.isPresent()) {
+                    Map<String, String> oldProperties = new HashMap<>();
+                    Map<String, String> newProperties = new HashMap<>();
+                    projectMarker.ifPresent(project -> bomPropertiesWrittenElsewhere(project, oldProperties, newProperties));
+                    if (projectMarker.isPresent() && (tree != t || !oldProperties.equals(newProperties))) {
                         GradleProject gradleProject = projectMarker.get();
                         gradleProject = updatedModel(gradleProject, stillRequiredUpdates(acc, gradleProject), ctx);
-                        gradleProject = SpringManagedVersions.update(gradleProject, tree, t, ctx);
+                        gradleProject = SpringManagedVersions.update(gradleProject, tree, oldProperties, t, newProperties, ctx);
                         if (projectMarker.get() != gradleProject) {
                             t = t.withMarkers(t.getMarkers().setByType(gradleProject));
                         }
                     }
                 }
                 return t;
+            }
+
+            /**
+             * The properties of the project's BOMs that gradle.properties holds, before and after this recipe changes them.
+             */
+            private void bomPropertiesWrittenElsewhere(GradleProject project, Map<String, String> before, Map<String, String> after) {
+                acc.bomPropertiesPerProject.getOrDefault(getGradleProjectKey(project), emptyMap()).forEach((property, ga) -> {
+                    Set<String> values = acc.gradlePropertiesValues.getOrDefault(property, emptySet());
+                    if (values.size() == 1) {
+                        String value = values.iterator().next();
+                        before.put(property, value);
+                        after.put(property, acc.dependenciesToUpdate(dependencyMatcher).getOrDefault(ga, value));
+                    }
+                });
             }
 
             private GradleProject updatedModel(GradleProject gp, Map<GroupArtifact, Map<String, String>> toUpdate, ExecutionContext ctx) {
@@ -654,6 +664,106 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
         for (GradleDependencyConfiguration configuration : affected) {
             for (ResolvedDependency resolved : configuration.getResolved()) {
                 if (ga.equals(resolved.getGav().asGroupArtifact()) && comparator.compare(null, resolved.getVersion(), version) < 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Map<String, Set<String>> extendsFrom(GradleProject gradleProject) {
+        Map<String, Set<String>> extendsFrom = new HashMap<>();
+        for (GradleDependencyConfiguration configuration : gradleProject.getConfigurations()) {
+            Set<String> names = new HashSet<>();
+            for (GradleDependencyConfiguration extended : configuration.allExtendsFrom()) {
+                names.add(extended.getName());
+            }
+            extendsFrom.put(configuration.getName(), names);
+        }
+        return extendsFrom;
+    }
+
+    private void selectVersions(DependencyVersionState acc, ExecutionContext ctx) {
+        if (acc.candidates.isEmpty()) {
+            return;
+        }
+        MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+        for (Candidate candidate : acc.candidates) {
+            GroupArtifactVersion gav = candidate.getGav();
+            String selected;
+            try {
+                selected = candidate.getVersions().upgrade(gav, downloader, candidate.getRepositories(), ctx);
+            } catch (MavenDownloadingException e) {
+                // Recorded in the metadata failures table
+                continue;
+            }
+            if (selected == null || selected.equals(gav.getVersion()) || isSuperseded(acc, candidate, selected, ctx)) {
+                continue;
+            }
+            acc.updatesPerProject.computeIfAbsent(candidate.getProjectKey(), k -> new HashMap<>()).merge(
+                    gav.asGroupArtifact(),
+                    singletonMap(candidate.getConstraintConfiguration(), selected),
+                    (existing, update) -> {
+                        Map<String, String> all = new LinkedHashMap<>(existing);
+                        all.putAll(update);
+                        all.keySet().removeIf(name -> isConstrainedByAnother(name, all.keySet(), candidate.getExtendsFrom()));
+                        return all;
+                    });
+        }
+        acc.candidates.clear();
+    }
+
+    private boolean isSuperseded(DependencyVersionState acc, Candidate candidate, String selected, ExecutionContext ctx) {
+        DependencyPlan plan = DependencyPlan.current(ctx);
+        if (plan == null) {
+            return false;
+        }
+        GroupArtifactVersion gav = candidate.getGav();
+        String configuration = candidate.getConstraintConfiguration();
+        SpringBomProperty.Project project = acc.projectsUsingDependencyManagement.get(candidate.getProjectKey());
+        SpringBomProperty property = project == null ? null :
+                SpringBomProperty.find(project, acc.scriptImportedBoms, gav.asGroupArtifact(), ctx);
+        // An override that the build already has would outlast the BOM's upgrade
+        if (property != null && !acc.declaredExtProperties.contains(property.getName()) &&
+                !acc.gradlePropertiesValues.containsKey(property.getName()) &&
+                plan.isTransitiveManagedLater(candidate.getPath(), configuration, gav, selected, property.getBom(),
+                        project.getRepositories().getRepositories(), project.getRepositories().getClasspathRepositories(),
+                        requested(), ctx)) {
+            return true;
+        }
+        return plan.isTransitiveSuperseded(candidate.getPath(), configuration, gav, candidate.getRepositories(), requested(),
+                planned(candidate.getVersions()), ctx);
+    }
+
+    private String requested() {
+        return version == null ? "latest.release" : version;
+    }
+
+    /**
+     * The recipe records a failed lookup when it upgrades, so planning doesn't.
+     */
+    private static DependencyPlan.Select planned(VersionSelector versions) {
+        VersionSelector unrecorded = new VersionSelector(versions.getVersionComparator(), versions.getVersionPattern(),
+                versions.isReleasesOnly(), versions.isExactAsGiven(), null);
+        return (gav, repositories, ctx) -> unrecorded.upgrade(gav, new MavenPomDownloader(ctx), repositories, ctx);
+    }
+
+    private static boolean isConstrainedByAnother(String name, Set<String> constrained, Map<String, Set<String>> extendsFrom) {
+        Set<String> extended = extendsFrom.get(name);
+        if (extended == null) {
+            return true; // TODO ?? how does this happen
+        }
+        for (String config : constrained) {
+            if (extended.contains(config)) {
+                return true;
+            }
+            // TODO there has to be a better way!
+            if ("runtimeOnly".equals(name)) {
+                if ("implementation".equals(config)) {
+                    return true;
+                }
+            } else if ("testRuntimeOnly".equals(name)) {
+                if ("testImplementation".equals(config) || "implementation".equals(config)) {
                     return true;
                 }
             }
@@ -758,7 +868,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             for (Map.Entry<String, GroupArtifact> bomProperty : bomProperties.entrySet()) {
                 String name = bomProperty.getKey();
                 String version = acc.dependenciesToUpdate(dependencyMatcher).get(bomProperty.getValue());
-                if (version == null || acc.gradlePropertiesKeys.contains(name)) {
+                if (version == null || acc.gradlePropertiesValues.containsKey(name)) {
                     continue;
                 }
                 if (acc.declaredExtProperties.contains(name) || declaredInScript.contains(name)) {

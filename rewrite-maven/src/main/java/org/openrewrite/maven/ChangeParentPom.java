@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.maven.internal.DependencyPlan;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
@@ -32,6 +33,7 @@ import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 import java.lang.ref.SoftReference;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -173,6 +175,37 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
          * Finding it visits every module below the changed pom, so it is kept rather than found again for each.
          */
         final Map<ResolvedGroupArtifactVersion, List<ManagedDependency>> restoredManagementByPom = new ConcurrentHashMap<>();
+
+        /**
+         * Whether the scan made any requests of the plan that have yet to be answered.
+         */
+        boolean awaitingPlan;
+
+        /**
+         * What the plan has this recipe do to a pom's parent. A pom that isn't here is decided as it is visited.
+         */
+        final Map<Path, DependencyPlan.ParentWrite> planned = new HashMap<>();
+
+        /**
+         * Parent versions that other recipes asked for and that lost, newest first.
+         */
+        final Map<ResolvedGroupArtifactVersion, List<String>> passedOverByPom = new HashMap<>();
+
+        void followPlan(List<DependencyPlan.ParentWrite> writes) {
+            for (DependencyPlan.ParentWrite write : writes) {
+                ResolvedGroupArtifactVersion pom = write.getPomGav();
+                planned.put(write.getPom(), write);
+                passedOverByPom.put(pom, write.getPassedOver());
+                Parent parent = write.getVersion() == null ? null :
+                        write.getParent().withGav(write.getParent().getGav().withVersion(write.getVersion()));
+                if (parent == null) {
+                    newParentByPom.remove(pom);
+                    restoredManagementByPom.remove(pom);
+                } else if (!parent.equals(newParentByPom.put(pom, parent))) {
+                    restoredManagementByPom.remove(pom);
+                }
+            }
+        }
     }
 
     @Override
@@ -219,6 +252,14 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
 
                     try {
                         String targetVersion = findAcceptableVersion(targetGroupId, targetArtifactId, currentVersion, mrr, ctx);
+                        DependencyPlan plan = DependencyPlan.current(ctx);
+                        if (plan != null && targetGroupId.equals(parent.getGroupId()) && targetArtifactId.equals(parent.getArtifactId())) {
+                            acc.awaitingPlan = true;
+                            plan.requestParent(getCursor().firstEnclosingOrThrow(Xml.Document.class), mrr.getPom().getGav(),
+                                    new Parent(new GroupArtifactVersion(targetGroupId, targetArtifactId, currentVersion), targetRelativePath(parent)),
+                                    currentVersion, newVersion,
+                                    currentVersion.equals(targetVersion) ? null : targetVersion);
+                        }
                         if (targetVersion != null) {
                             if (!isChange(parent, targetGroupId, targetArtifactId, targetVersion)) {
                                 return tag;
@@ -267,6 +308,12 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
         }, new MavenIsoVisitor<ExecutionContext>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                // Not from the precondition above, where data table rows are discarded
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null && acc.awaitingPlan) {
+                    acc.awaitingPlan = false;
+                    acc.followPlan(plan.parentWrites(ctx));
+                }
                 Xml.Document d = super.visitDocument(document, ctx);
 
                 // Descendants of a changed pom (the changed poms themselves are edited in visitTag): re-parent
@@ -302,8 +349,13 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                     String targetGroupId = newGroupId == null ? currentGroupId : newGroupId;
                     String currentArtifactId = parent.getArtifactId();
                     String targetArtifactId = newArtifactId == null ? currentArtifactId : newArtifactId;
+                    DependencyPlan.ParentWrite planned = acc.planned.get(getCursor().firstEnclosingOrThrow(Xml.Document.class).getSourcePath());
+                    if (planned != null && planned.getVersion() == null) {
+                        return t;
+                    }
                     try {
-                        String targetVersion = findAcceptableVersion(targetGroupId, targetArtifactId, oldVersion, mrr, ctx);
+                        String targetVersion = planned != null ? planned.getVersion() :
+                                findAcceptableVersion(targetGroupId, targetArtifactId, oldVersion, mrr, ctx);
                         if (targetVersion == null ||
                             !isChange(parent, targetGroupId, targetArtifactId, targetVersion)) {
                             return t;
@@ -329,7 +381,9 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                         // Inspect this pom plus any descendant modules that inherit from it, so dependency
                         // management dropped by the new parent can be restored in this (local) parent on
                         // behalf of child modules that declare those dependencies without an explicit version.
-                        List<ResolvedManagedDependency> dependenciesWithoutExplicitVersions = getDependenciesUnmanagedByNewParent(mrr, newParent);
+                        List<ResolvedManagedDependency> dependenciesWithoutExplicitVersions = fromLastParentManaging(
+                                getDependenciesUnmanagedByNewParent(mrr, newParent), newParent,
+                                acc.passedOverByPom.getOrDefault(resolvedPom.getGav(), emptyList()), resolvedPom, mpd, ctx);
                         for (ResolvedManagedDependency dep : dependenciesWithoutExplicitVersions) {
                             doAfterVisit(new AddManagedDependencyVisitor(
                                     dep.getGroupId(), dep.getArtifactId(), dep.getVersion() == null ? "" : dep.getVersion(),
@@ -351,6 +405,12 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
 
                         maybeUpdateModel();
                         doAfterVisit(new RemoveRedundantDependencyVersions(null, null, GTE, except).getVisitor());
+                        DependencyPlan plan = DependencyPlan.current(ctx);
+                        if (plan != null && planned == null && !targetVersion.equals(oldVersion) &&
+                            targetGroupId.equals(currentGroupId) && targetArtifactId.equals(currentArtifactId)) {
+                            plan.upgradesParentUnplanned(getCursor().firstEnclosingOrThrow(Xml.Document.class),
+                                    new GroupArtifactVersion(currentGroupId, currentArtifactId, oldVersion), newVersion, targetVersion, ctx);
+                        }
                         return changed.getTree();
                     } catch (MavenDownloadingException e) {
                         for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
@@ -460,7 +520,7 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
         try {
             if (restored == null) {
                 updated = resolveAgainst(mrr, newParent, emptyList(), acc, ctx);
-                restored = restoredManagement(mrr, updated, newParent, ctx);
+                restored = restoredManagement(mrr, updated, newParent, acc.passedOverByPom.getOrDefault(gav, emptyList()), ctx);
                 acc.restoredManagementByPom.put(gav, restored);
                 if (restored.isEmpty()) {
                     return updated;
@@ -513,12 +573,14 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
      * Read off the original resolution, as the one against the new parent no longer holds the dropped entries.
      */
     private static List<ManagedDependency> restoredManagement(MavenResolutionResult original, ResolvedPom updated,
-                                                              Parent newParent, ExecutionContext ctx) throws MavenDownloadingException {
+                                                              Parent newParent, List<String> passedOver,
+                                                              ExecutionContext ctx) throws MavenDownloadingException {
         MavenPomDownloader downloader = reactorDownloader(original, ctx);
         ResolvedPom newParentPom = downloader.download(newParent.getGav(), null, updated, updated.getRepositories())
                 .resolve(emptyList(), downloader, ctx);
         List<ManagedDependency> restored = new ArrayList<>();
-        for (ResolvedManagedDependency dep : getDependenciesUnmanagedByNewParent(original, newParentPom)) {
+        for (ResolvedManagedDependency dep : fromLastParentManaging(getDependenciesUnmanagedByNewParent(original, newParentPom),
+                newParentPom, passedOver, updated, downloader, ctx)) {
             restored.add(new ManagedDependency.Defined(dep.getGav(),
                     dep.getScope() == null ? null : dep.getScope().toString().toLowerCase(),
                     dep.getType(), dep.getClassifier(), null));
@@ -618,6 +680,40 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
             }
         }
         return new ArrayList<>(unmanaged.values());
+    }
+
+    /**
+     * The dropped dependencies at the version in the newest passed-over parent that managed them, which is the
+     * version closest to what the new parent works with.
+     */
+    private static List<ResolvedManagedDependency> fromLastParentManaging(List<ResolvedManagedDependency> dropped, ResolvedPom newParent,
+                                                                          List<String> passedOver, ResolvedPom pom,
+                                                                          MavenPomDownloader downloader, ExecutionContext ctx) {
+        Map<GroupArtifact, ResolvedManagedDependency> unsettled = new LinkedHashMap<>();
+        for (ResolvedManagedDependency dep : dropped) {
+            unsettled.put(dep.getGav().asGroupArtifact(), dep);
+        }
+        List<ResolvedManagedDependency> result = new ArrayList<>();
+        for (String version : passedOver) {
+            if (unsettled.isEmpty()) {
+                break;
+            }
+            ResolvedPom parent;
+            try {
+                parent = downloader.download(newParent.getGav().asGroupArtifactVersion().withVersion(version), null, pom, pom.getRepositories())
+                        .resolve(emptyList(), downloader, ctx);
+            } catch (MavenDownloadingException e) {
+                // The project never uses this parent, so an older one can answer instead
+                continue;
+            }
+            for (ResolvedManagedDependency managed : parent.getDependencyManagement()) {
+                if (unsettled.remove(managed.getGav().asGroupArtifact()) != null) {
+                    result.add(managed);
+                }
+            }
+        }
+        result.addAll(unsettled.values());
+        return result;
     }
 
     private static List<ResolvedManagedDependency> getManagementInheritedFromParent(MavenResolutionResult mrr) {

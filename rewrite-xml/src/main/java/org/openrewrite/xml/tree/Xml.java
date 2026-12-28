@@ -16,7 +16,6 @@
 package org.openrewrite.xml.tree;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
@@ -366,7 +365,6 @@ public interface Xml extends Tree {
         /// Always empty, as an HTML or JSP page keeps its JSP directives among [Document#getRoots()]. Filter those
         /// instead, or override [XmlVisitor#visitJspDirective], which visits directives wherever they are.
         @Deprecated
-        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         public List<JspDirective> getJspDirectives() {
             return emptyList();
         }

@@ -386,6 +386,28 @@ class RecipeClassLoaderTest {
     }
 
     @Test
+    void dependencyPlansComeFromTheHostWhenTheRecipeShipsThemToo(@TempDir Path tempDir) throws Exception {
+        String[] shared = {
+          "org/openrewrite/gradle/internal/DependencyPlan",
+          "org/openrewrite/gradle/internal/DependencyPlan$Select",
+          "org/openrewrite/maven/internal/DependencyPlan",
+          "org/openrewrite/maven/internal/DependencyPlan$Select"
+        };
+
+        Path parentLib = stubLib(tempDir.resolve("parent"), shared);
+        Path childLib = stubLib(tempDir.resolve("child"), shared);
+
+        try (URLClassLoader parent = new URLClassLoader(new URL[]{parentLib.toUri().toURL()}, null);
+             RecipeClassLoader classLoader = new RecipeClassLoader(new URL[]{childLib.toUri().toURL()}, parent)) {
+            for (String type : shared) {
+                assertThat(classLoader.loadClass(type.replace('/', '.')).getClassLoader())
+                  .as(type)
+                  .isSameAs(parent);
+            }
+        }
+    }
+
+    @Test
     void groovyParserComesFromTheLoaderGradleParserComesFrom(@TempDir Path tempDir) throws Exception {
         String gradleParser = "org/openrewrite/gradle/GradleParser";
         String groovyParser = "org/openrewrite/groovy/GroovyParser";

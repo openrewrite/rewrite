@@ -134,9 +134,8 @@ public final class FixtureHarness {
             EffectiveSettings settings = new EffectiveSettings(emptyList(), activeProfiles, injected, null);
             ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), p -> null);
 
-            Path scratch = Files.createTempDirectory("rewrite-maven-fixture-");
             try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-                 CloseableSession session = factory.newSession(scratch.resolve("lrm"), TestResolverSettings.of(sender()))) {
+                 CloseableSession session = factory.newSession(TestResolverSettings.of(sender()))) {
                 EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
                         factory.getRepositorySystem(), session, repositories, null, true);
                 ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, settings, reactor, ctx);
@@ -185,11 +184,10 @@ public final class FixtureHarness {
             EffectiveSettings settings = new EffectiveSettings(emptyList(), activeProfiles, injected, null);
             ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), p -> null);
 
-            Path scratch = Files.createTempDirectory("rewrite-maven-fixture-graph-");
             ResolvedPom pom;
             Model effective;
             try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-                 CloseableSession session = factory.newSession(scratch.resolve("lrm"), TestResolverSettings.of(sender()))) {
+                 CloseableSession session = factory.newSession(TestResolverSettings.of(sender()))) {
                 EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
                         factory.getRepositorySystem(), session, repositories, null, true);
                 ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, settings, reactor, ctx);
@@ -208,8 +206,7 @@ public final class FixtureHarness {
             MavenDownloadingExceptions failure = null;
             try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
                 CollectedGraph collectOutcome = collector.collect(
-                        effective, requested, repositories, settings, TestResolverSettings.of(ctx), reactor,
-                        scratch.resolve("collect"), ctx);
+                        effective, requested, repositories, settings, TestResolverSettings.of(ctx), reactor, ctx);
                 DependencyGraphMapper graphMapper =
                         new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache());
                 try {

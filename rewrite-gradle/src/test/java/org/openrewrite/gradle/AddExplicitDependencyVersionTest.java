@@ -674,4 +674,55 @@ class AddExplicitDependencyVersionTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void addVersionWithinJvmTestSuite() {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new AddExplicitDependencyVersion("org.apache.commons", "commons-lang3", "3.14.0"))),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation platform("org.springframework.boot:spring-boot-dependencies:3.3.3")
+                              implementation "org.apache.commons:commons-lang3"
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation platform("org.springframework.boot:spring-boot-dependencies:3.3.3")
+                              implementation "org.apache.commons:commons-lang3:3.14.0"
+                          }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

@@ -17,12 +17,18 @@ package org.openrewrite.docker.search;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.docker.table.EolDockerImages;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import java.time.LocalDate;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.docker.Assertions.docker;
 
 class FindEndOfLifeImagesTest implements RewriteTest {
@@ -49,7 +55,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: debian:buster (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:buster
+              ~~(`debian:buster` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:buster
               RUN apt-get update
               """
           )
@@ -72,7 +78,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: debian:buster-slim (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:buster-slim
+              ~~(`debian:buster-slim` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:buster-slim
               RUN apt-get update
               """
           )
@@ -88,7 +94,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: debian:stretch (ended 2022-07-01, suggest trixie (13)))~~>FROM debian:stretch
+              ~~(`debian:stretch` reached end of life on 2022-07-01. Move to trixie (13).)~~>FROM debian:stretch
               RUN apt-get update
               """
           )
@@ -104,7 +110,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: ubuntu:16.04 (ended 2021-04-02, suggest plucky (26.04)))~~>FROM ubuntu:16.04
+              ~~(`ubuntu:16.04` reached end of life on 2021-04-02. Move to resolute (26.04).)~~>FROM ubuntu:16.04
               RUN apt-get update
               """
           )
@@ -120,7 +126,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: ubuntu:bionic (ended 2023-05-31, suggest plucky (26.04)))~~>FROM ubuntu:bionic
+              ~~(`ubuntu:bionic` reached end of life on 2023-05-31. Move to resolute (26.04).)~~>FROM ubuntu:bionic
               RUN apt-get update
               """
           )
@@ -136,7 +142,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apk update
               """,
             """
-              ~~(EOL: alpine:3.14 (ended 2023-05-01, suggest 3.25 or 3.24))~~>FROM alpine:3.14
+              ~~(`alpine:3.14` reached end of life on 2023-05-01. Move to 3.25 or 3.24.)~~>FROM alpine:3.14
               RUN apk update
               """
           )
@@ -152,7 +158,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN pip install flask
               """,
             """
-              ~~(EOL: python:3.7 (ended 2023-06-27, suggest 3.15 or 3.14))~~>FROM python:3.7
+              ~~(`python:3.7` reached end of life on 2023-06-27. Move to 3.15 or 3.14.)~~>FROM python:3.7
               RUN pip install flask
               """
           )
@@ -168,7 +174,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN pip install flask
               """,
             """
-              ~~(EOL: python:3.7-alpine (ended 2023-06-27, suggest 3.15 or 3.14))~~>FROM python:3.7-alpine
+              ~~(`python:3.7-alpine` reached end of life on 2023-06-27. Move to 3.15 or 3.14.)~~>FROM python:3.7-alpine
               RUN pip install flask
               """
           )
@@ -184,7 +190,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN npm install
               """,
             """
-              ~~(EOL: node:14-slim (ended 2023-04-30, suggest 26 or 24))~~>FROM node:14-slim
+              ~~(`node:14-slim` reached end of life on 2023-04-30. Move to 26 or 24.)~~>FROM node:14-slim
               RUN npm install
               """
           )
@@ -200,17 +206,17 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN npm install
               """,
             """
-              ~~(EOL: node:16 (ended 2023-09-11, suggest 26 or 24))~~>FROM node:16
+              ~~(`node:16` reached end of life on 2023-09-11. Move to 26 or 24.)~~>FROM node:16
               RUN npm install
               """
           )
         );
     }
 
-    // Every tag here has to be one eol-images.yaml does not list; a release reaching EOL is added to
-    // that file, at which point it belongs among the flagged cases above and a newer tag replaces it.
+    // Every tag here has to be one eol-images.yaml does not list, which are the versions it suggests moving to.
+    // Once a newer version takes that place, the tag here has to follow.
     @ParameterizedTest
-    @ValueSource(strings = {"debian:trixie", "ubuntu:24.04", "alpine:3.23", "python:3.12", "node:22"})
+    @ValueSource(strings = {"debian:trixie", "ubuntu:26.04", "alpine:3.25", "python:3.15", "node:26"})
     void currentImageNotFlagged(String image) {
         rewriteRun(
           docker(
@@ -266,10 +272,10 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               COPY --from=builder /app /app
               """,
             """
-              ~~(EOL: node:14 (ended 2023-04-30, suggest 26 or 24))~~>FROM node:14 AS builder
+              ~~(`node:14` reached end of life on 2023-04-30. Move to 26 or 24.)~~>FROM node:14 AS builder
               RUN npm run build
 
-              ~~(EOL: debian:buster (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:buster
+              ~~(`debian:buster` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:buster
               COPY --from=builder /app /app
               """
           )
@@ -298,7 +304,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               FROM debian:trixie AS builder
               RUN ./build.sh
 
-              ~~(EOL: debian:buster (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:buster
+              ~~(`debian:buster` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:buster
               COPY --from=builder /app /app
               """
           )
@@ -326,7 +332,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(EOL: debian:10 (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:10
+              ~~(`debian:10` reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:10
               RUN apt-get update
               """
           )
@@ -351,7 +357,7 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               """,
             """
               ARG DEBIAN_VERSION=buster
-              ~~(EOL: debian:buster by default (ended 2024-06-30, suggest trixie (13)))~~>FROM debian:${DEBIAN_VERSION}
+              ~~(`debian:buster`, the default here, reached end of life on 2024-06-30. Move to trixie (13).)~~>FROM debian:${DEBIAN_VERSION}
               RUN apt-get update
               """
           )
@@ -369,5 +375,51 @@ class FindEndOfLifeImagesTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"debian,bookworm", "ubuntu,24.04", "alpine,3.23", "python,3.12", "node,22"})
+    void dataListsVersionsStillInSupport(String imageName, String tag) {
+        assertThat(EolImage.findMatch(imageName, tag)).isNotNull();
+    }
+
+    @Test
+    void everyVersionHasSuggestedReplacement() {
+        assertThat(EolImage.all())
+          .isNotEmpty()
+          .allSatisfy(image -> assertThat(image.getSuggestedReplacement()).isNotBlank());
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void detectApproachingEndOfLife(EolImage image) {
+        String from = "FROM " + image.getImageName() + ":" + image.getTagPatterns().getFirst();
+        rewriteRun(
+          spec -> spec.recipe(new FindEndOfLifeImages(true)),
+          docker(
+            from,
+            "~~(`%s:%s` reaches end of life on %s. Move to %s.)~~>%s".formatted(
+              image.getImageName(), image.getTagPatterns().getFirst(),
+              image.getEolDate(), image.getSuggestedReplacement(), from)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("detectApproachingEndOfLife")
+    void approachingEndOfLifeNotFlaggedByDefault(EolImage image) {
+        rewriteRun(
+          docker(
+            "FROM " + image.getImageName() + ":" + image.getTagPatterns().getFirst()
+          )
+        );
+    }
+
+    // Only the data knows which versions these are on the day the test runs.
+    static Stream<EolImage> detectApproachingEndOfLife() {
+        LocalDate today = LocalDate.now();
+        return EolImage.all().stream()
+          .filter(image -> image.getEolDate().isAfter(today.plusDays(1)) &&
+                           image.getEolDate().isBefore(today.plusMonths(6)));
     }
 }

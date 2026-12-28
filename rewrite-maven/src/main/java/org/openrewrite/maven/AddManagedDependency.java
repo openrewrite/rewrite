@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.maven.internal.DependencyPlan;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.ExactVersion;
@@ -248,6 +249,12 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
                             }
 
                             if (versionToUse != null && !versionToUse.equals(pom.getValue(existingManagedDependencyVersion()))) {
+                                DependencyPlan plan = DependencyPlan.current(ctx);
+                                // An imported BOM manages more than itself
+                                if (plan != null && !"import".equals(scope) && plan.isManagedOnlyUntilRemoved(document,
+                                        new GroupArtifact(convertedGroup, convertedArtifact), version, getResolutionResult(), ctx)) {
+                                    return maven;
+                                }
                                 if (ResolvedPom.placeholderHelper.hasPlaceholders(version) && Objects.equals(convertedVersion, versionToUse)) {
                                     // revert back to the original version if the version has a placeholder
                                     versionToUse = version;

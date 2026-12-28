@@ -41,9 +41,9 @@ class RepositorySystemSessionFactoryTest {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              TinyMavenRepo repo = new TinyMavenRepo()) {
             RecordingHttpSender sender = new RecordingHttpSender(sender());
-            try (CloseableSession session = factory.newSession(scratch, TestResolverSettings.of(sender))) {
+            try (CloseableSession session = factory.newSession(TestResolverSettings.of(sender))) {
                 GraphAssertions.assertLinearGraph(
-                        GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1"));
+                        GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1", scratch));
             }
             // Collection reads POMs only, never JARs — exactly app, lib-a, lib-b.
             assertEquals(3, sender.countPomGets(), "POM GETs: " + sender.getRequests());
@@ -61,15 +61,15 @@ class RepositorySystemSessionFactoryTest {
             RecordingHttpSender senderA = new RecordingHttpSender(sender());
             RecordingHttpSender senderB = new RecordingHttpSender(sender());
 
-            try (CloseableSession sessionA = factory.newSession(scratchA, TestResolverSettings.of(senderA))) {
-                GraphAssertions.collect(factory.getRepositorySystem(), sessionA, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession sessionA = factory.newSession(TestResolverSettings.of(senderA))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), sessionA, repo.remoteRepository(), "com.example:app:1", scratchA);
             }
             // Cold run through A's sender: all three POMs.
             assertEquals(3, senderA.countPomGets(), "session A (cold): " + senderA.getRequests());
             long senderACountAfterA = senderA.count();
 
-            try (CloseableSession sessionB = factory.newSession(scratchB, TestResolverSettings.of(senderB))) {
-                GraphAssertions.collect(factory.getRepositorySystem(), sessionB, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession sessionB = factory.newSession(TestResolverSettings.of(senderB))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), sessionB, repo.remoteRepository(), "com.example:app:1", scratchB);
             }
 
             // Per-session isolation: session B routed entirely through its own sender and never A's.
@@ -92,12 +92,12 @@ class RepositorySystemSessionFactoryTest {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              TinyMavenRepo repo = new TinyMavenRepo()) {
             RecordingHttpSender cold = new RecordingHttpSender(sender());
-            try (CloseableSession a = factory.newSession(scratchA, TestResolverSettings.of(cold))) {
-                GraphAssertions.collect(factory.getRepositorySystem(), a, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession a = factory.newSession(TestResolverSettings.of(cold))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), a, repo.remoteRepository(), "com.example:app:1", scratchA);
             }
             RecordingHttpSender warm = new RecordingHttpSender(sender());
-            try (CloseableSession b = factory.newSession(scratchB, TestResolverSettings.of(warm))) {
-                GraphAssertions.collect(factory.getRepositorySystem(), b, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession b = factory.newSession(TestResolverSettings.of(warm))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), b, repo.remoteRepository(), "com.example:app:1", scratchB);
             }
             assertEquals(3, cold.countPomGets());
             assertTrue(warm.countPomGets() < cold.countPomGets(),
@@ -114,9 +114,9 @@ class RepositorySystemSessionFactoryTest {
      * platforms (an FD-count assertion is not).
      */
     @Test
-    void sessionUsesInJvmNamedLocks(@TempDir Path scratch) {
+    void sessionUsesInJvmNamedLocks() {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(scratch, TestResolverSettings.of(new RecordingHttpSender(sender())))) {
+             CloseableSession session = factory.newSession(TestResolverSettings.of(new RecordingHttpSender(sender())))) {
             assertEquals("rwlock-local", session.getConfigProperties().get("aether.syncContext.named.factory"),
                     "session must select the file-free in-JVM named-lock factory (file locks leak FDs on BOM-heavy reactors)");
         }

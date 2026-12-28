@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.maven.internal.DependencyPlan;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.trait.MavenManagedDependency;
 import org.openrewrite.maven.tree.*;
@@ -39,7 +40,7 @@ import static org.openrewrite.maven.utilities.MavenDependencyPropertyUsageOverla
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
+public class ChangeManagedDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeManagedDependencyGroupIdAndArtifactId.Accumulator> {
     @EqualsAndHashCode.Exclude
     MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
@@ -141,7 +142,26 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
     String description = "Change the groupId, artifactId and optionally the version of a specified Maven managed dependency.";
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+    public Accumulator getInitialValue(ExecutionContext ctx) {
+        return new Accumulator();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        return new MavenIsoVisitor<ExecutionContext>() {
+            @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null) {
+                    plan.renamesDependencies(document, oldGroupId, oldArtifactId);
+                }
+                return document;
+            }
+        };
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
         return new MavenIsoVisitor<ExecutionContext>() {
             @Nullable
             final VersionComparator versionComparator = newVersion != null ? Semver.validate(newVersion, versionPattern).getValue() : null;
@@ -395,5 +415,11 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                                 pomDownloader(ctx), getResolutionResult().getPom().getRepositories(), ctx);
             }
         };
+    }
+
+    /**
+     * Holds nothing, since the scan only tells the plan what this recipe does.
+     */
+    public static class Accumulator {
     }
 }

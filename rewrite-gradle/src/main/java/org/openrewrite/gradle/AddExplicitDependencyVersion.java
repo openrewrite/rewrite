@@ -50,8 +50,19 @@ public class AddExplicitDependencyVersion extends JavaIsoVisitor<ExecutionContex
 
     DependencyMatcher dependencyMatcher;
 
+    /**
+     * The version to add, or null for the one the Gradle project resolved.
+     */
+    @Nullable
+    String version;
+
     public AddExplicitDependencyVersion(String groupId, String artifactId) {
+        this(groupId, artifactId, null);
+    }
+
+    public AddExplicitDependencyVersion(String groupId, String artifactId, @Nullable String version) {
         this.dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
+        this.version = version;
         this.gp = null;
     }
 
@@ -111,7 +122,6 @@ public class AddExplicitDependencyVersion extends JavaIsoVisitor<ExecutionContex
         // Use the GradleDependency trait to match dependencies
         return new GradleDependency.Matcher()
                 .matcher(dependencyMatcher)
-                .configuration(m.getSimpleName())
                 .get(getCursor())
                 .map(gradleDep -> {
                     // Skip if version is already declared
@@ -121,7 +131,7 @@ public class AddExplicitDependencyVersion extends JavaIsoVisitor<ExecutionContex
                     }
 
                     // Look up the resolved version from the GradleProject marker
-                    String versionToAdd = gradleDep.getVersion();
+                    String versionToAdd = version == null ? gradleDep.getVersion() : version;
 
                     if (StringUtils.isBlank(versionToAdd)) {
                         return info(m, "The Gradle project marker did not contain a resolved version for this dependency. No version was added.");
