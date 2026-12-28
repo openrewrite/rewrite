@@ -141,6 +141,28 @@ class DependencyPlanTest implements RewriteTest {
     }
 
     @Test
+    void explainsAFailedLookup() {
+        HttpSender sender = new HttpUrlConnectionSender(Duration.ofSeconds(30), Duration.ofMinutes(1));
+        ExecutionContext ctx = HttpSenderExecutionContextView.view(new InMemoryExecutionContext(t -> {
+        })).setHttpSender(request -> request.getUrl().getPath().matches(".*/httpclient/(maven-metadata.xml)?") ?
+          new HttpSender.Response(503, null, () -> {
+          }) :
+          sender.send(request));
+        rewriteRun(
+          spec -> spec
+            .recipes(httpclient("4.5.11"), httpclient("4.5.x"))
+            .executionContext(ctx)
+            .dataTable(DependencyExplain.Row.class, rows -> assertThat(rows)
+              .extracting(row -> row.getOutcome() + ": " + row.getReason())
+              .containsExactly(
+                "Chosen: " + httpclient("4.5.x").getInstanceName() + " may ask for a higher version, but looking up versions failed",
+                "No change: Looking up versions failed")),
+          buildGradle(httpclientBuild("4.5.10"), spec -> spec.after(actual ->
+            assertThat(actual).contains("httpclient:4.5.11").actual()))
+        );
+    }
+
+    @Test
     void laterUpgradeToLowerVersionDoesNotCount() {
         rewriteRun(
           spec -> {

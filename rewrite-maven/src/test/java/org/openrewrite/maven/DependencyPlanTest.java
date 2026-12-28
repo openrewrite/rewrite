@@ -423,6 +423,32 @@ class DependencyPlanTest implements RewriteTest {
     }
 
     @Test
+    void explainsAFailedLookup() {
+        Recipe unavailable = dependency("com.google.guava", "guava", "32.1.3-jre");
+        ExecutionContext ctx = new InMemoryExecutionContext(t -> {
+        });
+        MavenExecutionContextView.view(ctx).setAddLocalRepository(false);
+        HttpSenderExecutionContextView http = HttpSenderExecutionContextView.view(ctx);
+        HttpSender sender = http.getHttpSender();
+        http.setHttpSender(request -> request.getUrl().getPath().contains("/guava/32.1.3-jre/") ?
+          new HttpSender.Response(503, null, () -> {
+          }) :
+          sender.send(request));
+        rewriteRun(
+          spec -> spec
+            .recipes(dependency("com.google.guava", "guava", "30.1-jre"), unavailable)
+            .executionContext(ctx)
+            .dataTable(DependencyExplain.Row.class, rows -> assertThat(rows)
+              .extracting(DependencyExplain.Row::getRequestedVersion, DependencyExplain.Row::getOutcome, DependencyExplain.Row::getReason)
+              .containsExactly(
+                tuple("30.1-jre", "Chosen", unavailable.getInstanceName() + " may ask for a higher version, but looking up versions failed"),
+                tuple("32.1.3-jre", "No change", "Looking up versions failed"))),
+          pomXml(guavaPom("29.0-jre"), spec -> spec.after(actual ->
+            assertThat(actual).contains("<version>30.1-jre</version>").actual()))
+        );
+    }
+
+    @Test
     void upgradeInsideAnotherRecipeMayNotHappen() {
         rewriteRun(
           spec -> spec.recipes(

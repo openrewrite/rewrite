@@ -260,10 +260,16 @@ public class DependencyPlan {
             return false;
         }
         Map<@Nullable String, String> ownVersions = new LinkedHashMap<>();
+        Set<@Nullable String> failed = new HashSet<>();
         for (String version : versions) {
-            String selected = select(own, coordinate, version, repositories, ctx);
-            if (selected != null && !selected.equals(version)) {
-                ownVersions.put(version, selected);
+            try {
+                String selected = select(own, coordinate, version, repositories, ctx);
+                if (selected != null && !selected.equals(version)) {
+                    ownVersions.put(version, selected);
+                }
+            } catch (MavenDownloadingException ignored) {
+                // The recipe asks again when it edits the file, and reports the failure there
+                failed.add(version);
             }
         }
         Map<@Nullable String, String> planned = ownVersions;
@@ -275,7 +281,15 @@ public class DependencyPlan {
                     if (!later.matches(coordinate) || !appliesToAny(later, paths, addedTo) || !editsWhatItScanned(later.getRecipe())) {
                         continue;
                     }
-                    Map<@Nullable String, String> higher = higherVersions(later, coordinate, planned, repositories, ctx);
+                    Map<@Nullable String, String> higher;
+                    try {
+                        higher = higherVersions(later, coordinate, planned, repositories, ctx);
+                    } catch (MavenDownloadingException ignored) {
+                        if (reason == null) {
+                            reason = instanceName(later) + " may ask for a higher version, but looking up versions failed";
+                        }
+                        continue;
+                    }
                     if (higher.isEmpty()) {
                         continue;
                     }
@@ -297,7 +311,7 @@ public class DependencyPlan {
         if (superseded) {
             passedOver.computeIfAbsent(coordinate, k -> new TreeSet<>(BY_VERSION)).addAll(ownVersions.values());
         }
-        explain(coordinate, versions, requested, ownVersions, planned, reason, paths, c.getCurrentRecipe(), ctx);
+        explain(coordinate, versions, requested, ownVersions, failed, planned, reason, paths, c.getCurrentRecipe(), ctx);
         return superseded;
     }
 
@@ -330,7 +344,8 @@ public class DependencyPlan {
      * @return What a later recipe selects in place of each planned version, for those where that is higher.
      */
     private static Map<@Nullable String, String> higherVersions(Change later, Coordinate coordinate, Map<@Nullable String, String> planned,
-                                                                @Nullable List<MavenRepository> repositories, ExecutionContext ctx) {
+                                                                @Nullable List<MavenRepository> repositories, ExecutionContext ctx)
+            throws MavenDownloadingException {
         Map<@Nullable String, String> higher = new LinkedHashMap<>();
         for (Map.Entry<@Nullable String, String> entry : planned.entrySet()) {
             String version = select(later.getSelect(), coordinate, entry.getKey(), repositories, ctx);
@@ -364,8 +379,12 @@ public class DependencyPlan {
                 return "not for " + ga + ", which shares the version";
             }
             for (Map.Entry<@Nullable String, String> entry : higher.entrySet()) {
-                if (!entry.getValue().equals(select(later.getSelect(), other, entry.getKey(), repositories, ctx))) {
-                    return "a different one for " + ga + ", which shares the version";
+                try {
+                    if (!entry.getValue().equals(select(later.getSelect(), other, entry.getKey(), repositories, ctx))) {
+                        return "a different one for " + ga + ", which shares the version";
+                    }
+                } catch (MavenDownloadingException ignored) {
+                    return "looking up versions failed for " + ga + ", which shares the version";
                 }
             }
         }
@@ -373,18 +392,13 @@ public class DependencyPlan {
     }
 
     private static @Nullable String select(Select select, Coordinate coordinate, @Nullable String version,
-                                           @Nullable List<MavenRepository> repositories, ExecutionContext ctx) {
+                                           @Nullable List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
         GroupArtifact ga = coordinate.getGa();
-        try {
-            return select.select(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), version), repositories, ctx);
-        } catch (MavenDownloadingException ignored) {
-            // The recipe asks again when it edits the file, and reports the failure there
-            return null;
-        }
+        return select.select(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), version), repositories, ctx);
     }
 
     private void explain(Coordinate coordinate, Collection<@Nullable String> versions, String requested,
-                         Map<@Nullable String, String> own, Map<@Nullable String, String> planned, @Nullable String reason, Set<Path> paths,
+                         Map<@Nullable String, String> own, Set<@Nullable String> failed, Map<@Nullable String, String> planned, @Nullable String reason, Set<Path> paths,
                          @Nullable Recipe recipe, ExecutionContext ctx) {
         Map<@Nullable String, Write> earlier = written.computeIfAbsent(coordinate, k -> new HashMap<>());
         for (String version : versions) {
@@ -401,7 +415,7 @@ public class DependencyPlan {
                 DependencyExplain.Row row = new DependencyExplain.Row(path.toString(), coordinate.getGa().getGroupId(),
                         coordinate.getGa().getArtifactId(), requested, version, plannedVersion, coordinate.getKind(),
                         !moves ? "No change" : lost ? "Superseded" : "Chosen",
-                        !moves ? "No newer version matches the request" :
+                        !moves ? failed.contains(version) ? "Looking up versions failed" : "No newer version matches the request" :
                                 lostToEarlier ? before.getRecipe() + " already wrote a higher version" :
                                         reason == null ? "No recipe asks for a higher version" : reason,
                         recipeName);
@@ -486,8 +500,13 @@ public class DependencyPlan {
         int end = rename == null ? Integer.MAX_VALUE : rename.getKey();
         for (Set<Change> changes : upgrades.subMap(c.getRecipePosition(), false, end, false).values()) {
             for (Change later : changes) {
-                String version = later.matches(coordinate) && appliesToAll(later, paths, null) ?
-                        select(later.getSelect(), coordinate, current, repositories, ctx) : null;
+                String version = null;
+                try {
+                    version = later.matches(coordinate) && appliesToAll(later, paths, null) ?
+                            select(later.getSelect(), coordinate, current, repositories, ctx) : null;
+                } catch (MavenDownloadingException ignored) {
+                    // The recipe running now goes ahead, and the later one reports it
+                }
                 if (version != null && !version.equals(current) && (highest == null || BY_VERSION.compare(highest.getVersion(), version) < 0)) {
                     highest = new Write(version, instanceName(later));
                 }

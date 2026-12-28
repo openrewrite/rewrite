@@ -208,7 +208,7 @@ class DependencyPlan {
         Recipe recipe = c == null ? null : c.getCurrentRecipe();
         if (recipe != null && !explained) {
             requests.putIfAbsent(new RequestKey(c.getRecipePosition(), slot),
-                    new Request(dependency, before, requested, retainVersions, recipe, pomGav, parent, select, null, -1));
+                    new Request(dependency, before, requested, retainVersions, recipe, pomGav, parent, select, null, false, -1));
         }
     }
 
@@ -223,13 +223,12 @@ class DependencyPlan {
         dropUnmetRequests();
         requests.replaceAll((key, request) -> request.withRenamedAt(lastRename(key, request.getDependency())));
         requests.replaceAll((key, request) -> {
-            String selected = null;
             try {
-                selected = requireNonNull(request.getSelect()).select(ctx);
+                return request.withSelected(requireNonNull(request.getSelect()).select(ctx)).withSelect(null);
             } catch (MavenDownloadingException ignored) {
                 // The recipe asks again when it edits the pom, and reports the failure there
+                return request.withLookupFailed(true).withSelect(null);
             }
-            return request.withSelect(null).withSelected(selected);
         });
         requests.forEach((key, request) -> {
             if (request.getSelected() != null) {
@@ -243,7 +242,7 @@ class DependencyPlan {
             String reason;
             if (request.getSelected() == null) {
                 outcome = "No change";
-                reason = "No newer version matches the request";
+                reason = request.isLookupFailed() ? "Looking up versions failed" : "No newer version matches the request";
             } else if (BY_VERSION.compare(request.getSelected(), plannedVersion) < 0) {
                 outcome = "Superseded";
                 reason = asksForHigher(requests.entrySet().stream()
@@ -278,11 +277,20 @@ class DependencyPlan {
                        renamedFirst(renames.get(later.getValue().getRenamedAt()).get(0).getRecipe());
             }
         }
+        for (Map.Entry<RequestKey, Request> other : requests.entrySet()) {
+            if (other.getValue().isLookupFailed() && other.getValue().line(other.getKey()).equals(request.line(key))) {
+                return mayAskForHigher(other.getValue().getRecipe());
+            }
+        }
         return "No recipe asks for a higher version";
     }
 
     private static String asksForHigher(Recipe recipe) {
         return recipe.getInstanceName() + " asks for a higher version";
+    }
+
+    private static String mayAskForHigher(Recipe recipe) {
+        return recipe.getInstanceName() + " may ask for a higher version, but looking up versions failed";
     }
 
     private static String renamedFirst(Recipe recipe) {
@@ -299,7 +307,8 @@ class DependencyPlan {
                                   ExecutionContext ctx) throws MavenDownloadingException {
         explain(ctx);
         RequestKey key = ownKey(new Slot(pom.getSourcePath(), "Dependency", current.asGroupArtifact()));
-        return requests.containsKey(key) ? laterVersion(key) : laterVersion("Dependency", pom, current, mrr, own, ctx);
+        Request request = requests.get(key);
+        return request != null && !request.isLookupFailed() ? laterVersion(key) : laterVersion("Dependency", pom, current, mrr, own, ctx);
     }
 
     /**
@@ -449,6 +458,9 @@ class DependencyPlan {
                 }
             } catch (MavenDownloadingException ignored) {
                 // The later recipe reports it
+                if (highest.equals(ownVersion) && applies(upgrade.getRecipe(), pom)) {
+                    reason = mayAskForHigher(upgrade.getRecipe());
+                }
             }
         }
         boolean superseded = !highest.equals(ownVersion);
@@ -664,6 +676,9 @@ class DependencyPlan {
         @With
         @Nullable
         String selected;
+
+        @With
+        boolean lookupFailed;
 
         @With
         int renamedAt;
