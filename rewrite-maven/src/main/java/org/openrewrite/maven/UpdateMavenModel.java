@@ -32,13 +32,9 @@ import java.io.ByteArrayInputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
+
+import static java.util.Collections.emptyList;
 
 public class UpdateMavenModel<P> extends MavenVisitor<P> {
 
@@ -118,15 +114,17 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         try {
             updated = withPom.resolveDependencies(downloader, ctx);
         } catch (MavenDownloadingExceptions e) {
-            // The pom itself resolved, so the recipes that run next see its new properties and managed versions,
-            // with the dependencies as they were last resolved, rather than a model of the pom before this change.
+            // The pom itself resolved, so the recipes that run next see its new properties, managed versions and
+            // dependencies, rather than a model of the pom before this change.
             // A direct dependency without a version is often a step between edits, such as before a later edit adds
             // the managed version to a parent. It gets no warning.
-            relinkModules(withPom, fresh);
-            MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, withPom);
+            MavenResolutionResult partial = withCollected(withPom, e);
+            relinkModules(partial, fresh);
+            MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, partial);
+            markDirtyForAmbiguityRecipes(ctx, document, partial);
             Xml.Document warned = onlyMissingVersions(e) ? document : e.warn(document);
             return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
-                    (original, ignored) -> withPom));
+                    (original, ignored) -> partial));
         } catch (MavenParsingException e) {
             if (rollbackResolved != null) {
                 rollbackResolved.run();
@@ -189,6 +187,83 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
     }
 
+    /**
+     * Gives the model the dependencies that the pom asks for now, though some of them could not be downloaded.
+     */
+    private static MavenResolutionResult withCollected(MavenResolutionResult result, MavenDownloadingExceptions e) {
+        Set<GroupArtifact> failed = new HashSet<>();
+        for (MavenDownloadingException exception : e.getExceptions()) {
+            failed.add(new GroupArtifact(exception.getRoot().getGroupId(), exception.getRoot().getArtifactId()));
+        }
+        Map<Scope, List<ResolvedDependency>> dependencies = new LinkedHashMap<>(result.getDependencies());
+        e.getCollected().forEach((scope, collected) -> dependencies.merge(scope, collected,
+                (last, now) -> keepFailed(result.getPom(), scope, failed, last, now)));
+        return result.withDependencies(dependencies);
+    }
+
+    /**
+     * A direct dependency that failed keeps what it last resolved to, unless the pom now asks for another version of
+     * it or excludes something else from it.
+     */
+    private static List<ResolvedDependency> keepFailed(ResolvedPom pom, Scope scope, Set<GroupArtifact> failed,
+                                                       List<ResolvedDependency> last, List<ResolvedDependency> now) {
+        // A failure of the pom itself doesn't tell which dependency it came from, so it could be any of them
+        boolean anyFailed = failed.contains(new GroupArtifact(pom.getGroupId(), pom.getArtifactId()));
+        Map<GroupArtifactClassifierType, ResolvedDependency> merged = new LinkedHashMap<>();
+        for (ResolvedDependency d : now) {
+            if (d.isDirect()) {
+                merged.put(key(d), d);
+            }
+        }
+        boolean kept = false;
+        for (ResolvedDependency d : last) {
+            if (!d.isDirect() || !anyFailed && !failed.contains(new GroupArtifact(d.getGroupId(), d.getArtifactId()))) {
+                continue;
+            }
+            ResolvedDependency collected = merged.get(key(d));
+            if (collected == null ? isRequested(pom, scope, d) :
+                    d.getVersion().equals(collected.getVersion()) && exclusions(d).equals(exclusions(collected))) {
+                merged.put(key(d), collected == null ? d : d.withRequested(collected.getRequested()));
+                kept = true;
+            }
+        }
+        if (!kept) {
+            return now;
+        }
+        // Add the transitive dependencies. As in Maven, the nearest one wins.
+        Set<ResolvedDependency> inScope = new HashSet<>(last);
+        inScope.addAll(now);
+        Queue<ResolvedDependency> queue = new ArrayDeque<>(merged.values());
+        while (!queue.isEmpty()) {
+            for (ResolvedDependency d : queue.remove().getDependencies()) {
+                if (inScope.contains(d) && merged.putIfAbsent(key(d), d) == null) {
+                    queue.add(d);
+                }
+            }
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    private static boolean isRequested(ResolvedPom pom, Scope scope, ResolvedDependency dependency) {
+        for (Dependency requested : pom.getRequestedDependencies()) {
+            if (dependency.getGroupId().equals(pom.getValue(requested.getGroupId())) &&
+                    dependency.getArtifactId().equals(pom.getValue(requested.getArtifactId())) &&
+                    Scope.fromName(pom.getValue(requested.getScope())).isDirectlyIncludedIn(scope)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<GroupArtifact> exclusions(ResolvedDependency d) {
+        List<GroupArtifact> exclusions = d.getRequested().getExclusions();
+        return exclusions == null ? emptyList() : exclusions;
+    }
+
+    private static GroupArtifactClassifierType key(ResolvedDependency d) {
+        return new GroupArtifactClassifierType(d.getGroupId(), d.getArtifactId(), d.getClassifier(), d.getType());
+    }
+
     // True when every failure is for a direct dependency that has no version
     private static boolean onlyMissingVersions(MavenDownloadingExceptions e) {
         for (MavenDownloadingException exception : e.getExceptions()) {
@@ -219,9 +294,10 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         MavenResolutionResult resolved = resolvePom(ctx, resolutionResult, projectPoms, downloader, fresh);
         try {
             resolved = resolved.resolveDependencies(downloader, ctx);
-        } catch (MavenDownloadingExceptions ignored) {
-            // The module still inherits its parent's new properties and managed versions. Its dependencies stay as
-            // they were last resolved, such as when the parent stopped managing the version of one.
+        } catch (MavenDownloadingExceptions e) {
+            // The module still inherits its parent's new properties, managed versions and dependencies, such as when
+            // the parent stopped managing the version of one of the module's own dependencies.
+            resolved = withCollected(resolved, e);
         }
         fresh.add(resolved);
         return resolved;

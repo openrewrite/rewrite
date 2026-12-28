@@ -40,7 +40,7 @@ import static java.util.Objects.requireNonNull;
  * Builds a tree of resolved dependencies for each scope from the {@link CollectedGraph}. Each tree uses only the
  * nodes that won their version conflicts. Maven gives a winner the widest scope in its group, so a winner also stands
  * in where a scope reaches only its loser. Failed direct dependencies are thrown as {@link MavenDownloadingExceptions}
- * that carry the scopes that did resolve.
+ * that carry the scopes that did resolve, and what was collected for the others.
  */
 @RequiredArgsConstructor
 public class DependencyGraphMapper {
@@ -56,11 +56,14 @@ public class DependencyGraphMapper {
         List<Dependency> requestedDependencies = resolvedPom.getRequestedDependencies();
 
         Map<Scope, List<ResolvedDependency>> result = new LinkedHashMap<>();
+        Map<Scope, List<ResolvedDependency>> collected = new LinkedHashMap<>();
         MavenDownloadingExceptions exceptions = null;
         // Report each failure once per direct dependency, even when it fails in several scopes.
         Map<GroupArtifact, Set<GroupArtifactVersion>> seenFailures = new HashMap<>();
 
         for (Scope scope : RESOLVE_SCOPES) {
+            List<ResolvedDependency> dependencies = project(outcome.getRoot(), scope, requestedDependencies, resolvedPom, index);
+            collected.put(scope, dependencies);
             List<MavenDownloadingException> scopeFailures = failuresForScope(outcome.getDirectFailures(), requestedDependencies, scope);
             if (!scopeFailures.isEmpty()) {
                 for (MavenDownloadingException e : scopeFailures) {
@@ -73,11 +76,11 @@ public class DependencyGraphMapper {
                 // A scope with a failure is left out of the result.
                 continue;
             }
-            result.put(scope, project(outcome.getRoot(), scope, requestedDependencies, resolvedPom, index));
+            result.put(scope, dependencies);
         }
 
         if (exceptions != null) {
-            throw exceptions.setPartialResult(partial(resolvedPom, result));
+            throw exceptions.setPartialResult(partial(resolvedPom, result)).setCollected(collected);
         }
         return result;
     }
