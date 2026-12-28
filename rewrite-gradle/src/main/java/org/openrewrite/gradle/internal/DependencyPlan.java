@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.SourceFile;
+import org.openrewrite.config.ScannedPreconditions.Applicability;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.DependencyExplain;
@@ -154,7 +155,7 @@ public class DependencyPlan {
     private void record(SourceFile file, NavigableMap<Integer, Set<Change>> changes, Change change) {
         RecipeRunCycle<?> c = cycle.get();
         if (c != null && !settled) {
-            c.getPreconditions().scanned(c.getCurrentRecipe(), file);
+            c.getPreconditions().scan(c.getCurrentRecipe(), file);
             changes.computeIfAbsent(c.getRecipePosition(), k -> new LinkedHashSet<>()).add(change);
         }
     }
@@ -184,22 +185,28 @@ public class DependencyPlan {
                             candidates.addAll(filesOf(coordinate));
                         }
                     }
-                    boolean rename = changes == renames;
-                    candidates.removeIf(path -> !applies(change, path, rename) || !rename && !editsWhatItScanned(change.getRecipe()));
+                    if (changes == renames) {
+                        // One that may happen counts too, so that no upgrade is left to a recipe after it
+                        candidates.removeIf(path -> applicability(change, path) == Applicability.NOT_APPLICABLE);
+                    } else {
+                        candidates.removeIf(path -> applicability(change, path) != Applicability.APPLICABLE ||
+                                                    !editsWhatItScanned(change.getRecipe()));
+                    }
                     appliesTo.put(change, candidates);
                 }
             }
         }
     }
 
-    private boolean applies(Change change, Path path, boolean ifUnknown) {
+    private Applicability applicability(Change change, Path path) {
         RecipeRunCycle<?> c = cycle.get();
-        return c != null && change.getRecipe() != null && c.getPreconditions().isMet(change.getRecipe(), path, ifUnknown);
+        return c == null || change.getRecipe() == null ? Applicability.NOT_APPLICABLE :
+                c.getPreconditions().getApplicability(change.getRecipe(), path);
     }
 
     private boolean applies(Change change, SourceFile addedTo) {
         RecipeRunCycle<?> c = cycle.get();
-        return c != null && change.getRecipe() != null && c.getPreconditions().isMet(change.getRecipe(), addedTo);
+        return c != null && change.getRecipe() != null && c.getPreconditions().isApplicable(change.getRecipe(), addedTo);
     }
 
     private Set<Path> filesOf(Coordinate coordinate) {

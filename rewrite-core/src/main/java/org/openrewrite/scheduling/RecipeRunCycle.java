@@ -148,7 +148,7 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     }
 
     /**
-     * Which files the YAML preconditions above a recipe hold for. Recipes are those that {@link #getCurrentRecipe()}
+     * Which files the YAML preconditions above a recipe apply to. Recipes are those that {@link #getCurrentRecipe()}
      * returned in this cycle.
      */
     @Incubating(since = "8.146.0")

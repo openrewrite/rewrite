@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.SourceFile;
+import org.openrewrite.config.ScannedPreconditions.Applicability;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.table.DependencyExplain;
 import org.openrewrite.maven.tree.Dependency;
@@ -92,7 +93,7 @@ class DependencyPlan {
     void scanned(SourceFile pom) {
         RecipeRunCycle<?> c = cycle.get();
         if (c != null && !explained) {
-            c.getPreconditions().scanned(c.getCurrentRecipe(), pom);
+            c.getPreconditions().scan(c.getCurrentRecipe(), pom);
         }
     }
 
@@ -220,7 +221,7 @@ class DependencyPlan {
             return;
         }
         explained = true;
-        dropUnmetRequests();
+        dropInapplicableRequests();
         requests.replaceAll((key, request) -> request.withRenamedAt(lastRename(key, request.getDependency())));
         requests.replaceAll((key, request) -> {
             try {
@@ -382,7 +383,7 @@ class DependencyPlan {
         RecipeRunCycle<?> c = requireNonNull(cycle.get());
         for (Map.Entry<Integer, List<Rename>> atPosition : renames.tailMap(c.getRecipePosition(), false).entrySet()) {
             for (Rename rename : atPosition.getValue()) {
-                if (rename.matches(kind, ga) && c.getPreconditions().isMet(rename.getRecipe(), pom)) {
+                if (rename.matches(kind, ga) && c.getPreconditions().isApplicable(rename.getRecipe(), pom)) {
                     return atPosition.getKey();
                 }
             }
@@ -543,14 +544,14 @@ class DependencyPlan {
     }
 
     /**
-     * Drop the requests of recipes whose preconditions don't hold, which is only known once scanning is done.
+     * Drop the requests of recipes whose preconditions don't apply, which is only known once scanning is done.
      */
-    private void dropUnmetRequests() {
+    private void dropInapplicableRequests() {
         RecipeRunCycle<?> c = cycle.get();
         if (c != null) {
             requests.entrySet().removeIf(e ->
                     !editsWhatItScanned(e.getValue().getRecipe()) ||
-                    !c.getPreconditions().isMet(e.getValue().getRecipe(), e.getKey().getSlot().getPom(), false));
+                    c.getPreconditions().getApplicability(e.getValue().getRecipe(), e.getKey().getSlot().getPom()) != Applicability.APPLICABLE);
         }
     }
 
@@ -562,7 +563,7 @@ class DependencyPlan {
         for (Map.Entry<Integer, List<Rename>> atPosition : renames.headMap(key.getRecipePosition(), false).descendingMap().entrySet()) {
             for (Rename rename : atPosition.getValue()) {
                 if (rename.matches(key.getSlot().getSetBy(), dependency) &&
-                    c != null && c.getPreconditions().isMet(rename.getRecipe(), key.getSlot().getPom(), true)) {
+                    c != null && c.getPreconditions().getApplicability(rename.getRecipe(), key.getSlot().getPom()) != Applicability.NOT_APPLICABLE) {
                     return atPosition.getKey();
                 }
             }
@@ -572,7 +573,7 @@ class DependencyPlan {
 
     private boolean applies(Recipe recipe, SourceFile pom) {
         RecipeRunCycle<?> c = cycle.get();
-        return c != null && editsWhatItScanned(recipe) && c.getPreconditions().isMet(recipe, pom);
+        return c != null && editsWhatItScanned(recipe) && c.getPreconditions().isApplicable(recipe, pom);
     }
 
     /**

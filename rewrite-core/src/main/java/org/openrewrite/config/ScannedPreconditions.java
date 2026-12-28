@@ -32,8 +32,8 @@ import java.util.*;
 import static org.openrewrite.config.DeclarativeRecipe.isScanningRequired;
 
 /**
- * Which files the YAML preconditions above a recipe hold for, recorded while scanning. It never keeps a file, so the
- * answer is unknown when a precondition depends on every source file.
+ * Which files the YAML preconditions above a recipe apply to, recorded while scanning. It never keeps a file, so this
+ * is unknown when a precondition depends on every source file.
  */
 @Incubating(since = "8.146.0")
 @RequiredArgsConstructor
@@ -41,46 +41,59 @@ public class ScannedPreconditions {
     private final Cursor rootCursor;
     private final ExecutionContext ctx;
 
-    private final Map<DeclarativeRecipe, Map<Path, Answer>> answers = new IdentityHashMap<>();
+    private final Map<DeclarativeRecipe, Map<Path, Applicability>> applicabilities = new IdentityHashMap<>();
 
-    private enum Answer {
-        MET, NOT_MET, UNKNOWN
+    public enum Applicability {
+        APPLICABLE,
+        NOT_APPLICABLE,
+
+        /**
+         * A precondition depends on every source file.
+         */
+        UNKNOWN
     }
 
     /**
      * @param recipe The recipe scanning the file, as it appears in the recipe tree that is running.
      */
-    public void scanned(Recipe recipe, SourceFile sourceFile) {
+    public void scan(Recipe recipe, SourceFile sourceFile) {
         for (PreconditionBellwether bellwether : bellwethers(recipe)) {
             DeclarativeRecipe declarative = bellwether.getDeclarativeRecipe();
-            answers.computeIfAbsent(declarative, k -> new HashMap<>())
-                    .computeIfAbsent(sourceFile.getSourcePath(), k -> answer(declarative, sourceFile));
+            applicabilities.computeIfAbsent(declarative, k -> new HashMap<>())
+                    .computeIfAbsent(sourceFile.getSourcePath(), k -> applicability(declarative, sourceFile));
         }
     }
 
-    private Answer answer(DeclarativeRecipe declarative, SourceFile sourceFile) {
+    private Applicability applicability(DeclarativeRecipe declarative, SourceFile sourceFile) {
         List<Recipe> preconditions = declarative.getPreconditions();
         List<Recipe> decidedByFile = ListUtils.filter(preconditions, p -> !isScanningRequired(p));
         if (!isApplicable(decidedByFile, declarative, sourceFile)) {
-            return Answer.NOT_MET;
+            return Applicability.NOT_APPLICABLE;
         }
-        return decidedByFile.size() == preconditions.size() ? Answer.MET : Answer.UNKNOWN;
+        return decidedByFile.size() == preconditions.size() ? Applicability.APPLICABLE : Applicability.UNKNOWN;
     }
 
     /**
-     * @param ifUnknown What to return when a precondition depends on every source file.
-     * @return False for a file that the recipe didn't scan.
+     * @return Whether the recipe can change the file, which it can't if it didn't scan it.
      */
-    public boolean isMet(Recipe recipe, Path path, boolean ifUnknown) {
-        return bellwethers(recipe).stream()
-                .map(b -> answers.getOrDefault(b.getDeclarativeRecipe(), Collections.emptyMap()).getOrDefault(path, Answer.NOT_MET))
-                .allMatch(answer -> answer == Answer.MET || ifUnknown && answer == Answer.UNKNOWN);
+    public Applicability getApplicability(Recipe recipe, Path path) {
+        Applicability applicability = Applicability.APPLICABLE;
+        for (PreconditionBellwether bellwether : bellwethers(recipe)) {
+            Applicability a = applicabilities.getOrDefault(bellwether.getDeclarativeRecipe(), Collections.emptyMap())
+                    .getOrDefault(path, Applicability.NOT_APPLICABLE);
+            if (a == Applicability.NOT_APPLICABLE) {
+                return a;
+            } else if (a == Applicability.UNKNOWN) {
+                applicability = a;
+            }
+        }
+        return applicability;
     }
 
     /**
-     * Whether the preconditions hold for a file as it is now. Only call this once every file has been scanned.
+     * Whether the preconditions apply to a file as it is now. Only call this once every file has been scanned.
      */
-    public boolean isMet(Recipe recipe, SourceFile sourceFile) {
+    public boolean isApplicable(Recipe recipe, SourceFile sourceFile) {
         return bellwethers(recipe).stream()
                 .map(PreconditionBellwether::getDeclarativeRecipe)
                 .allMatch(declarative -> isApplicable(declarative.getPreconditions(), declarative, sourceFile));

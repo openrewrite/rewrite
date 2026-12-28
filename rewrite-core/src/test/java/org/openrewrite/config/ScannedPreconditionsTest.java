@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.config.ScannedPreconditions.Applicability.*;
 
 class ScannedPreconditionsTest {
     private final ExecutionContext ctx = new InMemoryExecutionContext();
@@ -38,11 +39,11 @@ class ScannedPreconditionsTest {
     @Test
     void decidedDuringTheScan() {
         Recipe gated = gated(new FindPath("a.txt"));
-        preconditions.scanned(gated, a);
-        preconditions.scanned(gated, b);
+        preconditions.scan(gated, a);
+        preconditions.scan(gated, b);
 
-        assertThat(preconditions.isMet(gated, a.getSourcePath(), false)).isTrue();
-        assertThat(preconditions.isMet(gated, b.getSourcePath(), true)).isFalse();
+        assertThat(preconditions.getApplicability(gated, a.getSourcePath())).isEqualTo(APPLICABLE);
+        assertThat(preconditions.getApplicability(gated, b.getSourcePath())).isEqualTo(NOT_APPLICABLE);
     }
 
     @Test
@@ -50,19 +51,18 @@ class ScannedPreconditionsTest {
         DeclarativeRecipe declarative = declarative(new HasTwoFiles());
         Recipe gated = declarative.getRecipeList().get(1);
         DeclarativeRecipe.Accumulator acc = declarative.getAccumulator(rootCursor, ctx);
-        preconditions.scanned(gated, a);
-        preconditions.scanned(gated, b);
+        preconditions.scan(gated, a);
+        preconditions.scan(gated, b);
         declarative.getScanner(acc).visit(a, ctx, rootCursor);
         declarative.getScanner(acc).visit(b, ctx, rootCursor);
 
-        assertThat(preconditions.isMet(gated, a.getSourcePath(), false)).isFalse();
-        assertThat(preconditions.isMet(gated, a.getSourcePath(), true)).isTrue();
-        assertThat(preconditions.isMet(gated, a)).as("with the file at hand").isTrue();
+        assertThat(preconditions.getApplicability(gated, a.getSourcePath())).isEqualTo(UNKNOWN);
+        assertThat(preconditions.isApplicable(gated, a)).as("with the file at hand").isTrue();
     }
 
     @Test
     void notScanned() {
-        assertThat(preconditions.isMet(gated(new FindPath("a.txt")), a.getSourcePath(), true)).isFalse();
+        assertThat(preconditions.getApplicability(gated(new FindPath("a.txt")), a.getSourcePath())).isEqualTo(NOT_APPLICABLE);
     }
 
     private static Recipe gated(Recipe precondition) {
