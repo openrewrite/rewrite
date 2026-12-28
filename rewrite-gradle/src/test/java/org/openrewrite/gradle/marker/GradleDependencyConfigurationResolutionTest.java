@@ -33,9 +33,9 @@ import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import org.openrewrite.test.MockHttpSender;
 
 import java.io.ByteArrayInputStream;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.emptyList;
@@ -72,7 +72,7 @@ class GradleDependencyConfigurationResolutionTest {
       </metadata>
       """;
 
-    private final List<String> requestedUrls = new ArrayList<>();
+    private final List<String> requestedUrls = new CopyOnWriteArrayList<>();
 
     @CsvSource({
       "latest.release,2.0.0",
