@@ -21,7 +21,9 @@ import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.search.FindGradleProject;
+import org.openrewrite.gradle.util.DistributionInfos;
 import org.openrewrite.gradle.util.GradleWrapper;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
@@ -32,12 +34,14 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.marker.BuildTool;
 import org.openrewrite.marker.Markers;
+import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.properties.PropertiesParser;
 import org.openrewrite.properties.PropertiesVisitor;
 import org.openrewrite.properties.search.FindProperties;
 import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.quark.Quark;
 import org.openrewrite.remote.Remote;
+import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.text.PlainText;
@@ -49,6 +53,7 @@ import java.time.ZonedDateTime;
 import java.util.*;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptySet;
 import static java.util.Objects.requireNonNull;
 import static org.openrewrite.PathUtils.equalIgnoringSeparators;
 import static org.openrewrite.gradle.util.GradleWrapper.*;
@@ -136,11 +141,20 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
     @Nullable
     transient GradleWrapper gradleWrapper;
 
-    private @Nullable String distributionChecksum(GradleWrapper gradleWrapper) {
+    @NonFinal
+    @Nullable
+    transient String checksumUrl;
+
+    /**
+     * Fetches the checksum, so only call this for a wrapper that is going to be written.
+     */
+    private @Nullable String distributionChecksum(ExecutionContext ctx) {
         if (wrapperUri != null) {
             return distributionChecksum;
         }
-        return gradleWrapper.getDistributionChecksum() == null ? null : gradleWrapper.getDistributionChecksum().getHexValue();
+        String url = checksumUrl;
+        return url == null ? null : DependencyPlan.askOnce(url, () -> Checksum.fromUri(
+                HttpSenderExecutionContextView.view(ctx).getHttpSender(), URI.create(url)).getHexValue(), ctx);
     }
 
     private GradleWrapper getGradleWrapper(@Nullable String distributionUrl, ExecutionContext ctx) {
@@ -149,7 +163,9 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                 return gradleWrapper = GradleWrapper.create(URI.create(wrapperUri), ctx);
             }
 
-            gradleWrapper = GradleWrapper.create(distributionUrl, distribution, version, ctx);
+            GradleWrapper.GradleVersion selected = GradleWrapper.select(distributionUrl, distribution, version, ctx);
+            checksumUrl = selected.getChecksumUrl();
+            gradleWrapper = new GradleWrapper(selected.getVersion(), new DistributionInfos(selected.getDownloadUrl(), null, null));
         }
         return gradleWrapper;
     }
@@ -176,6 +192,22 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
 
         @Nullable
         BuildTool updatedMarker;
+
+        /**
+         * The version of Gradle that each wrapper has.
+         */
+        Set<String> currentVersions = new LinkedHashSet<>();
+
+        /**
+         * Whether the wrapper is left to a later recipe. Null until the first edit.
+         */
+        @Nullable
+        Boolean superseded;
+
+        /**
+         * Whether the checksum couldn't be fetched, in which case no part of the wrapper is updated.
+         */
+        boolean checksumUnavailable;
 
         boolean addGradleWrapperProperties = true;
         boolean addGradleWrapperJar = true;
@@ -253,6 +285,8 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                         if (currentVersion == null) {
                             return entry;
                         }
+                        acc.currentVersions.add(currentVersion);
+                        plan(getCursor().firstEnclosingOrThrow(SourceFile.class), acc, ctx);
 
                         String newVersion = isBlank(version) ? "latest.release" : version;
                         VersionComparator versionComparator = requireNonNull(Semver.validate(newVersion, null).getValue());
@@ -316,6 +350,64 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
         );
     }
 
+    private void plan(SourceFile wrapperProperties, GradleWrapperState acc, ExecutionContext ctx) {
+        DependencyPlan plan = DependencyPlan.current(ctx);
+        if (plan == null || wrapperUri != null) {
+            return;
+        }
+        plan.declares(wrapperProperties, DependencyPlan.WRAPPER, planned(null), null);
+        plan.upgrades(wrapperProperties, DependencyPlan.WRAPPER, "org.gradle", "gradle", requested(), (gav, repositories, c) -> newerAndPublished(gav.getVersion(), acc, c));
+        if (distribution != null) {
+            plan.declares(wrapperProperties, DependencyPlan.WRAPPER, planned(distribution), null);
+            plan.upgrades(wrapperProperties, DependencyPlan.WRAPPER, "org.gradle", planned(distribution).getArtifactId(), requested(),
+                    (gav, repositories, c) -> newerAndPublished(gav.getVersion(), acc, c));
+        }
+    }
+
+    /**
+     * A recipe that sets the distribution type can only leave the wrapper to one that sets the same type.
+     */
+    private static GroupArtifact planned(@Nullable String distribution) {
+        return new GroupArtifact("org.gradle", distribution == null ? "gradle" : "gradle-" + distribution);
+    }
+
+    private String requested() {
+        return isBlank(version) ? "latest.release" : version;
+    }
+
+    private @Nullable String newerThan(@Nullable String currentVersion, GradleWrapperState acc, ExecutionContext ctx) {
+        if (currentVersion == null || !acc.needsWrapperUpdate) {
+            return null;
+        }
+        String selected = getGradleWrapper(acc.currentDistributionUrl, ctx).getVersion();
+        VersionComparator versionComparator = requireNonNull(Semver.validate(requested(), null).getValue());
+        return versionComparator.compare(null, currentVersion, selected) < 0 ? selected : null;
+    }
+
+    /**
+     * A version selected from a list is known to exist, but an exact one may not.
+     */
+    private @Nullable String newerAndPublished(@Nullable String currentVersion, GradleWrapperState acc, ExecutionContext ctx) {
+        String selected = newerThan(currentVersion, acc, ctx);
+        if (selected != null && Semver.validate(requested(), null).getValue() instanceof ExactVersion) {
+            try {
+                distributionChecksum(ctx);
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return selected;
+    }
+
+    private boolean isSuperseded(GradleWrapperState acc, ExecutionContext ctx) {
+        if (acc.superseded == null) {
+            DependencyPlan plan = DependencyPlan.current(ctx);
+            acc.superseded = plan != null && wrapperUri == null && plan.isSuperseded(DependencyPlan.WRAPPER, planned(distribution),
+                    acc.currentVersions, emptySet(), null, requested(), (gav, repositories, c) -> newerThan(gav.getVersion(), acc, c), ctx);
+        }
+        return acc.superseded;
+    }
+
     @Override
     public Collection<SourceFile> generate(GradleWrapperState acc, ExecutionContext ctx) {
         if (Boolean.FALSE.equals(addIfMissing)) {
@@ -336,7 +428,7 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
         GradleWrapper gradleWrapper = getGradleWrapper(acc.currentDistributionUrl, ctx);
 
         if (acc.addGradleWrapperProperties) {
-            String checksum = distributionChecksum(gradleWrapper);
+            String checksum = distributionChecksum(ctx);
 
             //noinspection UnusedProperty
             Properties.File gradleWrapperProperties = new PropertiesParser().parse(
@@ -396,6 +488,17 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                     return tree;
                 }
 
+                if (acc.checksumUnavailable || isSuperseded(acc, ctx)) {
+                    return tree;
+                }
+                GradleWrapper gradleWrapper = getGradleWrapper(acc.currentDistributionUrl, ctx);
+                String checksum;
+                try {
+                    checksum = distributionChecksum(ctx);
+                } catch (RuntimeException e) {
+                    acc.checksumUnavailable = true;
+                    throw e;
+                }
                 SourceFile sourceFile = (SourceFile) tree;
                 if (acc.updatedMarker != null) {
                     // a file stamped with another build tool, such as a wrapper beside a nested Gradle build, is
@@ -414,7 +517,6 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                     }
                 }
 
-                GradleWrapper gradleWrapper = getGradleWrapper(acc.currentDistributionUrl, ctx);
                 if (sourceFile instanceof PlainText && PathUtils.matchesGlob(sourceFile.getSourcePath(), "**/" + WRAPPER_SCRIPT_LOCATION_RELATIVE_PATH) &&
                     acc.wrapperDirectories.contains(wrapperDirectory(sourceFile.getSourcePath(), 1))) {
                     String gradlewText = unixScript(gradleWrapper, ctx);
@@ -434,7 +536,7 @@ public class UpdateGradleWrapper extends ScanningRecipe<UpdateGradleWrapper.Grad
                     return gradlewBat;
                 }
                 if (sourceFile instanceof Properties.File && PathUtils.matchesGlob(sourceFile.getSourcePath(), "**/" + WRAPPER_PROPERTIES_LOCATION_RELATIVE_PATH)) {
-                    return new WrapperPropertiesVisitor(gradleWrapper, distributionChecksum(gradleWrapper)).visitNonNull(sourceFile, ctx);
+                    return new WrapperPropertiesVisitor(gradleWrapper, checksum).visitNonNull(sourceFile, ctx);
                 }
                 if ((sourceFile instanceof Quark || sourceFile instanceof Remote) && PathUtils.matchesGlob(sourceFile.getSourcePath(), "**/" + WRAPPER_JAR_LOCATION_RELATIVE_PATH) &&
                     acc.wrapperDirectories.contains(wrapperDirectory(sourceFile.getSourcePath(), 3))) {

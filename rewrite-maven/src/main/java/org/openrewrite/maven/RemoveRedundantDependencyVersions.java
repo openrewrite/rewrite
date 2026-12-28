@@ -172,6 +172,9 @@ public class RemoveRedundantDependencyVersions extends Recipe {
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 parentPom = null;
                 parentPomResolved = false;
+                if (!isModelOfCurrentParent(document)) {
+                    return document;
+                }
                 Xml.Document d = super.visitDocument(document, ctx);
                 if (d != document) {
                     d = (Xml.Document) new RemoveEmptyDependenciesTags().visitNonNull(d, ctx);
@@ -187,6 +190,18 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                     }
                 }
                 return d;
+            }
+
+            /**
+             * The model keeps the old parent when a pom doesn't resolve with its new one. What the old parent manages
+             * says nothing about which versions are redundant now.
+             */
+            private boolean isModelOfCurrentParent(Xml.Document document) {
+                ResolvedPom pom = getResolutionResult().getPom();
+                Parent parent = pom.getRequested().getParent();
+                String version = document.getRoot().getChild("parent").flatMap(p -> p.getChildValue("version")).orElse(null);
+                return parent == null || version == null ||
+                       Objects.equals(pom.getValue(version), pom.getValue(parent.getVersion()));
             }
 
             @Override
