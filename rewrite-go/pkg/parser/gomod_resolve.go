@@ -343,16 +343,24 @@ func (r goRunner) run(args ...string) ([]byte, error) {
 // go.sum-derived hash rows, keyed by module@version. Build-list nodes are
 // authoritative (they carry the selected version, indirect/main flags, replace
 // info and graph edges) and inherit the go.sum content hashes for their version.
-// go.sum rows whose version is not in the selected build list (stale/extra
-// hashes) are preserved. Pure function — unit-testable without the toolchain.
+//
+// A go.sum row outside the build list is dropped, since go.sum also hashes versions
+// Go considered but did not select. The exception is the target of a replace: the
+// build-list node keeps the replaced version, so the target's row is the only one
+// under the coordinates that are actually built. Without a build list, the go.sum
+// rows are returned as they are.
 func MergeResolvedDependencies(fromSum, fromList []golang.GoResolvedDependency) []golang.GoResolvedDependency {
+	if len(fromList) == 0 {
+		return fromSum
+	}
 	key := func(d golang.GoResolvedDependency) string { return d.ModulePath + "@" + d.Version }
 	sumByKey := make(map[string]golang.GoResolvedDependency, len(fromSum))
 	for _, d := range fromSum {
 		sumByKey[key(d)] = d
 	}
-	out := make([]golang.GoResolvedDependency, 0, len(fromList)+len(fromSum))
+	out := make([]golang.GoResolvedDependency, 0, len(fromList))
 	seen := make(map[string]bool, len(fromList))
+	replacements := make(map[string]bool)
 	for _, m := range fromList {
 		k := key(m)
 		if s, ok := sumByKey[k]; ok {
@@ -361,9 +369,12 @@ func MergeResolvedDependencies(fromSum, fromList []golang.GoResolvedDependency) 
 		}
 		out = append(out, m)
 		seen[k] = true
+		if m.ReplacePath != "" {
+			replacements[m.ReplacePath+"@"+m.ReplaceVersion] = true
+		}
 	}
 	for _, s := range fromSum {
-		if !seen[key(s)] {
+		if k := key(s); replacements[k] && !seen[k] {
 			out = append(out, s)
 		}
 	}

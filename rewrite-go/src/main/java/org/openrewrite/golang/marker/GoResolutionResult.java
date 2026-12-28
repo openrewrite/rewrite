@@ -102,6 +102,10 @@ public class GoResolutionResult implements Marker, Heavyweight, RpcCodec<GoResol
      * The resolved build list. One node per selected {@code module@version}, carrying go.sum
      * content hashes and — when parse-time resolution ran — {@code go list -m} build-list metadata
      * and {@code go mod graph} edges (see {@link ResolvedDependency#deps}).
+     * <p>
+     * A replaced module's node keeps its original version and names the target in
+     * {@link ResolvedDependency#replacePath}. If go.sum records the target, it follows as a node of its own.
+     * With {@link ResolutionStatus#GO_SUM_ONLY} there is no build list, and this holds every version in go.sum.
      */
     List<ResolvedDependency> resolvedDependencies;
 

@@ -2714,8 +2714,8 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 		dir string // absolute directory containing go.mod
 		mrr *golang.GoResolutionResult
 		// buildList is what `go list -m` selected: one version per module path.
-		// mrr.ResolvedDependencies merges go.sum in and so names several
-		// versions of the same module, only one of which is on disk.
+		// mrr.ResolvedDependencies can name two versions of a replaced module,
+		// and every version go.sum records when there is no build list.
 		buildList []golang.GoResolvedDependency
 		goProject golang.GoProject // lightweight per-CU marker; one shared instance per module
 		// unresolved lists imports that resolved to no module; when non-empty the

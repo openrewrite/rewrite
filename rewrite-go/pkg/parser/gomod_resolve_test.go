@@ -17,14 +17,17 @@
 package parser
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/stretchr/testify/assert"
+	"golang.org/x/mod/sumdb/dirhash"
 
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
@@ -43,14 +46,80 @@ func TestMergeResolvedDependencies(t *testing.T) {
 	// when
 	merged := MergeResolvedDependencies(fromSum, fromList)
 
-	// then: the build-list node is authoritative and inherits the go.sum hashes
-	require.Len(t, merged, 2, "want 2 entries (1 build-list + 1 stale sum")
+	// then: only the build-list node remains, with the go.sum hashes for its version
+	require.Lenf(t, merged, 1, "superseded go.sum row should be dropped: %+v", merged)
 	got := merged[0]
-	require.False(t, got.ModulePath != "github.com/a/b" || got.Version != "v1.0.0", "first entry should be the selected build-list node")
+	require.False(t, got.ModulePath != "github.com/a/b" || got.Version != "v1.0.0", "entry should be the selected build-list node")
 	assert.False(t, !got.Indirect || got.ModuleGoVersion != "1.20" || len(got.Deps) != 1, "build-list metadata not preserved")
 	assert.False(t, got.ModuleHash != "h1:mod=" || got.GoModHash != "h1:gomod=", "go.sum hashes not inherited onto build-list node")
-	// and: the superseded go.sum row is preserved
-	assert.Falsef(t, merged[1].Version != "v0.9.0" || merged[1].ModuleHash != "h1:stale=", "stale go.sum row should be preserved, got %+v", merged[1])
+}
+
+func TestMergeResolvedDependenciesKeepsReplacementRow(t *testing.T) {
+	for _, tc := range []struct{ name, replacePath string }{
+		{"same path", "github.com/a/b"},
+		{"different path", "github.com/fork/b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// given: go.sum hashes the replacement, plus a version of it the build does not use
+			replacement := golang.GoResolvedDependency{ModulePath: tc.replacePath, Version: "v1.2.0", ModuleHash: "h1:mod=", GoModHash: "h1:gomod="}
+			fromSum := []golang.GoResolvedDependency{
+				{ModulePath: tc.replacePath, Version: "v1.1.0", GoModHash: "h1:stale="},
+				replacement,
+			}
+			replaced := golang.GoResolvedDependency{ModulePath: "github.com/a/b", Version: "v1.0.0", ReplacePath: tc.replacePath, ReplaceVersion: "v1.2.0"}
+
+			// when
+			merged := MergeResolvedDependencies(fromSum, []golang.GoResolvedDependency{replaced})
+
+			// then
+			assert.Equal(t, []golang.GoResolvedDependency{replaced, replacement}, merged)
+		})
+	}
+}
+
+// TestMergeResolvedDependenciesToolchainReplace pins how the go command reports a
+// replaced module, which decides the go.sum row the merge has to keep. A file
+// GOPROXY keeps it offline.
+func TestMergeResolvedDependenciesToolchainReplace(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	// given: a proxy serving only the replacement version
+	const bar = "example.com/bar"
+	proxy := t.TempDir()
+	versions := filepath.Join(proxy, "example.com", "bar", "@v")
+	require.NoError(t, os.MkdirAll(versions, 0o755))
+	barMod := "module example.com/bar\n\ngo 1.21\n"
+	writeFile(t, versions, "v1.2.0.mod", barMod)
+	writeFile(t, versions, "v1.2.0.info", `{"Version":"v1.2.0"}`)
+	t.Setenv("GOPROXY", "file:///"+strings.TrimPrefix(filepath.ToSlash(proxy), "/"))
+	t.Setenv("GOMODCACHE", t.TempDir())
+	t.Setenv("GONOPROXY", "none")
+
+	// and: a module replacing v1.0.0 with it, whose go.sum also has a superseded version
+	goModHash, err := dirhash.Hash1([]string{"go.mod"}, func(string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(barMod)), nil
+	})
+	require.NoError(t, err)
+	goSum := bar + " v1.1.0/go.mod " + goModHash + "\n" + bar + " v1.2.0/go.mod " + goModHash + "\n"
+	dir := t.TempDir()
+	writeFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.21\n\nrequire example.com/bar v1.0.0\n\nreplace example.com/bar => example.com/bar v1.2.0\n")
+	writeFile(t, dir, "go.sum", goSum)
+	writeFile(t, dir, "main.go", "package main\n\nfunc main() {}\n")
+
+	// when
+	mods, _, err := ResolveModuleGraph(dir)
+	require.NoError(t, err, "resolve failed")
+	merged := MergeResolvedDependencies(ParseGoSum(goSum), mods)
+
+	// then
+	var got []string
+	for _, d := range merged {
+		if d.ModulePath == bar {
+			got = append(got, d.Version)
+		}
+	}
+	assert.Equal(t, []string{"v1.0.0", "v1.2.0"}, got)
 }
 
 func TestMergeResolvedDependenciesEmpty(t *testing.T) {
