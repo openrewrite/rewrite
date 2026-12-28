@@ -213,6 +213,16 @@ class GradleDependencyConfigurationResolutionTest {
     }
 
     @Test
+    void conflictingConstraintsAreRecordedAsAFailure() {
+        GradleDependencyConfiguration configuration = editedConfiguration("1.3.0", new InMemoryMavenPomCache(), MavenRepository.MAVEN_CENTRAL,
+          GradleDependencyConstraint.builder().groupId(GROUP_ID).artifactId(ARTIFACT_ID).strictVersion("1.2.3").build(),
+          GradleDependencyConstraint.builder().groupId(GROUP_ID).artifactId(ARTIFACT_ID).strictVersion("2.0.0").build());
+
+        assertThat(configuration.getDirectResolved()).isEmpty();
+        assertThat(configuration.getExceptionMessage()).contains("Could not resolve");
+    }
+
+    @Test
     void repositoryWithoutTls() {
         List<ResolvedDependency> resolved = resolveDirectDependency("1.2.3", MavenRepository.builder()
           .id("internal").uri("http://repo.example.com/maven2").build());
@@ -237,7 +247,8 @@ class GradleDependencyConfigurationResolutionTest {
         return editedConfiguration(declaredVersion, pomCache, repository).getDirectResolved();
     }
 
-    private GradleDependencyConfiguration editedConfiguration(String declaredVersion, MavenPomCache pomCache, MavenRepository repository) {
+    private GradleDependencyConfiguration editedConfiguration(String declaredVersion, MavenPomCache pomCache, MavenRepository repository,
+                                                              GradleDependencyConstraint... constraints) {
         Dependency requested = Dependency.builder()
           .gav(new GroupArtifactVersion(GROUP_ID, ARTIFACT_ID, declaredVersion))
           .scope("implementation")
@@ -249,6 +260,7 @@ class GradleDependencyConfigurationResolutionTest {
           .extendsFrom(emptyList())
           .requested(singletonList(requested))
           .directResolved(emptyList())
+          .constraints(List.of(constraints))
           .build();
 
         ExecutionContext ctx = new InMemoryExecutionContext();
