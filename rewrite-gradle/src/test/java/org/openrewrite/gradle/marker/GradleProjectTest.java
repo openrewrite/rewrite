@@ -34,6 +34,8 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -55,6 +57,44 @@ class GradleProjectTest implements RewriteTest {
         spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .validateRecipeSerialization(false);
+    }
+
+    @Test
+    void configurationReachedManyWaysIsListedOnce() {
+        // Each layer extends both configurations of the one before, so the number of paths doubles with every layer
+        Map<String, GradleDependencyConfiguration> configurations = new LinkedHashMap<>();
+        List<GradleDependencyConfiguration> previous = List.of();
+        for (int i = 0; i < 40; i++) {
+            List<GradleDependencyConfiguration> layer = new ArrayList<>();
+            for (String side : List.of("Left", "Right")) {
+                GradleDependencyConfiguration configuration = GradleDependencyConfiguration.builder()
+                  .name("layer" + i + side)
+                  .extendsFrom(previous)
+                  .requested(List.of())
+                  .directResolved(List.of())
+                  .constraints(List.of())
+                  .attributes(Map.of())
+                  .build();
+                configurations.put(configuration.getName(), configuration);
+                layer.add(configuration);
+            }
+            previous = layer;
+        }
+        GradleProject project = GradleProject.builder().nameToConfiguration(configurations).build();
+
+        assertThat(project.configurationsExtendingFrom(configurations.get("layer0Left"), true))
+          .extracting(GradleDependencyConfiguration::getName)
+          .hasSize(78)
+          .doesNotHaveDuplicates()
+          .doesNotContain("layer0Left", "layer0Right");
+        assertThat(project.configurationsExtendingFrom(configurations.get("layer0Left"), false))
+          .extracting(GradleDependencyConfiguration::getName)
+          .containsExactly("layer1Left", "layer1Right");
+        assertThat(configurations.get("layer39Left").allExtendsFrom())
+          .extracting(GradleDependencyConfiguration::getName)
+          .hasSize(78)
+          .doesNotHaveDuplicates()
+          .doesNotContain("layer39Left", "layer39Right");
     }
 
     @Test

@@ -523,17 +523,11 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 if (!c.isCanBeResolved() && c.findRequestedDependency(groupId, artifactId) != null) {
                     requestingConfigurations.add(c.getName());
                 }
-                Set<String> classpaths = new HashSet<>();
                 if (c.isCanBeResolved()) {
-                    classpaths.add(c.getName());
-                }
-                for (GradleDependencyConfiguration extending : gp.configurationsExtendingFrom(c, true)) {
-                    if (extending.isCanBeResolved()) {
-                        classpaths.add(extending.getName());
+                    classpathsByConfiguration.computeIfAbsent(c.getName(), k -> new HashSet<>()).add(c.getName());
+                    for (GradleDependencyConfiguration parent : c.allExtendsFrom()) {
+                        classpathsByConfiguration.computeIfAbsent(parent.getName(), k -> new HashSet<>()).add(c.getName());
                     }
-                }
-                if (!classpaths.isEmpty()) {
-                    classpathsByConfiguration.put(c.getName(), classpaths);
                 }
             }
             acc.buildProjects.put(gp.getPath(), new BuildProject(
