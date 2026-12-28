@@ -318,18 +318,18 @@ class SortDependenciesTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("info.picocli:picocli:4.7.6")
-                  implementation("com.github.luben:zstd-jni:1.5.6-4")
+                  implementation("org.springframework:spring-web:5.3.23")
+                  implementation("com.fasterxml.jackson.core:jackson-databind:2.13.4")
 
-                  // Dependencies formerly from the :modjava subproject
-                  runtimeOnly("org.slf4j:slf4j-nop:2.0.16")
-                  implementation("org.ow2.asm:asm:9.7")
-                  implementation("jakarta.annotation:jakarta.annotation-api:3.0.0")
+                  // Logging
+                  runtimeOnly("ch.qos.logback:logback-classic:1.5.6")
+                  implementation("org.slf4j:slf4j-api:2.0.13")
+                  implementation("org.slf4j:jul-to-slf4j:2.0.13")
 
-                  // Embedded Postgres
-                  implementation("org.xerial:sqlite-jdbc:3.46.1.0")
-                  // Used to provision the loopback server
-                  implementation("org.postgresql:postgresql:42.7.4")
+                  // File helpers
+                  implementation("commons-io:commons-io:2.16.1")
+                  // Collection helpers
+                  implementation("com.google.guava:guava:33.0.0-jre")
               }
               """,
             """
@@ -342,18 +342,18 @@ class SortDependenciesTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.github.luben:zstd-jni:1.5.6-4")
-                  implementation("info.picocli:picocli:4.7.6")
+                  implementation("com.fasterxml.jackson.core:jackson-databind:2.13.4")
+                  implementation("org.springframework:spring-web:5.3.23")
 
-                  // Dependencies formerly from the :modjava subproject
-                  implementation("jakarta.annotation:jakarta.annotation-api:3.0.0")
-                  implementation("org.ow2.asm:asm:9.7")
-                  runtimeOnly("org.slf4j:slf4j-nop:2.0.16")
+                  // Logging
+                  implementation("org.slf4j:jul-to-slf4j:2.0.13")
+                  implementation("org.slf4j:slf4j-api:2.0.13")
+                  runtimeOnly("ch.qos.logback:logback-classic:1.5.6")
 
-                  // Used to provision the loopback server
-                  implementation("org.postgresql:postgresql:42.7.4")
-                  // Embedded Postgres
-                  implementation("org.xerial:sqlite-jdbc:3.46.1.0")
+                  // Collection helpers
+                  implementation("com.google.guava:guava:33.0.0-jre")
+                  // File helpers
+                  implementation("commons-io:commons-io:2.16.1")
               }
               """
           )
