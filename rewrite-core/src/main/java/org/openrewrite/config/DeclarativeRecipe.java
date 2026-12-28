@@ -235,9 +235,16 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         }
     }
 
+    /**
+     * A recipe that only makes changes where the preconditions of a declarative recipe containing it apply.
+     */
+    interface BellwetherDecorated extends DelegatingRecipe {
+        PreconditionBellwether getBellwether();
+    }
+
     @EqualsAndHashCode(callSuper = false)
     @Value
-    static class BellwetherDecoratedRecipe extends Recipe implements DelegatingRecipe, RecipePreconditions {
+    static class BellwetherDecoratedRecipe extends Recipe implements BellwetherDecorated, RecipePreconditions {
 
         DeclarativeRecipe.PreconditionBellwether bellwether;
         Recipe delegate;
@@ -348,7 +355,7 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
 
     @Value
     @EqualsAndHashCode(callSuper = false)
-    static class BellwetherDecoratedScanningRecipe<T> extends ScanningRecipe<T> implements DelegatingRecipe, RecipePreconditions {
+    static class BellwetherDecoratedScanningRecipe<T> extends ScanningRecipe<T> implements BellwetherDecorated, RecipePreconditions {
 
         DeclarativeRecipe.PreconditionBellwether bellwether;
         ScanningRecipe<T> delegate;
@@ -566,47 +573,7 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         return false;
     }
 
-    /**
-     * The declarative recipes containing {@code recipe} that have preconditions, innermost last.
-     *
-     * @param recipe The recipe as it appears in the recipe tree that is running.
-     */
-    static List<DeclarativeRecipe> gates(Recipe recipe) {
-        List<DeclarativeRecipe> gates = new ArrayList<>();
-        Recipe r = recipe;
-        while (true) {
-            if (r instanceof BellwetherDecoratedRecipe) {
-                gates.add(((BellwetherDecoratedRecipe) r).getBellwether().getDeclarativeRecipe());
-                r = ((BellwetherDecoratedRecipe) r).getDelegate();
-            } else if (r instanceof BellwetherDecoratedScanningRecipe) {
-                gates.add(((BellwetherDecoratedScanningRecipe<?>) r).getBellwether().getDeclarativeRecipe());
-                r = ((BellwetherDecoratedScanningRecipe<?>) r).getDelegate();
-            } else {
-                return gates;
-            }
-        }
-    }
-
-    /**
-     * Leaves out Singleton, which remembers the recipe position that first evaluates it, so evaluating it here would
-     * disable the recipe it guards. Its repeats are already removed from the recipe list.
-     *
-     * @param scanning Whether to check the preconditions that depend on every source file, or the others.
-     */
-    boolean preconditionsMet(SourceFile sourceFile, boolean scanning, Cursor rootCursor, ExecutionContext ctx) {
-        List<Recipe> toCheck = ListUtils.filter(preconditions, p -> !(p instanceof Singleton) && isScanningRequired(p) == scanning);
-        if (toCheck.isEmpty()) {
-            return true;
-        }
-        TreeVisitor<?, ExecutionContext> visitor = andVisitors(toCheck, rootCursor, ctx);
-        return visitor.isAcceptable(sourceFile, ctx) && visitor.visit(sourceFile, ctx) != sourceFile;
-    }
-
-    boolean hasScanningPrecondition() {
-        return preconditions.stream().anyMatch(p -> !(p instanceof Singleton) && isScanningRequired(p));
-    }
-
-    private TreeVisitor<?, ExecutionContext> andVisitors(List<Recipe> preconditions, Cursor rootCursor, ExecutionContext ctx) {
+    TreeVisitor<?, ExecutionContext> andVisitors(List<Recipe> preconditions, Cursor rootCursor, ExecutionContext ctx) {
         List<TreeVisitor<?, ExecutionContext>> andVisitors = new ArrayList<>();
         for (Recipe precondition : preconditions) {
             andVisitors.add(orVisitors(precondition, rootCursor, ctx));
@@ -647,7 +614,7 @@ public class DeclarativeRecipe extends ScanningRecipe<DeclarativeRecipe.Accumula
         return mappedRecipeList;
     }
 
-    private static boolean isScanningRequired(Recipe recipe) {
+    static boolean isScanningRequired(Recipe recipe) {
         if (recipe instanceof ScanningRecipe) {
             // DeclarativeRecipe is technically a ScanningRecipe, but it only needs the
             // scanning phase if it or one of its sub-recipes or preconditions is a ScanningRecipe
