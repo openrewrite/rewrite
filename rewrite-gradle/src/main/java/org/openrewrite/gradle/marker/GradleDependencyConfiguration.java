@@ -498,13 +498,16 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     public List<GradleDependencyConfiguration> allExtendsFrom() {
         // By name, as hashing a configuration resolves it
         Map<String, GradleDependencyConfiguration> result = new LinkedHashMap<>();
+        addExtendsFrom(result);
+        return new ArrayList<>(result.values());
+    }
+
+    private void addExtendsFrom(Map<String, GradleDependencyConfiguration> result) {
         for (GradleDependencyConfiguration parentConfiguration : getExtendsFrom()) {
-            result.putIfAbsent(parentConfiguration.getName(), parentConfiguration);
-            for (GradleDependencyConfiguration inherited : parentConfiguration.allExtendsFrom()) {
-                result.putIfAbsent(inherited.getName(), inherited);
+            if (result.putIfAbsent(parentConfiguration.getName(), parentConfiguration) == null) {
+                parentConfiguration.addExtendsFrom(result);
             }
         }
-        return new ArrayList<>(result.values());
     }
 
     public @Nullable Dependency findRequestedDependency(@Nullable String groupId, String artifactId) {
