@@ -197,7 +197,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             UsesType<ExecutionContext> usesType = null;
             final TreeVisitor<?, ExecutionContext> hasTestSourceSet = new HasSourceSet("test").getVisitor();
             final @Nullable TreeVisitor<?, ExecutionContext> upgradeScanner = acc.upgradeState == null ?
-                    null : upgradeDependencyVersion().getScanner(acc.upgradeState);
+                    null : upgradeDependencyVersion().getScanner(acc.upgradeState, false);
 
             private boolean usesType(SourceFile sourceFile, ExecutionContext ctx) {
                 if (onlyIfUsing == null) {

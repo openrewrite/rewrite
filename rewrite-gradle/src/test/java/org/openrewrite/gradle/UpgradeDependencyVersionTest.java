@@ -178,7 +178,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                /*~~(org.checkerframework:checker-qual:3.19.0)~~>*/implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+                /*~~(- `com.github.ben-manes.caffeine:caffeine:2.9.3`
+                - **`org.checkerframework:checker-qual:3.19.0`**)~~>*/implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
               }
               """
           )
@@ -2671,6 +2672,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void cannotDownloadMetaDataWhenNoRepositoriesAreDefined() {
         rewriteRun(
+          // Without Maven settings, which can bring repositories of their own
+          spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
+              throw new AssertionError(t);
+          }))),
           buildGradle(
             """
               plugins {
@@ -2697,6 +2702,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void cannotDownloadMetaDataForOneNotationOfSeveralInOneCall() {
         rewriteRun(
+          // Without Maven settings, which can bring repositories of their own
+          spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
+              throw new AssertionError(t);
+          }))),
           buildGradle(
             """
               plugins {

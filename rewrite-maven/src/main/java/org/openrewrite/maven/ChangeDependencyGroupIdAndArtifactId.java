@@ -26,7 +26,6 @@ import org.openrewrite.maven.trait.MavenDependency;
 import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.RemoveContentVisitor;
@@ -171,10 +170,18 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
-        if (newVersion == null) {
-            return new MavenIsoVisitor<ExecutionContext>() {
-                @Override
-                public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+        return new MavenIsoVisitor<ExecutionContext>() {
+            final boolean configuredToChangeManagedDependency = changeManagedDependency == null || changeManagedDependency;
+            private final MavenDependency.Matcher oldDeclarations = new MavenDependency.Matcher()
+                    .groupId(oldGroupId).artifactId(oldArtifactId).pluginDependencies().annotationProcessorPaths();
+
+            @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null) {
+                    plan.renamesDependencies(document, oldGroupId, oldArtifactId);
+                }
+                if (newVersion == null) {
                     MavenResolutionResult result = getResolutionResult();
                     for (ResolvedManagedDependency managed : result.getPom().getDependencyManagement()) {
                         if (matchesGlob(managed.getGroupId(), oldGroupId) && matchesGlob(managed.getArtifactId(), oldArtifactId)) {
@@ -189,29 +196,21 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                             }
                         }
                     }
-                    return document;
                 }
+                return newVersion == null || !Semver.validate(newVersion, versionPattern).isValid() ? document :
+                        super.visitDocument(document, ctx);
+            }
 
-                private @Nullable GroupArtifactVersion declaringProjectPom(MavenResolutionResult result, ManagedDependency requested) {
-                    for (MavenResolutionResult current = result; current != null; current = current.getParent()) {
-                        Pom pom = current.getPom().getRequested();
-                        if (pom.getDependencyManagement().contains(requested) || pom.getProfiles().stream().anyMatch(profile ->
-                                profile.isActive(result.getPom().getActiveProfiles()) && profile.getDependencyManagement().contains(requested))) {
-                            return current.getPom().getGav().asGroupArtifactVersion();
-                        }
+            private @Nullable GroupArtifactVersion declaringProjectPom(MavenResolutionResult result, ManagedDependency requested) {
+                for (MavenResolutionResult current = result; current != null; current = current.getParent()) {
+                    Pom pom = current.getPom().getRequested();
+                    if (pom.getDependencyManagement().contains(requested) || pom.getProfiles().stream().anyMatch(profile ->
+                            profile.isActive(result.getPom().getActiveProfiles()) && profile.getDependencyManagement().contains(requested))) {
+                        return current.getPom().getGav().asGroupArtifactVersion();
                     }
-                    return null;
                 }
-            };
-        }
-        final VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
-        if (versionComparator == null) {
-            return TreeVisitor.noop();
-        }
-        return new MavenIsoVisitor<ExecutionContext>() {
-            final boolean configuredToChangeManagedDependency = changeManagedDependency == null || changeManagedDependency;
-            private final MavenDependency.Matcher oldDeclarations = new MavenDependency.Matcher()
-                    .groupId(oldGroupId).artifactId(oldArtifactId).pluginDependencies().annotationProcessorPaths();
+                return null;
+            }
 
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {

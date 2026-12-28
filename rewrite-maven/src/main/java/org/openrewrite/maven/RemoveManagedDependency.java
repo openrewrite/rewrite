@@ -25,7 +25,7 @@ import org.openrewrite.xml.tree.Xml;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class RemoveManagedDependency extends Recipe {
+public class RemoveManagedDependency extends ScanningRecipe<RemoveManagedDependency.Accumulator> {
 
     @Option(displayName = "Group",
             description = "The first part of a managed dependency coordinate `com.google.guava:guava:VERSION`.",
@@ -56,7 +56,26 @@ public class RemoveManagedDependency extends Recipe {
     String description = "Removes a single managed dependency from the <dependencyManagement><dependencies> section of the pom.xml.";
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
+    public Accumulator getInitialValue(ExecutionContext ctx) {
+        return new Accumulator();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        return new MavenIsoVisitor<ExecutionContext>() {
+            @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null && scope == null) {
+                    plan.removesManagedDependencies(groupId, artifactId);
+                }
+                return document;
+            }
+        };
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
         return new RemoveManagedDependencyVisitor();
     }
 
@@ -80,5 +99,11 @@ public class RemoveManagedDependency extends Recipe {
 
             return super.visitTag(tag, ctx);
         }
+    }
+
+    /**
+     * Holds nothing, since the scan only tells the plan what this recipe does.
+     */
+    public static class Accumulator {
     }
 }

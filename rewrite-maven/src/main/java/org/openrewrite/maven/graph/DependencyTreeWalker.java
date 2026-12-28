@@ -150,6 +150,10 @@ public class DependencyTreeWalker {
     }
 
     private static String formatDependency(ResolvedGroupArtifactVersion gav) {
+        return formatDependency(gav.asGroupArtifactVersion());
+    }
+
+    private static String formatDependency(GroupArtifactVersion gav) {
         return gav.getGroupId() + ":" + gav.getArtifactId() + ":" + gav.getVersion();
     }
 
@@ -167,8 +171,15 @@ public class DependencyTreeWalker {
      * @param <S> the scope type (e.g., Maven Scope or Gradle configuration name String)
      */
     public static class Matches<S> {
+        private static final Comparator<GroupArtifactVersion> BY_COORDINATES = Comparator.comparing(DependencyTreeWalker::formatDependency);
+
         private final Map<S, Set<GroupArtifactVersion>> scopeToDirectDependency = new HashMap<>();
         private final Map<GroupArtifactVersion, Set<GroupArtifactVersion>> directDependencyToTargetDependency = new HashMap<>();
+
+        /**
+         * What each direct dependency resolved to, once per scope that it has a match in.
+         */
+        private final Map<GroupArtifactVersion, List<ResolvedDependency>> resolvedDirectDependencies = new HashMap<>();
 
         /**
          * Walks the dependency tree for a given scope, collecting match mappings.
@@ -179,7 +190,9 @@ public class DependencyTreeWalker {
          * @param callback   optional callback for additional per-match processing (may be null)
          */
         public void collect(S scope, ResolvedDependency root, DependencyMatcher matcher, @Nullable Callback callback) {
+            boolean[] found = new boolean[1];
             walk(root, matcher, (matched, path) -> {
+                found[0] = true;
                 // path is in leaf-to-root order: getLast() gives direct dependency
                 ResolvedDependency directDependency = path.getLast();
                 GroupArtifactVersion directGav = directDependency.getGav().asGroupArtifactVersion();
@@ -192,6 +205,9 @@ public class DependencyTreeWalker {
                     callback.accept(matched, path);
                 }
             });
+            if (found[0]) {
+                resolvedDirectDependencies.computeIfAbsent(root.getGav().asGroupArtifactVersion(), __ -> new ArrayList<>()).add(root);
+            }
         }
 
         /**
@@ -206,6 +222,102 @@ public class DependencyTreeWalker {
          */
         public Map<GroupArtifactVersion, Set<GroupArtifactVersion>> byDirectDependency() {
             return directDependencyToTargetDependency;
+        }
+
+        /**
+         * Describes how direct dependencies bring in everything that matched beneath them.
+         *
+         * @see #describe(Collection, Set)
+         */
+        public String describe(Collection<GroupArtifactVersion> directDependencies) {
+            Set<GroupArtifactVersion> targets = new HashSet<>();
+            for (GroupArtifactVersion direct : directDependencies) {
+                targets.addAll(directDependencyToTargetDependency.getOrDefault(direct, Collections.emptySet()));
+            }
+            return describe(directDependencies, targets);
+        }
+
+        /**
+         * Describes how direct dependencies bring in the {@code targets}, as a nested Markdown list. Each direct
+         * dependency starts a tree that has every target beneath it once, in bold, on the shortest path to it:
+         * <pre>
+         * - `com.amazonaws:aws-java-sdk-s3:1.12.353`
+         *   - `com.amazonaws:aws-java-sdk-core:1.12.353`
+         *     - **`com.fasterxml.jackson.core:jackson-databind:2.12.7.1`**
+         *       - **`com.fasterxml.jackson.core:jackson-core:2.12.7`**
+         * </pre>
+         * A direct dependency that is itself the only target needs no list, so it is described by its coordinates alone.
+         *
+         * @param directDependencies the direct dependencies to start from; those that reach no target are left out
+         * @param targets            the matched dependencies to show
+         * @return the description, or an empty string if no target is reached
+         */
+        public String describe(Collection<GroupArtifactVersion> directDependencies, Set<GroupArtifactVersion> targets) {
+            Map<GroupArtifactVersion, Map<GroupArtifactVersion, Set<GroupArtifactVersion>>> trees = new TreeMap<>(BY_COORDINATES);
+            for (GroupArtifactVersion direct : directDependencies) {
+                Map<GroupArtifactVersion, Set<GroupArtifactVersion>> tree = shortestPaths(direct, targets);
+                if (!tree.isEmpty() || targets.contains(direct)) {
+                    trees.put(direct, tree);
+                }
+            }
+            if (trees.size() == 1 && trees.values().iterator().next().isEmpty()) {
+                return "`" + formatDependency(trees.keySet().iterator().next()) + "`";
+            }
+            List<String> lines = new ArrayList<>();
+            trees.forEach((direct, tree) -> appendTree(lines, "", direct, tree, targets));
+            return String.join("\n", lines);
+        }
+
+        private static void appendTree(List<String> lines, String indent, GroupArtifactVersion gav,
+                                       Map<GroupArtifactVersion, Set<GroupArtifactVersion>> tree, Set<GroupArtifactVersion> targets) {
+            String emphasis = targets.contains(gav) ? "**" : "";
+            lines.add(indent + "- " + emphasis + "`" + formatDependency(gav) + "`" + emphasis);
+            for (GroupArtifactVersion child : tree.getOrDefault(gav, Collections.emptySet())) {
+                appendTree(lines, indent + "  ", child, tree, targets);
+            }
+        }
+
+        /**
+         * Finds the shortest path from a direct dependency to each target by walking breadth-first, so the first
+         * parent to reach a dependency is on a shortest path to it.
+         *
+         * @return the children of each dependency on those paths
+         */
+        private Map<GroupArtifactVersion, Set<GroupArtifactVersion>> shortestPaths(GroupArtifactVersion direct, Set<GroupArtifactVersion> targets) {
+            Map<GroupArtifactVersion, GroupArtifactVersion> parents = new HashMap<>();
+            parents.put(direct, null);
+            // The same coordinates can have different children in each scope, so visit every instance rather than
+            // every coordinate. Instances are shared within a scope, which keeps this to O(nodes + edges).
+            Set<ResolvedDependency> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            Deque<ResolvedDependency> queue = new ArrayDeque<>(resolvedDirectDependencies.getOrDefault(direct, Collections.emptyList()));
+            while (!queue.isEmpty()) {
+                ResolvedDependency dependency = queue.remove();
+                if (!visited.add(dependency)) {
+                    continue;
+                }
+                GroupArtifactVersion parent = dependency.getGav().asGroupArtifactVersion();
+                List<ResolvedDependency> children = new ArrayList<>(dependency.getDependencies());
+                children.sort(Comparator.comparing(child -> formatDependency(child.getGav())));
+                for (ResolvedDependency child : children) {
+                    GroupArtifactVersion childGav = child.getGav().asGroupArtifactVersion();
+                    // Not putIfAbsent, which would give the direct dependency a parent when a cycle leads back to it
+                    if (!parents.containsKey(childGav)) {
+                        parents.put(childGav, parent);
+                    }
+                    queue.add(child);
+                }
+            }
+
+            Map<GroupArtifactVersion, Set<GroupArtifactVersion>> tree = new HashMap<>();
+            for (GroupArtifactVersion target : targets) {
+                GroupArtifactVersion child = target;
+                GroupArtifactVersion parent = parents.get(child);
+                while (parent != null && tree.computeIfAbsent(parent, __ -> new TreeSet<>(BY_COORDINATES)).add(child)) {
+                    child = parent;
+                    parent = parents.get(child);
+                }
+            }
+            return tree;
         }
 
         /**
