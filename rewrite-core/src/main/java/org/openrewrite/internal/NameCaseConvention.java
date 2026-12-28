@@ -18,6 +18,7 @@ package org.openrewrite.internal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Incubating;
 
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -311,10 +312,10 @@ public enum NameCaseConvention {
 
         StringBuilder sb = new StringBuilder(strLength);
         if (allUpperCase) {
-            str = str.toLowerCase();
+            str = str.toLowerCase(Locale.ROOT);
         } else if (uppercaseAbbreviationIncluded) {
             final String uppercaseAbbreviation = str.substring(0, uppercaseAbbreviationEndIndex);
-            sb.append(StringUtils.capitalize(uppercaseAbbreviation.toLowerCase()));
+            sb.append(StringUtils.capitalize(uppercaseAbbreviation.toLowerCase(Locale.ROOT)));
             str = str.substring(uppercaseAbbreviationEndIndex);
         }
 
@@ -331,7 +332,7 @@ public enum NameCaseConvention {
 
     private static String upperUnderscore(String str) {
         return nameCaseJoiner(str.replace('-', '_').replace(' ', '_'), false, '_')
-                .toUpperCase();
+                .toUpperCase(Locale.ROOT);
     }
 
     private static String nameCaseJoiner(String str, boolean lowerCaseFirstLetter, char separatorChar) {
