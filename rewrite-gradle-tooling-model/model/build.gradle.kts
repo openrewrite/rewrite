@@ -47,6 +47,7 @@ dependencies {
     }
     testImplementation(project(":rewrite-core"))
     testImplementation(project(":rewrite-maven"))
+    testImplementation(project(":rewrite-properties"))
     testImplementation("com.fasterxml.jackson.core:jackson-core")
     testImplementation("com.fasterxml.jackson.core:jackson-databind")
     testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-smile")

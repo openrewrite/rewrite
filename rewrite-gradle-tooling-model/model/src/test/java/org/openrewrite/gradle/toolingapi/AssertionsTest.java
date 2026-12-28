@@ -31,6 +31,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.SourceSpecs.text;
 
 @DisabledIf("org.openrewrite.gradle.marker.GradleProjectTest#gradleOlderThan8")
@@ -108,6 +109,32 @@ class AssertionsTest implements RewriteTest {
               """,
             spec -> spec.afterRecipe(cu -> assertThat(cu.getMarkers().findFirst(GradleProject.class))
               .hasValueSatisfying(gp -> assertThat(gp.getGroup()).isEqualTo("org.openrewrite.custom.init")))
+          )
+        );
+    }
+
+    @Test
+    void submoduleOfAParallelBuildHasItsDependencies() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(Assertions.withToolingApi(CURRENT_GRADLE_DISTRIBUTION)),
+          properties("org.gradle.parallel=true", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'api'"),
+          //language=groovy
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'org.slf4j:slf4j-api:2.0.17'
+              }
+              """,
+            spec -> spec.path("api/build.gradle").afterRecipe(cu -> assertThat(cu.getMarkers().findFirst(GradleProject.class))
+              .hasValueSatisfying(gp -> assertThat(gp.getConfiguration("compileClasspath").getDirectResolved())
+                .singleElement().satisfies(d -> assertThat(d.getArtifactId()).isEqualTo("slf4j-api"))))
           )
         );
     }
