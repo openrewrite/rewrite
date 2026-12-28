@@ -165,7 +165,7 @@ public class AddDependencyVisitor extends JavaIsoVisitor<ExecutionContext> {
             }
 
             Optional<GradleDependency> maybeDependency = new GradleDependency.Matcher()
-                    .configuration(configuration)
+                    .configuration(DependencyDeclarations.configuration(getCursor(), configuration))
                     .groupId(groupId)
                     .artifactId(artifactId)
                     .lower(getCursor())

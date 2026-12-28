@@ -24,6 +24,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.groovy.tree.G;
@@ -1497,6 +1498,10 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
         public Matcher() {}
 
+        /**
+         * Only match dependencies declared in this configuration. In a JVM test suite's {@code dependencies} block,
+         * {@code implementation} declares in the suite's own configuration, such as {@code integrationTestImplementation}.
+         */
         public Matcher configuration(@Nullable String configuration) {
             this.configuration = configuration;
             return this;
@@ -1547,7 +1552,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             GradleProject gradleProject = getGradleProject(cursor);
             GradleDependencyConfiguration gdc = getConfiguration(gradleProject, methodInvocation);
 
-            if (!StringUtils.isBlank(configuration) && !methodInvocation.getSimpleName().equals(configuration)) {
+            if (!StringUtils.isBlank(configuration) && !configuration.equals(DependencyDeclarations.configuration(cursor, methodInvocation.getSimpleName()))) {
                 return null;
             }
 
