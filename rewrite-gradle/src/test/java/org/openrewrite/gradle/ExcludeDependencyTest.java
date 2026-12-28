@@ -991,4 +991,63 @@ class ExcludeDependencyTest implements RewriteTest {
           .flatMap(d -> d.getExclusions().stream())
           .collect(toList());
     }
+
+    @Test
+    void configurationFilterMatchesJvmTestSuite() {
+        rewriteRun(
+          spec -> spec.recipe(new ExcludeDependency("com.google.code.findbugs", "jsr305", "integrationTestImplementation")),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation("com.google.guava:guava:29.0-jre") {
+                                  exclude group: 'com.google.code.findbugs', module: 'jsr305'
+                              }
+                          }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

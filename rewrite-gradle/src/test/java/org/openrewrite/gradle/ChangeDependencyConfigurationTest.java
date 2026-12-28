@@ -455,4 +455,151 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void changeWithinJvmTestSuiteByItsConfiguration() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyConfiguration("com.google.guava", "guava", "integrationTestRuntimeOnly", "integrationTestImplementation")),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              runtimeOnly "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepInJvmTestSuiteWhenNewConfigurationIsOutsideTheSuite() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyConfiguration("com.google.guava", "guava", "api", "integrationTestImplementation")),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepInJvmTestSuiteWhenChangingProjectConfiguration() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyConfiguration("com.google.guava", "guava", "api", "implementation")),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  api "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

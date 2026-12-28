@@ -122,7 +122,6 @@ public class AddExplicitDependencyVersion extends JavaIsoVisitor<ExecutionContex
         // Use the GradleDependency trait to match dependencies
         return new GradleDependency.Matcher()
                 .matcher(dependencyMatcher)
-                .configuration(m.getSimpleName())
                 .get(getCursor())
                 .map(gradleDep -> {
                     // Skip if version is already declared

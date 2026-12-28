@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
@@ -205,6 +206,10 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
             return this;
         }
 
+        /**
+         * Only match dependencies declared in this configuration. In a JVM test suite's {@code dependencies} block,
+         * {@code implementation} declares in the suite's own configuration, such as {@code integrationTestImplementation}.
+         */
         public Matcher configuration(@Nullable String configuration) {
             this.configuration = configuration;
             return this;
@@ -248,7 +253,7 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
             }
 
             J.MethodInvocation methodInvocation = cursor.getValue();
-            if (!StringUtils.isBlank(configuration) && !methodInvocation.getSimpleName().equals(configuration)) {
+            if (!StringUtils.isBlank(configuration) && !configuration.equals(DependencyDeclarations.configuration(cursor, methodInvocation.getSimpleName()))) {
                 return null;
             }
 
