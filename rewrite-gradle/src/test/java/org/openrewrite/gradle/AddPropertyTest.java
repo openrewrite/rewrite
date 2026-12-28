@@ -85,6 +85,41 @@ class AddPropertyTest implements RewriteTest {
     }
 
     @Test
+    void newPropertiesFileEndsWithNewline() {
+        rewriteRun(
+          buildGradle("plugins { id 'java' }"),
+          properties(
+            doesNotExist(),
+            //language=properties
+            """
+              org.gradle.caching=true
+              """,
+            spec -> spec.path("gradle.properties").noTrim()
+          )
+        );
+    }
+
+    @Test
+    void laterPropertiesKeepTheFinalNewline() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new AddProperty("org.gradle.caching", "true", null, "gradle.properties"),
+            new AddProperty("org.gradle.parallel", "true", null, "gradle.properties")
+          ),
+          buildGradle("plugins { id 'java' }"),
+          properties(
+            doesNotExist(),
+            //language=properties
+            """
+              org.gradle.caching=true
+              org.gradle.parallel=true
+              """,
+            spec -> spec.path("gradle.properties").noTrim()
+          )
+        );
+    }
+
+    @Test
     void addOnlyToSpecifiedFilePattern() {
         rewriteRun(
           spec -> spec.recipe(new AddProperty("org.gradle.caching", "true", null, "gradle.properties")),
