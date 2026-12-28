@@ -1107,6 +1107,45 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void updateBomPropertyInPropertiesFile() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion(
+            "org.apache.logging.log4j", "log4j-core", "2.17.1", null, null, null)),
+          properties(
+            """
+              log4j2.version=2.16.0
+              """,
+            """
+              log4j2.version=2.17.1
+              """,
+            spec -> spec.path("gradle.properties")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.springframework.boot:spring-boot-starter-log4j2'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void resolutionRuleOverridesBomManagedVersion() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeTransitiveDependencyVersion(

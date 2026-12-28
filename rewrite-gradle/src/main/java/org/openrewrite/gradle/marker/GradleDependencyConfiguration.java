@@ -694,6 +694,25 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         }, repositories, ctx);
     }
 
+    /**
+     * Changes the versions of dependencies that plugins add, such as the tool that {@code checkstyle} runs.
+     */
+    public GradleDependencyConfiguration changePluginDeclaredVersions(
+            Collection<GroupArtifactVersion> gavs,
+            List<MavenRepository> repositories,
+            ExecutionContext ctx
+    ) {
+        List<Dependency> changed = ListUtils.map(pluginDeclared, d -> {
+            for (GroupArtifactVersion gav : gavs) {
+                if (Objects.equals(d.getGroupId(), gav.getGroupId()) && Objects.equals(d.getArtifactId(), gav.getArtifactId())) {
+                    return d.withGav(gav);
+                }
+            }
+            return d;
+        });
+        return changed == pluginDeclared ? this : withPluginDeclared(changed).markForReResolution(repositories, ctx);
+    }
+
     public GradleDependencyConfiguration changeDependencyConstraints(
             Collection<GroupArtifactVersion> gavs,
             List<MavenRepository> repositories,

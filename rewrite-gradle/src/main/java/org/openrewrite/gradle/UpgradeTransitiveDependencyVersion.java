@@ -192,7 +192,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
          */
         Map<String, Map<String, GroupArtifact>> bomPropertiesPerProject = new HashMap<>();
 
-        Set<String> gradlePropertiesKeys = new HashSet<>();
+        Map<String, Set<String>> gradlePropertiesValues = new HashMap<>();
 
         /**
          * BOMs imported by any script in the build, since {@code apply from:} scripts and a root {@code subprojects}
@@ -514,10 +514,11 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof Properties.File) {
-                    // Only the keys matter: a BOM property defined here is updated in place rather than declared in the script
+                    // A BOM property defined here is updated in place rather than declared in the script
                     for (Properties.Content content : ((Properties.File) tree).getContent()) {
                         if (content instanceof Properties.Entry) {
-                            acc.gradlePropertiesKeys.add(((Properties.Entry) content).getKey());
+                            Properties.Entry entry = (Properties.Entry) content;
+                            acc.gradlePropertiesValues.computeIfAbsent(entry.getKey(), k -> new HashSet<>()).add(entry.getValue().getText());
                         }
                     }
                     return tree;
@@ -552,16 +553,33 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                         t = updateGradle.visitNonNull(t, ctx);
                     }
                     Optional<GradleProject> projectMarker = t.getMarkers().findFirst(GradleProject.class);
-                    if (tree != t && projectMarker.isPresent()) {
+                    Map<String, String> oldProperties = new HashMap<>();
+                    Map<String, String> newProperties = new HashMap<>();
+                    projectMarker.ifPresent(project -> bomPropertiesWrittenElsewhere(project, oldProperties, newProperties));
+                    if (projectMarker.isPresent() && (tree != t || !oldProperties.equals(newProperties))) {
                         GradleProject gradleProject = projectMarker.get();
                         gradleProject = updatedModel(gradleProject, stillRequiredUpdates(acc, gradleProject), ctx);
-                        gradleProject = SpringManagedVersions.update(gradleProject, tree, t, ctx);
+                        gradleProject = SpringManagedVersions.update(gradleProject, tree, oldProperties, t, newProperties, ctx);
                         if (projectMarker.get() != gradleProject) {
                             t = t.withMarkers(t.getMarkers().setByType(gradleProject));
                         }
                     }
                 }
                 return t;
+            }
+
+            /**
+             * The properties of the project's BOMs that gradle.properties holds, before and after this recipe changes them.
+             */
+            private void bomPropertiesWrittenElsewhere(GradleProject project, Map<String, String> before, Map<String, String> after) {
+                acc.bomPropertiesPerProject.getOrDefault(getGradleProjectKey(project), emptyMap()).forEach((property, ga) -> {
+                    Set<String> values = acc.gradlePropertiesValues.getOrDefault(property, emptySet());
+                    if (values.size() == 1) {
+                        String value = values.iterator().next();
+                        before.put(property, value);
+                        after.put(property, acc.dependenciesToUpdate(dependencyMatcher).getOrDefault(ga, value));
+                    }
+                });
             }
 
             private GradleProject updatedModel(GradleProject gp, Map<GroupArtifact, Map<String, String>> toUpdate, ExecutionContext ctx) {
@@ -707,7 +725,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
                 SpringBomProperty.find(project, acc.scriptImportedBoms, gav.asGroupArtifact(), ctx);
         // An override that the build already has would outlast the BOM's upgrade
         if (property != null && !acc.declaredExtProperties.contains(property.getName()) &&
-                !acc.gradlePropertiesKeys.contains(property.getName()) &&
+                !acc.gradlePropertiesValues.containsKey(property.getName()) &&
                 plan.isTransitiveManagedLater(candidate.getPath(), configuration, gav, selected, property.getBom(),
                         project.getRepositories().getRepositories(), project.getRepositories().getClasspathRepositories(),
                         requested(), ctx)) {
@@ -850,7 +868,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
             for (Map.Entry<String, GroupArtifact> bomProperty : bomProperties.entrySet()) {
                 String name = bomProperty.getKey();
                 String version = acc.dependenciesToUpdate(dependencyMatcher).get(bomProperty.getValue());
-                if (version == null || acc.gradlePropertiesKeys.contains(name)) {
+                if (version == null || acc.gradlePropertiesValues.containsKey(name)) {
                     continue;
                 }
                 if (acc.declaredExtProperties.contains(name) || declaredInScript.contains(name)) {
