@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.trait.MavenDependency;
 import org.openrewrite.maven.trait.MavenProperty;
@@ -33,6 +34,7 @@ import org.openrewrite.xml.tree.Xml;
 import java.nio.file.Path;
 import java.util.*;
 
+import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toSet;
 import static org.openrewrite.Validated.required;
@@ -179,8 +181,35 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 if (plan != null) {
                     plan.renamesDependencies(document, oldGroupId, oldArtifactId);
                 }
+                if (newVersion == null) {
+                    MavenResolutionResult result = getResolutionResult();
+                    for (ResolvedManagedDependency managed : result.getPom().getDependencyManagement()) {
+                        if (matchesGlob(managed.getGroupId(), oldGroupId) && matchesGlob(managed.getArtifactId(), oldArtifactId)) {
+                            ResolvedGroupArtifactVersion bomGav = managed.getBomGav();
+                            @Nullable GroupArtifactVersion managingPom = bomGav != null ? bomGav.asGroupArtifactVersion() :
+                                    declaringProjectPom(result, managed.getRequested());
+                            if (managingPom != null) {
+                                acc.managedOldDependenciesByPom
+                                        .computeIfAbsent(result.getPom().getGav().asGroupArtifactVersion(), k -> new HashMap<>())
+                                        .put(new GroupArtifactClassifierType(managed.getGroupId(), managed.getArtifactId(),
+                                                managed.getClassifier(), managed.getType()), managingPom);
+                            }
+                        }
+                    }
+                }
                 return newVersion == null || !Semver.validate(newVersion, versionPattern).isValid() ? document :
                         super.visitDocument(document, ctx);
+            }
+
+            private @Nullable GroupArtifactVersion declaringProjectPom(MavenResolutionResult result, ManagedDependency requested) {
+                for (MavenResolutionResult current = result; current != null; current = current.getParent()) {
+                    Pom pom = current.getPom().getRequested();
+                    if (pom.getDependencyManagement().contains(requested) || pom.getProfiles().stream().anyMatch(profile ->
+                            profile.isActive(result.getPom().getActiveProfiles()) && profile.getDependencyManagement().contains(requested))) {
+                        return current.getPom().getGav().asGroupArtifactVersion();
+                    }
+                }
+                return null;
             }
 
             @Override
@@ -384,6 +413,11 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     if (newVersion != null && isImplicitlyDefinedVersionProperty(declaration.getDeclaredVersion())) {
                         return t;
                     }
+                    boolean unmanagedAfterRename = false;
+                    if (newVersion == null && isOldDependencyTag && declaration.getDeclaredVersion() == null) {
+                        ResolvedManagedDependency managed = findManagedDependency(t);
+                        unmanagedAfterRename = managed != null && !isManagedAfterRename(managed);
+                    }
 
                     String groupId = newGroupId;
                     if (groupId != null) {
@@ -398,6 +432,12 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         artifactId = requireNonNull(declaration.getDeclaredArtifactId());
                     }
                     t = declaration.getTree();
+                    if (unmanagedAfterRename && !isGlobPattern()) {
+                        // Renamed anyway, as a later recipe in the run, such as a Spring Boot upgrade, may manage it
+                        t = Markup.warn(t, new IllegalStateException(String.format(
+                                "Nothing manages the version of %s:%s and no newVersion is set",
+                                effectiveNewGroupId, effectiveNewArtifactId)));
+                    }
 
                     String currentVersion = declaration.getDeclaredVersion();
                     if (newVersion != null) {
@@ -544,6 +584,30 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return managedScope == null || dependencyScope == managedScope || dependencyScope.isInClasspathOf(managedScope);
             }
 
+            // ChangeManagedDependencyGroupIdAndArtifactId renames the management too, when this repository declares it
+            private boolean isManagedAfterRename(ResolvedManagedDependency managed) {
+                if (getResolutionResult().getPom().getManagedDependency(renamedGroupId(managed.getGroupId()),
+                        renamedArtifactId(managed.getArtifactId()), managed.getType(), managed.getClassifier()) != null) {
+                    return true;
+                }
+                if (!configuredToChangeManagedDependency) {
+                    return false;
+                }
+                GroupArtifactClassifierType key = new GroupArtifactClassifierType(managed.getGroupId(), managed.getArtifactId(),
+                        managed.getClassifier(), managed.getType());
+                @Nullable GroupArtifactVersion pomGav = getResolutionResult().getPom().getGav().asGroupArtifactVersion();
+                // Project POMs may share a GAV, so following the imports can loop
+                Set<GroupArtifactVersion> visited = new HashSet<>();
+                while (pomGav != null && visited.add(pomGav)) {
+                    GroupArtifactVersion managingPom = acc.managedOldDependenciesByPom.getOrDefault(pomGav, emptyMap()).get(key);
+                    if (pomGav.equals(managingPom)) {
+                        return true;
+                    }
+                    pomGav = managingPom;
+                }
+                return false;
+            }
+
             private boolean canAffectManagedDependency(MavenResolutionResult result, Scope scope, String groupId, String artifactId) {
                 // We're only going to be able to affect managed dependencies that are either direct or are brought in as direct via a local parent
                 // `ChangeManagedDependencyGroupIdAndArtifactId` cannot manipulate BOM imported managed dependencies nor direct dependencies from remote parents
@@ -595,6 +659,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
     @Value
     public static class Accumulator {
         Set<PomProperty> pomProperties = new HashSet<>();
+        // By POM, the project POM declaring each managed old dependency, or else the BOM it is imported from
+        Map<GroupArtifactVersion, Map<GroupArtifactClassifierType, GroupArtifactVersion>> managedOldDependenciesByPom = new HashMap<>();
     }
 
     @Value
