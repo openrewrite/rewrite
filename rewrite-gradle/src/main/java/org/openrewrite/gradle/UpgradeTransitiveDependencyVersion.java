@@ -709,7 +709,8 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
         if (property != null && !acc.declaredExtProperties.contains(property.getName()) &&
                 !acc.gradlePropertiesKeys.contains(property.getName()) &&
                 plan.isTransitiveManagedLater(candidate.getPath(), configuration, gav, selected, property.getBom(),
-                        project.getRepositories(), requested(), ctx)) {
+                        project.getRepositories().getRepositories(), project.getRepositories().getClasspathRepositories(),
+                        requested(), ctx)) {
             return true;
         }
         return plan.isTransitiveSuperseded(candidate.getPath(), configuration, gav, candidate.getRepositories(), requested(),
