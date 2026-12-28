@@ -41,8 +41,10 @@ import org.openrewrite.trait.Trait;
 import org.openrewrite.trait.VisitFunction2;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -102,23 +104,27 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
     }
 
     public static boolean isDependencyDeclaration(Cursor cursor) {
+        return isDeclaration(cursor, false);
+    }
+
+    static boolean isDeclaration(Cursor cursor, boolean constraints) {
         Object object = cursor.getValue();
         if (!(object instanceof J.MethodInvocation)) {
             return false;
         }
         J.MethodInvocation methodInvocation = (J.MethodInvocation) object;
 
-        if (!withinDependenciesBlock(cursor)) {
-            return false;
-        }
-
-        if (withinDependencyConstraintsBlock(cursor)) {
-            // A dependency constraint is different from an actual dependency
+        if (!withinDependenciesBlock(cursor) || "constraints".equals(methodInvocation.getSimpleName())) {
             return false;
         }
 
         GradleProject gradleProject = getGradleProject(cursor);
         GradleDependencyConfiguration gdc = getConfiguration(gradleProject, methodInvocation);
+        if (withinDependencyConstraintsBlock(cursor)) {
+            // A dependency constraint is different from an actual dependency
+            return constraints && gdc != null;
+        }
+
         if (gdc == null && !(DEPENDENCY_DSL_MATCHER.matches(methodInvocation) && !"project".equals(methodInvocation.getSimpleName()))) {
             return false;
         }
@@ -437,9 +443,18 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
     }
 
     /**
+     * Whether this is declared in a {@code constraints} block. Only found by matchers that ask for constraints.
+     */
+    public boolean isConstraint() {
+        return withinDependencyConstraintsBlock(cursor);
+    }
+
+    /**
      * Gets the declared version from the dependency declaration.
      * This may be a literal value or a variable name/expression.
      * For platform dependencies, automatically looks at the inner dependency.
+     * For a constraint, a {@code version} block takes precedence. If it holds more than one version, or one that isn't
+     * a literal, the version is null.
      *
      * @return The declared version string (literal or variable name), or null if it cannot be determined
      */
@@ -456,6 +471,41 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             return platformDep != null ? platformDep.getDeclaredVersion() : null;
         }
 
+        if (isConstraint()) {
+            Set<@Nullable String> versions = versionBlockVersions();
+            if (!versions.isEmpty()) {
+                return versions.size() == 1 ? versions.iterator().next() : null;
+            }
+        }
+        return notationVersion();
+    }
+
+    /**
+     * What a {@code version} block sets, with null for anything that isn't a string literal.
+     */
+    private Set<@Nullable String> versionBlockVersions() {
+        Set<@Nullable String> versions = new LinkedHashSet<>();
+        new JavaVisitor<Integer>() {
+            @Override
+            public J visitMethodInvocation(J.MethodInvocation method, Integer i) {
+                if (isVersionBlockCall(method, getCursor())) {
+                    for (Expression arg : method.getArguments()) {
+                        Object value = arg instanceof J.Literal ? ((J.Literal) arg).getValue() : null;
+                        versions.add(value instanceof String ? (String) value : null);
+                    }
+                }
+                return super.visitMethodInvocation(method, i);
+            }
+        }.visit(getTree(), 0);
+        return versions;
+    }
+
+    private static boolean isVersionBlockCall(J.MethodInvocation method, Cursor cursor) {
+        String name = method.getSimpleName();
+        return ("strictly".equals(name) || "require".equals(name) || "prefer".equals(name)) && withinBlock(cursor, "version");
+    }
+
+    private @Nullable String notationVersion() {
         J.MethodInvocation m = cursor.getValue();
         List<Expression> depArgs = m.getArguments();
 
@@ -1263,7 +1313,10 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         J.MethodInvocation updated = m;
         Expression firstArg = m.getArguments().get(0);
 
-        if (firstArg instanceof J.Literal) {
+        //noinspection StatementWithEmptyBody
+        if (isConstraint() && notationVersion() == null && !versionBlockVersions().isEmpty()) {
+            // The version is only written in the version block, which is updated below
+        } else if (firstArg instanceof J.Literal) {
             String gav = (String) ((J.Literal) firstArg).getValue();
             if (gav != null) {
                 Dependency dep = DependencyNotation.parse(gav);
@@ -1392,9 +1445,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, Integer i) {
                 J.MethodInvocation mi = (J.MethodInvocation) super.visitMethodInvocation(method, i);
-                String name = mi.getSimpleName();
-                if (("strictly".equals(name) || "require".equals(name) || "prefer".equals(name)) &&
-                        withinBlock(getCursor(), "version")) {
+                if (isVersionBlockCall(mi, getCursor())) {
                     return mi.withArguments(ListUtils.map(mi.getArguments(), arg ->
                             arg instanceof J.Literal ?
                                     ChangeStringLiteral.withStringValue((J.Literal) arg, newVersion) :
@@ -1496,7 +1547,17 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         @Nullable
         protected DependencyMatcher matcher;
 
+        protected boolean constraints;
+
         public Matcher() {}
+
+        /**
+         * Whether to also match what a {@code constraints} block declares. Off by default.
+         */
+        public Matcher constraints(boolean constraints) {
+            this.constraints = constraints;
+            return this;
+        }
 
         /**
          * Only match dependencies declared in this configuration. In a JVM test suite's {@code dependencies} block,
@@ -1545,7 +1606,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
         @Override
         protected @Nullable GradleDependency test(Cursor cursor) {
-            if(!isDependencyDeclaration(cursor)) {
+            if (!isDeclaration(cursor, constraints)) {
                 return null;
             }
             J.MethodInvocation methodInvocation = cursor.getValue();

@@ -123,10 +123,20 @@ class MetadataLookupsTest implements RewriteTest {
                   }
                   implementation 'org.apache.httpcomponents:httpclient'
               }
+              """,
+            """
+              plugins { id 'java-library' }
+              repositories { mavenCentral() }
+              dependencies {
+                  constraints {
+                      implementation 'org.apache.httpcomponents:httpclient:4.5.14'
+                  }
+                  implementation 'org.apache.httpcomponents:httpclient'
+              }
               """
           )
         );
-        assertThat(lookups).isEmpty();
+        assertThat(lookups).containsExactly("org.apache.httpcomponents:httpclient");
     }
 
     @Test
