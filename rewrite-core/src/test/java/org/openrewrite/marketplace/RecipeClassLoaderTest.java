@@ -390,8 +390,8 @@ class RecipeClassLoaderTest {
         String[] shared = {
           "org/openrewrite/gradle/internal/DependencyPlan",
           "org/openrewrite/gradle/internal/DependencyPlan$Select",
-          "org/openrewrite/maven/DependencyPlan",
-          "org/openrewrite/maven/DependencyPlan$Select"
+          "org/openrewrite/maven/internal/DependencyPlan",
+          "org/openrewrite/maven/internal/DependencyPlan$Select"
         };
 
         Path parentLib = stubLib(tempDir.resolve("parent"), shared);

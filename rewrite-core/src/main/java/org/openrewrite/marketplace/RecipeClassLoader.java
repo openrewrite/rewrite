@@ -112,7 +112,6 @@ public class RecipeClassLoader extends URLClassLoader {
             "org.openrewrite.java.trait.Scope",
             // The recipes of a run share one plan through the ExecutionContext, whichever bundles they come from
             "org.openrewrite.gradle.internal.DependencyPlan",
-            "org.openrewrite.maven.DependencyPlan",
             "org.openrewrite.maven.MavenDownloadingException",
             "org.openrewrite.maven.MavenDownloadingExceptions",
             "org.openrewrite.maven.MavenExecutionContextView",
