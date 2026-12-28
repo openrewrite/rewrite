@@ -2487,6 +2487,51 @@ class AddDependencyTest implements RewriteTest {
         );
     }
 
+    @Test
+    void addDependencyWithVariableBesideSingleQuotes() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:${guavaVersion}", "com.google.common.math.IntMath", "implementation")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                def guavaVersion = "29.0-jre"
+
+                dependencies {
+                    implementation 'commons-lang:commons-lang:1.0'
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                def guavaVersion = "29.0-jre"
+
+                dependencies {
+                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation 'commons-lang:commons-lang:1.0'
+                }
+                """
+            )
+          )
+        );
+    }
+
     // Gradle 8.2 and later reject a dependency declared on `default`, so the recipe leaves the build alone and warns
     @Issue("https://github.com/openrewrite/rewrite/issues/3559")
     @Test
@@ -2597,7 +2642,7 @@ class AddDependencyTest implements RewriteTest {
                     mavenCentral()
                 }
                 dependencies {
-                    implementation "org.apache.logging.log4j:log4j-core:2.22.1"
+                    implementation 'org.apache.logging.log4j:log4j-core:2.22.1'
                     implementation 'org.openrewrite:rewrite-core:8.35.0'
                 }
                 """,
@@ -2944,6 +2989,59 @@ class AddDependencyTest implements RewriteTest {
               )
             );
         }
+    }
+
+    @Test
+    void conditionalDependenciesBlock() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id "java-library"
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+
+                if (project.hasProperty('x')) {
+                    dependencies {
+                        implementation "commons-io:commons-io:2.6"
+                    }
+                }
+                """,
+              """
+                plugins {
+                    id "java-library"
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation "com.google.guava:guava:29.0-jre"
+                    implementation "commons-lang:commons-lang:1.0"
+                }
+
+                if (project.hasProperty('x')) {
+                    dependencies {
+                        implementation "commons-io:commons-io:2.6"
+                    }
+                }
+                """
+            )
+          )
+        );
     }
 
     @ParameterizedTest

@@ -549,7 +549,7 @@ public final class Assertions {
             }
             if (n.getClazz() instanceof J.Identifier && n.getClazz().getType() != null &&
                     !(n.getClazz().getType() instanceof JavaType.Class || n.getClazz().getType() instanceof JavaType.Unknown)) {
-                n = SearchResult.found(n, "NewClass#clazz is J.Identifier and the type is is not JavaType$Class.");
+                n = SearchResult.found(n, "NewClass#clazz is J.Identifier and the type is not JavaType$Class.");
             }
             return n;
         }
@@ -559,7 +559,7 @@ public final class Assertions {
             J.ParameterizedType p = super.visitParameterizedType(type, ctx);
             if (p.getClazz() instanceof J.Identifier && p.getClazz().getType() != null &&
                     !(p.getClazz().getType() instanceof JavaType.Class || p.getClazz().getType() instanceof JavaType.Unknown)) {
-                p = SearchResult.found(p, "ParameterizedType#clazz is J.Identifier and the type is is not JavaType$Class.");
+                p = SearchResult.found(p, "ParameterizedType#clazz is J.Identifier and the type is not JavaType$Class.");
             }
             return p;
         }

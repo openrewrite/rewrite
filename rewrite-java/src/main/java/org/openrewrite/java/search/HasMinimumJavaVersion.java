@@ -122,11 +122,11 @@ public class HasMinimumJavaVersion extends ScanningRecipe<AtomicReference<JavaVe
                 }
                 int lowestMajorVersion = majorVersion(requireNonNull(acc.get()));
                 if (!(tree instanceof JavaSourceFile) || isBuildScript((SourceFile) tree)) {
-                    return SearchResult.found(tree, "Java version " + lowestMajorVersion);
+                    return SearchResult.found(tree, "The oldest Java version in this repository is " + lowestMajorVersion + ".");
                 }
                 return tree.getMarkers().findFirst(JavaVersion.class)
                         .filter(javaVersion -> majorVersion(javaVersion) == lowestMajorVersion)
-                        .map(javaVersion -> SearchResult.found(tree, "Java version " + lowestMajorVersion))
+                        .map(javaVersion -> SearchResult.found(tree, "The oldest Java version in this repository is " + lowestMajorVersion + "."))
                         .orElse(tree);
             }
         });

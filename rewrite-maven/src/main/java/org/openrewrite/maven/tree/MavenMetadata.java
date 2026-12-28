@@ -98,8 +98,8 @@ public class MavenMetadata {
                     metadata.getVersioning().getSnapshotVersions(),
                     metadata.getVersioning().getSnapshot(),
                     metadata.getVersioning().getLastUpdated(),
-                    metadata.getVersioning().getRelease(),
-                    metadata.getVersioning().getLatest()));
+                    metadata.getVersioning().getLatest(),
+                    metadata.getVersioning().getRelease()));
         }
         return metadata;
     }

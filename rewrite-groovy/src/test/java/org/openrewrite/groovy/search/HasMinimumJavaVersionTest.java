@@ -40,7 +40,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
         rewriteRun(
           groovy(
             "class A {}",
-            "/*~~(Java version 17)~~>*/class A {}",
+            "/*~~(The oldest Java version in this repository is 17.)~~>*/class A {}",
             spec -> spec.markers(javaVersion(17))
           )
         );
@@ -51,12 +51,12 @@ class HasMinimumJavaVersionTest implements RewriteTest {
         rewriteRun(
           java(
             "class A {}",
-            "/*~~(Java version 17)~~>*/class A {}",
+            "/*~~(The oldest Java version in this repository is 17.)~~>*/class A {}",
             spec -> spec.markers(javaVersion(17))
           ),
           groovy(
             "class B {}",
-            "/*~~(Java version 17)~~>*/class B {}",
+            "/*~~(The oldest Java version in this repository is 17.)~~>*/class B {}",
             spec -> spec.markers(javaVersion(17))
           )
         );

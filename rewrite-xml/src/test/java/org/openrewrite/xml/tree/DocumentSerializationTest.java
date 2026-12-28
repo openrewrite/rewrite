@@ -81,6 +81,32 @@ class DocumentSerializationTest implements RewriteTest {
     }
 
     @Test
+    void jspDirectivesInThePrologOfAnLstFromBefore8131SurviveBeingWrittenAgain() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              <html><body/></html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                Xml.JspDirective page = (Xml.JspDirective) doc.getRoots().get(0);
+                Xml.JspDirective taglib = (Xml.JspDirective) doc.getRoots().get(1);
+                Xml.Prolog prolog = doc.getProlog();
+                Xml.Document older = doc
+                  .withProlog(new Xml.Prolog(prolog.getId(), prolog.getPrefix(), prolog.getMarkers(),
+                    prolog.getXmlDecl(), List.of(), List.of(page, taglib)))
+                  .withRoots(List.of(doc.getRoot()));
+                assertThat(older.printAll()).isEqualTo(doc.printAll());
+
+                Xml.Document read = roundTrip(LST_MAPPER.valueToTree(older));
+                assertThat(read.printAll()).isEqualTo(doc.printAll());
+            })
+          )
+        );
+    }
+
+    @Test
     void rootsMoveBetweenRootAndRootsAsTheyChange() {
         rewriteRun(
           jsp(

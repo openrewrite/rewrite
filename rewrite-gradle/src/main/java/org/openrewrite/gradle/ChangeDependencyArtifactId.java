@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
@@ -83,6 +84,10 @@ public class ChangeDependencyArtifactId extends ScanningRecipe<SharedDeclaration
             @Override
             public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof JavaSourceFile && tree.getMarkers().findFirst(GradleProject.class).isPresent()) {
+                    DependencyPlan plan = DependencyPlan.current(ctx);
+                    if (plan != null) {
+                        plan.renames((SourceFile) tree, DependencyPlan.DEPENDENCY, groupId, artifactId);
+                    }
                     acc.record((JavaSourceFile) tree, (JavaSourceFile) renameDeclarations().visitNonNull(tree, ctx));
                 }
                 return tree;
