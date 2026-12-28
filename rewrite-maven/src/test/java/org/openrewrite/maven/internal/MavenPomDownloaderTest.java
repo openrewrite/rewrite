@@ -606,6 +606,45 @@ class MavenPomDownloaderTest implements RewriteTest {
         }
 
         @Test
+        void asksOnceForMetadataAnsweredWithAPage() throws Exception {
+            try (var server = new MockWebServer()) {
+                List<@Nullable String> paths = synchronizedList(new ArrayList<>());
+                server.setDispatcher(new Dispatcher() {
+                    @Override
+                    public MockResponse dispatch(RecordedRequest request) {
+                        paths.add(request.getPath());
+                        if (request.getPath() != null && request.getPath().endsWith("maven-metadata.xml")) {
+                            return new MockResponse().setResponseCode(200).setBody(
+                              """
+                                <!doctype html>
+                                <html lang="en-US">
+                                  <head>
+                                    <meta charset="utf-8">
+                                    <title>Status 503 Maintenance</title>
+                                  </head>
+                                </html>
+                                """
+                            );
+                        }
+                        return new MockResponse().setResponseCode(404);
+                    }
+                });
+                server.start();
+
+                MavenRepository repository = MavenRepository.builder()
+                  .id("maintenance")
+                  .uri("http://%s:%d/maven".formatted(server.getHostName(), server.getPort()))
+                  .knownToExist(true)
+                  .build();
+                for (int i = 0; i < 2; i++) {
+                    assertThrows(MavenDownloadingException.class, () ->
+                      new MavenPomDownloader(emptyMap(), ctx).downloadMetadata(new GroupArtifact("fred", "fred"), null, List.of(repository)));
+                }
+                assertThat(paths).containsExactly("/maven/fred/fred/maven-metadata.xml", "/maven/fred/fred/");
+            }
+        }
+
+        @Test
         void proxiedUpstreamsReportedWithRepositoryResponse() throws Exception {
             try (var server = new MockWebServer()) {
                 server.setDispatcher(new Dispatcher() {
