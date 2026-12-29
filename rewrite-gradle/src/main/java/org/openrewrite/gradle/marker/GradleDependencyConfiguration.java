@@ -111,13 +111,11 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
-     * The same as {@link #getDirectResolved()}. Re-resolution once skipped the transitive dependencies here, but
-     * Gradle's resolver resolves the whole graph at once.
+     * @deprecated The same as {@link #getDirectResolved()}, as Gradle resolves the whole graph at once.
      */
+    @Deprecated
     public List<ResolvedDependency> getDirectResolvedShallow() {
-        resolutionContext.resolveDirect();
-        //noinspection ConstantValue
-        return directResolved == null ? emptyList() : directResolved;
+        return getDirectResolved();
     }
 
     /**
@@ -306,13 +304,6 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
             transitivesResolved = true;
             repositories = null;
             ctx = null;
-        }
-
-        /**
-         * The same as {@link #resolve()}, since Gradle resolves the whole graph at once.
-         */
-        public void resolveDirect() {
-            resolve();
         }
 
         private void doResolve() {

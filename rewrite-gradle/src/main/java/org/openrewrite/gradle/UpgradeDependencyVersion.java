@@ -2023,7 +2023,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     continue;
                 }
 
-                for (ResolvedDependency resolved : configuration.getDirectResolvedShallow()) {
+                for (ResolvedDependency resolved : configuration.getDirectResolved()) {
                     if (!dependencyMatcher.matches(resolved.getGroupId(), resolved.getArtifactId())) {
                         continue;
                     }
