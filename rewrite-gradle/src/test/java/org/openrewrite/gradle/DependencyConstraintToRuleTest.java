@@ -138,10 +138,10 @@ class DependencyConstraintToRuleTest implements RewriteTest {
               }
               repositories { mavenCentral() }
               configurations.all {
-                  resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == "com.fasterxml.jackson.core" && details.requested.name == "jackson-core") {
-                          details.useVersion("2.12.5")
-                          details.because("CVE-2024-BAD")
+                  resolutionStrategy.eachDependency {
+                      if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
+                          useVersion("2.12.5")
+                          because("CVE-2024-BAD")
                       }
                   }
               }
@@ -183,8 +183,8 @@ class DependencyConstraintToRuleTest implements RewriteTest {
               repositories { mavenCentral() }
               configurations.all {
                   resolutionStrategy.eachDependency {
-                      if (this.requested.group == "com.fasterxml.jackson.core" && this.requested.name == "jackson-core") {
-                          this.useVersion("2.12.5")
+                      if (requested.group == "com.fasterxml.jackson.core" && requested.name == "jackson-core") {
+                          useVersion("2.12.5")
                       }
                       applyCveFixes()
                   }

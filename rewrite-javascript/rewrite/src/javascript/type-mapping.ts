@@ -56,7 +56,7 @@ interface Heritage {
 
 function asClass(type: Type): Type.Class | undefined {
     const unwrapped = Type.isParameterized(type) ? type.type : type;
-    return Type.isClass(unwrapped) ? unwrapped : undefined;
+    return Type.isClass(unwrapped) || unwrapped.kind === Type.Kind.ShallowClass ? unwrapped as Type.Class : undefined;
 }
 
 function isGlobalAugmentation(declaration: ts.Declaration): boolean {
@@ -109,15 +109,23 @@ export class JavaScriptTypeMapping {
 
     private readonly referencedImplementations = new WeakMap<ts.SourceFile, Map<ts.VariableDeclaration, ImplementedMember | null>>();
 
+    // Classes left as names because no file that gets bodies declares them, each with the type
+    // that would populate it, for {@link completeClass}.
+    private readonly shallowClasses = new Map<Type.Class, ts.Type>();
+
     /**
      * @param sourceRoot What a parsed file's module is named relative to.
      * @param sourceIsPackage Whether the source root is itself a package, whose files are named as
      * if it had been parsed on its own, and not after the package that installed them.
+     * @param bodiesFor The files whose classes are mapped with their bodies. A class declared in none
+     * of them is a {@link Type.ShallowClass}, a name only, as a dependency's types are where another
+     * table defines them. Every class gets its body where this is not given.
      */
     constructor(
         private readonly checker: ts.TypeChecker,
         private readonly sourceRoot?: string,
-        private readonly sourceIsPackage: boolean = false
+        private readonly sourceIsPackage: boolean = false,
+        private readonly bodiesFor?: (file: ts.SourceFile) => boolean
     ) {
         this.regExpSymbol = checker.resolveName(
             "RegExp",
@@ -2195,9 +2203,50 @@ export class JavaScriptTypeMapping {
 
     /**
      * Populates the class type with members, methods, heritage, and type parameters
-     * Since the shell is already in the cache, any recursive references will find it
+     * Since the shell is already in the cache, any recursive references will find it.
+     * Where only some files' classes get bodies, a class declared in none of them stays a name,
+     * which {@link completeClass} can fill in later.
      */
     private populateClassType(classType: Type.Class, type: ts.Type): void {
+        // The `{}` an object type maps to is not a class any other table defines, so its members,
+        // which carry its shape, are mapped wherever it is declared.
+        if (classType.fullyQualifiedName !== Type.OBJECT_TYPE_NAME && this.declaredElsewhere(type)) {
+            (classType as { kind: string }).kind = Type.Kind.ShallowClass;
+            this.shallowClasses.set(classType, type);
+            return;
+        }
+        this.populateBody(classType, type);
+    }
+
+    /**
+     * Give a class that {@link populateClassType} left as a name its body after all, where it turns
+     * out to be one a package defines, as a type alias of the package's own can make another
+     * package's class. Every reference to the class sees the body, since the class is filled in place.
+     */
+    completeClass(classType: Type.Class): void {
+        const type = this.shallowClasses.get(classType);
+        if (type === undefined) {
+            return;
+        }
+        this.shallowClasses.delete(classType);
+        (classType as { kind: string }).kind = Type.Kind.Class;
+        this.populateBody(classType, type);
+    }
+
+    private declaredElsewhere(type: ts.Type): boolean {
+        if (!this.bodiesFor) {
+            return false;
+        }
+        let symbol = type.getSymbol?.();
+        if (symbol && symbol.flags & ts.SymbolFlags.Alias) {
+            symbol = this.checker.getAliasedSymbol(symbol);
+        }
+        const declarations = symbol?.declarations ?? [];
+        return declarations.length > 0 &&
+            !declarations.some(declaration => this.bodiesFor!(declaration.getSourceFile()));
+    }
+
+    private populateBody(classType: Type.Class, type: ts.Type): void {
         this.heritageInProgress.set(classType, []);
         try {
             this.populateHeritage(classType, type);

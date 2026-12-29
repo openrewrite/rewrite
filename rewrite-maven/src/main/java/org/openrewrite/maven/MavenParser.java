@@ -20,6 +20,7 @@ import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.ParentInference;
 import org.openrewrite.maven.internal.RawPom;
 import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.MavenResolutionResult;
@@ -80,16 +81,11 @@ public class MavenParser implements Parser {
 
         Map<Xml.Document, Pom> projectPoms = new LinkedHashMap<>();
         Map<Path, Pom> projectPomsByPath = new HashMap<>();
+        Map<Xml.Document, Input> inferred = new LinkedHashMap<>();
         for (Input source : sources) {
             Path pomPath = source.getRelativePath(relativeTo);
             try {
-                Pom pom = RawPom.parse(source.getSource(ctx), null)
-                        .toPom(pomPath, null);
-
-                if (pom.getProperties().isEmpty()) {
-                    pom = pom.withProperties(new LinkedHashMap<>());
-                }
-                pom.getProperties().putAll(properties);
+                RawPom rawPom = RawPom.parse(source.getSource(ctx), null);
 
                 SourceFile sourceFile = new MavenXmlParser()
                         .parseInputs(singletonList(source), relativeTo, ctx)
@@ -97,7 +93,14 @@ public class MavenParser implements Parser {
 
                 if (sourceFile instanceof Xml.Document) {
                     Xml.Document xml = (Xml.Document) sourceFile;
+                    if (ParentInference.isNeeded(xml)) {
+                        // Holds its place until the parent is known
+                        projectPoms.put(xml, null);
+                        inferred.put(xml, source);
+                        continue;
+                    }
 
+                    Pom pom = withInjectedProperties(rawPom.toPom(pomPath, null));
                     projectPoms.put(xml, pom);
                     projectPomsByPath.put(pomPath, pom);
                     // Resolution reads this pom from the bytes of its printed document.
@@ -106,6 +109,27 @@ public class MavenParser implements Parser {
                     parsed.add(sourceFile);
                 }
             } catch (Throwable t) {
+                ctx.getOnError().accept(t);
+                parsed.add(ParseError.build(this, source, relativeTo, ctx, t));
+            }
+        }
+
+        while (!inferred.isEmpty()) {
+            // A parent can have an inferred parent itself, so start with one whose parent is known
+            Xml.Document xml = inferred.keySet().stream()
+                    .filter(it -> ParentInference.findParent(it, it.getSourcePath(), projectPomsByPath) != null)
+                    .findFirst()
+                    .orElseGet(() -> inferred.keySet().iterator().next());
+            Input source = inferred.remove(xml);
+            try {
+                byte[] xmlBytes = ParentInference.writeOut(xml, xml.getSourcePath(), projectPomsByPath)
+                        .printAll().getBytes(StandardCharsets.UTF_8);
+                Pom pom = withInjectedProperties(ParentInference.toPom(xmlBytes, xml.getSourcePath(), null));
+                projectPoms.put(xml, pom);
+                projectPomsByPath.put(xml.getSourcePath(), pom);
+                PomXmlRegistry.put(ctx, pom, xmlBytes);
+            } catch (Throwable t) {
+                projectPoms.remove(xml);
                 ctx.getOnError().accept(t);
                 parsed.add(ParseError.build(this, source, relativeTo, ctx, t));
             }
@@ -201,6 +225,14 @@ public class MavenParser implements Parser {
         }
 
         return parsed.stream();
+    }
+
+    private Pom withInjectedProperties(Pom pom) {
+        if (pom.getProperties().isEmpty()) {
+            pom = pom.withProperties(new LinkedHashMap<>());
+        }
+        pom.getProperties().putAll(properties);
+        return pom;
     }
 
     @Override

@@ -366,9 +366,9 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
                         <artifactId>child</artifactId>
                         <version>1.0.0</version>
                       </parent>
-                    
+
                       <artifactId>grandchild</artifactId>
-                    
+
                       <properties>
                         <junit.version>5.9.1</junit.version>
                       </properties>
@@ -381,7 +381,7 @@ class RemoveRedundantPropertiesTest implements RewriteTest {
                         <artifactId>child</artifactId>
                         <version>1.0.0</version>
                       </parent>
-                    
+
                       <artifactId>grandchild</artifactId>
                     </project>
                     """

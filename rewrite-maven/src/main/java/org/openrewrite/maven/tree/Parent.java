@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.tree;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.Value;
 import lombok.With;
 import org.jspecify.annotations.Nullable;
@@ -30,6 +31,22 @@ public class Parent {
 
     @Nullable
     String relativePath;
+
+    /**
+     * Whether the pom leaves out some of these coordinates, so that they always follow the pom at the relative path.
+     */
+    boolean inferred;
+
+    @JsonCreator
+    public Parent(GroupArtifactVersion gav, @Nullable String relativePath, boolean inferred) {
+        this.gav = gav;
+        this.relativePath = relativePath;
+        this.inferred = inferred;
+    }
+
+    public Parent(GroupArtifactVersion gav, @Nullable String relativePath) {
+        this(gav, relativePath, false);
+    }
 
     public String getGroupId() {
         return gav.getGroupId();

@@ -24,8 +24,10 @@ import org.openrewrite.style.GeneralFormatStyle;
 import org.openrewrite.style.Style;
 import org.openrewrite.yaml.MergeYaml.InsertMode;
 import org.openrewrite.yaml.internal.MultilineScalarIndents;
+import org.openrewrite.yaml.marker.TagBeforeAnchor;
 import org.openrewrite.yaml.trait.BlockScalar;
 import org.openrewrite.yaml.tree.Yaml;
+import org.openrewrite.yaml.tree.YamlKey;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,6 +42,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.openrewrite.Cursor.ROOT_VALUE;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.internal.ListUtils.*;
 import static org.openrewrite.internal.StringUtils.*;
 import static org.openrewrite.yaml.MergeYaml.InsertMode.*;
@@ -223,9 +226,20 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
     }
 
     private Yaml.Mapping mergeMapping(Yaml.Mapping m1, Yaml.Mapping m2, P p, Cursor cursor) {
+        if (isFlowMapping(m1)) {
+            Yaml.Block incomingMapping = toFlowBlock(m2);
+            if (incomingMapping != null) {
+                return mergeIntoFlowMapping(m1, (Yaml.Mapping) incomingMapping, p, cursor);
+            }
+        }
+
+        // The commas and comments between the keys of a flow mapping are on the prefixes
+        List<Yaml.Mapping.Entry> incomingEntries = isFlowMapping(m2) ?
+                map(m2.getEntries(), it -> it.withPrefix(linebreak())) : m2.getEntries();
+
         // Merge same key, different value together
         List<Yaml.Mapping.Entry> mergedEntries = map(m1.getEntries(), existingEntry -> {
-            for (Yaml.Mapping.Entry incomingEntry : m2.getEntries()) {
+            for (Yaml.Mapping.Entry incomingEntry : incomingEntries) {
                 if (keyMatches(existingEntry, incomingEntry)) {
                     Yaml.Block value = incomingEntry.getValue();
                     if (shouldAutoFormat && incomingEntry.getValue() instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) value).getValue())) {
@@ -244,10 +258,10 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         // The indentation of the existing entries, so newly added entries can be aligned to match them.
         // `autoFormat` derives indentation from the file's auto-detected indent size, which does not
         // necessarily match a block whose actual indentation deviates from that size.
-        int existingIndent = shouldAutoFormat ? blockIndent(m1) : -1;
+        int existingIndent = shouldAutoFormat ? blockIndent(m1, cursor) : -1;
 
         // Transform new entries with spacing, remove entries already existing in original mapping
-        List<Yaml.Mapping.Entry> newEntries = map(m2.getEntries(), it -> {
+        List<Yaml.Mapping.Entry> newEntries = map(incomingEntries, it -> {
             for (Yaml.Mapping.Entry existingEntry : m1.getEntries()) {
                 if (keyMatches(existingEntry, it)) {
                     return null;
@@ -382,7 +396,8 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
 
     private void removePrefixForDirectChildren(List<Yaml.Mapping.Entry> m1Entries, List<Yaml.Mapping.Entry> mutatedEntries) {
         for (int i = 0; i < m1Entries.size() - 1; i++) {
-            if (m1Entries.get(i).getValue() instanceof Yaml.Mapping && mutatedEntries.get(i).getValue() instanceof Yaml.Mapping &&
+            if (m1Entries.get(i).getValue() instanceof Yaml.Mapping &&
+                    !isFlowMapping(m1Entries.get(i).getValue()) && mutatedEntries.get(i).getValue() instanceof Yaml.Mapping &&
                     ((Yaml.Mapping) m1Entries.get(i).getValue()).getEntries().size() < ((Yaml.Mapping) mutatedEntries.get(i).getValue()).getEntries().size()) {
                 mutatedEntries.set(i + 1, mutatedEntries.get(i + 1).withPrefix(
                         linebreak() + substringOfAfterFirstLineBreak(mutatedEntries.get(i + 1).getPrefix())));
@@ -395,9 +410,19 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             return s1;
         }
 
-        boolean isSequenceOfScalars = s2.getEntries().stream().allMatch(entry -> entry.getBlock() instanceof Yaml.Scalar);
+        boolean flowIntoBlock = s1.getOpeningBracketPrefix() == null && s2.getOpeningBracketPrefix() != null;
+        List<Yaml.Sequence.Entry> snippetEntries = flowIntoBlock ? map(s2.getEntries(), MergeYamlVisitor::toBlockEntry) : s2.getEntries();
+
+        boolean isSequenceOfScalars = snippetEntries.stream().allMatch(entry -> entry.getBlock() instanceof Yaml.Scalar);
+        if ((isSequenceOfScalars || objectIdentifyingProperty != null) && isEmptyFlowSequence(s1) && !isInsideFlow(cursor) &&
+                map(snippetEntries, MergeYamlVisitor::toFlowEntry).size() < snippetEntries.size()) {
+            return expandEmptySequence(s1, snippetEntries, p, cursor);
+        }
         if (isSequenceOfScalars) {
-            List<Yaml.Sequence.Entry> incomingEntries = new ArrayList<>(s2.getEntries());
+            boolean isFlowStyle = s1.getOpeningBracketPrefix() != null;
+            List<Yaml.Sequence.Entry> incomingEntries = new ArrayList<>(isFlowStyle ?
+                    map(snippetEntries, it -> it.isDash() ? it.withBlock(toFlowScalar((Yaml.Scalar) it.getBlock())) : it) :
+                    snippetEntries);
             nextEntry:
             for (Yaml.Sequence.Entry entry : s1.getEntries()) {
                 if (entry.getBlock() instanceof Yaml.Scalar) {
@@ -411,14 +436,13 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 }
             }
 
-            boolean isFlowStyle = s1.getOpeningBracketPrefix() != null;
+            String flowSeparator = flowEntrySeparator(s1.getEntries());
             List<Yaml.Sequence.Entry> newEntries;
             if (isFlowStyle) {
-                newEntries = ListUtils.map(incomingEntries, it ->
-                        it.withPrefix("").withBlock(it.getBlock().withPrefix(" ")).withTrailingCommaPrefix(null));
+                newEntries = ListUtils.map(incomingEntries, it -> it.withId(randomId()).withPrefix("").withDash(false)
+                        .withBlock(it.getBlock().withPrefix(flowSeparator)).withTrailingCommaPrefix(null));
             } else {
-                String existingEntryPrefix = s1.getEntries().get(0).getPrefix();
-                String newEntryPrefix = existingEntryPrefix.substring(existingEntryPrefix.lastIndexOf('\n'));
+                String newEntryPrefix = blockEntryPrefix(s1);
                 newEntries = ListUtils.map(incomingEntries, it -> {
                     Yaml.Sequence.Entry withPrefix = it.withPrefix(newEntryPrefix);
                     Yaml.Sequence.Entry registered = addMultilineScalarIndent(it, withPrefix);
@@ -435,13 +459,9 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                 return "";
             }).ls;
 
-            // For flow-style sequences, ensure commas are correct: add a trailing comma
-            // on the entry before the first new entry, and remove any trailing comma from the last entry
-            if (isFlowStyle && !newEntries.isEmpty() && mutatedEntries.size() > s1.getEntries().size()) {
-                int lastExistingIdx = s1.getEntries().size() - 1;
-                mutatedEntries.set(lastExistingIdx, mutatedEntries.get(lastExistingIdx).withTrailingCommaPrefix(""));
-                int lastIdx = mutatedEntries.size() - 1;
-                mutatedEntries.set(lastIdx, mutatedEntries.get(lastIdx).withTrailingCommaPrefix(null));
+            if (isFlowStyle) {
+                return newEntries.isEmpty() ? s1 :
+                        placeFlowEntries(s1, mutatedEntries, flowSeparator);
             }
 
             return s1.withEntries(keepInlineCommentOnItsLine(s1, mutatedEntries));
@@ -452,7 +472,14 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             return s1;
         }
 
-        List<Yaml.Sequence.Entry> mutatedEntries = map(s2.getEntries(), entry -> {
+        if (s1.getOpeningBracketPrefix() != null) {
+            List<Yaml.Sequence.Entry> incomingEntries = map(snippetEntries, MergeYamlVisitor::toFlowEntry);
+            if (incomingEntries.size() == snippetEntries.size()) {
+                return mergeIntoFlowSequence(s1, incomingEntries, p, cursor);
+            }
+        }
+
+        List<Yaml.Sequence.Entry> mutatedEntries = map(snippetEntries, entry -> {
             if (entry.getBlock() instanceof Yaml.Scalar) {
                 return containsScalar(s1, ((Yaml.Scalar) entry.getBlock()).getValue()) ? null : entry;
             } else if (!(entry.getBlock() instanceof Yaml.Mapping)) {
@@ -473,28 +500,395 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                     return e1;
                 }
             }
-            if (!shouldAutoFormat) {
+            if (!shouldAutoFormat || flowIntoBlock) {
                 return entry;
             }
             return entry.withBlock(addMultilineScalarIndents(incomingMapping, firstKeyIndent(entry)));
         });
 
+        int existingIndent = blockIndent(s1);
         List<Yaml.Sequence.Entry> entries = concatAll(
                 filter(s1.getEntries(), it -> !mutatedEntries.contains(it)),
-                map(mutatedEntries, it -> autoFormatMultiline(it, p, cursor)),
-                it -> {
-                    if (it.getBlock() instanceof Yaml.Scalar) {
-                        return ((Yaml.Scalar) it.getBlock()).getValue();
-                    } else if (!(it.getBlock() instanceof Yaml.Mapping) || ((Yaml.Mapping) it.getBlock()).getEntries().isEmpty()) {
-                        return "";
+                map(mutatedEntries, it -> {
+                    boolean isExisting = s1.getEntries().contains(it);
+                    if (isExisting && isFlowMapping(it.getBlock())) {
+                        return it;
+                    } else if (!isExisting && flowIntoBlock) {
+                        return it.withPrefix(blockEntryPrefix(s1));
                     }
-                    Yaml.Mapping.Entry entry = ((Yaml.Mapping) it.getBlock()).getEntries().get(0);
-                    return entry.getValue() instanceof Yaml.Scalar ?
-                            entry.getKey().getValue() + ": " + ((Yaml.Scalar) entry.getValue()).getValue() :
-                            entry.getKey().getValue();
-                }).ls;
+                    return alignToIndent(autoFormatMultiline(it, p, cursor), existingIndent);
+                }),
+                MergeYamlVisitor::insertPropertyOf).ls;
 
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
+    }
+
+    private static boolean isEmptyFlowSequence(Yaml.Sequence sequence) {
+        return sequence.getOpeningBracketPrefix() != null && sequence.getEntries().isEmpty() &&
+                (sequence.getClosingBracketPrefix() == null || !sequence.getClosingBracketPrefix().contains("#"));
+    }
+
+    private static boolean isInsideFlow(Cursor cursor) {
+        return cursor.getParentOrThrow().getPathAsStream().anyMatch(it ->
+                it instanceof Yaml.Mapping && isFlowMapping((Yaml.Mapping) it) ||
+                it instanceof Yaml.Sequence && ((Yaml.Sequence) it).getOpeningBracketPrefix() != null);
+    }
+
+    // Block scalars cannot be written inside brackets
+    private Yaml.Sequence expandEmptySequence(Yaml.Sequence s1, List<Yaml.Sequence.Entry> incoming, P p, Cursor cursor) {
+        Yaml.Sequence expanded = s1.withOpeningBracketPrefix(null).withClosingBracketPrefix(null);
+        Cursor expandedCursor = new Cursor(cursor.getParentOrThrow(), expanded);
+        Object parent = cursor.getParentOrThrow().getValue();
+        boolean startsDocument = parent instanceof Yaml.Document && !((Yaml.Document) parent).isExplicit();
+        String comment = parent instanceof Yaml.Document ? "" : takeTrailingComment();
+        return expanded.withEntries(map(incoming, (i, it) -> {
+            Yaml.Sequence.Entry entry = it.getBlock() instanceof Yaml.Mapping ?
+                    it.withBlock(addMultilineScalarIndents((Yaml.Mapping) it.getBlock(), firstKeyIndent(it))) :
+                    addMultilineScalarIndent(it, it);
+            Yaml.Sequence.Entry formatted = autoFormatMultiline(entry.withPrefix(linebreak()), p, expandedCursor);
+            return i > 0 ? formatted : formatted.withPrefix(startsDocument ? "" : comment + formatted.getPrefix());
+        }));
+    }
+
+    private static String insertPropertyOf(Yaml.Sequence.Entry entry) {
+        if (entry.getBlock() instanceof Yaml.Scalar) {
+            return ((Yaml.Scalar) entry.getBlock()).getValue();
+        } else if (!(entry.getBlock() instanceof Yaml.Mapping) || ((Yaml.Mapping) entry.getBlock()).getEntries().isEmpty()) {
+            return "";
+        }
+        Yaml.Mapping.Entry first = ((Yaml.Mapping) entry.getBlock()).getEntries().get(0);
+        return first.getValue() instanceof Yaml.Scalar ?
+                first.getKey().getValue() + ": " + ((Yaml.Scalar) first.getValue()).getValue() :
+                first.getKey().getValue();
+    }
+
+    private Yaml.Sequence mergeIntoFlowSequence(Yaml.Sequence s1, List<Yaml.Sequence.Entry> incomingEntries, P p, Cursor cursor) {
+        List<Yaml.Sequence.Entry> existing = s1.getEntries();
+        List<Yaml.Sequence.Entry> added = new ArrayList<>();
+        String separator = flowEntrySeparator(existing);
+        nextEntry:
+        for (Yaml.Sequence.Entry entry : incomingEntries) {
+            if (entry.getBlock() instanceof Yaml.Scalar && containsScalar(s1, ((Yaml.Scalar) entry.getBlock()).getValue())) {
+                continue;
+            }
+            if (entry.getBlock() instanceof Yaml.Mapping) {
+                Yaml.Mapping incomingMapping = (Yaml.Mapping) entry.getBlock();
+                for (int i = 0; i < existing.size(); i++) {
+                    Yaml.Sequence.Entry existingEntry = existing.get(i);
+                    if (existingEntry.getBlock() instanceof Yaml.Mapping && keyMatches((Yaml.Mapping) existingEntry.getBlock(), incomingMapping)) {
+                        Yaml.Mapping merged = mergeMapping((Yaml.Mapping) existingEntry.getBlock(), incomingMapping, p, cursor);
+                        int index = i;
+                        existing = map(existing, (j, it) -> j == index ? it.withBlock(merged) : it);
+                        continue nextEntry;
+                    }
+                }
+            }
+            added.add(withFlowPrefix(entry.withId(randomId()), separator));
+        }
+        Yaml.Sequence merged = s1.withEntries(existing);
+        return added.isEmpty() ? merged :
+                placeFlowEntries(merged, concatAll(existing, added, MergeYamlVisitor::insertPropertyOf).ls, separator);
+    }
+
+    private Yaml.Mapping mergeIntoFlowMapping(Yaml.Mapping m1, Yaml.Mapping m2, P p, Cursor cursor) {
+        List<Yaml.Mapping.Entry> existing = map(m1.getEntries(), existingEntry -> {
+            for (Yaml.Mapping.Entry incomingEntry : m2.getEntries()) {
+                if (keyMatches(existingEntry, incomingEntry)) {
+                    return existingEntry.withValue((Yaml.Block) nested(existingEntry.getValue(), incomingEntry.getValue())
+                            .visitNonNull(existingEntry.getValue(), p, new Cursor(cursor, existingEntry)));
+                }
+            }
+            return existingEntry;
+        });
+        List<Yaml.Mapping.Entry> added = map(m2.getEntries(), it ->
+                existing.stream().anyMatch(existingEntry -> keyMatches(existingEntry, it)) ? null : it.withId(randomId()));
+        if (added.isEmpty()) {
+            return m1.withEntries(existing);
+        }
+        return placeFlowKeys(m1, concatAll(existing, added, it -> it.getKey().getValue()).ls, added.size());
+    }
+
+    /// The comma between two keys is part of the prefix of the second, along with any comment on the first.
+    private static Yaml.Mapping placeFlowKeys(Yaml.Mapping m1, List<Yaml.Mapping.Entry> merged, int added) {
+        List<Yaml.Mapping.Entry> existing = m1.getEntries();
+        String closing = m1.getClosingBracePrefix() == null ? "" : m1.getClosingBracePrefix();
+        if (existing.isEmpty()) {
+            return m1.withEntries(map(merged, (i, it) -> it.withPrefix(i == 0 ? " " : ", ")))
+                    .withClosingBracePrefix(closing.isEmpty() ? " " : closing);
+        }
+
+        int firstNew = 0;
+        while (existing.contains(merged.get(firstNew))) {
+            firstNew++;
+        }
+        int afterNew = firstNew + added;
+        String lastPrefix = existing.get(existing.size() - 1).getPrefix();
+        String separator = lastLine(lastPrefix.substring(commaIndex(lastPrefix) + 1));
+        if (separator.isEmpty() && existing.size() == 1) {
+            separator = " ";
+        }
+
+        String firstPrefix;
+        String nextPrefix = "," + separator;
+        String afterPrefix = "";
+        if (afterNew == merged.size()) {
+            int comma = commaIndex(closing);
+            String afterComma = closing.substring(comma + 1);
+            String comment = hasLineBreak(separator) ? inlineCommentOf(afterComma) : "";
+            firstPrefix = closing.substring(0, Math.max(comma, 0)) + "," + comment + separator;
+            closing = comment.isEmpty() ? afterComma : removeInlineComment(afterComma);
+        } else {
+            String prefix = merged.get(afterNew).getPrefix();
+            int comma = commaIndex(prefix);
+            String afterComma = prefix.substring(comma + 1);
+            String comment = inlineCommentOf(afterComma);
+            String remaining = comment.isEmpty() ? afterComma : removeInlineComment(afterComma);
+            if (firstNew == 0) {
+                firstPrefix = comment + lastLine(afterComma);
+                afterPrefix = "," + (isBlank(remaining) ? separator : remaining);
+            } else {
+                String beforeComma = prefix.substring(0, Math.max(comma, 0));
+                firstPrefix = beforeComma + "," + comment + lastLine(afterComma);
+                nextPrefix = lastLine(beforeComma) + "," + lastLine(afterComma);
+                afterPrefix = lastLine(beforeComma) + "," + remaining;
+            }
+        }
+
+        List<Yaml.Mapping.Entry> entries = new ArrayList<>(merged);
+        for (int i = firstNew; i < afterNew; i++) {
+            entries.set(i, entries.get(i).withPrefix(i == firstNew ? firstPrefix : nextPrefix));
+        }
+        if (afterNew < entries.size()) {
+            entries.set(afterNew, entries.get(afterNew).withPrefix(afterPrefix));
+        }
+        return m1.withEntries(entries).withClosingBracePrefix(closing);
+    }
+
+    private static boolean isFlowMapping(Yaml.Block block) {
+        return block instanceof Yaml.Mapping && ((Yaml.Mapping) block).getOpeningBracePrefix() != null;
+    }
+
+    private static int commaIndex(String prefix) {
+        boolean inComment = false;
+        for (int i = 0; i < prefix.length(); i++) {
+            char c = prefix.charAt(i);
+            if (c == ',' && !inComment) {
+                return i;
+            }
+            inComment = c == '#' || inComment && c != '\n';
+        }
+        return -1;
+    }
+
+    /// A flow collection is also valid after a dash, so only the entry itself changes style.
+    private static Yaml.Sequence.Entry toBlockEntry(Yaml.Sequence.Entry entry) {
+        Yaml.Block block = entry.getBlock();
+        if (block instanceof Yaml.Mapping) {
+            Yaml.Mapping mapping = (Yaml.Mapping) block;
+            if (mapping.getAnchor() != null || mapping.getTag() != null) {
+                block = isTagFirst(mapping, mapping.getAnchor()) ?
+                        mapping.withTag(mapping.getTag().withPrefix(" ")) :
+                        mapping.withAnchor(mapping.getAnchor().withPrefix(" "));
+            } else if (isFlowMapping(mapping)) {
+                block = mapping.withOpeningBracePrefix(" ");
+            } else {
+                // The braces around a single pair can be left out, as in `[a: b]`
+                block = mapping.withEntries(mapFirst(mapping.getEntries(), it -> it.withPrefix(" ")));
+            }
+        } else if (block instanceof Yaml.Sequence) {
+            Yaml.Sequence sequence = (Yaml.Sequence) block;
+            if (sequence.getAnchor() != null || sequence.getTag() != null) {
+                block = isTagFirst(sequence, sequence.getAnchor()) ?
+                        sequence.withTag(sequence.getTag().withPrefix(" ")) :
+                        sequence.withAnchor(sequence.getAnchor().withPrefix(" "));
+            } else {
+                block = sequence.withOpeningBracketPrefix(" ");
+            }
+        } else {
+            block = block.withPrefix(" ");
+        }
+        return entry.withPrefix("").withDash(true).withBlock(block).withTrailingCommaPrefix(null);
+    }
+
+    private static boolean isTagFirst(Yaml.Block block, Yaml.@Nullable Anchor anchor) {
+        return anchor == null || block.getMarkers().findFirst(TagBeforeAnchor.class).isPresent();
+    }
+
+    private String blockEntryPrefix(Yaml.Sequence sequence) {
+        String prefix = sequence.getEntries().get(0).getPrefix();
+        // The first entry of a document has no line break of its own
+        return prefix.isEmpty() ? linebreak() : lastLine(prefix);
+    }
+
+    private static Yaml.Sequence.@Nullable Entry toFlowEntry(Yaml.Sequence.Entry entry) {
+        Yaml.Block block = toFlowBlock(entry.getBlock());
+        return block == null ? null :
+                entry.withPrefix("").withDash(false).withBlock(block).withTrailingCommaPrefix(null);
+    }
+
+    /// Returns the block as it can be written inside brackets or braces, or `null` when it holds something that can not
+    /// be moved there: a block scalar, or a collection with an anchor or tag. Comments are not carried over.
+    private static Yaml.@Nullable Block toFlowBlock(Yaml.Block block) {
+        if (block instanceof Yaml.Scalar) {
+            Yaml.Scalar scalar = (Yaml.Scalar) block;
+            return scalar.getStyle() == Yaml.Scalar.Style.LITERAL || scalar.getStyle() == Yaml.Scalar.Style.FOLDED ?
+                    null : toFlowScalar(scalar);
+        } else if (block instanceof Yaml.Mapping) {
+            Yaml.Mapping mapping = (Yaml.Mapping) block;
+            if (mapping.getOpeningBracePrefix() != null) {
+                return mapping;
+            } else if (mapping.getAnchor() != null || mapping.getTag() != null) {
+                return null;
+            }
+            List<Yaml.Mapping.Entry> entries = new ArrayList<>();
+            for (Yaml.Mapping.Entry entry : mapping.getEntries()) {
+                Yaml.Block value = toFlowBlock(entry.getValue());
+                if (value == null) {
+                    return null;
+                }
+                YamlKey key = entry.getKey();
+                entries.add(entry.withPrefix(entries.isEmpty() ? " " : ", ")
+                        .withKey(key instanceof Yaml.Scalar ? toFlowScalar((Yaml.Scalar) key) : key)
+                        .withValue(withFlowPrefix(value, " ")));
+            }
+            return mapping.withOpeningBracePrefix("").withEntries(entries).withClosingBracePrefix(" ");
+        } else if (block instanceof Yaml.Sequence) {
+            Yaml.Sequence sequence = (Yaml.Sequence) block;
+            if (sequence.getOpeningBracketPrefix() != null) {
+                return sequence;
+            } else if (sequence.getAnchor() != null || sequence.getTag() != null) {
+                return null;
+            }
+            List<Yaml.Sequence.Entry> entries = new ArrayList<>();
+            for (Yaml.Sequence.Entry entry : sequence.getEntries()) {
+                Yaml.Sequence.Entry flowEntry = toFlowEntry(entry);
+                if (flowEntry == null) {
+                    return null;
+                }
+                entries.add(withFlowPrefix(flowEntry, entries.isEmpty() ? "" : " ").withTrailingCommaPrefix(""));
+            }
+            return sequence.withOpeningBracketPrefix("")
+                    .withEntries(mapLast(entries, it -> it.withTrailingCommaPrefix(null)))
+                    .withClosingBracketPrefix("");
+        }
+        return block;
+    }
+
+    /// A plain scalar in a block collection can be empty, or hold characters that have a meaning of their own in a
+    /// flow collection. One that starts with a brace can only be a template expression, which is left as is.
+    private static Yaml.Scalar toFlowScalar(Yaml.Scalar scalar) {
+        String value = scalar.getValue();
+        if (scalar.getStyle() != Yaml.Scalar.Style.PLAIN || value.startsWith("{")) {
+            return scalar;
+        }
+        if (value.isEmpty()) {
+            return scalar.getAnchor() == null && scalar.getTag() == null ? scalar.withValue("null") : scalar;
+        }
+        if (!value.startsWith(":") && !value.startsWith("?") && !containsAny(value, ",[]{}")) {
+            return scalar;
+        }
+        if (value.contains("'") && !containsAny(value, "\"\\")) {
+            return scalar.withStyle(Yaml.Scalar.Style.DOUBLE_QUOTED);
+        }
+        return scalar.withStyle(Yaml.Scalar.Style.SINGLE_QUOTED).withValue(value.replace("'", "''"));
+    }
+
+    private static boolean containsAny(String s, String chars) {
+        return s.chars().anyMatch(c -> chars.indexOf(c) >= 0);
+    }
+
+    private static String flowEntrySeparator(List<Yaml.Sequence.Entry> entries) {
+        if (entries.isEmpty()) {
+            return " ";
+        }
+        String lastPrefix = flowPrefix(entries.get(entries.size() - 1));
+        if (lastPrefix == null || entries.size() == 1 && !hasLineBreak(lastPrefix)) {
+            return " ";
+        }
+        return lastLine(lastPrefix);
+    }
+
+    /// Adds the commas between entries, and keeps comments with the entries they describe: a comment
+    /// is stored on the prefix of whatever follows it, be that the next entry or the closing bracket.
+    private static Yaml.Sequence placeFlowEntries(Yaml.Sequence s1, List<Yaml.Sequence.Entry> merged, String separator) {
+        List<Yaml.Sequence.Entry> existing = s1.getEntries();
+        List<Yaml.Sequence.Entry> entries = new ArrayList<>(map(merged, (i, it) ->
+                i < merged.size() - 1 && it.getTrailingCommaPrefix() == null ? it.withTrailingCommaPrefix("") : it));
+        if (existing.isEmpty()) {
+            return s1.withEntries(mapFirst(entries, it -> withFlowPrefix(it, "")));
+        }
+
+        int firstNew = 0;
+        while (existing.contains(entries.get(firstNew))) {
+            firstNew++;
+        }
+        int afterNew = firstNew + entries.size() - existing.size();
+        Yaml.Sequence.Entry added = entries.get(firstNew);
+
+        if (afterNew == entries.size()) {
+            String closing = s1.getClosingBracketPrefix();
+            String comment = inlineCommentOf(closing);
+            if (closing == null || comment.isEmpty() || !hasLineBreak(separator)) {
+                return s1.withEntries(entries);
+            }
+            entries.set(firstNew, withFlowPrefix(added, comment + separator));
+            return s1.withEntries(entries).withClosingBracketPrefix(removeInlineComment(closing));
+        }
+
+        Yaml.Sequence.Entry after = entries.get(afterNew);
+        String prefix = flowPrefix(after);
+        if (prefix == null) {
+            return s1.withEntries(firstNew == 0 ? mapFirst(entries, it -> withFlowPrefix(it, "")) : entries);
+        }
+        String comment = inlineCommentOf(prefix);
+        if (firstNew == 0) {
+            String remaining = removeInlineComment(prefix);
+            entries.set(firstNew, withFlowPrefix(added, comment + lastLine(prefix)));
+            entries.set(afterNew, withFlowPrefix(after, isBlank(remaining) ? separator : remaining));
+        } else if (!comment.isEmpty()) {
+            entries.set(firstNew, withFlowPrefix(added, comment + lastLine(prefix)));
+            entries.set(afterNew, withFlowPrefix(after, removeInlineComment(prefix)));
+        }
+        return s1.withEntries(entries);
+    }
+
+    /// Returns the whitespace and comments leading a flow entry, or `null` for a collection that does not
+    /// start with its own bracket, such as one with an anchor or tag.
+    private static @Nullable String flowPrefix(Yaml.Sequence.Entry entry) {
+        Yaml.Block block = entry.getBlock();
+        if (block instanceof Yaml.Mapping) {
+            Yaml.Mapping mapping = (Yaml.Mapping) block;
+            return mapping.getAnchor() == null && mapping.getTag() == null ? mapping.getOpeningBracePrefix() : null;
+        } else if (block instanceof Yaml.Sequence) {
+            Yaml.Sequence sequence = (Yaml.Sequence) block;
+            return sequence.getAnchor() == null && sequence.getTag() == null ? sequence.getOpeningBracketPrefix() : null;
+        }
+        return block.getPrefix();
+    }
+
+    private static Yaml.Sequence.Entry withFlowPrefix(Yaml.Sequence.Entry entry, String prefix) {
+        return entry.withBlock(withFlowPrefix(entry.getBlock(), prefix));
+    }
+
+    private static Yaml.Block withFlowPrefix(Yaml.Block block, String prefix) {
+        if (block instanceof Yaml.Mapping) {
+            return ((Yaml.Mapping) block).withOpeningBracePrefix(prefix);
+        } else if (block instanceof Yaml.Sequence) {
+            return ((Yaml.Sequence) block).withOpeningBracketPrefix(prefix);
+        }
+        return block.withPrefix(prefix);
+    }
+
+    private static boolean hasLineBreak(String s) {
+        return s.indexOf('\n') >= 0;
+    }
+
+    private static String lastLine(String prefix) {
+        int lineBreak = prefix.lastIndexOf('\n');
+        if (lineBreak < 0) {
+            return prefix;
+        }
+        return prefix.substring(lineBreak > 0 && prefix.charAt(lineBreak - 1) == '\r' ? lineBreak - 1 : lineBreak);
     }
 
     // Added entries are never merged key by key, which is where multiline scalars get their indent
@@ -559,6 +953,12 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
     /// after a commented entry would otherwise push the comment down onto the last inserted entry.
     private List<Yaml.Sequence.Entry> keepInlineCommentOnItsLine(Yaml.Sequence s1, List<Yaml.Sequence.Entry> merged) {
         List<Yaml.Sequence.Entry> existing = s1.getEntries();
+        if (s1.getOpeningBracketPrefix() == null && merged.size() > existing.size() &&
+                existing.get(0).getPrefix().isEmpty() && !existing.contains(merged.get(0))) {
+            // Inserted at the very start of the document
+            Yaml.Sequence.Entry first = existing.get(0);
+            return map(merged, (i, it) -> i == 0 ? it.withPrefix("") : it.equals(first) ? it.withPrefix(linebreak()) : it);
+        }
         if (s1.getOpeningBracketPrefix() != null || merged.size() == existing.size()) {
             return merged;
         }
@@ -747,28 +1147,45 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
 
     /**
      * The indentation column shared by the entries of an existing mapping, or {@code -1} when it
-     * cannot be determined (e.g. an empty mapping or a mapping whose only entry is on the same line
-     * as its parent key).
+     * cannot be determined (e.g. an empty mapping).
      */
-    private static int blockIndent(Yaml.Mapping mapping) {
+    private static int blockIndent(Yaml.Mapping mapping, Cursor cursor) {
         for (Yaml.Mapping.Entry entry : mapping.getEntries()) {
             int indent = lastLineIndent(entry.getPrefix());
             if (indent >= 0) {
                 return indent;
             }
         }
+        // The first key of a sequence entry shares its line with the dash
+        Yaml.Sequence sequence = cursor.firstEnclosing(Yaml.Sequence.class);
+        if (sequence != null && blockIndent(sequence) >= 0) {
+            for (Yaml.Sequence.Entry entry : sequence.getEntries()) {
+                if (entry.getBlock() == mapping) {
+                    return firstKeyIndent(entry) + mapping.getEntries().get(0).getPrefix().length();
+                }
+            }
+        }
         return -1;
+    }
+
+    private static int blockIndent(Yaml.Sequence sequence) {
+        if (sequence.getEntries().isEmpty()) {
+            return -1;
+        }
+        Yaml.Sequence.Entry first = sequence.getEntries().get(0);
+        return first.isDash() && (first.getPrefix().isEmpty() || hasLineBreak(first.getPrefix())) ? dashColumn(first) : -1;
     }
 
     /**
      * Re-indents a newly added entry (and its nested content) so it lines up with the existing
      * sibling entries, preserving the relative indentation produced by {@code autoFormat}.
      */
-    private Yaml.Mapping.Entry alignToIndent(Yaml.Mapping.Entry entry, int targetIndent) {
+    private static <Y extends Yaml> Y alignToIndent(Y entry, int targetIndent) {
         if (targetIndent < 0) {
             return entry;
         }
-        return (Yaml.Mapping.Entry) ShiftIndentVisitor.<Integer>toIndent(entry, targetIndent).visitNonNull(entry, 0);
+        //noinspection unchecked
+        return (Y) ShiftIndentVisitor.<Integer>toIndent(entry, targetIndent).visitNonNull(entry, 0);
     }
 
     /**

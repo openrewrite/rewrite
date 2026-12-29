@@ -17,6 +17,7 @@ package org.openrewrite.maven.internal.resolution;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.artifact.DefaultArtifact;
@@ -24,8 +25,10 @@ import org.eclipse.aether.collection.CollectRequest;
 import org.eclipse.aether.collection.CollectResult;
 import org.eclipse.aether.graph.Dependency;
 import org.eclipse.aether.graph.DependencyNode;
+import org.eclipse.aether.repository.LocalRepository;
 import org.eclipse.aether.repository.RemoteRepository;
 
+import java.nio.file.Path;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,8 +37,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class GraphAssertions {
 
-    static CollectResult collect(RepositorySystem system, RepositorySystemSession session, RemoteRepository repo,
-                                 String gav) throws Exception {
+    /**
+     * @param localRepository Where Maven Resolver puts poms, since this collects without our {@link PomArtifactDescriptorReader}.
+     */
+    static CollectResult collect(RepositorySystem system, RepositorySystemSession template, RemoteRepository repo,
+                                 String gav, Path localRepository) throws Exception {
+        DefaultRepositorySystemSession session = new DefaultRepositorySystemSession(template);
+        session.setLocalRepositoryManager(
+                system.newLocalRepositoryManager(session, new LocalRepository(localRepository)));
         CollectRequest request = new CollectRequest();
         request.setRoot(new Dependency(new DefaultArtifact(gav), ""));
         request.setRepositories(Collections.singletonList(repo));

@@ -153,6 +153,15 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
     [InlineData("Top`1", "New.Crate`1", "class C { global::Top<int>.Inner a; }", "class C { global::New.Crate<int>.Inner a; }")]
     [InlineData("Old.Item", "New.Crate", "class C { global::Old.Item a; }", "class C { New.Crate a; }")]
     [InlineData("Old.Item", "Old.Crate", "using X = Old; class C { X::Item a; }", "using X = Old; class C { X::Crate a; }")]
+    [InlineData("Old.Item", "Old.Outer$Crate", "using X = Old; class C { X::Item a; }", "using X = Old; class C { X::Outer.Crate a; }")]
+    [InlineData("Old.Item", "New.Crate", "using X = Old; class C { X::Item a; }", "using X = Old; class C { New.Crate a; }")]
+    [InlineData("Old.Item", "New.Crate", "using X = Old; class C { X :: Item a; }", "using X = Old; class C { New.Crate a; }")]
+    [InlineData("Old.Item", "New.Outer$Crate", "using X = Old; class C { X::Item a; }", "using X = Old; class C { New.Outer.Crate a; }")]
+    [InlineData("Old.Item", "New.Crate", "using X = Old; class C { object a = new X::Item(); }", "using X = Old; class C { object a = new New.Crate(); }")]
+    [InlineData("Old.Item", "New.Crate", "using X = Old; class C { global::Top<X::Item> a; }", "using X = Old; class C { global::Top<New.Crate> a; }")]
+    [InlineData("Old.Box`1", "New.Crate`1", "using X = Old; class C { X::Box<int> a; }", "using X = Old; class C { New.Crate<int> a; }")]
+    [InlineData("Old.Item", "Crate", "using X = Old; class C { X::Item a; }", "using X = Old; class C { global::Crate a; }")]
+    [InlineData("Old.Box`1", "Top`1", "using X = Old; class C { X::Box<int> a; }", "using X = Old; class C { global::Top<int> a; }")]
     public async Task RenamesAliasQualifiedNames(string oldName, string newName, string source, string expected)
     {
         // given
@@ -160,7 +169,7 @@ public class ChangeTypeRpcTest(RpcFixture fixture) : RpcRewriteTest(fixture)
             public class Plain { public class Inner { } public static int Count; public static int Make() => 1; }
             public class Top<T> { public class Inner { } }
             public class Crate { }
-            namespace Old { public class Item { } public class Crate { } }
+            namespace Old { public class Item { } public class Crate { } public class Box<T> { } public class Outer { public class Crate { } } }
             namespace New
             {
                 public class Crate { public class Inner { } public static int Count; public static int Make() => 1; }

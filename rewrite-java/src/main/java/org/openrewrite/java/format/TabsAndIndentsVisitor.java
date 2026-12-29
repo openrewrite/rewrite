@@ -812,28 +812,6 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
         return methodInvocation.getPadding().getSelect();
     }
 
-    private Cursor getChainedMethodCursor(Cursor cursor) {
-        Cursor methodCursor = null;
-        if (cursor.getValue() instanceof J.MethodInvocation) {
-            methodCursor = cursor;
-        } else if (cursor.getValue() instanceof JRightPadded) {
-            if (cursor.getParent() != null && cursor.getParent().getValue() instanceof J.MethodInvocation) {
-                methodCursor = cursor.getParent();
-            }
-        }
-        if (methodCursor == null) {
-            throw new IllegalStateException("Can only calculate the chained method parent for methodInvocation cursors or their RightPadded wrappers.");
-        }
-
-        Cursor parent = methodCursor.getParent(2);
-        while (parent != null && parent.getValue() instanceof J.MethodInvocation) {
-            methodCursor = parent;
-            parent = parent.getParent(2);
-        }
-
-        return methodCursor;
-    }
-
 
     private boolean alignWhenMultiline(JContainer.Location location) {
         switch (location) {

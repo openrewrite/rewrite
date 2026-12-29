@@ -30,6 +30,11 @@ public class MinimumViableSpacingVisitor<P> extends YamlIsoVisitor<P> {
     public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, P p) {
         Yaml.Mapping.Entry e = super.visitMappingEntry(entry, p);
         if (!e.getPrefix().contains("\n")) {
+            Object parent = getCursor().getParentOrThrow().getValue();
+            if (parent instanceof Yaml.Mapping && ((Yaml.Mapping) parent).getOpeningBracePrefix() != null) {
+                return e;
+            }
+
             if (getCursor().getParentOrThrow(2).getValue() instanceof Yaml.Document) {
                 Yaml.Mapping mapping = getCursor().getParentOrThrow().getValue();
                 if (mapping.getEntries().isEmpty() || mapping.getEntries().get(0) == e) {

@@ -16,6 +16,8 @@
 package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
@@ -560,6 +562,78 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void dropSelectWhenReplacementIsStaticallyImported() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib from(String)",
+              "requireNonNull(name)",
+              null,
+              Set.of("java.util.Objects.requireNonNull"),
+              null)),
+          java(
+            """
+              class Lib {
+                  @Deprecated
+                  static String from(String name) {
+                      return name;
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class Usage {
+                  String usage(String value) {
+                      return Lib.from(value);
+                  }
+              }
+              """,
+            """
+              import static java.util.Objects.requireNonNull;
+
+              class Usage {
+                  String usage(String value) {
+                      return requireNonNull(value);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void moveSelectIntoArgumentWhenReplacementIsStaticallyImported() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "java.lang.String strip()",
+              "requireNonNull(this.trim())",
+              null,
+              Set.of("java.util.Objects.requireNonNull"),
+              null)),
+          java(
+            """
+              class Usage {
+                  String usage(String value) {
+                      return value.strip();
+                  }
+              }
+              """,
+            """
+              import static java.util.Objects.requireNonNull;
+
+              class Usage {
+                  String usage(String value) {
+                      return requireNonNull(value.trim());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void sameArgumentUsedTwice() {
         //language=java
         rewriteRun(
@@ -983,6 +1057,303 @@ class InlineMethodCallsTest implements RewriteTest {
                   }
 
                   public Visitor(String style, Integer initPad, Integer iterPad, Locale locale, Object stopAfter) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" this(name, 0)", "this (name, 0)"})
+    void constructorDelegationSpacedDifferently(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib <constructor>(java.lang.String)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              class Lib {
+                  Lib(String name) {
+                  }
+
+                  Lib(String name, int depth) {
+                  }
+
+                  static Lib usage() {
+                      return new Lib("a");
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  Lib(String name) {
+                  }
+
+                  Lib(String name, int depth) {
+                  }
+
+                  static Lib usage() {
+                      return new Lib("a", 0);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" replacement(name, 0)", "replacement (name, 0)"})
+    void bareMethodCallSpacedDifferentlyKeepsSelect(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(java.lang.String)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              class Lib {
+                  void old(String name) {
+                  }
+
+                  void replacement(String name, int depth) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.old("a");
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void old(String name) {
+                  }
+
+                  void replacement(String name, int depth) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.replacement("a", 0);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"execute(command)", "execute(#{command:any()})"})
+    void libraryWithoutParameterNamesIsSkipped(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.concurrent.Executor execute(java.lang.Runnable)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.concurrent.Executor;
+
+              class Test {
+                  void usage(Executor executor, Runnable runnable) {
+                      executor.execute(runnable);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"replacement(renamed)", "replacement(#{renamed:any()})", "replacement(() -> renamed)"})
+    void parameterWithAnotherNameIsSkipped(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(long)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.function.LongSupplier;
+
+              class Lib {
+                  void old(long original) {
+                  }
+
+                  void replacement(long value) {
+                  }
+
+                  void replacement(LongSupplier value) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.old(1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"replacement(x -> x + 1)", "replacement((x) -> x + 1)"})
+    void lambdaParameterWhereArgumentIsDropped(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(long)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.function.LongUnaryOperator;
+
+              class Lib {
+                  void old(long ignored) {
+                  }
+
+                  void replacement(LongUnaryOperator operator) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.old(1);
+                  }
+              }
+              """,
+            """
+              import java.util.function.LongUnaryOperator;
+
+              class Lib {
+                  void old(long ignored) {
+                  }
+
+                  void replacement(LongUnaryOperator operator) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.%s;
+                  }
+              }
+              """.formatted(replacement)
+          )
+        );
+    }
+
+    @Test
+    void replacementWithoutParametersNeedsNoParameterNames() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.List get(int)",
+            "getFirst()",
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                  String usage(List<String> list) {
+                      return list.get(0);
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+
+              class Test {
+                  String usage(List<String> list) {
+                      return list.getFirst();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"subList(0, 0x1f)", "subList(0, (int) 1.5f)", "subList(0, (int) 1e5)"})
+    void numericLiteralNeedsNoParameterNames(String replacement) {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.List get(int)",
+            replacement,
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                  void usage(List<String> list) {
+                      list.get(0);
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+
+              class Test {
+                  void usage(List<String> list) {
+                      list.%s;
+                  }
+              }
+              """.formatted(replacement)
+          )
+        );
+    }
+
+    @Test
+    void parameterNamedAsSuffixOfNumericLiteral() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "Lib old(float)",
+            "replacement(f, 1.0f)",
+            null,
+            null,
+            null)),
+          //language=java
+          java(
+            """
+              class Lib {
+                  void old(float f) {
+                  }
+
+                  void replacement(float f, float scale) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.old(2);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void old(float f) {
+                  }
+
+                  void replacement(float f, float scale) {
+                  }
+
+                  static void usage(Lib lib) {
+                      lib.replacement(2, 1.0f);
                   }
               }
               """

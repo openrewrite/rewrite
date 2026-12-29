@@ -36,7 +36,8 @@ import org.openrewrite.xml.tree.Xml;
 
 import java.util.*;
 
-import static java.util.stream.Collectors.joining;
+import static java.util.Collections.emptySet;
+import static java.util.Collections.singleton;
 
 /**
  * Find direct and transitive dependencies, marking first order dependencies that
@@ -161,7 +162,7 @@ public class DependencyInsight extends Recipe {
                     }
                 }
 
-                return (Xml.Document) new MarkIndividualDependency(onlyDirect, matches.byScope(), matches.byDirectDependency()).visitNonNull(document, ctx);
+                return (Xml.Document) new MarkIndividualDependency(onlyDirect, matches).visitNonNull(document, ctx);
             }
 
             private void collectMatchingDependencies(
@@ -195,8 +196,7 @@ public class DependencyInsight extends Recipe {
     @Value
     private static class MarkIndividualDependency extends MavenIsoVisitor<ExecutionContext> {
         @Nullable Boolean onlyDirect;
-        Map<Scope, Set<GroupArtifactVersion>> scopeToDirectDependency;
-        Map<GroupArtifactVersion, Set<GroupArtifactVersion>> directDependencyToTargetDependency;
+        DependencyTreeWalker.Matches<Scope> matches;
 
         @Override
         public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
@@ -211,7 +211,7 @@ public class DependencyInsight extends Recipe {
             }
 
             Scope tagScope = Scope.fromName(tag.getChildValue("scope").orElse("compile"));
-            for (Map.Entry<Scope, Set<GroupArtifactVersion>> entry : scopeToDirectDependency.entrySet()) {
+            for (Map.Entry<Scope, Set<GroupArtifactVersion>> entry : matches.byScope().entrySet()) {
                 if (tagScope == entry.getKey() || tagScope.isInClasspathOf(entry.getKey())) {
                     return new MavenDependency.Matcher().get(getCursor()).map(dependency -> {
                         ResolvedGroupArtifactVersion gav = dependency.getResolvedDependency().getGav();
@@ -219,22 +219,10 @@ public class DependencyInsight extends Recipe {
                                 .filter(dep -> dep.asGroupArtifact().equals(gav.asGroupArtifact()))
                                 .findAny();
                         if (scopeGav.isPresent()) {
-                            Set<GroupArtifactVersion> mark = directDependencyToTargetDependency.get(gav.asGroupArtifactVersion());
-                            if (mark == null) {
-                                return null;
-                            }
-                            String resultText = mark.stream()
-                                    .map(target -> target.getGroupId() + ":" + target.getArtifactId() + ":" + target.getVersion())
-                                    .sorted()
-                                    .collect(joining(","));
-                            if (!resultText.isEmpty()) {
-                                if (Boolean.TRUE.equals(onlyDirect)) {
-                                    if (mark.stream().anyMatch(target -> gav.asGroupArtifactVersion().equals(target))) {
-                                        return SearchResult.found(t, resultText);
-                                    }
-                                } else {
-                                    return SearchResult.found(t, resultText);
-                                }
+                            GroupArtifactVersion direct = gav.asGroupArtifactVersion();
+                            Set<GroupArtifactVersion> mark = matches.byDirectDependency().get(direct);
+                            if (mark != null && (!Boolean.TRUE.equals(onlyDirect) || mark.contains(direct))) {
+                                return SearchResult.found(t, matches.describe(singleton(direct)));
                             }
                         }
                         return null;
@@ -248,35 +236,44 @@ public class DependencyInsight extends Recipe {
             // Collect all target dependencies and track which are covered by declared dependencies.
             // A target is "covered" if it's reachable through ANY declared dependency.
             // Only mark parent with targets that aren't covered by any declared dependency.
-            Set<String> coveredTargets = new HashSet<>();
-            Set<String> allTargets = new HashSet<>();
+            Set<GroupArtifactVersion> coveredTargets = new HashSet<>();
+            Set<GroupArtifactVersion> inheritedTargets = new HashSet<>();
+            Set<GroupArtifactVersion> inheritedDependencies = new HashSet<>();
 
-            for (Map.Entry<Scope, Set<GroupArtifactVersion>> entry : scopeToDirectDependency.entrySet()) {
-                for (GroupArtifactVersion directGav : entry.getValue()) {
-                    Set<GroupArtifactVersion> targets = directDependencyToTargetDependency.get(directGav);
-                    if (targets != null) {
-                        boolean isDeclared = isDeclaredInCurrentPom(directGav);
-                        for (GroupArtifactVersion target : targets) {
-                            if (!Boolean.TRUE.equals(onlyDirect) || directGav.equals(target)) {
-                                String targetStr = target.getGroupId() + ":" + target.getArtifactId() + ":" + target.getVersion();
-                                allTargets.add(targetStr);
-                                if (isDeclared) {
-                                    coveredTargets.add(targetStr);
-                                }
-                            }
-                        }
-                    }
+            for (GroupArtifactVersion direct : directDependencies()) {
+                Set<GroupArtifactVersion> targets = matches.byDirectDependency().getOrDefault(direct, emptySet());
+                if (Boolean.TRUE.equals(onlyDirect)) {
+                    targets = targets.contains(direct) ? singleton(direct) : emptySet();
+                }
+                if (isDeclaredInCurrentPom(direct)) {
+                    coveredTargets.addAll(targets);
+                } else {
+                    inheritedDependencies.add(direct);
+                    inheritedTargets.addAll(targets);
                 }
             }
-
-            // Only mark with targets that aren't covered by declared dependencies
-            Set<String> inheritedTargets = new TreeSet<>(allTargets);
             inheritedTargets.removeAll(coveredTargets);
 
             if (!inheritedTargets.isEmpty()) {
-                return SearchResult.found(t, String.join(",", inheritedTargets));
+                return SearchResult.found(t, matches.describe(inheritedDependencies, inheritedTargets));
             }
             return t;
+        }
+
+        /**
+         * The dependencies that this pom or one of its parents declares. The resolved dependencies of each scope also
+         * list everything these bring in.
+         */
+        private Set<GroupArtifactVersion> directDependencies() {
+            Set<GroupArtifactVersion> direct = new HashSet<>();
+            for (Scope scope : matches.byScope().keySet()) {
+                for (ResolvedDependency dependency : getResolutionResult().getDependencies().get(scope)) {
+                    if (dependency.isDirect()) {
+                        direct.add(dependency.getGav().asGroupArtifactVersion());
+                    }
+                }
+            }
+            return direct;
         }
 
         private boolean isDeclaredInCurrentPom(GroupArtifactVersion gav) {

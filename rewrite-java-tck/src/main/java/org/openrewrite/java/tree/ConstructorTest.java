@@ -211,7 +211,7 @@ class ConstructorTest implements RewriteTest {
                           this.parentString = value;
                       }
                   }
-                  
+
                   class Child extends Parent {
                       String childString;
                       Child(int number, String value) {
@@ -236,7 +236,7 @@ class ConstructorTest implements RewriteTest {
                               throw new IllegalArgumentException("Coordinates must be non-negative");
                           }
                       }
-                  
+
                       Point(String coords) {
                           String[] parts = coords.split(",");
                           int parsedX = Integer.parseInt(parts[0].trim());

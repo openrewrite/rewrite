@@ -70,37 +70,37 @@ class TomlParserTest implements RewriteTest {
               This is a
               multi-line string
               with preserved newlines""\"
-              
+
               # Multi-line string with escaped newline (line-ending backslash)
               one-line = ""\"
               The quick brown \\
               fox jumps over \\
               the lazy dog.\\
               ""\"
-              
+
               # Multi-line string containing quotes
               quotes = ""\"
               This has a single " quote
               This has double "" quotes
               This has escaped \\" quote""\"
-              
+
               # Multi-line string with leading newline trimmed
               trimmed = ""\"
               First line after opening quotes""\"
-              
+
               # Multi-line literal string (no escapes processed)
               regex = '''
               \\d{2}-\\d{2}-\\d{4}
               Line with \\ backslash
               Line with ' single quote
               Line with '' two quotes'''
-              
+
               # Multi-line literal string with various quotes
               literal-quotes = '''
               Single ' quote
               Double '' quotes
               Almost ''\\' but not quite'''
-              
+
               # Multi-line basic string with escape sequences
               escaped = ""\"
               Tab:\\there
@@ -464,15 +464,15 @@ class TomlParserTest implements RewriteTest {
               tsfresh = [
                   "featuretools-tsfresh-primitives >= 1.0.0",
               ]
-              
+
               # Multiple elements with trailing comma
               dependencies = [
                   "package1",
                   "package2",
                   "package3",
               ]
-              
-              # Inline array with trailing comma  
+
+              # Inline array with trailing comma
               inline = ["value1", "value2",]
               """
           )
@@ -486,7 +486,7 @@ class TomlParserTest implements RewriteTest {
             """
               # Inline table with trailing comma
               point = { x = 1, y = 2, }
-              
+
               # Another inline table with trailing comma
               person = { name = "John", age = 30, }
               """
@@ -569,8 +569,8 @@ class TomlParserTest implements RewriteTest {
           toml(
             """
             dependencies = [
-            
-            
+
+
             ]
             """
           )

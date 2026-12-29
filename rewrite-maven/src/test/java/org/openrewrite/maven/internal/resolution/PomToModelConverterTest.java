@@ -16,7 +16,6 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
@@ -86,7 +85,7 @@ class PomToModelConverterTest {
     }
 
     @Test
-    void syntheticParentResolvesThroughReactorSeam(@TempDir Path tmp) throws Exception {
+    void syntheticParentResolvesThroughReactorSeam() throws Exception {
         Path parentPath = Paths.get("parent", "pom.xml");
         Pom syntheticParent = Pom.builder()
                 .sourcePath(parentPath)
@@ -111,8 +110,7 @@ class PomToModelConverterTest {
         EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), Map.of(), null);
 
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("lrm"),
-                     TestResolverSettings.of(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
+             CloseableSession session = factory.newSession(TestResolverSettings.of(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
                     factory.getRepositorySystem(), session, emptyList(), null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(
@@ -128,7 +126,7 @@ class PomToModelConverterTest {
     }
 
     @Test
-    void textBesideChildElementsInPluginConfigurationPrintsAsXmlMavenCanRead(@TempDir Path tmp) throws Exception {
+    void textBesideChildElementsInPluginConfigurationPrintsAsXmlMavenCanRead() throws Exception {
         // javax.xml.ws:jaxws-api:2.3.1 has a stray "a" after </apiPackage> in its plugin configuration.
         String xml = "<project xmlns='http://maven.apache.org/POM/4.0.0'>" +
                 "<modelVersion>4.0.0</modelVersion>" +
@@ -146,8 +144,7 @@ class PomToModelConverterTest {
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
         EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), Map.of(), null);
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("lrm"),
-                     TestResolverSettings.of(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
+             CloseableSession session = factory.newSession(TestResolverSettings.of(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
             ModelBuildingOutcome outcome = new EffectiveModelBuilder(factory.getRepositorySystem(), session, emptyList(), null, true)
                     .build(printed, pom, settings, new ReactorWorkspace(Map.of(), p -> null), ctx);
 

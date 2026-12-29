@@ -150,36 +150,36 @@ class SourcePositionServiceTest implements RewriteTest {
           java(
             """
               package com.example;
-              
+
               // Own-line comments are not considered the start of a line
               @Deprecated
               public class Test {
                   private final int a = 1, b, c = 3;
                   int d = 4;
                   int e;
-              
+
                   public int /* multiline comment impact*/ example1(int g,
                           int h,
                           int i) {
                       int sum1 = g + h;
                       return sum1;
                   }
-              
+
                   public int /* multiline comment impact*/ example2(int g, int h, int i) {
                       int sum2 = a + c;
                       return sum2;
                   }
-              
+
                   @Deprecated // eol comments do not impact the col of the element
                   public void someVeryLongMethodNameThatIsAsLongAsTheMethodsAbove(int x)
                   {
                   }
-              
+
                   @Deprecated /* same line annotations do impact declaration length */ class Inner
                   {
                       // Inner class to test nested structures
                   }
-              
+
                   record RecordDeclaration(int f) { /* We only count till the opening curly (incl if on same line) and not the block's end Space / closing curly. */ }
               }
               """

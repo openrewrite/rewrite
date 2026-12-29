@@ -62,8 +62,8 @@ class ClassDeclarationTest implements RewriteTest {
             """
               class Foo:
                 pass
-              
-              
+
+
               class Bar:
                 pass
               """
@@ -77,7 +77,7 @@ class ClassDeclarationTest implements RewriteTest {
           python(
             """
               class A:
-              
+
                 class B:
                   pass
               """

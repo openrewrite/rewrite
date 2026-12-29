@@ -806,7 +806,7 @@ class KotlinTypeMappingTest {
               kotlin(
                 """
                   import kotlin.random.*
-                  
+
                   val foo = Random.nextLong(0, 1)
                   """,
                     spec -> spec.afterRecipe(cu -> {
@@ -890,7 +890,7 @@ class KotlinTypeMappingTest {
               kotlin(
                 """
                   package org.example
-                  
+
                   fun <T> foo(b: T, c: Boolean = true) {
                       foo("", b, true, c) {}
                   }

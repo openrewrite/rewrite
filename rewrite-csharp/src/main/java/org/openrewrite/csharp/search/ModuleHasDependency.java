@@ -117,7 +117,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
             @Override
             public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof SourceFile && belongsToMatchingProject((SourceFile) tree, acc)) {
-                    return SearchResult.found(tree, "Module has dependency: " + packageIdPattern + (version == null ? "" : ":" + version));
+                    return SearchResult.found(tree, "This module depends on `" + packageIdPattern + (version == null ? "" : ":" + version) + "`.");
                 }
                 return tree;
             }

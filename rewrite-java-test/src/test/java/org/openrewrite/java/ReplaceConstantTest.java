@@ -195,4 +195,62 @@ class ReplaceConstantTest implements RewriteTest {
         assertThat(new ReplaceConstant(null, null, null).getInstanceName())
           .isEqualTo("Replace constant with literal value");
     }
+
+    @Test
+    void replaceStaticallyImportedConstantInLocalVariable() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+          java(
+            """
+              import static com.google.common.base.Charsets.UTF_8;
+              class Test {
+                  void foo() {
+                      Object o = UTF_8;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void foo() {
+                      Object o = "UTF_8";
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepLocalVariableNamedLikeConstant() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+          java(
+            """
+              import static com.google.common.base.Charsets.UTF_8;
+              class Test {
+                  void foo() {
+                      Object UTF_8 = "local";
+                      Object o = UTF_8;
+                  }
+
+                  void bar() {
+                      Object p = UTF_8;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void foo() {
+                      Object UTF_8 = "local";
+                      Object o = UTF_8;
+                  }
+
+                  void bar() {
+                      Object p = "UTF_8";
+                  }
+              }
+              """
+          )
+        );
+    }
 }

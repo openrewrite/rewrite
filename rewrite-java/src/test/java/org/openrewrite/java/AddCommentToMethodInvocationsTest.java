@@ -234,7 +234,7 @@ class AddCommentToMethodInvocationsTest implements RewriteTest {
           java(
             """
               import foo.Foo;
-              
+
               class Other {
                   void method() {
                       Foo foo = new Foo("hi");
@@ -243,7 +243,7 @@ class AddCommentToMethodInvocationsTest implements RewriteTest {
               """,
             """
               import foo.Foo;
-              
+
               class Other {
                   void method() {
                       Foo foo = /* commenting on a new class */ new Foo("hi");

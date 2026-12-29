@@ -15,9 +15,11 @@
  */
 package org.openrewrite.maven.graph;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
+import org.openrewrite.semver.DependencyMatcher;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -88,5 +90,84 @@ class DependencyTreeWalkerTest {
                 assertThat(path.getLast().getArtifactId()).isEqualTo("root");
             }
         });
+    }
+
+    @Nested
+    class Describe {
+        private final DependencyTreeWalker.Matches<String> matches = new DependencyTreeWalker.Matches<>();
+
+        private String describe(String artifactPattern, ResolvedDependency... roots) {
+            for (ResolvedDependency root : roots) {
+                matches.collect("compile", root, new DependencyMatcher("org.example", artifactPattern, null), null);
+            }
+            return matches.describe(matches.byDirectDependency().keySet());
+        }
+
+        @Test
+        void eachMatchIsOnItsShortestPathOnce() {
+            ResolvedDependency match = dep("match-b");
+            ResolvedDependency other = dep("match-a", match);
+            // Depth-first, "far" reaches match-b before "near" does
+            ResolvedDependency root = dep("root", dep("far", dep("farther", match)), dep("near", match, other), dep("unrelated"));
+
+            assertThat(describe("match-*", root)).isEqualTo(
+              """
+                - `org.example:root:1.0`
+                  - `org.example:near:1.0`
+                    - **`org.example:match-a:1.0`**
+                    - **`org.example:match-b:1.0`**""");
+        }
+
+        @Test
+        void matchOnTheWayToAnotherMatch() {
+            assertThat(describe("match-*", dep("match-root", dep("middle", dep("match-leaf"))))).isEqualTo(
+              """
+                - **`org.example:match-root:1.0`**
+                  - `org.example:middle:1.0`
+                    - **`org.example:match-leaf:1.0`**""");
+        }
+
+        @Test
+        void onlyTheDirectDependencyMatches() {
+            assertThat(describe("root", dep("root", dep("leaf")))).isEqualTo("`org.example:root:1.0`");
+        }
+
+        @Test
+        void severalDirectDependencies() {
+            assertThat(describe("match", dep("b", dep("match")), dep("match"), dep("a", dep("match")), dep("c"))).isEqualTo(
+              """
+                - `org.example:a:1.0`
+                  - **`org.example:match:1.0`**
+                - `org.example:b:1.0`
+                  - **`org.example:match:1.0`**
+                - **`org.example:match:1.0`**""");
+        }
+
+        @Test
+        void directDependencyThatBringsInMoreInOneScopeThanAnother() {
+            matches.collect("compile", dep("root", dep("match-a")), new DependencyMatcher("org.example", "match-*", null), null);
+            matches.collect("runtime", dep("root", dep("match-a"), dep("match-b")), new DependencyMatcher("org.example", "match-*", null), null);
+
+            assertThat(matches.describe(matches.byDirectDependency().keySet())).isEqualTo(
+              """
+                - `org.example:root:1.0`
+                  - **`org.example:match-a:1.0`**
+                  - **`org.example:match-b:1.0`**""");
+        }
+
+        @Test
+        void cycleBackToTheDirectDependency() {
+            List<ResolvedDependency> children = new ArrayList<>();
+            ResolvedDependency root = ResolvedDependency.builder()
+              .gav(new ResolvedGroupArtifactVersion(null, "org.example", "root", "1.0", null))
+              .dependencies(children)
+              .build();
+            children.add(dep("match", root));
+
+            assertThat(describe("*", root)).isEqualTo(
+              """
+                - **`org.example:root:1.0`**
+                  - **`org.example:match:1.0`**""");
+        }
     }
 }

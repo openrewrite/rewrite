@@ -67,6 +67,20 @@ describe('SpacesVisitor', () => {
         )
     });
 
+    test('space before comma does not apply to mapped types', () => {
+        spec.recipe = fromVisitor(new SpacesVisitor(spaces(draft => {
+            draft.other.beforeComma = true;
+        })));
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                type M = { [K in "a"]: number };
+                `)
+            // @formatter:on
+        )
+    });
+
     test('spaces after export or import', () => {
         spec.recipe = fromVisitor(new SpacesVisitor(spaces()));
         return spec.rewriteRun(

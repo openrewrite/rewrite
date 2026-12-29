@@ -195,7 +195,7 @@ class DependencyInsightTest implements RewriteTest {
               name = "myapp"
               version = "1.0.0"
               dependencies = ["requests>=2.28.0"]
-              
+
               [build-system]
               requires = ["hatchling"]
               build-backend = "hatchling.build"
@@ -205,7 +205,7 @@ class DependencyInsightTest implements RewriteTest {
               name = "myapp"
               version = "1.0.0"
               dependencies = ["requests>=2.28.0"]
-              
+
               [build-system]
               requires = [~~>\"hatchling"]
               build-backend = "hatchling.build"
@@ -224,7 +224,7 @@ class DependencyInsightTest implements RewriteTest {
               name = "myapp"
               version = "1.0.0"
               dependencies = ["requests>=2.28.0"]
-              
+
               [dependency-groups]
               dev = ["pytest>=7.0", "mypy>=1.0"]
               """,
@@ -233,7 +233,7 @@ class DependencyInsightTest implements RewriteTest {
               name = "myapp"
               version = "1.0.0"
               dependencies = ["requests>=2.28.0"]
-              
+
               [dependency-groups]
               dev = [~~>\"pytest>=7.0", "mypy>=1.0"]
               """
@@ -251,7 +251,7 @@ class DependencyInsightTest implements RewriteTest {
               name = "myapp"
               version = "1.0.0"
               dependencies = ["requests>=2.28.0"]
-              
+
               [build-system]
               requires = ["hatchling"]
               build-backend = "hatchling.build"

@@ -79,7 +79,7 @@ public class ReplaceConstant extends Recipe {
             @Override
             public J visitIdentifier(J.Identifier ident, ExecutionContext ctx) {
                 JavaType.Variable fieldType = ident.getFieldType();
-                if (isConstant(fieldType) && !isVariableDeclaration()) {
+                if (isConstant(fieldType) && !isDeclaredName(ident)) {
                     // The subtype it is statically imported through, where that is how the file reaches it
                     maybeRemoveImport(TypeUtils.asFullyQualified(fieldType.getOwner()));
                     return buildLiteral().withPrefix(ident.getPrefix());
@@ -91,23 +91,10 @@ public class ReplaceConstant extends Recipe {
                 return TypeUtils.isFieldDeclaredBy(varType, owningType, constantName);
             }
 
-            private boolean isVariableDeclaration() {
-                J.VariableDeclarations declaration = getCursor().firstEnclosing(J.VariableDeclarations.class);
-                if (declaration == null) {
-                    return false;
-                }
-                JavaType.Variable variableType = declaration.getVariables().get(0).getVariableType();
-                if (variableType == null) {
-                    return true;
-                }
-
-                JavaType.FullyQualified ownerFqn = TypeUtils.asFullyQualified(variableType.getOwner());
-                if (ownerFqn == null) {
-                    return true;
-                }
-
-                return constantName.equals(declaration.getVariables().get(0).getSimpleName()) &&
-                        owningType.equals(ownerFqn.getFullyQualifiedName());
+            private boolean isDeclaredName(J.Identifier ident) {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                return parent instanceof J.VariableDeclarations.NamedVariable &&
+                       ((J.VariableDeclarations.NamedVariable) parent).getName() == ident;
             }
 
             private J.Literal buildLiteral() {

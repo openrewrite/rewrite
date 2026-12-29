@@ -35,7 +35,7 @@ class RemoveAnnotationAttributeTest implements RewriteTest {
                     String value();
                     String attributeX() default "";
               }
-              
+
               @interface TestAnnotation {
                     String attributeA();
                     String deletedAttribute() default "";
@@ -56,7 +56,7 @@ class RemoveAnnotationAttributeTest implements RewriteTest {
                   @TestAnnotation(attributeA = "attributeValue", deletedAttribute = "deletedAttributeValue")
                   class SomeClass {}
                   """,
-                """  
+                """
                   @TestAnnotation(attributeA = "attributeValue")
                   class SomeClass {}
                   """
@@ -75,7 +75,7 @@ class RemoveAnnotationAttributeTest implements RewriteTest {
                   )
                   class SomeClass {}
                   """,
-                """  
+                """
                   @TestAnnotation(
                     attributeA = "attributeValue")
                   class SomeClass {}
@@ -92,7 +92,7 @@ class RemoveAnnotationAttributeTest implements RewriteTest {
                   @TestAnnotation(deletedAttribute = "deletedAttributeValue")
                   class SomeClass {}
                   """,
-                """  
+                """
                   @TestAnnotation
                   class SomeClass {}
                   """
@@ -108,7 +108,7 @@ class RemoveAnnotationAttributeTest implements RewriteTest {
                   @TestAnnotation(value = "attributeValue", deletedAttribute = "deletedAttributeValue")
                   class SomeClass {}
                   """,
-                """  
+                """
                   @TestAnnotation("attributeValue")
                   class SomeClass {}
                   """
@@ -130,7 +130,7 @@ class RemoveAnnotationAttributeTest implements RewriteTest {
                   @TestAnnotation(attributeA = "attributeValue", deletedAttribute = "deletedAttributeValue")
                   class SomeClass {}
                   """,
-                """  
+                """
                   @SomeAnnotation(value = "attributeValue")
                   @TestAnnotation(attributeA = "attributeValue")
                   class SomeClass {}
@@ -148,7 +148,7 @@ class RemoveAnnotationAttributeTest implements RewriteTest {
                   @TestAnnotation(value = "attributeValue", deletedAttribute = "deletedAttributeValue")
                   class SomeClass {}
                   """,
-                """  
+                """
                   @SomeAnnotation(value = "attributeValue")
                   @TestAnnotation("attributeValue")
                   class SomeClass {}

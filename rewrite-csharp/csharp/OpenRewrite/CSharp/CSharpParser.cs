@@ -30,7 +30,23 @@ public class CSharpParser
 
     public CompilationUnit Parse(string source, string sourcePath = "source.cs",
         SemanticModel? semanticModel = null, bool charsetBomMarked = false,
-        Dictionary<ISymbol, JavaType>? typeCache = null)
+        Dictionary<ISymbol, JavaType>? typeCache = null) =>
+        Parse(source, sourcePath, semanticModel, charsetBomMarked, typeCache, null);
+
+    /// <summary>
+    /// Parses an edited print of <paramref name="original"/>, without type attribution. The branches of its
+    /// <c>#if</c> directives come in the order they have in <paramref name="original"/>.
+    /// </summary>
+    internal CompilationUnit Reparse(string source, CompilationUnit original) =>
+        Parse(source, original.SourcePath, null, false, null, FirstBranchSymbols(original));
+
+    private static IList<string>? FirstBranchSymbols(CompilationUnit cu) =>
+        cu.Members is [{ Element: ConditionalDirective { Branches: [var first, ..] } }]
+            ? first.Element.Markers.FindFirst<ConditionalBranchMarker>()?.DefinedSymbols
+            : null;
+
+    private CompilationUnit Parse(string source, string sourcePath, SemanticModel? semanticModel,
+        bool charsetBomMarked, Dictionary<ISymbol, JavaType>? typeCache, IList<string>? firstBranchSymbols)
     {
         // The copies of it made below map their types as the project's own
         var project = semanticModel?.Compilation;
@@ -46,7 +62,8 @@ public class CSharpParser
         if (symbols.Count == 0 && directiveLines.All(d => d.Kind != PreprocessorDirectiveKind.If))
             return ParseSingle(source, sourcePath, semanticModel, typeCache, projectCompilation: project);
 
-        var cu = ParseMulti(source, sourcePath, semanticModel, symbols, directiveLines, typeCache, project);
+        var cu = ParseMulti(source, sourcePath, semanticModel, symbols, directiveLines, typeCache, project,
+            firstBranchSymbols);
         return cu.WithMarkers(cu.Markers.Add(new CSharpLanguageVersion(Tree.RandomId(),
             ((CSharpParseOptions?)semanticModel?.SyntaxTree.Options ?? CSharpParseOptions.Default)
             .LanguageVersion.ToDisplayString())));
@@ -190,7 +207,8 @@ public class CSharpParser
 
     private CompilationUnit ParseMulti(string source, string sourcePath,
         SemanticModel? semanticModel, HashSet<string> symbols, List<DirectiveLine> directiveLines,
-        Dictionary<ISymbol, JavaType>? typeCache = null, Compilation? projectCompilation = null)
+        Dictionary<ISymbol, JavaType>? typeCache = null, Compilation? projectCompilation = null,
+        IList<string>? firstBranchSymbols = null)
     {
         // Build mapping from line number to directive index for ghost comment emission
         var directiveLineToIndex = new Dictionary<int, int>();
@@ -205,6 +223,11 @@ public class CSharpParser
         {
             PreprocessorSourceTransformer.PutBuildPermutationFirst(source, buildOptions.PreprocessorSymbolNames,
                 symbols, directiveLineToIndex, permutations);
+        }
+        else if (firstBranchSymbols != null)
+        {
+            PreprocessorSourceTransformer.PutPermutationFirst(source, firstBranchSymbols, symbols,
+                directiveLineToIndex, permutations);
         }
         PreprocessorSourceTransformer.ComputeActiveBranchIndices(directiveLines, permutations);
 

@@ -22,6 +22,7 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.java.Assertions.*;
 
@@ -29,6 +30,7 @@ class ModuleHasPluginTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.recipe(new ModuleHasPlugin("org.openrewrite.rewrite", "org.openrewrite.gradle.RewritePlugin"));
     }
 
@@ -51,7 +53,7 @@ class ModuleHasPluginTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module has plugin: org.openrewrite.rewrite)~~>*/plugins {
+                  /*~~(This module uses the `org.openrewrite.rewrite` plugin.)~~>*/plugins {
                       id 'java'
                       id 'org.openrewrite.rewrite' version '6.18.0'
                   }
@@ -62,7 +64,7 @@ class ModuleHasPluginTest implements RewriteTest {
                     class A {}
                     """,
                   """
-                    /*~~(Module has plugin: org.openrewrite.rewrite)~~>*/class A {}
+                    /*~~(This module uses the `org.openrewrite.rewrite` plugin.)~~>*/class A {}
                     """)
               )
             ),

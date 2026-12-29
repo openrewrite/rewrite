@@ -42,7 +42,7 @@ final class WhitespaceSensitiveContent {
     }
 
     // Outside HTML these names carry no whitespace semantics, such as an Android resource's <style>
-    private static boolean isHtml(Cursor cursor) {
+    static boolean isHtml(Cursor cursor) {
         Xml.Document document = cursor.firstEnclosing(Xml.Document.class);
         return document != null && XmlParser.isHtml(document.getSourcePath());
     }

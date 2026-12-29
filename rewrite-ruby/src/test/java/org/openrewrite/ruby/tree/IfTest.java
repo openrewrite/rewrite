@@ -344,7 +344,7 @@ public class IfTest implements RewriteTest {
                   raise DependencyFileNotEvaluatable, msg
                 end
               end
-                      
+
               def git_dependency_name(name, source)
               end
               """

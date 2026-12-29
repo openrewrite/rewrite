@@ -77,19 +77,23 @@ public class MavenMetadataFailures extends DataTable<MavenMetadataFailures.Row> 
         try {
             return download.download();
         } catch (MavenDownloadingException e) {
-            GroupArtifactVersion failedOn = e.getFailedOn();
-            for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
-                insertRow(ctx, new Row(
-                        failedOn.getGroupId(),
-                        failedOn.getArtifactId(),
-                        failedOn.getVersion(),
-                        UriPasswords.redact(repositoryResponse.getKey().getUri()),
-                        repositoryResponse.getKey().getSnapshots(),
-                        repositoryResponse.getKey().getReleases(),
-                        repositoryResponse.getValue()
-                ));
-            }
+            insertRows(ctx, e);
             throw e;
+        }
+    }
+
+    public void insertRows(ExecutionContext ctx, MavenDownloadingException e) {
+        GroupArtifactVersion failedOn = e.getFailedOn();
+        for (Map.Entry<MavenRepository, String> repositoryResponse : e.getRepositoryResponses().entrySet()) {
+            insertRow(ctx, new Row(
+                    failedOn.getGroupId(),
+                    failedOn.getArtifactId(),
+                    failedOn.getVersion(),
+                    UriPasswords.redact(repositoryResponse.getKey().getUri()),
+                    repositoryResponse.getKey().getSnapshots(),
+                    repositoryResponse.getKey().getReleases(),
+                    repositoryResponse.getValue()
+            ));
         }
     }
 }

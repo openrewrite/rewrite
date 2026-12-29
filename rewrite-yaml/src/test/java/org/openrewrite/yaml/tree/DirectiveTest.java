@@ -16,6 +16,8 @@
 package org.openrewrite.yaml.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.yaml.YamlVisitor;
@@ -112,6 +114,71 @@ class DirectiveTest implements RewriteTest {
                 Yaml.Directive directive = doc.getDirectives().getFirst();
                 assertThat(directive.getValue()).isEqualTo("YAML 1.2");
                 // Note: the leading newline may be in document prefix or directive prefix depending on parsing
+            })
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "\n\n",
+      "\n# comment\n",
+      "\n\n# comment\n\n",
+      "\r\n\r\n# comment\r\n",
+      "\n  \n  # indented comment\n",
+      "\n# {C App}\n",
+      "\n# {{ .Values.owner }}\n",
+      "\n{{ include \"header\" . }}\n"
+    })
+    void textBetweenDirectiveAndDocumentStart(String between) {
+        rewriteRun(
+          yaml(
+            "%YAML 1.1" + between + "---\nkey: value\n",
+            spec -> spec.afterRecipe(y -> {
+                Yaml.Document doc = y.getDocuments().getFirst();
+                assertThat(doc.getPrefix()).isEmpty();
+                assertThat(doc.getDirectives()).singleElement().satisfies(directive -> {
+                    assertThat(directive.getPrefix()).isEmpty();
+                    assertThat(directive.getValue()).isEqualTo("YAML 1.1");
+                    assertThat(directive.getSuffix()).isEqualTo(between);
+                });
+                assertThat(doc.isExplicit()).isTrue();
+                assertThat(doc.getBlock().getPrefix()).isEmpty();
+            })
+          )
+        );
+    }
+
+    @Test
+    void textAroundMultipleDirectives() {
+        rewriteRun(
+          yaml(
+            """
+              # leading
+              %YAML 1.2
+              # between
+              %TAG !yaml! tag:yaml.org,2002:
+
+              # comment
+              ---
+              key: value
+              """,
+            spec -> spec.afterRecipe(y -> {
+                Yaml.Document doc = y.getDocuments().getFirst();
+                assertThat(doc.getPrefix()).isEmpty();
+                assertThat(doc.getDirectives()).satisfiesExactly(
+                  yaml -> {
+                      assertThat(yaml.getPrefix()).isEqualTo("# leading\n");
+                      assertThat(yaml.getValue()).isEqualTo("YAML 1.2");
+                      assertThat(yaml.getSuffix()).isEqualTo("\n");
+                  },
+                  tag -> {
+                      assertThat(tag.getPrefix()).isEqualTo("# between\n");
+                      assertThat(tag.getValue()).isEqualTo("TAG !yaml! tag:yaml.org,2002:");
+                      assertThat(tag.getSuffix()).isEqualTo("\n\n# comment\n");
+                  }
+                );
+                assertThat(doc.isExplicit()).isTrue();
             })
           )
         );

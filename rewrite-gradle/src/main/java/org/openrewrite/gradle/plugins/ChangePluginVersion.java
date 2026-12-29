@@ -19,9 +19,9 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.gradle.DependencyVersionSelector;
 import org.openrewrite.gradle.IsBuildGradle;
 import org.openrewrite.gradle.IsSettingsGradle;
+import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
 import org.openrewrite.groovy.GroovyVisitor;
@@ -35,6 +35,8 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.semver.Semver;
@@ -143,8 +145,10 @@ public class ChangePluginVersion extends Recipe {
                 }
 
                 try {
-                    String resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, gradleSettings)
-                            .select(new GroupArtifactVersion(pluginId, pluginId + ".gradle.plugin", currentVersion), "classpath", selectedNewVersion, versionPattern, ctx);
+                    ProjectRepositories repositories = ProjectRepositories.of(gradleProject, gradleSettings);
+                    String resolvedVersion = VersionSelector.of(selectedNewVersion, versionPattern, metadataFailures).withExactAsGiven(true).upgrade(
+                            new GroupArtifactVersion(pluginId, pluginId + ".gradle.plugin", currentVersion), new MavenPomDownloader(ctx),
+                            repositories == null ? null : repositories.getClasspathRepositories(), ctx);
                     if (resolvedVersion == null) {
                         return m;
                     }

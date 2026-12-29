@@ -2322,7 +2322,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
             "guava-gwt",
             "com.google.guava",
             "guava",
-            "30.1.x",
+            "32.1.x",
             "-jre"
           )),
           pomXml(
@@ -2351,7 +2351,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <dependency>
                     <groupId>com.google.guava</groupId>
                     <artifactId>guava</artifactId>
-                    <version>30.1.1-jre</version>
+                    <version>32.1.3-jre</version>
                   </dependency>
                 </dependencies>
               </project>
@@ -4071,13 +4071,13 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   oldArtifactId: jackson-jaxrs-json-provider
                   newGroupId: com.fasterxml.jackson.jakarta.rs
                   newArtifactId: jackson-jakarta-rs-json-provider
-                  newVersion: 2.13.x
+                  newVersion: 2.13.0 - 2.13.4
               - org.openrewrite.maven.ChangeManagedDependencyGroupIdAndArtifactId:
                   oldGroupId: com.fasterxml.jackson.jaxrs
                   oldArtifactId: jackson-jaxrs-json-provider
                   newGroupId: com.fasterxml.jackson.jakarta.rs
                   newArtifactId: jackson-jakarta-rs-json-provider
-                  newVersion: 2.13.x
+                  newVersion: 2.13.0 - 2.13.4
             """, "com.example.Test"),
           pomXml(
             """
@@ -4135,7 +4135,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                       <dependency>
                           <groupId>com.fasterxml.jackson.jakarta.rs</groupId>
                           <artifactId>jackson-jakarta-rs-json-provider</artifactId>
-                          <version>2.13.5</version>
+                          <version>2.13.4</version>
                       </dependency>
                   </dependencies>
               </project>

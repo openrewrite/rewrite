@@ -57,10 +57,6 @@ public class FindDistinctMethods extends ScanningRecipe<Map<String, UUID>> {
 
     transient MethodCalls methodCalls = new MethodCalls(this);
 
-    private String dataTableInstanceName() {
-        return methodPattern != null ? "Distinct method calls matching `" + methodPattern + "`" : "Distinct method calls";
-    }
-
     String displayName = "Find distinct methods in use";
 
     String description = "A sample of every distinct method in use in a repository. The code sample in the " +

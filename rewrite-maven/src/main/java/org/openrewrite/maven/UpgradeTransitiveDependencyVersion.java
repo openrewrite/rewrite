@@ -185,7 +185,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
         TreeVisitor<?, ExecutionContext> addScanner = addManagedDependency().getScanner(acc.addScanned);
-        TreeVisitor<?, ExecutionContext> upgradeScanner = upgradeDependencyVersion().getScanner(acc.upgradeAccumulator);
+        TreeVisitor<?, ExecutionContext> upgradeScanner = upgradeDependencyVersion().getScanner(acc.upgradeAccumulator, false);
         return new MavenIsoVisitor<ExecutionContext>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {

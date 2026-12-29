@@ -22,12 +22,14 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class AddExplicitDependencyVersionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi());
     }
 
@@ -667,6 +669,57 @@ class AddExplicitDependencyVersionTest implements RewriteTest {
 
               dependencies {
                   implementation 'org.apache.commons:commons-lang3:3.12.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addVersionWithinJvmTestSuite() {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new AddExplicitDependencyVersion("org.apache.commons", "commons-lang3", "3.14.0"))),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation platform("org.springframework.boot:spring-boot-dependencies:3.3.3")
+                              implementation "org.apache.commons:commons-lang3"
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation platform("org.springframework.boot:spring-boot-dependencies:3.3.3")
+                              implementation "org.apache.commons:commons-lang3:3.14.0"
+                          }
+                      }
+                  }
               }
               """
           )
