@@ -53,4 +53,43 @@ public class LiteralValueReceiveTest
         var s = Assert.IsType<string>(received.Value);
         Assert.Equal("PART_EditableTextBox", s);
     }
+
+    public static TheoryData<object, string, JavaType.PrimitiveKind> TypedLiterals => new()
+    {
+        { 0, "0", JavaType.PrimitiveKind.Int },
+        { -42, "-42", JavaType.PrimitiveKind.Int },
+        { 5_000_000_000L, "5_000_000_000L", JavaType.PrimitiveKind.Long },
+        { (short)7, "7", JavaType.PrimitiveKind.Short },
+        { (sbyte)-3, "-3", JavaType.PrimitiveKind.Byte },
+        { 1.5f, "1.5f", JavaType.PrimitiveKind.Float },
+        { 2.0, "2.0", JavaType.PrimitiveKind.Double },
+        { 'x', "'x'", JavaType.PrimitiveKind.Char },
+        { true, "true", JavaType.PrimitiveKind.Boolean },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypedLiterals))]
+    public void LiteralValueKeepsItsClrTypeThroughJsonWire(object value, string source, JavaType.PrimitiveKind kind)
+    {
+        var received = RoundTrip(new Literal(Guid.NewGuid(), Space.Empty, Markers.Empty,
+            value, source, null, JavaType.Primitive.Of(kind)));
+
+        Assert.IsType(value.GetType(), received.Value);
+        Assert.Equal(value, received.Value);
+    }
+
+    private static Literal RoundTrip(Literal after)
+    {
+        var data = new List<RpcObjectData>();
+        var sendQueue = new RpcSendQueue(1024, batch => data.AddRange(batch),
+            new RpcRefs(), null, false);
+        sendQueue.Send(after, null, () => new JavaSender().Visit(after, sendQueue));
+        sendQueue.Flush();
+
+        var wireData = JsonSerializer.Deserialize<List<RpcObjectData>>(
+            JsonSerializer.Serialize(data, RpcJson.Options), RpcJson.Options)!;
+        var receiveQueue = new RpcReceiveQueue(wireData, new Dictionary<int, object>(), null);
+        return (Literal)receiveQueue.Receive<J>(null,
+            t => new JavaReceiver().Visit(t, receiveQueue)!)!;
+    }
 }

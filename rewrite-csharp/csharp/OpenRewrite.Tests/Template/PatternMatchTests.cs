@@ -184,6 +184,16 @@ public class PatternMatchTests : RewriteTest
     }
 
     [Fact]
+    public void MatchesLiteralWithEmptyUnicodeEscapesAgainstNull()
+    {
+        var pat = CSharpPattern.Expression("0");
+        var candidate = new Literal(Guid.NewGuid(), Space.Empty, Markers.Empty, 0, "0",
+            [], JavaType.Primitive.Of(JavaType.PrimitiveKind.Int));
+
+        Assert.True(pat.Matches(candidate, new Cursor(null, Cursor.ROOT_VALUE)));
+    }
+
+    [Fact]
     public void DoesNotMatchDifferentStringLiteral()
     {
         RewriteRun(

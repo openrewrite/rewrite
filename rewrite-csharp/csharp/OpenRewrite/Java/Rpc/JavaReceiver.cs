@@ -437,6 +437,7 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
             q.Receive(ue?.CodePoint)
         ));
         var type = q.Receive(literal.Type, t => (JavaType.Primitive)VisitType(t, q)!);
+        value = ToLiteralValue(value, type as JavaType.Primitive);
         return literal.WithId(_pvId).WithPrefix(_pvPrefix).WithMarkers(_pvMarkers).WithValue(value).WithValueSource(valueSource).WithUnicodeEscapes(unicodeEscapes).WithType(type);
     }
 
@@ -876,7 +877,19 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
         JsonElement { ValueKind: JsonValueKind.False } => false,
         JsonElement { ValueKind: JsonValueKind.Null } => null,
         JsonElement { ValueKind: JsonValueKind.Number } e =>
-            e.TryGetInt64(out var l) ? l : e.GetDouble(),
+            e.TryGetInt64(out var l) ? (object)l : e.GetDouble(),
+        _ => value
+    };
+
+    internal static object? ToLiteralValue(object? value, JavaType.Primitive? type) => (type?.Kind, value) switch
+    {
+        (JavaType.PrimitiveKind.Int, long l) => unchecked((int)l),
+        (JavaType.PrimitiveKind.Short, long l) => unchecked((short)l),
+        (JavaType.PrimitiveKind.Byte, long l) => unchecked((sbyte)l),
+        (JavaType.PrimitiveKind.Float, long l) => (float)l,
+        (JavaType.PrimitiveKind.Float, double d) => (float)d,
+        (JavaType.PrimitiveKind.Double, long l) => (double)l,
+        (JavaType.PrimitiveKind.Char, string { Length: 1 } c) => c[0],
         _ => value
     };
 
