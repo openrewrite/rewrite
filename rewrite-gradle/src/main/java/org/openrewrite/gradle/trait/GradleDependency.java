@@ -149,9 +149,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
     ResolvedDependency resolvedDependency;
 
     /**
-     * Like {@code getResolvedDependency()}, but with its transitive dependencies populated. When a recipe has marked
-     * the configuration for re-resolution, the matcher resolves it with
-     * {@link GradleDependencyConfiguration#getDirectResolvedShallow()}, which leaves them empty.
+     * Like {@code getResolvedDependency()}, but looks up its transitive dependencies in the configuration if it has none.
      */
     public ResolvedDependency getResolvedDependencyWithTransitives() {
         if (!resolvedDependency.getDependencies().isEmpty() || resolvedDependency.getDepth() < 0) {
@@ -1642,7 +1640,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
             if (gdc != null) {
                 if (gdc.isCanBeResolved()) {
-                    for (ResolvedDependency resolvedDependency : gdc.getDirectResolvedShallow()) {
+                    for (ResolvedDependency resolvedDependency : gdc.getDirectResolved()) {
                         if (matcher == null || matcher.matches(resolvedDependency.getGroupId(), resolvedDependency.getArtifactId())) {
                             Dependency req = resolvedDependency.getRequested();
                             if ((req.getGroupId() == null || req.getGroupId().equals(dependency.getGroupId())) &&
@@ -1654,7 +1652,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 } else {
                     for (GradleDependencyConfiguration transitiveConfiguration : gradleProject.configurationsExtendingFrom(gdc, true)) {
                         if (transitiveConfiguration.isCanBeResolved()) {
-                            for (ResolvedDependency resolvedDependency : transitiveConfiguration.getDirectResolvedShallow()) {
+                            for (ResolvedDependency resolvedDependency : transitiveConfiguration.getDirectResolved()) {
                                 if (matcher == null || matcher.matches(resolvedDependency.getGroupId(), resolvedDependency.getArtifactId())) {
                                     Dependency req = resolvedDependency.getRequested();
                                     if ((req.getGroupId() == null || req.getGroupId().equals(dependency.getGroupId())) &&
