@@ -30,6 +30,7 @@ import org.openrewrite.gradle.trait.GradleDependencies;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
@@ -49,12 +50,10 @@ import org.openrewrite.trait.Trait;
 
 import java.util.*;
 import java.util.function.UnaryOperator;
-import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
-import static java.util.stream.Collectors.toList;
 import static org.openrewrite.gradle.RemoveRedundantDependencyVersions.Comparator.*;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 
@@ -347,18 +346,21 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                     }
 
                                     // Where nothing newer is resolved, the constraint still has an effect
-                                    List<ResolvedDependency> resolved = Stream.concat(
-                                                    Stream.of(c),
-                                                    gp.configurationsExtendingFrom(c, true).stream()
-                                            )
-                                            .filter(Objects::nonNull)
-                                            .filter(GradleDependencyConfiguration::isCanBeResolved)
-                                            .distinct()
-                                            .map(conf -> conf.findResolvedDependency(requireNonNull(constraint.getGroupId()), constraint.getArtifactId()))
-                                            .filter(Objects::nonNull)
-                                            .collect(toList());
-                                    return !resolved.isEmpty() && resolved.stream()
-                                            .allMatch(d -> VERSION_COMPARATOR.compare(null, d.getVersion(), constraint.getVersion()) > 0);
+                                    boolean newerResolved = false;
+                                    for (GradleDependencyConfiguration conf : ListUtils.concat(c, gp.configurationsExtendingFrom(c, true))) {
+                                        ResolvedDependency resolved = conf.isCanBeResolved() ?
+                                                conf.findResolvedDependency(requireNonNull(constraint.getGroupId()), constraint.getArtifactId()) : null;
+                                        if (resolved != null) {
+                                            if (VERSION_COMPARATOR.compare(null, resolved.getVersion(), constraint.getVersion()) <= 0) {
+                                                return false;
+                                            }
+                                            newerResolved = true;
+                                        } else if ("runtimeClasspath".equals(conf.getName())) {
+                                            // Consumers of this project get the constraint, but not what only its tests resolve
+                                            return false;
+                                        }
+                                    }
+                                    return newerResolved;
                                 }
                             }.visitNonNull(tree, ctx);
 

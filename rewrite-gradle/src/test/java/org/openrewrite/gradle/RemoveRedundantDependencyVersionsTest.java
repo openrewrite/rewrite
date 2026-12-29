@@ -413,6 +413,71 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepConstraintForConsumersWhenOnlyTestsResolveANewerVersion() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      api('org.springframework:spring-core:6.2.1') {
+                          because 'CVE-2024-38820'
+                      }
+                  }
+                  testImplementation 'org.springframework:spring-core:6.2.2'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeTestConstraintWhenTestsResolveANewerVersion() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      testImplementation('org.springframework:spring-core:6.2.1') {
+                          because 'CVE-2024-38820'
+                      }
+                  }
+                  testImplementation 'org.springframework:spring-core:6.2.2'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  testImplementation 'org.springframework:spring-core:6.2.2'
+              }
+              """
+          )
+        );
+    }
+
     @EnumSource(value = RemoveRedundantDependencyVersions.Comparator.class, names = {"ANY", "LT", "LTE"})
     @ParameterizedTest
     void keepConstraintWithReasonThatTakesEffectOnceVersionIsLowered(RemoveRedundantDependencyVersions.Comparator comparator) {
