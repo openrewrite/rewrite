@@ -263,7 +263,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                     } else {
                                         // A second argument is another constraint, or a block that can do more than give a reason
                                         if (!isDependencyManagementMethod(m.getSimpleName()) ||
-                                            !(m.getArguments().size() == 1 || m.getArguments().size() == 2 && onlyGivesReason(m.getArguments().get(1))) ||
+                                            !(m.getArguments().size() == 1 ||
+                                              m.getArguments().size() == 2 && !canLowerVersions() && onlyGivesReason(m.getArguments().get(1))) ||
                                             !(m.getArguments().get(0) instanceof J.Literal) ||
                                             m.getArguments().get(0).getType() != JavaType.Primitive.String) {
                                             return m;
@@ -272,6 +273,10 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         Dependency dependency = DependencyNotation.parse(value);
                                         if (dependency == null || dependency.getClassifier() != null || dependency.getType() != null ||
                                             isStrictOrDynamic(dependency.getVersion())) {
+                                            return m;
+                                        }
+                                        if (DependencyDeclarations.block(getCursor()) != null) {
+                                            // A constraint for other projects can still have an effect there
                                             return m;
                                         }
                                         try {
@@ -604,6 +609,14 @@ public class RemoveRedundantDependencyVersions extends Recipe {
             return onlyIfManagedVersionIs;
         }
         return EQ;
+    }
+
+    /**
+     * Whether removing a version can lower what is resolved, such that an older constraint takes effect after all.
+     */
+    private boolean canLowerVersions() {
+        Comparator comparator = determineComparator();
+        return comparator == ANY || comparator == LT || comparator == LTE;
     }
 
     boolean matchesComparator(@Nullable String managedVersion, String requestedVersion) {

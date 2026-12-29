@@ -25,9 +25,11 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
+import static org.openrewrite.java.Assertions.mavenProject;
 
 @SuppressWarnings("GroovyAssignabilityCheck")
 class RemoveRedundantDependencyVersionsTest implements RewriteTest {
@@ -366,6 +368,95 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   }
                   implementation("org.apache.logging.log4j:log4j-core:2.24.0")
                   testImplementation("org.apache.logging.log4j:log4j-core:2.24.3")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepConstraintForSubprojectsThatResolveAnOlderVersion() {
+        rewriteRun(
+          settingsGradle("include 'a'"),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              allprojects {
+                  apply plugin: 'java'
+                  repositories {
+                      mavenCentral()
+                  }
+              }
+              subprojects {
+                  dependencies {
+                      constraints {
+                          implementation('org.springframework:spring-core:6.2.1') {
+                              because 'CVE-2024-38820'
+                          }
+                      }
+                  }
+              }
+              dependencies {
+                  implementation 'org.springframework:spring-core:6.2.2'
+              }
+              """
+          ),
+          mavenProject("a", buildGradle(
+            """
+              dependencies {
+                  implementation 'org.springframework:spring-core:6.2.0'
+              }
+              """
+          ))
+        );
+    }
+
+    @EnumSource(value = RemoveRedundantDependencyVersions.Comparator.class, names = {"ANY", "LT", "LTE"})
+    @ParameterizedTest
+    void keepConstraintWithReasonThatTakesEffectOnceVersionIsLowered(RemoveRedundantDependencyVersions.Comparator comparator) {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, comparator)),
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.springframework:spring-core:6.1.13') {
+                          because 'CVE-2024-38820'
+                      }
+                  }
+                  // BOM `spring-boot-dependencies:3.3.3` describes `spring-core:6.1.12`
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation 'org.springframework:spring-core:6.1.14'
+              }
+              """,
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.springframework:spring-core:6.1.13') {
+                          because 'CVE-2024-38820'
+                      }
+                  }
+                  // BOM `spring-boot-dependencies:3.3.3` describes `spring-core:6.1.12`
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation 'org.springframework:spring-core'
               }
               """
           )
