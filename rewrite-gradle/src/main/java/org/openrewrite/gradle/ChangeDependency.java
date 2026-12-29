@@ -527,7 +527,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     // let postVisit rewrite its definition, whether a local variable or an extra property. Otherwise
                     // write a literal override to this method invocation so we don't drag unrelated deps along with
                     // the variable change.
-                    if (canSafelyUpdateVariable(varName, depMatcher, existingMatcher, acc)) {
+                    if (followsVariable(varName, existingMatcher)) {
                         return m;
                     }
                     Object scanResult = acc.versionVariableUpdates.get(varName);
@@ -596,6 +596,10 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                         Semver.compare(candidateVersion, currentVersion, Semver.Ecosystem.MAVEN) < 0;
             }
 
+            private boolean followsVariable(String varName, @Nullable DependencyMatcher alsoAllowed) {
+                return acc.rewritableVariables.contains(varName) && canSafelyUpdateVariable(varName, depMatcher, alsoAllowed, acc);
+            }
+
             private @Nullable DependencyMatcher survivorAlsoAllowed(String varName) {
                 return acc.survivorVersionVariables.contains(varName) ? existingMatcher : null;
             }
@@ -637,8 +641,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 }
 
                 String varName = ExtraProperty.Matcher.referenceName(dep.getVersionVariable());
-                if (varName != null && !(acc.rewritableVariables.contains(varName) &&
-                                         canSafelyUpdateVariable(varName, depMatcher, survivorAlsoAllowed(varName), acc))) {
+                if (varName != null && !followsVariable(varName, survivorAlsoAllowed(varName))) {
                     Object scanResult = acc.versionVariableUpdates.get(varName);
                     if (scanResult instanceof MavenDownloadingException) {
                         return ((MavenDownloadingException) scanResult).warn(m);

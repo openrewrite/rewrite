@@ -90,6 +90,33 @@ class ChangeDependencyTest implements RewriteTest {
     }
 
     @Test
+    void upgradeExistingDependencyWhoseVersionIsNotDefinedInAnEditableFile() {
+        String build = """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+          %s    implementation "org.apache.commons:commons-lang3:%s"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.beforeRecipe(sources -> sources.replaceAll(source ->
+              source.getSourcePath().equals(Path.of("build.gradle")) ?
+                source.withMarkers(source.getMarkers().removeByType(GradleProject.class)) : source))
+            .recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
+          settingsGradle("include 'app'"),
+          buildGradle("ext.lang3Version = '3.8'"),
+          buildGradle(build.formatted("    implementation 'commons-lang:commons-lang:2.6'\n", "${rootProject.lang3Version}"),
+            build.formatted("", "3.12.0"),
+            spec -> spec.path("app/build.gradle"))
+        );
+    }
+
+    @Test
     void selectsVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
         rewriteRun(
           spec -> spec.recipe(new ChangeDependency("org.springframework.cloud", "spring-cloud-starter-aws-secrets-manager-config",
