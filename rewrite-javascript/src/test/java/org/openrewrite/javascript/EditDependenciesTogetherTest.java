@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
@@ -229,6 +230,59 @@ class EditDependenciesTogetherTest implements RewriteTest {
                   .endsWith(manifest.trim());
                 return actual;
             }))
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"github:angular/core#7.2.16", "file:../core", "npm:@fork/core@7.2.16", "catalog:"})
+    void editsNothingWhenAPackageCannotBeUpgraded(String declared) {
+        String manifest = manifest("@angular/core", declared, "@angular/http", "7.2.16");
+        rewriteRun(
+          spec -> spec.recipe(together(UPGRADE_CORE, REMOVE_HTTP))
+            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyProtocolsSkipped.class)).singleElement()
+              .satisfies(row -> assertThat(row.getPackageName()).isEqualTo("@angular/core"))),
+          packageJson(manifest, null, nodeResolutionResult(PackageManager.Npm),
+            s -> s.after(actual -> {
+                assertThat(actual)
+                  .contains("dependency edits were not made, as one of them cannot be: " +
+                            "@angular/core is declared as `" + declared + "`, which cannot be upgraded")
+                  .endsWith(manifest.trim());
+                return actual;
+            }))
+        );
+    }
+
+    @Test
+    void editsNothingWhenAPackageMatchingAPatternCannotBeUpgraded() {
+        String manifest = manifest("@angular/core", "workspace:*", "@angular/localize", "7.2.16", "fastify", "3.29.5");
+        rewriteRun(
+          spec -> spec.recipe(together(new UpgradeDependencyVersions(Map.of("@angular/*", "8.2.14"), null),
+            new RemoveDependency("fastify", null))),
+          packageJson(manifest, null, nodeResolutionResult(PackageManager.Pnpm),
+            s -> s.after(actual -> {
+                assertThat(actual)
+                  .contains("dependency edits were not made, as one of them cannot be: " +
+                            "@angular/core is declared as `workspace:*`")
+                  .endsWith(manifest.trim());
+                return actual;
+            }))
+        );
+    }
+
+    @Test
+    void aCatalogEntryAtTheNewVersionDoesNotStopTheOtherEdits() {
+        rewriteRun(
+          spec -> spec.recipe(together(UPGRADE_CORE, REMOVE_HTTP)),
+          packageJson(manifest("@angular/core", "catalog:", "@angular/http", "7.2.16"),
+            manifest("@angular/core", "catalog:"), nodeResolutionResult(PackageManager.Pnpm)),
+          yaml(
+            """
+              packages:
+                - "."
+              catalog:
+                "@angular/core": 8.2.14
+              """,
+            s -> s.path("pnpm-workspace.yaml"))
         );
     }
 

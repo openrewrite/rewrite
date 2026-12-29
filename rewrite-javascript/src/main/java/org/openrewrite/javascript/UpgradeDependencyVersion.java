@@ -151,6 +151,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<NodeDependencyEdits
                     String path = decision.getPath().toString();
                     decision.insertRow(protocolsSkipped, ctx, new NodeDependencyProtocolsSkipped.Row(path, path, name,
                             scope.getKey(), protocol, value, newVersion));
+                    decision.unmade(name + " is declared as `" + value + "`, which cannot be upgraded");
                 }
             }
         }
