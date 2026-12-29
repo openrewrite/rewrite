@@ -2037,4 +2037,90 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
           )
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {":classes", ":${guiceClassifier}"})
+    void keepsTextAfterSharedVariableItReplaces(String afterVersion) {
+        // guice-multibindings ends at 4.2.3, so the variable can't move to 5.1.0
+        String build = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+
+          def guiceVersion = '4.2.3'
+          def guiceClassifier = 'classes'
+
+          dependencies {
+              implementation "com.google.inject:guice:%s"
+              runtimeOnly "com.google.inject.extensions:guice-multibindings:${guiceVersion}"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.inject", "guice", "5.1.0", null)),
+          buildGradle(
+            build.formatted("${guiceVersion}" + afterVersion),
+            build.formatted("5.1.0" + afterVersion)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {":classes", ":$guiceClassifier"})
+    void keepsTextAfterSharedVariableItReplacesInKotlin(String afterVersion) {
+        String build = """
+          plugins { java }
+          repositories { mavenCentral() }
+
+          val guiceVersion = "4.2.3"
+          val guiceClassifier = "classes"
+
+          dependencies {
+              implementation("com.google.inject:guice:%s")
+              runtimeOnly("com.google.inject.extensions:guice-multibindings:$guiceVersion")
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.inject", "guice", "5.1.0", null)),
+          buildGradleKts(
+            build.formatted("${guiceVersion}" + afterVersion),
+            build.formatted("5.1.0" + afterVersion)
+          )
+        );
+    }
+
+    @Test
+    void variableClassifierAfterLiteralVersion() {
+        String build = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+
+          def guiceClassifier = 'classes'
+
+          dependencies {
+              implementation "com.google.inject:guice:%s:${guiceClassifier}"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.inject", "guice", "5.1.0", null)),
+          buildGradle(build.formatted("4.2.3"), build.formatted("5.1.0"))
+        );
+    }
+
+    @Test
+    void movesVariableFollowedByClassifier() {
+        String build = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+
+          def guiceVersion = '%s'
+
+          dependencies {
+              implementation "com.google.inject:guice:${guiceVersion}:classes"
+              runtimeOnly "com.google.inject.extensions:guice-servlet:${guiceVersion}"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.inject", "guice", "5.1.0", null)),
+          buildGradle(build.formatted("4.2.3"), build.formatted("5.1.0"))
+        );
+    }
 }
