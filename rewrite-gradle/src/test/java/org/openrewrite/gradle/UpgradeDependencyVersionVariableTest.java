@@ -2087,6 +2087,33 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", ":classes"})
+    void laterRecipeUpgradesDependencyDetachedFromSharedVariable(String afterVersion) {
+        // guice-multibindings ends at 4.2.3, so the variable can't move
+        String build = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+
+          def guiceVersion = '4.2.3'
+
+          dependencies {
+              implementation "com.google.inject:guice:%s"
+              runtimeOnly "com.google.inject.extensions:guice-multibindings:${guiceVersion}"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("com.google.inject", "guice", "5.1.0", null),
+            new UpgradeDependencyVersion("com.google.inject", "guice", "6.0.0", null)
+          ),
+          buildGradle(
+            build.formatted("${guiceVersion}" + afterVersion),
+            build.formatted("6.0.0" + afterVersion)
+          )
+        );
+    }
+
     @Test
     void variableClassifierAfterLiteralVersion() {
         String build = """
