@@ -17,7 +17,6 @@ package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
@@ -1477,37 +1476,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
-    void keepDuplicateThatSelectsAnotherArtifactInItsBlock() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation('io.netty:netty-transport-native-epoll:4.1.100.Final')
-                  implementation('io.netty:netty-transport-native-epoll:4.1.100.Final') {
-                      artifact {
-                          classifier = 'linux-x86_64'
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @CsvSource(quoteCharacter = '`', value = {
-      "'io.netty:netty-transport-native-epoll:' + v + ':linux-x86_64', 'io.netty:netty-transport-native-epoll:' + v + ':linux-aarch_64'",
-      "\"io.netty:netty-transport-native-epoll:$v\",                    \"io.netty:netty-transport-native-epoll:$v:linux-x86_64\""
-    })
-    @ParameterizedTest
-    void keepVariableVersionsWithDifferentClassifiers(String first, String second) {
+    void keepConcatenatedVersionsWithDifferentClassifiers() {
         rewriteRun(
           buildGradle(
             """
@@ -1521,10 +1490,10 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
               def v = "4.1.100.Final"
               dependencies {
-                  implementation %s
-                  implementation %s
+                  implementation 'io.netty:netty-transport-native-epoll:' + v + ':linux-x86_64'
+                  implementation 'io.netty:netty-transport-native-epoll:' + v + ':linux-aarch_64'
               }
-              """.formatted(first, second)
+              """
           )
         );
     }

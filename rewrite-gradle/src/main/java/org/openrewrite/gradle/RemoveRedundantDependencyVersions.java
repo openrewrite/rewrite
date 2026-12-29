@@ -30,7 +30,6 @@ import org.openrewrite.gradle.trait.GradleDependencies;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
-import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
@@ -40,7 +39,6 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
-import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.*;
@@ -229,10 +227,9 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                         .artifactId(artifactPattern)
                                                         .get(getCursor())
                                                         .ifPresent(it -> {
-                                                            List<Expression> arguments = m1.getArguments();
-                                                            if (continuesAfterVariable(arguments.get(0)) ||
-                                                                arguments.size() > 1 && !onlyGivesReason(arguments.get(1))) {
-                                                                // What follows can select another artifact, which `requested` lacks
+                                                            Expression notation = m1.getArguments().get(0);
+                                                            if (notation instanceof J.Binary && ((J.Binary) notation).getLeft() instanceof J.Binary) {
+                                                                // What is concatenated after the version can be a classifier, which `requested` lacks
                                                                 return;
                                                             }
                                                             Dependency requested = it.getResolvedDependency().getRequested();
@@ -307,12 +304,6 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         return null;
                                     }
                                     return r;
-                                }
-
-                                private boolean continuesAfterVariable(Expression notation) {
-                                    return notation instanceof J.Binary ? ((J.Binary) notation).getLeft() instanceof J.Binary :
-                                            notation instanceof G.GString ? ((G.GString) notation).getStrings().size() > 2 :
-                                            notation instanceof K.StringTemplate && ((K.StringTemplate) notation).getStrings().size() > 2;
                                 }
 
                                 /**

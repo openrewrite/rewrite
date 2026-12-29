@@ -206,12 +206,6 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
     public static class Accumulator {
         Map<String, Object> versionVariableUpdates = new HashMap<>();
         Map<String, Set<GroupArtifact>> versionVariableUsages = new HashMap<>();
-
-        /**
-         * Variables defined where this recipe can write another value.
-         */
-        Set<String> rewritableVariables = new HashSet<>();
-
         Set<GroupArtifact> failedResolutions = new HashSet<>();
 
         /**
@@ -255,8 +249,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-                return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx) ||
-                       isGradleProperties(sourceFile);
+                return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx);
             }
 
             @Override
@@ -271,27 +264,15 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 if (tree instanceof SourceFile && scanGradle.isAcceptable((SourceFile) tree, ctx)) {
                     scanGradle.visit(tree, ctx);
                 }
-                if (isGradleProperties(tree)) {
-                    for (Properties.Content content : ((Properties.File) tree).getContent()) {
-                        if (content instanceof Properties.Entry) {
-                            acc.rewritableVariables.add(((Properties.Entry) content).getKey());
-                        }
-                    }
-                }
                 return tree;
             }
         };
-    }
-
-    private static boolean isGradleProperties(@Nullable Tree tree) {
-        return tree instanceof Properties.File && ((Properties.File) tree).getSourcePath().endsWith(GRADLE_PROPERTIES_FILE_NAME);
     }
 
     private TreeVisitor<?, ExecutionContext> scanGradle(Accumulator acc) {
         return new JavaVisitor<ExecutionContext>() {
             final DependencyMatcher depMatcher = oldDependencyMatcher();
             final DependencyMatcher existingMatcher = newDependencyMatcher();
-            final ExtraProperty.Matcher extraPropertyMatcher = new ExtraProperty.Matcher().qualifiedNames(true);
 
             @Nullable
             GradleProject gradleProject;
@@ -325,7 +306,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
 
                 GradleMultiDependency.matcher().get(getCursor()).ifPresent(multi -> multi.forEach(dep -> {
-                    String varName = ExtraProperty.Matcher.referenceName(dep.getVersionVariable());
+                    String varName = dep.getVersionVariable();
                     if (varName == null) {
                         return;
                     }
@@ -359,12 +340,6 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 return m;
             }
 
-            @Override
-            public @Nullable J postVisit(J tree, ExecutionContext ctx) {
-                extraPropertyMatcher.get(getCursor()).ifPresent(property -> acc.rewritableVariables.add(property.getName()));
-                return super.postVisit(tree, ctx);
-            }
-
             private void resolveAndRecordVersion(String varName, J.MethodInvocation m, GradleDependency dep, ExecutionContext ctx) {
                 String resolvedGroupId = !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId();
                 String resolvedArtifactId = !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId();
@@ -392,7 +367,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         TreeVisitor<?, ExecutionContext> gradleVisitor = Preconditions.check(new FindGradleProject(FindGradleProject.SearchCriteria.Marker).getVisitor(), new JavaIsoVisitor<ExecutionContext>() {
             final DependencyMatcher depMatcher = oldDependencyMatcher();
             final DependencyMatcher existingMatcher = newDependencyMatcher();
-            final ExtraProperty.Matcher extraPropertyMatcher = new ExtraProperty.Matcher().qualifiedNames(true);
+            final ExtraProperty.Matcher extraPropertyMatcher = new ExtraProperty.Matcher();
 
             @SuppressWarnings("NotNullFieldNotInitialized")
             GradleProject gradleProject;
@@ -522,7 +497,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
             private J.MethodInvocation upgradeSurvivorVersion(J.MethodInvocation m, GradleDependency dep, ExecutionContext ctx) {
                 String declaredVersion = dep.getDeclaredVersion();
-                String varName = ExtraProperty.Matcher.referenceName(dep.getVersionVariable());
+                String varName = dep.getVersionVariable();
                 if (varName != null) {
                     // Variable-backed: if the variable is safe to update (used only by OLD or NEW/survivor coords),
                     // let postVisit rewrite its definition, whether a local variable or an extra property. Otherwise
@@ -637,9 +612,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     updated = updated.withDeclaredArtifactId(newArtifactId);
                 }
 
-                String varName = ExtraProperty.Matcher.referenceName(dep.getVersionVariable());
-                if (varName != null && !(acc.rewritableVariables.contains(varName) &&
-                                         canSafelyUpdateVariable(varName, depMatcher, survivorAlsoAllowed(varName), acc))) {
+                String varName = dep.getVersionVariable();
+                if (varName != null && !canSafelyUpdateVariable(varName, depMatcher, survivorAlsoAllowed(varName), acc)) {
                     Object scanResult = acc.versionVariableUpdates.get(varName);
                     if (scanResult instanceof MavenDownloadingException) {
                         return ((MavenDownloadingException) scanResult).warn(m);
@@ -892,7 +866,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     tree = updateVersionCatalog.visitNonNull(tree, ctx);
                 }
                 if (tree instanceof Properties.File) {
-                    if (isGradleProperties(tree) && !acc.versionVariableUpdates.isEmpty()) {
+                    Properties.File propsFile = (Properties.File) tree;
+                    if (propsFile.getSourcePath().endsWith(GRADLE_PROPERTIES_FILE_NAME) && !acc.versionVariableUpdates.isEmpty()) {
                         return new PropertiesVisitor<ExecutionContext>() {
                             @Override
                             public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {

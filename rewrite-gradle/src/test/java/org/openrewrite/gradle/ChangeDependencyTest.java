@@ -53,8 +53,8 @@ class ChangeDependencyTest implements RewriteTest {
     }
 
     @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
-      "'commons-lang:commons-lang:' + rootProject.langVersion      | 2.6 | 'org.apache.commons:commons-lang3:' + rootProject.langVersion | 3.12.0",
-      "'commons-lang:commons-lang:2.' + property('langVersion')    | 6   | 'org.apache.commons:commons-lang3:3.12.0'                     | 6"
+      "'commons-lang:commons-lang:' + langVersion               | 2.6 | 'org.apache.commons:commons-lang3:' + langVersion | 3.12.0",
+      "'commons-lang:commons-lang:2.' + property('langVersion') | 6   | 'org.apache.commons:commons-lang3:3.12.0'         | 6"
     })
     @ParameterizedTest
     void changeConcatenatedVersion(String notation, String version, String expectedNotation, String expectedVersion) {
@@ -74,36 +74,6 @@ class ChangeDependencyTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
           buildGradle(build.formatted(version, notation), build.formatted(expectedVersion, expectedNotation))
-        );
-    }
-
-    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
-      "'commons-lang:commons-lang:' + rootProject.langVersion     | 'org.apache.commons:commons-lang3:3.12.0'",
-      "\"commons-lang:commons-lang:${rootProject.langVersion}\" | \"org.apache.commons:commons-lang3:3.12.0\""
-    })
-    @ParameterizedTest
-    void changeVersionThatIsNotDefinedInAnEditableFile(String notation, String expectedNotation) {
-        String build = """
-          plugins {
-              id 'java-library'
-          }
-
-          repositories {
-              mavenCentral()
-          }
-          dependencies {
-              implementation %s
-          }
-          """;
-        rewriteRun(
-          spec -> spec.beforeRecipe(sources -> sources.replaceAll(source ->
-              source.getSourcePath().equals(Path.of("build.gradle")) ?
-                source.withMarkers(source.getMarkers().removeByType(GradleProject.class)) : source))
-            .recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
-          settingsGradle("include 'app'"),
-          buildGradle("ext.langVersion = '2.6'"),
-          buildGradle(build.formatted(notation), build.formatted(expectedNotation),
-            spec -> spec.path("app/build.gradle"))
         );
     }
 

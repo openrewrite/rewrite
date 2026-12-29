@@ -16,8 +16,6 @@
 package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -301,31 +299,6 @@ class RemoveBomManagedDirectDependenciesTest implements RewriteTest {
                   implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
               }
               """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"rootProject.tomcatVersion", "property('tomcatVersion')"})
-    void keepConcatenatedVariableWithSameMajorVersion(String variable) {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              ext.tomcatVersion = "10.1.0"
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
-                  implementation("org.springframework.boot:spring-boot-starter-web")
-                  implementation("org.apache.tomcat.embed:tomcat-embed-core:" + %s)
-              }
-              """.formatted(variable)
           )
         );
     }
