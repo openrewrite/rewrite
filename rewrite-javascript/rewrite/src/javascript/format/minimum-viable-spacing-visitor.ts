@@ -223,7 +223,8 @@ export class MinimumViableSpacingVisitor<P> extends JavaScriptVisitor<P> {
         }
 
         // `catch { }` has a parameter with no variables
-        if (!first && ret.variables.length > 0) {
+        // The name of a parameter can hold the space after its modifiers or annotations
+        if (!first && ret.variables.length > 0 && ret.variables[0].element.name.prefix.whitespace === "") {
             ret = produce(ret, draft => {
                 this.ensureSpace(draft.variables[0].element.prefix);
             });
