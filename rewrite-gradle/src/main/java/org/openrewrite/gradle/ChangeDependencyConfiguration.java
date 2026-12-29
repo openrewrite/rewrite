@@ -42,7 +42,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Iterator;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -154,9 +154,7 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
 
 
                 DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
-                boolean matches = matchedDependency
-                        .filter(d -> dependencyMatcher.matches(d.getGroupId(), d.getArtifactId()))
-                        .isPresent();
+                boolean matches = gradleDependencyMatcher.matcher(dependencyMatcher).get(getCursor()).isPresent();
                 if (kotlin && matchedDependency.isPresent()) {
                     return matches ? changeConfiguration(m) : m;
                 }
@@ -273,13 +271,14 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
             }
 
             private boolean declaresOther(DependencyMatcher dependencyMatcher) {
-                AtomicBoolean other = new AtomicBoolean();
-                GradleMultiDependency.matcher().get(getCursor()).ifPresent(multi -> multi.forEach(d -> {
-                    if (!dependencyMatcher.matches(d.getGroupId(), d.getArtifactId())) {
-                        other.set(true);
-                    }
-                }));
-                return other.get();
+                return GradleMultiDependency.matcher().matcher(dependencyMatcher).get(getCursor())
+                        .filter(GradleMultiDependency::isVarargs)
+                        .map(multi -> {
+                            AtomicInteger matching = new AtomicInteger();
+                            multi.forEach(d -> matching.incrementAndGet());
+                            return matching.get() < multi.getTree().getArguments().size();
+                        })
+                        .orElse(false);
             }
 
             private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {

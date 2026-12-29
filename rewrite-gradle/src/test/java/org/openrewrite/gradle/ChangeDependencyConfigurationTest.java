@@ -611,7 +611,7 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
       "'org.openrewrite:rewrite-core:' + v"
     })
     void changeNotationWithVersionVariable(String notation) {
-        String build = """
+        var build = """
           plugins {
               id 'java-library'
           }
@@ -627,8 +627,12 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
         );
     }
 
-    @Test
-    void leaveCallThatAlsoDeclaresAnotherDependency() {
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "'com.google.guava:guava:29.0-jre'",
+      "files('libs/other.jar')"
+    })
+    void leaveCallThatAlsoDeclaresAnotherDependency(String other) {
         rewriteRun(
           spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "rewrite-core", "implementation", null)),
           buildGradle(
@@ -638,9 +642,9 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
               }
 
               dependencies {
-                  api 'org.openrewrite:rewrite-core:latest.release', 'com.google.guava:guava:29.0-jre'
+                  api 'org.openrewrite:rewrite-core:latest.release', %s
               }
-              """
+              """.formatted(other)
           )
         );
     }
