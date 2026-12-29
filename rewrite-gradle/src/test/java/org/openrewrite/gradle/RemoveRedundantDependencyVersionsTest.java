@@ -25,9 +25,11 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
+import static org.openrewrite.java.Assertions.mavenProject;
 
 @SuppressWarnings("GroovyAssignabilityCheck")
 class RemoveRedundantDependencyVersionsTest implements RewriteTest {
@@ -270,8 +272,9 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
               }
               dependencies {
                   constraints {
-                      // Gradle is resolving 6.2.2 already, this constraint has no effect and can be removed
-                      implementation('org.springframework:spring-core:6.2.1')
+                      implementation('org.springframework:spring-core:6.2.1') {
+                          because 'Gradle is resolving 6.2.2 already, this constraint has no effect and can be removed'
+                      }
                   }
                   implementation 'org.springframework.boot:spring-boot:3.4.2'
               }
@@ -330,10 +333,8 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
               dependencies {
                   constraints {
-                      implementation('org.springframework:spring-core:6.2.1') {
-                          because 'CVE-2024-38820'
-                      }
                       implementation('org.springframework:spring-jcl:6.2.1') {
+                          because 'We tested with 6.2.2'
                           version {
                               reject '6.2.3'
                           }
@@ -347,7 +348,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
-    void keepConstraintWithReasonInKotlin() {
+    void keepConstraintWithReasonThatStillHasEffect() {
         rewriteRun(
           buildGradleKts(
             """
@@ -365,7 +366,8 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                           because("CVE-2021-44228")
                       }
                   }
-                  implementation("org.apache.logging.log4j:log4j-core:2.24.3")
+                  implementation("org.apache.logging.log4j:log4j-core:2.24.0")
+                  testImplementation("org.apache.logging.log4j:log4j-core:2.24.3")
               }
               """
           )
@@ -373,60 +375,51 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
-    void keepDirectDependencyWithConfigurationBlock() {
+    void keepConstraintForSubprojectsThatResolveAnOlderVersion() {
         rewriteRun(
+          settingsGradle("include 'a'"),
           buildGradle(
             """
               plugins {
-                  id "java-library"
+                  id 'java'
               }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
-                  implementation('org.flywaydb:flyway-core:10.10.0') {
-                      exclude group: 'com.google.code.gson'
+              allprojects {
+                  apply plugin: 'java'
+                  repositories {
+                      mavenCentral()
                   }
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepDirectDependencyWithConfigurationBlockInKotlin() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation("org.flywaydb:flyway-sqlserver:10.10.0")
-                  implementation("org.flywaydb:flyway-core:10.10.0") {
-                      exclude(group = "com.google.code.gson")
+              subprojects {
+                  dependencies {
+                      constraints {
+                          implementation('org.springframework:spring-core:6.2.1') {
+                              because 'CVE-2024-38820'
+                          }
+                      }
                   }
               }
+              dependencies {
+                  implementation 'org.springframework:spring-core:6.2.2'
+              }
               """
-          )
+          ),
+          mavenProject("a", buildGradle(
+            """
+              dependencies {
+                  implementation 'org.springframework:spring-core:6.2.0'
+              }
+              """
+          ))
         );
     }
 
     @Test
-    void keepSeveralDependenciesInOneDeclaration() {
+    void keepConstraintForConsumersWhenOnlyTestsResolveANewerVersion() {
         rewriteRun(
           buildGradle(
             """
               plugins {
-                  id "java-library"
+                  id 'java-library'
               }
 
               repositories {
@@ -434,8 +427,12 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
-                  implementation 'org.flywaydb:flyway-core:10.10.0', 'org.apache.commons:commons-lang3:3.14.0'
+                  constraints {
+                      api('org.springframework:spring-core:6.2.1') {
+                          because 'CVE-2024-38820'
+                      }
+                  }
+                  testImplementation 'org.springframework:spring-core:6.2.2'
               }
               """
           )
@@ -443,12 +440,12 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
-    void keepDirectDependencyOnAnotherArtifact() {
+    void removeTestConstraintWhenTestsResolveANewerVersion() {
         rewriteRun(
           buildGradle(
             """
               plugins {
-                  id "java-library"
+                  id 'java-library'
               }
 
               repositories {
@@ -456,9 +453,75 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
-                  implementation 'org.flywaydb:flyway-core:10.10.0:sources'
-                  runtimeOnly 'org.flywaydb:flyway-core:10.10.0@jar'
+                  constraints {
+                      testImplementation('org.springframework:spring-core:6.2.1') {
+                          because 'CVE-2024-38820'
+                      }
+                  }
+                  testImplementation 'org.springframework:spring-core:6.2.2'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  testImplementation 'org.springframework:spring-core:6.2.2'
+              }
+              """
+          )
+        );
+    }
+
+    @EnumSource(value = RemoveRedundantDependencyVersions.Comparator.class, names = {"ANY", "LT", "LTE"})
+    @ParameterizedTest
+    void keepConstraintWithReasonThatTakesEffectOnceVersionIsLowered(RemoveRedundantDependencyVersions.Comparator comparator) {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, comparator)),
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.springframework:spring-core:6.1.13') {
+                          because 'CVE-2024-38820'
+                      }
+                  }
+                  // BOM `spring-boot-dependencies:3.3.3` describes `spring-core:6.1.12`
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation 'org.springframework:spring-core:6.1.14'
+              }
+              """,
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('org.springframework:spring-core:6.1.13') {
+                          because 'CVE-2024-38820'
+                      }
+                  }
+                  // BOM `spring-boot-dependencies:3.3.3` describes `spring-core:6.1.12`
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation 'org.springframework:spring-core'
               }
               """
           )
@@ -467,7 +530,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"10.9.0!!", "10.+", "[10.0,10.10.0]", "latest.release"})
-    void keepDirectDependencyWithStrictOrDynamicVersion(String version) {
+    void keepConstraintWithStrictOrDynamicVersion(String version) {
         rewriteRun(
           spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, RemoveRedundantDependencyVersions.Comparator.GTE)),
           buildGradle(
@@ -481,17 +544,21 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
               }
 
               dependencies {
+                  constraints {
+                      implementation 'org.flywaydb:flyway-core:%s'
+                  }
                   implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
-                  implementation 'org.flywaydb:flyway-core:%s'
               }
               """.formatted(version)
           )
         );
     }
 
-    @Test
-    void keepDirectDependencyWithConcatenatedVersion() {
+    @ParameterizedTest
+    @ValueSource(strings = {"2.17.0!!", "2.16.+", "[2.16,2.17.0]"})
+    void keepStrictOrDynamicVersionThatPlatformManages(String version) {
         rewriteRun(
+          spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, RemoveRedundantDependencyVersions.Comparator.GTE)),
           buildGradle(
             """
               plugins {
@@ -503,11 +570,10 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
               }
 
               dependencies {
-                  def flywayVersion = '10.10.0'
-                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
-                  implementation 'org.flywaydb:flyway-core:' + flywayVersion
+                  implementation platform('com.fasterxml.jackson:jackson-bom:2.17.2')
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:%s'
               }
-              """
+              """.formatted(version)
           )
         );
     }
@@ -538,7 +604,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
-    void removeDirectDependencyWithLowerVersionNumberIfDependencyIsLoadedTransitivelyWithHigherVersionNumber() {
+    void keepDirectDependencyThatAlsoArrivesTransitively() {
         rewriteRun(
           spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, RemoveRedundantDependencyVersions.Comparator.GTE)),
           buildGradle(
@@ -571,45 +637,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   // BOM `spring-boot-dependencies:3.3.3` describes `spring-webmvc:6.1.12`
                   implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
                   implementation("org.springframework.boot:spring-boot-starter-web-services")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void removeDirectDependencyIfDependencyIsLoadedTransitivelyWithSameVersion() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java-library"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  // BOM `spring-boot-dependencies:3.3.3` describes `spring-webmvc:6.1.12`
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
-                  implementation("org.springframework.boot:spring-boot-starter-web-services:3.3.3")
-                  implementation("org.springframework:spring-webmvc:6.1.12")
-              }
-              """,
-            """
-              plugins {
-                  id "java-library"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  // BOM `spring-boot-dependencies:3.3.3` describes `spring-webmvc:6.1.12`
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
-                  implementation("org.springframework.boot:spring-boot-starter-web-services")
+                  implementation("org.springframework:spring-webmvc")
               }
               """
           )
@@ -697,7 +725,9 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                    implementation(platform("org.springframework.cloud:spring-cloud-dependencies:2024.0.0"))
                    implementation("org.springframework.boot:spring-boot-starter-web-services")
                    implementation("org.springframework.cloud:spring-cloud-starter-config")
+                   implementation("org.springframework:spring-webmvc")
                    implementation("org.springframework.boot:spring-boot-starter-actuator")
+                   implementation("com.fasterxml.jackson.core:jackson-databind:2.17.0")
                    implementation("org.springframework.cloud:spring-cloud-starter-netflix-eureka-client")
                    implementation("org.springframework.cloud:spring-cloud-starter-openfeign")
                    implementation("org.springframework.cloud:spring-cloud-starter-gateway")
@@ -767,7 +797,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
-    void removeUnmanagedDependencyIfDependencyIsLoadedTransitivelyIsExactlyTheSame() {
+    void keepUnmanagedDirectDependencyThatAlsoArrivesTransitively() {
         rewriteRun(
           buildGradle(
             """
@@ -782,41 +812,6 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
               dependencies {
                   implementation('org.flywaydb:flyway-sqlserver:10.10.0')
                   runtimeOnly('org.flywaydb:flyway-core:10.10.0')
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation('org.flywaydb:flyway-sqlserver:10.10.0')
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepUnmanagedDependencyIfDependencyIsLoadedTransitivelyIsDifferentVersion() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation('org.flywaydb:flyway-sqlserver:10.10.0')
-                  runtimeOnly('org.flywaydb:flyway-core:10.11.0')
               }
               """
           )
@@ -860,8 +855,9 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
               dependencies {
                   constraints {
-                      // Gradle is resolving 6.2.2 already, this constraint has no effect and can be removed
-                      implementation("org.springframework:spring-core:6.2.1")
+                      implementation("org.springframework:spring-core:6.2.1") {
+                          because("Gradle is resolving 6.2.2 already, this constraint has no effect and can be removed")
+                      }
                   }
                   implementation(platform("org.springframework.boot:spring-boot-dependencies:3.4.2"))
                   implementation("org.springframework.boot:spring-boot:3.4.2")
@@ -1246,16 +1242,32 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
             dependencies {
                 // Core dependencies
+                implementation('org.springframework.boot:spring-boot-configuration-processor')
+                implementation('org.springframework.boot:spring-boot-starter-webflux')
                 implementation('org.springframework.boot:spring-boot-starter-actuator')
+                implementation('org.springframework.boot:spring-boot')
+                implementation('org.springframework.boot:spring-boot-autoconfigure')
+                implementation('org.springframework.boot:spring-boot-starter-logging')
                 implementation('org.springframework.cloud:spring-cloud-starter-gateway-server-webflux:4.3.0')
+                implementation('io.projectreactor.netty:reactor-netty-http')    //CVE-2023-34062
+                implementation('io.projectreactor:reactor-core')
                 implementation('org.springframework:spring-web:6.2.8') //CVE-2024-38809
+                implementation('org.springframework:spring-context')
+                implementation('org.springframework:spring-test')
+                implementation('org.springframework.security:spring-security-crypto') //CVE-2024-38827 CVE-2025-22228
 
                 // Netty
+                implementation('io.netty:netty-codec-http') // CVE-2024-29025
+                implementation('io.netty:netty-common') //CVE-2025-25193
+                implementation('io.netty:netty-handler') //CVE-2025-24970
 
                 // Logback
+                implementation('ch.qos.logback:logback-core') //CVE-2024-12798
+                implementation('ch.qos.logback:logback-classic') //CVE-2024-12798 //CVE-2024-12801
                 implementation('net.logstash.logback:logstash-logback-encoder:8.1')
 
                 // Jackson
+                implementation('com.fasterxml.jackson.core:jackson-databind')
 
                 // Nimbus JOSE JWT
                 implementation('com.nimbusds:nimbus-jose-jwt:10.3')
@@ -1270,6 +1282,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                 implementation('commons-beanutils:commons-beanutils:1.11.0') //CVE-2025-48734
                 implementation('org.apache.commons:commons-lang3')
                 implementation('io.micrometer:context-propagation')
+                implementation('org.bouncycastle:bcprov-jdk18on:1.78') //CVE-2024-29857
 
                 // Lombok
                 implementation('org.projectlombok:lombok')
@@ -1278,11 +1291,14 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
 
                 // Chaos Monkey
                 implementation('de.codecentric:chaos-monkey-spring-boot:3.2.2')
+                implementation('org.springframework:spring-aspects')
+                implementation('org.springframework.boot:spring-boot-actuator-autoconfigure')
 
                 // Test dependencies
                 testImplementation('org.springframework.boot:spring-boot-starter-test')
                 testImplementation('org.wiremock:wiremock-standalone:3.13.0')
                 testImplementation('io.projectreactor:reactor-test')
+                testImplementation('org.hamcrest:hamcrest')
                 testImplementation('org.springframework.boot:spring-boot-starter-web')
             }
             """
@@ -1291,7 +1307,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
-    void webfluxGTE() {
+    void keepOlderUnmanagedDirectDependencyThatAlsoArrivesTransitively() {
         rewriteRun(
           spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, RemoveRedundantDependencyVersions.Comparator.GTE)),
           buildGradle(
@@ -1308,20 +1324,6 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
                   // spring-cloud-starter-gateway-server-webflux:4.30 depends on reactor-netty-http:1.2.6
                   implementation("org.springframework.cloud:spring-cloud-starter-gateway-server-webflux:4.3.0")
                   implementation("io.projectreactor.netty:reactor-netty-http:1.1.13")
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  // spring-cloud-starter-gateway-server-webflux:4.30 depends on reactor-netty-http:1.2.6
-                  implementation("org.springframework.cloud:spring-cloud-starter-gateway-server-webflux:4.3.0")
               }
               """
           )
