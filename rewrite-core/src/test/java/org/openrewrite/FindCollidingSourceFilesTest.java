@@ -32,8 +32,8 @@ class FindCollidingSourceFilesTest implements RewriteTest {
     @Test
     void findsCollision() {
         rewriteRun(
-          text("", "~~(Duplicate source file foo.txt)~~>", spec -> spec.path("foo.txt")),
-          text("", "~~(Duplicate source file foo.txt)~~>", spec -> spec.path("foo.txt")),
+          text("", "~~(More than one source file has the path `foo.txt`.)~~>", spec -> spec.path("foo.txt")),
+          text("", "~~(More than one source file has the path `foo.txt`.)~~>", spec -> spec.path("foo.txt")),
           text("", spec -> spec.path("bar.txt"))
         );
     }

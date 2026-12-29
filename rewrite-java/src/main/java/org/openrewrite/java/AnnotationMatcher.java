@@ -25,11 +25,13 @@ import org.openrewrite.java.internal.grammar.AnnotationSignatureParser;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.NameTree;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 /**
@@ -42,11 +44,12 @@ import java.util.function.Predicate;
  * </B><P>
  * <li>The annotationClass must be fully qualified.</li>
  * <li>The parameter name/value pairs can be in any order</li>
+ * <li>Parameters only match values written on the annotation; the default value of an omitted parameter is not considered.</li>
  *
  * <P><PRE>
  * EXAMPLES:
  * <p>
- * {@literal @}java.lang.SuppressWarnings                                 - Matches java.lang.SuppressWarnings with no parameters.
+ * {@literal @}java.lang.SuppressWarnings                                 - Matches java.lang.SuppressWarnings with any parameters, or none.
  * {@literal @}myhttp.Get(serviceName="payments", path="recentPayments")  - Matches references to myhttp.Get where the parameters are also matched.
  * {@literal @}myhttp.Get(path="recentPayments", serviceName="payments")  - Exactly the same results from the previous example, order of parameters does not matter.
  * {@literal @}java.lang.SuppressWarnings("deprecation")                  - Matches java.langSuppressWarning with a parameter "deprecation", values in array initializer match as well.
@@ -205,10 +208,60 @@ public class AnnotationMatcher {
             return true;
         }
 
-        return annotation.getArguments() == null || annotation.getArguments().stream()
-                .findAny()
-                .map(arg -> argumentValueMatches("value", arg, match.elementValue().getText()))
-                .orElse(true);
+        List<Expression> arguments = annotation.getArguments();
+        if (arguments == null) {
+            return wrappedAnnotationMatches(annotation.getAnnotationType());
+        }
+
+        String matchText = match.elementValue().getText();
+        for (int i = 0; i < arguments.size(); i++) {
+            Expression arg = arguments.get(i);
+            if ((i == 0 || arg instanceof J.Assignment || acceptsMultipleValues(annotation)) &&
+                argumentValueMatches("value", arg, matchText)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Kotlin use-site targets such as `@file:Suppress("unused")` hold the arguments on an annotation nested in the type
+    private boolean wrappedAnnotationMatches(NameTree annotationType) {
+        if (annotationType instanceof J.Identifier || annotationType instanceof J.FieldAccess) {
+            return false;
+        }
+        return new JavaVisitor<AtomicBoolean>() {
+            @Override
+            public J visitAnnotation(J.Annotation wrapped, AtomicBoolean found) {
+                if (AnnotationMatcher.this.matches(wrapped)) {
+                    found.set(true);
+                }
+                return wrapped;
+            }
+        }.reduce(annotationType, new AtomicBoolean()).get();
+    }
+
+    // Kotlin also passes attributes other than `value` by position, as in `@Foo("value", "name")`
+    private static boolean acceptsMultipleValues(J.Annotation annotation) {
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(annotation.getType());
+        if (type == null) {
+            return false;
+        }
+        for (JavaType.Method method : type.getMethods()) {
+            if ("value".equals(method.getName())) {
+                return isArray(method.getReturnType());
+            }
+        }
+        List<JavaType.Variable> members = type.getMembers();
+        for (JavaType.Variable member : members) {
+            if ("value".equals(member.getName())) {
+                return isArray(member.getType());
+            }
+        }
+        return members.size() == 1 && isArray(members.get(0).getType());
+    }
+
+    private static boolean isArray(@Nullable JavaType type) {
+        return type instanceof JavaType.Array || TypeUtils.isOfClassType(type, "kotlin.Array");
     }
 
     private boolean argumentValueMatches(String matchOnArgumentName, Expression arg, String matchText) {

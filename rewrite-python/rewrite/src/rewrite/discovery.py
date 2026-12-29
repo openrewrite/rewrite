@@ -138,7 +138,7 @@ def _activate_entry_point(ep, marketplace: RecipeMarketplace,
 
     An entry point may name the module (``pkg = pkg``), so ``load()`` yields a module whose
     ``activate`` we want, or the function itself (``pkg = pkg:activate`` — the form the engine and
-    the recipe bundles declare), in which case ``load()`` has already yielded ``activate``. 
+    the recipe bundles declare), in which case ``load()`` has already yielded ``activate``.
     ``attribution_name`` overrides the distribution name for local installs, which the host keys
     by supplied path.
 

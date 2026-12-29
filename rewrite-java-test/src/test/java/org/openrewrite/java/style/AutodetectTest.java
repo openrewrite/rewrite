@@ -78,11 +78,11 @@ class AutodetectTest implements RewriteTest {
                     AND price <= :maxPrice
                     ORDER BY price DESC
                     ""\";
-                        
+
                 List<String> findByNameContainingIgnoreCase(String name);
-                
+
                 List<String> findBySizeAndPriceGreaterThan(String size, int price);
-                
+
                 List<Coffee> findAffordableCoffeesBySize(String size,
                                                           int maxPrice);
             }
@@ -112,11 +112,11 @@ class AutodetectTest implements RewriteTest {
                         AND price <= :maxPrice
                         ORDER BY price DESC
                         ""\";
-                        
+
                 List<String> findByNameContainingIgnoreCase(String name);
-                
+
                 List<String> findBySizeAndPriceGreaterThan(String size, int price);
-                
+
                 List<Coffee> findAffordableCoffeesBySize(String size,
                                                           int maxPrice);
             }

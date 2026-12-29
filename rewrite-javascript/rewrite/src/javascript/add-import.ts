@@ -423,8 +423,8 @@ export function requiredModuleOfDeclaration(declaration: J.VariableDeclarations)
         : undefined;
 }
 
-/** The module a `require('...')` initializer names, `undefined` for an initializer that is anything else. */
-function requiredModule(initializer: J | undefined): string | undefined {
+/** The module a `require('...')` call names, `undefined` for a node that is anything else. */
+export function requiredModule(initializer: J | undefined): string | undefined {
     return initializer?.kind === J.Kind.MethodInvocation
         ? requiredModuleOf(initializer as J.MethodInvocation)
         : undefined;
@@ -689,8 +689,6 @@ async function detectQuote(cu: JS.CompilationUnit, requested?: QuoteChar): Promi
 
     let importQuote: QuoteChar | undefined;
     let requireQuote: QuoteChar | undefined;
-    let single = 0;
-    let double = 0;
 
     await new class extends JavaScriptVisitor<void> {
         override async visitImportDeclaration(jsImport: JS.Import, p: void): Promise<J | undefined> {
@@ -716,16 +714,6 @@ async function detectQuote(cu: JS.CompilationUnit, requested?: QuoteChar): Promi
             // about the quote style of ordinary strings.
             return attribute;
         }
-
-        override async visitLiteral(literal: J.Literal, p: void): Promise<J | undefined> {
-            const quote = quoteOf(literal);
-            if (quote === "'") {
-                single++;
-            } else if (quote === '"') {
-                double++;
-            }
-            return super.visitLiteral(literal, p);
-        }
     }().visit(cu, undefined);
 
     // Imports outrank requires; that ordering is what makes the import-only scan above sound.
@@ -734,7 +722,52 @@ async function detectQuote(cu: JS.CompilationUnit, requested?: QuoteChar): Promi
         return specifierQuote;
     }
 
-    return double > single ? '"' : "'";
+    return dominantQuote(cu);
+}
+
+/**
+ * The quote a string added to `cu` should be written in, `'` without a compilation unit. A Prettier
+ * configuration settles it; short of one, the more common of `'` and `"` among the file's string
+ * literals, and `'` on a tie.
+ */
+export function preferredQuote(cu: JS.CompilationUnit | undefined): QuoteChar {
+    if (!cu) {
+        return "'";
+    }
+    const singleQuote = prettierOption(cu, 'singleQuote', false);
+    if (singleQuote !== undefined) {
+        return singleQuote ? "'" : '"';
+    }
+    return dominantQuote(cu);
+}
+
+const dominantQuotes = new WeakMap<JS.CompilationUnit, QuoteChar>();
+
+/**
+ * The more common of `'` and `"` among the string literals of `cu`, `'` on a tie. JSX attributes
+ * answer to Prettier's `jsxSingleQuote` instead, so their strings are not counted.
+ */
+function dominantQuote(cu: JS.CompilationUnit): QuoteChar {
+    let quote = dominantQuotes.get(cu);
+    if (quote === undefined) {
+        let single = 0;
+        let double = 0;
+        walk(cu, node => {
+            if (node.kind === JS.Kind.JsxAttribute) {
+                return false;
+            }
+            const literalQuote = quoteOf(node as J);
+            if (literalQuote === "'") {
+                single++;
+            } else if (literalQuote === '"') {
+                double++;
+            }
+            return true;
+        });
+        quote = double > single ? '"' : "'";
+        dominantQuotes.set(cu, quote);
+    }
+    return quote;
 }
 
 /** Top-level statements that end in `;` in a file that uses semicolons at all. */
@@ -2946,7 +2979,7 @@ export class RebindImport<P> extends JavaScriptVisitor<P> {
 /** Points `literal` at `name`, keeping its quotes. */
 export function respecify(literal: Draft<J.Literal>, name: string): void {
     literal.value = name;
-    literal.valueSource = quoted(name, literal.valueSource);
+    literal.valueSource = quoted(name, quoteCharOf(literal.valueSource));
     literal.unicodeEscapes = undefined;
 }
 
@@ -2956,11 +2989,15 @@ export function respecify(literal: Draft<J.Literal>, name: string): void {
  * describing the old source are dropped.
  */
 export function withStringValue(literal: J.Literal, value: string): J.Literal {
-    return {...literal, value, valueSource: quoted(value, literal.valueSource), unicodeEscapes: undefined};
+    return {...literal, value, valueSource: quoted(value, quoteCharOf(literal.valueSource)), unicodeEscapes: undefined};
 }
 
-function quoted(value: string, valueSource: string | undefined): string {
-    const quoteChar = (valueSource ?? '"').startsWith("'") ? "'" : '"';
+function quoteCharOf(valueSource: string | undefined): QuoteChar {
+    return valueSource?.startsWith("'") ? "'" : '"';
+}
+
+/** `value` as a string literal's source in `quoteChar`, with backslashes, the quote and line terminators escaped. */
+export function quoted(value: string, quoteChar: QuoteChar): string {
     const escaped = value
         .replace(/\\/g, '\\\\')
         .split(quoteChar).join(`\\${quoteChar}`)

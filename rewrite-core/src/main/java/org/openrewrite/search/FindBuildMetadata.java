@@ -49,7 +49,7 @@ public class FindBuildMetadata extends Recipe {
                     for (BuildMetadata buildMetadata : tree.getMarkers().findAll(BuildMetadata.class)) {
                         if (buildMetadata.getMetadata().containsKey(key)) {
                             if (buildMetadata.getMetadata().get(key).equals(value)) {
-                                return SearchResult.found(tree, "Found build metadata");
+                                return SearchResult.found(tree, "The build metadata of this file has `" + key + "` set to `" + value + "`.");
                             }
                         }
                     }

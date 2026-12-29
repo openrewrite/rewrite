@@ -43,7 +43,7 @@ public class XmlSender extends XmlVisitor<RpcSendQueue> {
         q.getAndSend(document, Xml.Document::getChecksum);
         q.getAndSend(document, Xml.Document::getFileAttributes);
         q.getAndSend(document, Xml.Document::getProlog, p -> visit(p, q));
-        q.getAndSend(document, Xml.Document::getRoot, t -> visit(t, q));
+        q.getAndSendList(document, Xml.Document::getRoots, Tree::getId, r -> visit(r, q));
         q.getAndSend(document, Xml.Document::getEof);
         return document;
     }

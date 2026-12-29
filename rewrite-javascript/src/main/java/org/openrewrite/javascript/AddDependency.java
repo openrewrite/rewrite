@@ -38,7 +38,6 @@ import java.util.AbstractMap;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.emptyMap;
@@ -174,7 +173,7 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
 
     private void decide(NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
         Json.Document pkg = decision.getManifest();
-        if (!matchesAdd(pkg) || !declaresAMatch(decision) || !resolvesAll(decision)) {
+        if (!matchesAdd(pkg) || !decision.declaresAMatch(onlyIfDeclaring) || !resolvesAll(decision)) {
             return;
         }
         if (PackageJsonHelper.isNonObjectMember(pkg, targetScope())) {
@@ -269,23 +268,6 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
     private static void declined(NodeDependencyEdits.Decision decision, ExecutionContext ctx, String why) {
         decision.warn(why);
         decision.decline(ctx, why);
-    }
-
-    private boolean declaresAMatch(NodeDependencyEdits.Decision decision) {
-        if (onlyIfDeclaring == null) {
-            return true;
-        }
-        for (String glob : onlyIfDeclaring) {
-            Pattern pattern = PackageJsonHelper.compileGlobPattern(glob);
-            for (Map<String, String> declared : decision.scannedDeclarations().values()) {
-                for (String name : declared.keySet()) {
-                    if (pattern.matcher(name).matches()) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 
     private boolean resolvesAll(NodeDependencyEdits.Decision decision) {

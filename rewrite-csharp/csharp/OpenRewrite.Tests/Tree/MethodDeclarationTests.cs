@@ -259,6 +259,49 @@ public class MethodDeclarationTests : RewriteTest
         Assert.Equal("\n        ", method.Body.Statements[1].Element.Prefix.Whitespace);
     }
 
+    [Fact]
+    public void PartialConstructorAndEventDeclarations()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                using System;
+                partial class C
+                {
+                    public partial C(int x) ;
+                    public partial event EventHandler E;
+                }
+                partial class C
+                {
+                    public partial C(int x) { }
+                    public partial event EventHandler E { add { } remove { } }
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void PartialConstructorDeclarationEndsInASemicolonInPlaceOfItsBody()
+    {
+        const string source = """
+            partial class C
+            {
+                public partial C(int x) ;
+                public partial C(int x) { }
+            }
+            """;
+        var cu = new CSharpParser().Parse(source);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
+        var members = Assert.IsType<ClassDeclaration>(cu.Members[0].Element).Body.Statements;
+
+        var declaration = Assert.IsType<MethodDeclaration>(members[0].Element);
+        Assert.NotNull(declaration.Body?.Markers.FindFirst<Semicolon>());
+        Assert.Equal(" ", declaration.Body!.Prefix.Whitespace);
+        var implementation = Assert.IsType<MethodDeclaration>(members[1].Element);
+        Assert.Null(implementation.Body?.Markers.FindFirst<Semicolon>());
+    }
+
     /// <summary>
     /// Verifies that the printer does not crash with an InvalidCastException when a recipe
     /// transforms the Return statement inside an expression-bodied method into a different

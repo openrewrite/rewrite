@@ -47,11 +47,8 @@ import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.maven.tree.Scope;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
@@ -65,8 +62,8 @@ public final class DefaultMavenResolution implements MavenResolution {
     // objects from the context.
     static final String LOADER =
             "@" + Integer.toHexString(System.identityHashCode(DefaultMavenResolution.class.getClassLoader()));
-    private static final String SESSION_HANDLE_KEY = "org.openrewrite.maven.internal.resolution.handle" + LOADER;
-    private static final String COLLECTOR_HANDLE_KEY = "org.openrewrite.maven.internal.resolution.collector" + LOADER;
+    private static final String SESSION_FACTORY_KEY = "org.openrewrite.maven.internal.resolution.sessionFactory" + LOADER;
+    private static final String COLLECTOR_KEY = "org.openrewrite.maven.internal.resolution.collector" + LOADER;
     private static final String EFFECTIVE_MEMO_KEY = "org.openrewrite.maven.internal.resolution.effectiveMemo" + LOADER;
 
     // A unit of weight is one dependency, managed dependency or reactor pom, which takes about 150 bytes. The pom XML in
@@ -126,14 +123,14 @@ public final class DefaultMavenResolution implements MavenResolution {
         ReactorWorkspace reactor = new ReactorWorkspace(
                 projectPoms, pom -> PomXmlRegistry.get(ctx, pom), epoch);
 
-        SessionHandle handle = sessionHandle(ctx);
+        RepositorySystemSessionFactory sessionFactory = sessionFactory(ctx);
         ResolvedPom pom;
         Model effectiveModel;
         // Each build gets its own session, so its requests use the settings given to this build.
-        try (CloseableSession session = handle.sessionFactory.newSession(handle.localRepository, resolverSettings)) {
+        try (CloseableSession session = sessionFactory.newSession(resolverSettings)) {
             // No shared model cache here. This build then records which repository served every pom it reads.
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
-                    handle.sessionFactory.getRepositorySystem(), session, requestRepositories, null, true);
+                    sessionFactory.getRepositorySystem(), session, requestRepositories, null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, effectiveSettings, reactor, ctx);
             if (!outcome.isSuccess()) {
                 throw rethrow(outcome.getFailure());
@@ -280,6 +277,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         boolean knownToExist;
         @Nullable
         String username;
+        @lombok.ToString.Exclude
         @Nullable
         String password;
 
@@ -343,6 +341,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         String id;
         @Nullable
         String username;
+        @lombok.ToString.Exclude
         @Nullable
         String password;
         @Nullable
@@ -354,6 +353,7 @@ public final class DefaultMavenResolution implements MavenResolution {
     private static class HeaderKey {
         @Nullable
         String name;
+        @lombok.ToString.Exclude
         @Nullable
         String value;
     }
@@ -372,6 +372,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         Integer port;
         @Nullable
         String username;
+        @lombok.ToString.Exclude
         @Nullable
         String password;
         @Nullable
@@ -505,15 +506,14 @@ public final class DefaultMavenResolution implements MavenResolution {
         // When nothing changed, reuse the caller's pom. The dependencies then point at the declarations the caller
         // already holds, so lookups by reference still work.
         ResolvedPom pom = threadingEqual(effective.pom, callerPom) ? callerPom : effective.pom;
-        CollectorHandle handle = collectorHandle(ctx);
         // Build a workspace for the caller's current projectPoms rather than reusing effective.reactor, which may
         // have come from a memoized effective-model build with a different/empty reactor that didn't touch sibling deps.
         Map<Path, Pom> projectPoms = PomXmlRegistry.current(ctx, downloader.getProjectPoms());
         ReactorWorkspace collectReactor = new ReactorWorkspace(
                 projectPoms, pomItem -> PomXmlRegistry.get(ctx, pomItem), PomXmlRegistry.epoch(ctx));
-        CollectedGraph outcome = handle.collector.collect(effective.effectiveModel, requested,
+        CollectedGraph outcome = collector(ctx).collect(effective.effectiveModel, requested,
                 effective.collectRepositories, effective.effectiveSettings, effective.resolverSettings, collectReactor,
-                handle.scratch, ctx, directOnly);
+                ctx, directOnly);
         MissingDependencyPoms.record(ctx, requested.getSourcePath(), outcome.getMissingDirectPoms());
         DependencyGraphMapper mapper = new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache());
         try {
@@ -565,24 +565,10 @@ public final class DefaultMavenResolution implements MavenResolution {
         final @Nullable MavenDownloadingExceptions failure;
     }
 
-    private static CollectorHandle collectorHandle(ExecutionContext ctx) {
-        return ctx.computeMessageIfAbsent(COLLECTOR_HANDLE_KEY, k -> {
-            try {
-                Path scratch = Files.createTempDirectory("rewrite-maven-collect-");
-                scratch.toFile().deleteOnExit();
-                return new CollectorHandle(new DependencyGraphCollector(), scratch);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
-    }
-
     // Created once per ExecutionContext, so its caches stay warm across a project's modules. The collector is never
     // closed. It lives as long as the context.
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-    private static final class CollectorHandle {
-        final DependencyGraphCollector collector;
-        final Path scratch;
+    private static DependencyGraphCollector collector(ExecutionContext ctx) {
+        return ctx.computeMessageIfAbsent(COLLECTOR_KEY, k -> new DependencyGraphCollector());
     }
 
     // Rewrite's parser accepts a pom with no <modelVersion>, but Maven's model builder rejects it. Add 4.0.0 so both
@@ -614,27 +600,9 @@ public final class DefaultMavenResolution implements MavenResolution {
         throw new IllegalStateException("Effective model build failed", failure);
     }
 
-    // --- repository system session -------------------------------------------------------------------------------
-
-    /** The repository system and the local repository its sessions use, created once per {@link ExecutionContext}. */
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-    private static final class SessionHandle {
-        final RepositorySystemSessionFactory sessionFactory;
-        final Path localRepository;
-    }
-
-    private static SessionHandle sessionHandle(ExecutionContext ctx) {
-        return ctx.computeMessageIfAbsent(SESSION_HANDLE_KEY, k -> newSessionHandle());
-    }
-
-    private static SessionHandle newSessionHandle() {
-        try {
-            Path scratch = Files.createTempDirectory("rewrite-maven-session-");
-            scratch.toFile().deleteOnExit();
-            return new SessionHandle(new RepositorySystemSessionFactory(), scratch.resolve("lrm"));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+    // Created once per ExecutionContext, like the collector
+    private static RepositorySystemSessionFactory sessionFactory(ExecutionContext ctx) {
+        return ctx.computeMessageIfAbsent(SESSION_FACTORY_KEY, k -> new RepositorySystemSessionFactory());
     }
 
     private static List<String> toList(Iterable<String> iterable) {

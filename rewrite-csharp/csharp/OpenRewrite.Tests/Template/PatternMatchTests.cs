@@ -184,6 +184,24 @@ public class PatternMatchTests : RewriteTest
     }
 
     [Fact]
+    public void MatchesLiteralWithEmptyUnicodeEscapes()
+    {
+        RewriteRun(
+            spec => spec.SetRecipe(FindMethodInvocation("Task.FromResult(0)")),
+            CSharp(
+                "using System.Threading.Tasks; class C { Task M() => Task.FromResult(0); }",
+                "using System.Threading.Tasks; class C { Task M() => /*~~>*/Task.FromResult(0); }"
+            ).BeforeRecipe(cu => (CompilationUnit)new EmptyUnicodeEscapes().Visit(cu, new ExecutionContext())!)
+        );
+    }
+
+    private sealed class EmptyUnicodeEscapes : CSharpVisitor<ExecutionContext>
+    {
+        public override J VisitLiteral(Literal literal, ExecutionContext ctx) =>
+            literal.WithUnicodeEscapes([]);
+    }
+
+    [Fact]
     public void DoesNotMatchDifferentStringLiteral()
     {
         RewriteRun(
@@ -1090,6 +1108,33 @@ public class PatternMatchTests : RewriteTest
     }
 
     [Fact]
+    public void MatchesNumericAndCharLiteralsCarryingRpcWireTypes()
+    {
+        var s = Capture.Of<Expression>("s");
+        RewriteRun(
+            spec => spec.SetRecipe(new RpcWireLiteralSearchRecipe(
+                CSharpPattern.Expression($"string.Concat({s}, 0, 1.5, 'a')"))),
+            CSharp(
+                "class C { void M(string s) { var x = string.Concat(s, 0, 1.5, 'a'); } }",
+                "class C { void M(string s) { var x = /*~~>*/string.Concat(s, 0, 1.5, 'a'); } }"
+            )
+        );
+    }
+
+    [Fact]
+    public void DoesNotMatchDifferentNumericLiteralCarryingRpcWireType()
+    {
+        var s = Capture.Of<Expression>("s");
+        RewriteRun(
+            spec => spec.SetRecipe(new RpcWireLiteralSearchRecipe(
+                CSharpPattern.Expression($"string.Concat({s}, 0)"))),
+            CSharp(
+                "class C { void M(string s) { var x = string.Concat(s, 1); } }"
+            )
+        );
+    }
+
+    [Fact]
     public void CommutedEqualWithIntLiteral()
     {
         var s = Capture.Of<Expression>("s");
@@ -1836,5 +1881,39 @@ file class StaticMemberSearchRecipe(CSharpPattern pat) : OpenRewrite.Core.Recipe
             }
             return tree;
         }
+    }
+}
+
+/// <summary>
+/// Search recipe that matches <see cref="MethodInvocation"/>s against the pattern after giving
+/// every literal the shape it has in an LST received from the Java side: its value as the JSON
+/// wire type (<c>double</c>, one-character <c>string</c>) and an empty list of unicode escapes.
+/// </summary>
+file class RpcWireLiteralSearchRecipe(CSharpPattern pat) : OpenRewrite.Core.Recipe
+{
+    public override string DisplayName => "Find method invocation with RPC literal values";
+    public override string Description => "Searches for method invocations after converting literal values to their RPC wire types.";
+
+    public override JavaVisitor<ExecutionContext> GetVisitor() => new SearchVisitor(pat);
+
+    private class SearchVisitor(CSharpPattern pat) : CSharpVisitor<ExecutionContext>
+    {
+        public override J VisitMethodInvocation(MethodInvocation mi, ExecutionContext ctx)
+        {
+            mi = (MethodInvocation)base.VisitMethodInvocation(mi, ctx);
+            var received = (MethodInvocation)new ToWireValues().Visit(mi, ctx)!;
+            return pat.Match(received, Cursor) != null ? SearchResult.Found(mi) : mi;
+        }
+    }
+
+    private class ToWireValues : CSharpVisitor<ExecutionContext>
+    {
+        public override J VisitLiteral(Literal literal, ExecutionContext ctx) => (literal.Value switch
+        {
+            int i => literal.WithValue((double)i),
+            float f => literal.WithValue((double)f),
+            char c => literal.WithValue(c.ToString()),
+            _ => literal
+        }).WithUnicodeEscapes([]);
     }
 }

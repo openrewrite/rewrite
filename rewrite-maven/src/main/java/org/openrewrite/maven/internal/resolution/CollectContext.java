@@ -26,7 +26,6 @@ import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
-import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +44,6 @@ class CollectContext {
     static final String SESSION_KEY = "org.openrewrite.maven.internal.resolution.collectContext";
 
     RepositorySystem system;
-    Path materializeDir;
     MavenPomCache pomCache;
     ReactorWorkspace reactor;
     EffectiveSettings settings;

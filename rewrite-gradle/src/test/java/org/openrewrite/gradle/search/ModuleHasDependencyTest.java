@@ -22,6 +22,7 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.java.Assertions.*;
 
@@ -29,6 +30,7 @@ class ModuleHasDependencyTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.recipe(new ModuleHasDependency("org.openrewrite.recipe", "rewrite-spring", null, null, null));
     }
 
@@ -56,7 +58,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module has dependency: org.openrewrite.recipe:rewrite-spring)~~>*/plugins {
+                  /*~~(This module depends on `org.openrewrite.recipe:rewrite-spring`.)~~>*/plugins {
                       id 'java'
                   }
                   repositories {
@@ -72,7 +74,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                     class A {}
                     """,
                   """
-                    /*~~(Module has dependency: org.openrewrite.recipe:rewrite-spring)~~>*/class A {}
+                    /*~~(This module depends on `org.openrewrite.recipe:rewrite-spring`.)~~>*/class A {}
                     """)
               )
             ),
@@ -147,7 +149,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                 }
                 """,
               """
-                /*~~(Module has dependency: org.springframework:spring-beans)~~>*/plugins {
+                /*~~(This module depends on `org.springframework:spring-beans`.)~~>*/plugins {
                     id 'java'
                 }
                 repositories {
@@ -163,8 +165,42 @@ class ModuleHasDependencyTest implements RewriteTest {
                 class A {}
                 """,
                 """
-                /*~~(Module has dependency: org.springframework:spring-beans)~~>*/class A {}
+                /*~~(This module depends on `org.springframework:spring-beans`.)~~>*/class A {}
                 """)
+            )
+          )
+        );
+    }
+
+    @Test
+    void namesTheConfigurationSearched() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(new ModuleHasDependency("org.springframework", "spring-beans", "6.x", "compileClasspath", null)),
+          mavenProject("project",
+            buildGradle(
+              """
+                plugins {
+                    id 'java'
+                }
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation 'org.springframework:spring-beans:6.0.0'
+                }
+                """,
+              """
+                /*~~(This module depends on `org.springframework:spring-beans:6.x` in the `compileClasspath` configuration.)~~>*/plugins {
+                    id 'java'
+                }
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation 'org.springframework:spring-beans:6.0.0'
+                }
+                """
             )
           )
         );

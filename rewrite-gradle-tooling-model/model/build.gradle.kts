@@ -22,7 +22,7 @@ val pluginLocalTestClasspath = configurations.create("pluginLocalTestClasspath")
 
 dependencies {
     constraints {
-        testImplementation("org.assertj:assertj-core:3.27.4!!")
+        testImplementation("org.assertj:assertj-core:3.27.7!!")
     }
     implementation(gradleApi())
 
@@ -47,6 +47,7 @@ dependencies {
     }
     testImplementation(project(":rewrite-core"))
     testImplementation(project(":rewrite-maven"))
+    testImplementation(project(":rewrite-properties"))
     testImplementation("com.fasterxml.jackson.core:jackson-core")
     testImplementation("com.fasterxml.jackson.core:jackson-databind")
     testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-smile")

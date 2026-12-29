@@ -16,7 +16,6 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
@@ -46,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * End-to-end coverage of {@link EffectiveModelBuilder} against the real transport: a parent chain +
- * single/multi-level BOM imports served over MockWebServer (proving RepositoryPomReader + HttpSenderTransporter + scratch LRM),
+ * single/multi-level BOM imports served over MockWebServer (proving RepositoryPomReader + HttpSenderTransporter),
  * the warm bytes-region and known-absent short-circuits, Maven-identical cycle/self-parent failures, and the reactor +
  * epoch staleness guard.
  */
@@ -60,7 +59,7 @@ class EffectiveModelBuilderTest {
 
     // (a) Effective model from a parent chain + single- and multi-level BOM import, over the real transport.
     @Test
-    void effectiveModelFromParentChainAndBomImports(@TempDir Path tmp) throws Exception {
+    void effectiveModelFromParentChainAndBomImports() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             server.pom(G, "grandparent", "1", project("grandparent", "", "pom", dm(managed("libgp", "1.0"))))
@@ -74,7 +73,7 @@ class EffectiveModelBuilderTest {
                     dm(importBom("bom") + importBom("bom-outer")) +
                     "<dependencies>" + dep("libp") + dep("libbom") + "</dependencies>");
 
-            ModelBuildingOutcome outcome = build(factory, server, tmp, ctx(new InMemoryMavenPomCache()),
+            ModelBuildingOutcome outcome = build(factory, server, ctx(new InMemoryMavenPomCache()),
                     emptyReactor(), rootXml);
 
             assertTrue(outcome.isSuccess(), () -> "expected success, got " + outcome.getFailure());
@@ -117,7 +116,7 @@ class EffectiveModelBuilderTest {
 
     // (b) A second build with a fresh factory but a warm MavenPomCache performs ZERO network requests.
     @Test
-    void warmBytesRegionServesSecondBuildWithZeroNetwork(@TempDir Path tmp) throws Exception {
+    void warmBytesRegionServesSecondBuildWithZeroNetwork() throws Exception {
         InMemoryMavenPomCache warmCache = new InMemoryMavenPomCache();
         ExecutionContext ctx = ctx(warmCache);
         String rootXml = project("app", parent("parent"), "jar", "");
@@ -126,7 +125,7 @@ class EffectiveModelBuilderTest {
             server.pom(G, "parent", "1", project("parent", "", "pom", dm(managed("libp", "1.0"))));
 
             try (RepositorySystemSessionFactory cold = new RepositorySystemSessionFactory()) {
-                ModelBuildingOutcome outcome = build(cold, server, tmp.resolve("cold"), ctx, emptyReactor(), rootXml);
+                ModelBuildingOutcome outcome = build(cold, server, ctx, emptyReactor(), rootXml);
                 assertTrue(outcome.isSuccess());
             }
             int afterCold = server.requestCount();
@@ -134,7 +133,7 @@ class EffectiveModelBuilderTest {
 
             // Fresh factory (fresh aether cache) forces the ModelResolver -> RepositoryPomReader -> bytes-region path.
             try (RepositorySystemSessionFactory warm = new RepositorySystemSessionFactory()) {
-                ModelBuildingOutcome outcome = build(warm, server, tmp.resolve("warm"), ctx, emptyReactor(), rootXml);
+                ModelBuildingOutcome outcome = build(warm, server, ctx, emptyReactor(), rootXml);
                 assertTrue(outcome.isSuccess());
                 assertEquals("1.0", managed(outcome.getResult().getEffectiveModel(), "libp").getVersion());
             }
@@ -144,7 +143,7 @@ class EffectiveModelBuilderTest {
 
     // (c) A known-absent bytes entry short-circuits with no I/O and maps to a downloading failure.
     @Test
-    void knownAbsentBytesEntryShortCircuitsWithoutNetwork(@TempDir Path tmp) throws Exception {
+    void knownAbsentBytesEntryShortCircuitsWithoutNetwork() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             InMemoryMavenPomCache cache = new InMemoryMavenPomCache();
@@ -152,7 +151,7 @@ class EffectiveModelBuilderTest {
             cache.putPomBytes(new ResolvedGroupArtifactVersion(server.baseUrl(), G, "parent", "1", null), null);
 
             String rootXml = project("app", parent("parent"), "jar", "");
-            ModelBuildingOutcome outcome = build(factory, server, tmp, ctx(cache), emptyReactor(), rootXml);
+            ModelBuildingOutcome outcome = build(factory, server, ctx(cache), emptyReactor(), rootXml);
 
             assertFalse(outcome.isSuccess());
             assertInstanceOf(MavenDownloadingException.class, outcome.getFailure());
@@ -162,14 +161,14 @@ class EffectiveModelBuilderTest {
 
     // (d) Parent cycle and self-parent fail Maven-identically (no leniency), mapped to MavenParsingException.
     @Test
-    void parentCycleFailsMavenIdentically(@TempDir Path tmp) throws Exception {
+    void parentCycleFailsMavenIdentically() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             server.pom(G, "a", "1", project("a", parent("b"), "pom", ""))
                     .pom(G, "b", "1", project("b", parent("a"), "pom", ""));
 
             String rootXml = project("a", parent("b"), "pom", "");
-            ModelBuildingOutcome outcome = build(factory, server, tmp, ctx(new InMemoryMavenPomCache()),
+            ModelBuildingOutcome outcome = build(factory, server, ctx(new InMemoryMavenPomCache()),
                     emptyReactor(), rootXml);
 
             assertFalse(outcome.isSuccess());
@@ -180,11 +179,11 @@ class EffectiveModelBuilderTest {
     }
 
     @Test
-    void selfParentFailsMavenIdentically(@TempDir Path tmp) throws Exception {
+    void selfParentFailsMavenIdentically() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             String rootXml = project("s", parent("s"), "pom", "");
-            ModelBuildingOutcome outcome = build(factory, server, tmp, ctx(new InMemoryMavenPomCache()),
+            ModelBuildingOutcome outcome = build(factory, server, ctx(new InMemoryMavenPomCache()),
                     emptyReactor(), rootXml);
 
             assertFalse(outcome.isSuccess());
@@ -197,7 +196,7 @@ class EffectiveModelBuilderTest {
 
     // (e) Reactor parent beats remote; an in-place mutation is only picked up after an epoch bump.
     @Test
-    void reactorParentBeatsRemoteAndEpochBumpInvalidatesStaleModel(@TempDir Path tmp) throws Exception {
+    void reactorParentBeatsRemoteAndEpochBumpInvalidatesStaleModel() throws Exception {
         Path parentPath = Paths.get("parent", "pom.xml");
         Map<Path, byte[]> bytesByPath = new HashMap<>();
         bytesByPath.put(parentPath, reactorParent("workspace1").getBytes(StandardCharsets.UTF_8));
@@ -213,7 +212,7 @@ class EffectiveModelBuilderTest {
 
             String rootXml = project("app", parent("parent"), "jar", "");
             ExecutionContext ctx = ctx(new InMemoryMavenPomCache());
-            try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
+            try (CloseableSession session = factory.newSession(TestResolverSettings.of(sender()))) {
                 EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
                         repos(server), null, true);
 
@@ -242,7 +241,7 @@ class EffectiveModelBuilderTest {
 
     // (f) ${revision} parent resolution through the workspace.
     @Test
-    void revisionParentResolvedThroughWorkspace(@TempDir Path tmp) throws Exception {
+    void revisionParentResolvedThroughWorkspace() throws Exception {
         Path parentPath = Paths.get("parent", "pom.xml");
         String parentXml = "<project xmlns='http://maven.apache.org/POM/4.0.0'>" +
                 "<modelVersion>4.0.0</modelVersion>" +
@@ -262,7 +261,7 @@ class EffectiveModelBuilderTest {
 
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
-            ModelBuildingOutcome outcome = build(factory, server, tmp, ctx(new InMemoryMavenPomCache()), reactor, rootXml);
+            ModelBuildingOutcome outcome = build(factory, server, ctx(new InMemoryMavenPomCache()), reactor, rootXml);
 
             assertTrue(outcome.isSuccess(), () -> "expected success, got " + outcome.getFailure());
             Model effective = outcome.getResult().getEffectiveModel();
@@ -274,9 +273,9 @@ class EffectiveModelBuilderTest {
 
     // ---- harness ----
 
-    private ModelBuildingOutcome build(RepositorySystemSessionFactory factory, MockMavenServer server, Path tmp, ExecutionContext ctx,
+    private ModelBuildingOutcome build(RepositorySystemSessionFactory factory, MockMavenServer server, ExecutionContext ctx,
                                        ReactorWorkspace reactor, String rootXml) throws Exception {
-        try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
+        try (CloseableSession session = factory.newSession(TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
                     repos(server), null, true);
             return modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8), requestedPom(), settings(),

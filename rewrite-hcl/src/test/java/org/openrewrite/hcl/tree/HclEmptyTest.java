@@ -44,8 +44,8 @@ class HclEmptyTest implements RewriteTest {
             """
               resource "example" "test" {
                 config = {
-              
-              
+
+
                 }
               }
               """

@@ -28,6 +28,8 @@ import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.MinimumJava11;
 import org.openrewrite.java.MinimumJava21;
 import org.openrewrite.java.MinimumJava25;
+import org.openrewrite.java.OrderImports;
+import org.openrewrite.java.format.AutoFormat;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
@@ -2994,7 +2996,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<?>}
@@ -3012,7 +3014,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<? extends Number>}
@@ -3030,7 +3032,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<? super Integer>}
@@ -3049,7 +3051,7 @@ class JavadocTest implements RewriteTest {
                 """
                   import java.util.Map;
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link Map<String, List<? extends Number>>}
@@ -3067,13 +3069,13 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link #process(List)}
                        */
                       void method() {}
-                      
+
                       void process(List<?> items) {}
                   }
                   """
@@ -3087,7 +3089,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List< ? >}
@@ -3534,6 +3536,64 @@ class JavadocTest implements RewriteTest {
                   /// ```
                   class Test {
                       List<String> field;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void orderImportsKeepsTripleSlashMarginOnFirstClass() {
+            rewriteRun(
+              spec -> spec.recipe(new OrderImports(false, null)),
+              java(
+                """
+                  import java.util.Set;
+                  import java.util.List;
+
+                  /// Holds a list and a set,
+                  /// for comparison.
+                  class Test {
+                      List<String> list;
+                      Set<String> set;
+                  }
+                  """,
+                """
+                  import java.util.List;
+                  import java.util.Set;
+
+                  /// Holds a list and a set,
+                  /// for comparison.
+                  class Test {
+                      List<String> list;
+                      Set<String> set;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void autoFormatIndentsTripleSlashLinesWithTheFirst() {
+            rewriteRun(
+              spec -> spec.recipe(new AutoFormat(null)),
+              java(
+                """
+                  class Test {
+                    /// Does something,
+                    ///
+                    /// and returns.
+                    void m() {
+                    }
+                  }
+                  """,
+                """
+                  class Test {
+                      /// Does something,
+                      ///
+                      /// and returns.
+                      void m() {
+                      }
                   }
                   """
               )

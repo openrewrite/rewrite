@@ -26,6 +26,7 @@ import java.util.List;
 
 import static java.util.Objects.requireNonNull;
 import static org.openrewrite.test.RewriteTest.toRecipe;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
 class ChangeTagValueVisitorTest implements RewriteTest {
@@ -195,7 +196,7 @@ class ChangeTagValueVisitorTest implements RewriteTest {
                   return super.visitJspDirective(jspDirective, ctx).withType("page");
               }
           })),
-          xml(
+          jsp(
             """
               <%@ page language="java" %>
               <dependency>

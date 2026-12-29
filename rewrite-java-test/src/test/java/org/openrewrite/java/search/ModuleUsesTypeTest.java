@@ -38,7 +38,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
+                  /*~~(This module uses `java.util.List`.)~~>*/import java.util.List;
                   class A {
                       List<String> items;
                   }
@@ -49,7 +49,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   class B {}
                   """,
                 """
-                  /*~~(Module uses type: java.util.List)~~>*/class B {}
+                  /*~~(This module uses `java.util.List`.)~~>*/class B {}
                   """
               )
             )
@@ -96,7 +96,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module uses type: java.util.*)~~>*/import java.util.ArrayList;
+                  /*~~(This module uses `java.util.*`.)~~>*/import java.util.ArrayList;
                   class A {
                       ArrayList<String> items = new ArrayList<>();
                   }
@@ -107,7 +107,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   class B {}
                   """,
                 """
-                  /*~~(Module uses type: java.util.*)~~>*/class B {}
+                  /*~~(This module uses `java.util.*`.)~~>*/class B {}
                   """
               )
             )
@@ -138,7 +138,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module uses type: java.util..*)~~>*/import java.util.concurrent.ConcurrentHashMap;
+                  /*~~(This module uses `java.util..*`.)~~>*/import java.util.concurrent.ConcurrentHashMap;
                   class A {
                       ConcurrentHashMap<String, String> map;
                   }
@@ -149,7 +149,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   class B {}
                   """,
                 """
-                  /*~~(Module uses type: java.util..*)~~>*/class B {}
+                  /*~~(This module uses `java.util..*`.)~~>*/class B {}
                   """
               )
             )
@@ -180,7 +180,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module uses type: java.util.List)~~>*/import java.util.Collections;
+                  /*~~(This module uses `java.util.List`.)~~>*/import java.util.Collections;
                   class A {
                       int zero = Collections.emptyList().size();
                   }
@@ -191,7 +191,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   class B {}
                   """,
                 """
-                  /*~~(Module uses type: java.util.List)~~>*/class B {}
+                  /*~~(This module uses `java.util.List`.)~~>*/class B {}
                   """
               )
             )
@@ -241,7 +241,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
+                  /*~~(This module uses `java.util.List`.)~~>*/import java.util.List;
                   class A {
                       List<String> items;
                   }
@@ -259,7 +259,7 @@ class ModuleUsesTypeTest implements RewriteTest {
                   }
                   """,
                 """
-                  /*~~(Module uses type: java.util.List)~~>*/import java.util.List;
+                  /*~~(This module uses `java.util.List`.)~~>*/import java.util.List;
                   class B {
                       List<Integer> numbers;
                   }

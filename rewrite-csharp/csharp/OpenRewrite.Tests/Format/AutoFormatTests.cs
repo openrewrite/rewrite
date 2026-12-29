@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using Microsoft.CodeAnalysis.CSharp;
 using OpenRewrite.Core;
 using OpenRewrite.CSharp;
 using OpenRewrite.CSharp.Format;
@@ -46,6 +47,41 @@ public class AutoFormatTests : RewriteTest
         // Roslyn should add proper indentation
         Assert.Contains("    void Bar()", result);
         Assert.Contains("    {", result);
+    }
+
+    /// <summary>
+    /// The branch the build compiles comes first in an attributed tree, whichever it is. The formatted source is
+    /// parsed without the build's symbols, but has to match the tree branch by branch.
+    /// </summary>
+    [Theory]
+    [InlineData]
+    [InlineData("A")]
+    [InlineData("B")]
+    [InlineData("A", "B")]
+    public void FormatsAFileWhicheverConditionalBranchTheBuildCompiles(params string[] buildSymbols)
+    {
+        const string before = """
+            class C
+            {
+                void M()
+                {
+                int x=1;
+                }
+            #if A
+                int _a;
+            #elif B
+                int _b1;
+                int _b2;
+            #endif
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(before,
+            CSharpParseOptions.Default.WithPreprocessorSymbols(buildSymbols));
+        var model = CSharpCompilation.Create("Branches", [syntax]).GetSemanticModel(syntax);
+
+        var formatted = _printer.Print(RoslynFormatter.Format(_parser.Parse(before, semanticModel: model)));
+
+        Assert.Equal(before.Replace("    int x=1;", "        int x = 1;"), formatted);
     }
 
     /// <summary>

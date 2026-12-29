@@ -27,6 +27,7 @@ import org.openrewrite.text.ChangeText;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -185,6 +186,28 @@ class RecipeBasicsTest {
         Recipe result = new RecipeWithListOption(List.of()).withOptions(Map.of("fieldnames", "firstName,lastName"));
 
         assertThat(((RecipeWithListOption) result).fieldNames).containsExactly("firstName", "lastName");
+    }
+
+    @Getter
+    static class RecipeWithSetAndArrayOptions extends Recipe {
+        private final String displayName = "Set and array options recipe";
+        private final String description = "Set and array options recipe.";
+
+        @Option(displayName = "Tags", description = "Tags.", example = "red,green")
+        @Nullable Set<String> tags;
+
+        @Option(displayName = "Names", description = "Names.", example = "a,b")
+        String @Nullable [] names;
+    }
+
+    @Test
+    void withOptionsSplitsCommaSeparatedStringForSetAndArrayOptions() {
+        Recipe result = new RecipeWithSetAndArrayOptions().withOptions(Map.of(
+                "tags", "red,green,blue",
+                "names", "a,b"));
+
+        assertThat(((RecipeWithSetAndArrayOptions) result).tags).containsExactlyInAnyOrder("red", "green", "blue");
+        assertThat(((RecipeWithSetAndArrayOptions) result).names).containsExactly("a", "b");
     }
 
     @Test

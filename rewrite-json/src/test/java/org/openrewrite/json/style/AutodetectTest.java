@@ -184,7 +184,7 @@ class AutodetectTest implements RewriteTest {
                 "wrapped-empty": {
                 },
                 "wrapped-empty-line": {
-              
+
                 },
                 "wrapped": {
                   "nested": {

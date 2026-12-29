@@ -104,7 +104,8 @@ public class XmlParser implements Parser {
             "html",
             "htm",
             "jsp",
-            "jspf"
+            "jspf",
+            "tag"
     ));
 
     @Override
@@ -130,20 +131,23 @@ public class XmlParser implements Parser {
 
                 Xml.Document document;
                 try {
-                    document = new XmlParserVisitor(
+                    XmlParserVisitor visitor = new XmlParserVisitor(
                             path,
                             input.getFileAttributes(),
                             sourceStr,
                             is.getCharset(),
                             is.isCharsetBomMarked(),
-                            parser.htmlMode
-                    ).visitDocument(parser.document());
+                            htmlMode
+                    );
+                    document = htmlMode ?
+                            visitor.visitHtmlDocument(parser.htmlDocument()) :
+                            visitor.visitDocument(parser.document());
                 } catch (XmlParserVisitor.ContentOutsideRootException e) {
                     if (!htmlMode) {
                         throw e;
                     }
-                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as
-                    // text, marked so that it is still reported as not parsed as markup
+                    // An HTML page with markup that closes no open element stays editable as text, marked so that it
+                    // is still reported as not parsed as markup
                     PlainText text = PlainText.builder()
                             .sourcePath(path)
                             .charsetName(is.getCharset().name())
@@ -189,6 +193,8 @@ public class XmlParser implements Parser {
         String fileName = path.getFileName().toString().toLowerCase();
         return "nuget.config".equals(fileName) ||
                 "packages.config".equals(fileName) ||
+                // WaveMaker project file, in the XML format of java.util.Properties
+                ".wmproject.properties".equals(fileName) ||
                 // .NET Framework app/web config and their XDT transform variants
                 // (e.g. Web.Release.config, App.Debug.config)
                 ((fileName.startsWith("app.") || fileName.startsWith("web.")) && fileName.endsWith(".config"));

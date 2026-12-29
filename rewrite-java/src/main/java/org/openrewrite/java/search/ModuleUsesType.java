@@ -101,7 +101,7 @@ public class ModuleUsesType extends ScanningRecipe<ModuleUsesType.Accumulator> {
                 if (sourceFile.getMarkers().findFirst(JavaProject.class)
                         .filter(acc.modulesUsingType::contains)
                         .isPresent()) {
-                    return SearchResult.mergingFound(sourceFile, "Module uses type: " + fullyQualifiedTypeName);
+                    return SearchResult.mergingFound(sourceFile, "This module uses `" + fullyQualifiedTypeName + "`.", " ");
                 }
                 return sourceFile;
             }

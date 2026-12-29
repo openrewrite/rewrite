@@ -77,7 +77,7 @@ public class FindRootUser extends Recipe {
                 if (!hasUserInstruction) {
                     // Mark the FROM instruction of the final stage
                     f = f.withStages(ListUtils.mapLast(f.getStages(), stage ->
-                            stage.withFrom(SearchResult.found(stage.getFrom(), "No USER instruction, runs as root"))));
+                            stage.withFrom(SearchResult.found(stage.getFrom(), "This stage has no `USER`, so it runs as root unless its base image sets another user."))));
                 }
 
                 return f;
@@ -89,7 +89,7 @@ public class FindRootUser extends Recipe {
 
                 String userName = extractText(u.getUser());
                 if ("root".equals(userName) || "0".equals(userName)) {
-                    return SearchResult.found(u, "Explicitly runs as root");
+                    return SearchResult.found(u, "Everything after this runs as root, until the next `USER`.");
                 }
 
                 return u;

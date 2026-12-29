@@ -21,11 +21,13 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class AddSettingsPluginTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .recipe(new AddSettingsPlugin("com.gradle.enterprise", "3.11.4", null, null, null));
     }
@@ -55,7 +57,7 @@ class AddSettingsPluginTest implements RewriteTest {
               plugins {
                   id 'com.gradle.enterprise' version '3.11.4'
               }
-              
+
               rootProject.name = 'my-project'
               """
           )
@@ -69,14 +71,14 @@ class AddSettingsPluginTest implements RewriteTest {
             """
               plugins {
               }
-              
+
               rootProject.name = 'my-project'
               """,
             """
               plugins {
                   id 'com.gradle.enterprise' version '3.11.4'
               }
-              
+
               rootProject.name = 'my-project'
               """
           )
@@ -93,7 +95,7 @@ class AddSettingsPluginTest implements RewriteTest {
                       gradlePluginPortal()
                   }
               }
-              
+
               rootProject.name = 'my-project'
               """,
             """
@@ -102,11 +104,11 @@ class AddSettingsPluginTest implements RewriteTest {
                       gradlePluginPortal()
                   }
               }
-              
+
               plugins {
                   id 'com.gradle.enterprise' version '3.11.4'
               }
-              
+
               rootProject.name = 'my-project'
               """
           )
@@ -139,13 +141,13 @@ class AddSettingsPluginTest implements RewriteTest {
                       gradlePluginPortal()
                   }
               }
-              
+
               buildscript {
                   repositories {
                       mavenCentral()
                   }
               }
-              
+
               rootProject.name = 'my-project'
               """,
             """
@@ -154,17 +156,17 @@ class AddSettingsPluginTest implements RewriteTest {
                       gradlePluginPortal()
                   }
               }
-              
+
               buildscript {
                   repositories {
                       mavenCentral()
                   }
               }
-              
+
               plugins {
                   id 'com.gradle.enterprise' version '3.11.4'
               }
-              
+
               rootProject.name = 'my-project'
               """
           )
@@ -181,13 +183,13 @@ class AddSettingsPluginTest implements RewriteTest {
                       gradlePluginPortal()
                   }
               }
-              
+
               buildscript {
                   repositories {
                       mavenCentral()
                   }
               }
-              
+
               rootProject.name = "my-project"
               """,
             """
@@ -196,17 +198,17 @@ class AddSettingsPluginTest implements RewriteTest {
                       gradlePluginPortal()
                   }
               }
-              
+
               buildscript {
                   repositories {
                       mavenCentral()
                   }
               }
-              
+
               plugins {
                   id("com.gradle.enterprise") version "3.11.4"
               }
-              
+
               rootProject.name = "my-project"
               """
           )

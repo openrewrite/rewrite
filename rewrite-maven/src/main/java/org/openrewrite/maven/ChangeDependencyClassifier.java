@@ -79,6 +79,15 @@ public class ChangeDependencyClassifier extends Recipe {
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         return new MavenVisitor<ExecutionContext>() {
             @Override
+            public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
+                Xml d = super.visitDocument(document, ctx);
+                if (!getAfterVisit().isEmpty()) {
+                    maybeUpdateModel();
+                }
+                return d;
+            }
+
+            @Override
             public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 if (isDependencyTag(groupId, artifactId) ||
                         (Boolean.TRUE.equals(changeManagedDependency) && isManagedDependencyTag(groupId, artifactId))) {

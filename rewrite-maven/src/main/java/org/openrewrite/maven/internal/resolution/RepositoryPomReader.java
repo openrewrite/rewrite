@@ -26,19 +26,16 @@ import org.apache.maven.model.building.StringModelSource;
 import org.apache.maven.model.resolution.UnresolvableModelException;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.repository.RepositoryPolicy;
-import org.eclipse.aether.resolution.ArtifactRequest;
-import org.eclipse.aether.resolution.ArtifactResolutionException;
-import org.eclipse.aether.resolution.ArtifactResult;
 import org.eclipse.aether.resolution.VersionRangeRequest;
 import org.eclipse.aether.resolution.VersionRangeResolutionException;
 import org.eclipse.aether.resolution.VersionRangeResult;
 import org.eclipse.aether.resolution.VersionRequest;
 import org.eclipse.aether.resolution.VersionResolutionException;
 import org.eclipse.aether.resolution.VersionResult;
-import org.eclipse.aether.transfer.ArtifactNotFoundException;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.aether.version.Version;
 import org.openrewrite.maven.internal.RawPom;
@@ -50,10 +47,10 @@ import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.net.URI;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
@@ -61,7 +58,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Reads the pom XML of parents and imported BOMs for the model builder. It checks {@link MavenPomCache} first, then
- * downloads the pom with Maven Resolver and caches its bytes and parsed {@link Pom}. It records which repository served
+ * downloads the pom with {@link RepositoryFiles} and caches its bytes and parsed {@link Pom}. It records which repository served
  * each pom. A "not found" answer is cached for each repository, but a network error never is.
  */
 @RequiredArgsConstructor
@@ -149,9 +146,8 @@ public class RepositoryPomReader {
             attemptedUris.add(url);
 
             try {
-                ArtifactResult result = resolveArtifact(repo, groupId, artifactId, version);
-                File pomFile = result.getArtifact().getFile();
-                byte[] bytes = Files.readAllBytes(pomFile.toPath());
+                byte[] bytes = download(repo, groupId, artifactId,
+                        key.getDatedSnapshotVersion() == null ? version : key.getDatedSnapshotVersion());
                 // A file repository like ~/.m2 serves a jar artifact only when its jar is there too. Otherwise a
                 // remote repository gets the credit.
                 if (isFileRepository(repo) && !jarPresentForJarPackaging(repo, groupId, artifactId, version, bytes)) {
@@ -163,18 +159,13 @@ public class RepositoryPomReader {
                 servedBy.put(key, repo);
                 listener.downloadSuccess(key, null);
                 return byteSource(groupId, artifactId, version, bytes);
-            } catch (ArtifactResolutionException e) {
-                if (isNotFound(e)) {
-                    pomCache.putPomBytes(key, null); // a "not found" answer is cached
-                    responses.put(repo, notFoundResponse(url));
-                } else {
-                    notFound = false;
-                    // a network error is never cached
-                    responses.put(repo, failureResponse(repo, groupId, artifactId, version, e));
-                }
-            } catch (IOException e) {
+            } catch (FileNotFoundException e) {
+                pomCache.putPomBytes(key, null); // a "not found" answer is cached
+                responses.put(repo, notFoundResponse(url));
+            } catch (VersionResolutionException | IOException e) {
                 notFound = false;
-                responses.put(repo, rootMessage(e));
+                // a network error is never cached
+                responses.put(repo, failureResponse(repo, groupId, artifactId, version, e));
             }
         }
         responsesByGav.put(gav, responses);
@@ -183,7 +174,7 @@ public class RepositoryPomReader {
         }
         listener.downloadError(gav, attemptedUris, null);
         throw new UnresolvableModelException(
-                "Could not resolve " + groupId + ":" + artifactId + ":" + version + " " + responses,
+                "Could not resolve " + groupId + ":" + artifactId + ":" + version,
                 groupId, artifactId, version);
     }
 
@@ -317,12 +308,15 @@ public class RepositoryPomReader {
                 groupId + ':' + artifactId + ':' + version);
     }
 
-    private ArtifactResult resolveArtifact(MavenRepository repo, String groupId, String artifactId, String version)
-            throws ArtifactResolutionException {
-        ArtifactRequest request = new ArtifactRequest(
-                new DefaultArtifact(groupId, artifactId, "", "pom", version),
-                Collections.singletonList(toRemote(repo)), "");
-        return system.resolveArtifact(session, request);
+    private byte[] download(MavenRepository repo, String groupId, String artifactId, String version)
+            throws VersionResolutionException, IOException {
+        RemoteRepository remote = toRemote(repo);
+        Artifact pom = new DefaultArtifact(groupId, artifactId, "", "pom", version);
+        if (isMetaVersion(version)) {
+            pom = pom.setVersion(system.resolveVersion(session,
+                    new VersionRequest(pom, Collections.singletonList(remote), "")).getVersion());
+        }
+        return RepositoryFiles.from(session).read(session, remote, pom);
     }
 
     private List<RemoteRepository> toRemote(List<MavenRepository> repositories) {
@@ -356,24 +350,11 @@ public class RepositoryPomReader {
                 RepositoryPolicy.UPDATE_POLICY_ALWAYS, RepositoryPolicy.CHECKSUM_POLICY_IGNORE);
     }
 
-    private static boolean isNotFound(ArtifactResolutionException e) {
-        if (e.getResult() != null) {
-            for (Exception ex : e.getResult().getExceptions()) {
-                for (Throwable t = ex; t != null; t = t.getCause()) {
-                    if (t instanceof ArtifactNotFoundException) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
     private static boolean isRange(String version) {
         return version.startsWith("[") || version.startsWith("(");
     }
 
-    private static boolean isMetaVersion(String version) {
+    static boolean isMetaVersion(String version) {
         return "RELEASE".equalsIgnoreCase(version) || "LATEST".equalsIgnoreCase(version);
     }
 

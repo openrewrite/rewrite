@@ -16,7 +16,6 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
@@ -31,7 +30,6 @@ import org.openrewrite.maven.tree.Pom;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.List;
@@ -50,7 +48,7 @@ class NestedImportBomTest {
     private static final String G = "com.example";
 
     @Test
-    void nestedPropertyVersionedImportBomResolvesToThePinnedVersion(@TempDir Path tmp) throws Exception {
+    void nestedPropertyVersionedImportBomResolvesToThePinnedVersion() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             // The nested BOM at two versions: only 1.0 manages `legacy-only`, only 2.0 manages `current-only`.
@@ -65,7 +63,7 @@ class NestedImportBomTest {
 
             String rootXml = project("app", "jar", dm(importBom("outer-bom", "1.0")));
 
-            Model effective = build(factory, server, tmp, rootXml);
+            Model effective = build(factory, server, rootXml);
 
             assertNotNull(managed(effective, "current-only"), "the nested import BOM resolved to the pinned 2.0");
             assertNull(managed(effective, "legacy-only"),
@@ -76,7 +74,7 @@ class NestedImportBomTest {
     // The importing app carries a COMPETING inner.version — the nested import must still resolve in the outer BOM's own
     // property context (2.0), not leak the root app's value (1.0).
     @Test
-    void nestedImportUsesTheImportingBomsPropertyNotTheRootApps(@TempDir Path tmp) throws Exception {
+    void nestedImportUsesTheImportingBomsPropertyNotTheRootApps() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             server.pom(G, "inner-bom", "1.0", project("inner-bom", "pom", dm(managed("legacy-only", "1.0"))))
@@ -89,7 +87,7 @@ class NestedImportBomTest {
                     "<properties><inner.version>1.0</inner.version></properties>" +
                     dm(importBom("outer-bom", "1.0")));
 
-            Model effective = build(factory, server, tmp, rootXml);
+            Model effective = build(factory, server, rootXml);
 
             assertNotNull(managed(effective, "current-only"),
                     () -> "the nested import must use the outer BOM's inner.version=2.0; DM=" + gavs(effective));
@@ -103,7 +101,7 @@ class NestedImportBomTest {
     // entries; the model builder must too. This is the minimal stand-in for infinispan-bom's `community` profile inside
     // spring-boot-dependencies:3.2.4.
     @Test
-    void profileNegationActivatedImportsAreIncluded(@TempDir Path tmp) throws Exception {
+    void profileNegationActivatedImportsAreIncluded() throws Exception {
         try (MockMavenServer server = new MockMavenServer();
              RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             String communityProfile =
@@ -117,7 +115,7 @@ class NestedImportBomTest {
 
             String rootXml = project("app", "jar", dm(importBom("outer-bom", "1.0")));
 
-            Model effective = build(factory, server, tmp, rootXml);
+            Model effective = build(factory, server, rootXml);
 
             assertNotNull(managed(effective, "always-managed"), "the always-managed entry is present");
             assertNotNull(managed(effective, "profile-managed"),
@@ -127,7 +125,7 @@ class NestedImportBomTest {
 
     // ---- harness ----
 
-    private Model build(RepositorySystemSessionFactory factory, MockMavenServer server, Path tmp, String rootXml) throws Exception {
+    private Model build(RepositorySystemSessionFactory factory, MockMavenServer server, String rootXml) throws Exception {
         ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
         Pom requested = RawPom.parse(new ByteArrayInputStream(rootXml.getBytes(StandardCharsets.UTF_8)), null)
@@ -136,7 +134,7 @@ class NestedImportBomTest {
                 new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
         EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap(), null);
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Pom, byte[]>) p -> null);
-        try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
+        try (CloseableSession session = factory.newSession(TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
                     factory.getRepositorySystem(), session, repositories, null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(

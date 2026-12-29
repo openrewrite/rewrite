@@ -688,11 +688,11 @@ class ChangeMethodAccessLevelTest implements RewriteTest {
           java(
             """
               package com.abc;
-              
+
               import a.b.c.DataSource;
               import org.springframework.context.annotation.Bean;
               import org.springframework.context.annotation.Primary;
-              
+
               public class DatabaseConfiguration {
                   // primary comments
                   @Primary
@@ -715,11 +715,11 @@ class ChangeMethodAccessLevelTest implements RewriteTest {
               """,
             """
               package com.abc;
-              
+
               import a.b.c.DataSource;
               import org.springframework.context.annotation.Bean;
               import org.springframework.context.annotation.Primary;
-              
+
               public class DatabaseConfiguration {
                   // primary comments
                   @Primary

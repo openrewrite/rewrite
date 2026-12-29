@@ -634,6 +634,10 @@ public class RpcReceiveQueue
                 typeof(ParseExceptionResult),
             "org.openrewrite.tree.ParseError" =>
                 typeof(ParseError),
+            "org.openrewrite.text.PlainText" =>
+                typeof(PlainText),
+            "org.openrewrite.text.PlainText$Snippet" =>
+                typeof(PlainText.Snippet),
 
             _ => FromJavaTypeNameByConvention(javaTypeName)
         };

@@ -34,7 +34,10 @@ public class InMemoryMavenPomCache implements MavenPomCache {
     }
 
     private final Cache<ResolvedGroupArtifactVersion, Optional<Pom>> pomCache;
+    private final Cache<ResolvedGroupArtifactVersion, Integer> missingPomCache;
+    private final Cache<ResolvedGroupArtifactVersion, Integer> jarResponseCache;
     private final Cache<ResolvedGroupArtifactVersion, Optional<byte[]>> pomBytesCache;
+    private final Cache<ResolvedGroupArtifactVersion, Optional<byte[]>> gradleModuleBytesCache;
     private final Cache<MetadataKey, Optional<MavenMetadata>> mavenMetadataCache;
     private final Cache<MavenRepository, Optional<MavenRepository>> repositoryCache;
     private final Cache<ResolvedGroupArtifactVersion, ResolvedPom> dependencyCache;
@@ -67,10 +70,16 @@ public class InMemoryMavenPomCache implements MavenPomCache {
                                  Cache<ResolvedGroupArtifactVersion, ResolvedPom> dependencyCache) {
 
         this.pomCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, pomCache, "Maven POMs - " + cacheNickname);
-        // Built here so the public constructors keep their signatures.
-        // It holds as many entries as the default pom cache.
+        // These are built here so the public constructors keep their signatures.
+        // They hold as many entries as the default pom cache.
+        this.missingPomCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry,
+                Caffeine.newBuilder().recordStats().maximumSize(100_000).build(), "Missing Maven POMs - " + cacheNickname);
+        this.jarResponseCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry,
+                Caffeine.newBuilder().recordStats().maximumSize(100_000).build(), "Maven jar responses - " + cacheNickname);
         this.pomBytesCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry,
                 Caffeine.newBuilder().recordStats().maximumSize(100_000).build(), "Maven POM bytes - " + cacheNickname);
+        this.gradleModuleBytesCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry,
+                Caffeine.newBuilder().recordStats().maximumSize(100_000).build(), "Gradle module bytes - " + cacheNickname);
         this.mavenMetadataCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, mavenMetadataCache, "Maven metadata - " + cacheNickname);
         this.repositoryCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, repositoryCache, "Maven repositories - " + cacheNickname);
         this.dependencyCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, dependencyCache, "Resolved dependency POMs - " + cacheNickname);
@@ -114,6 +123,27 @@ public class InMemoryMavenPomCache implements MavenPomCache {
     }
 
     @Override
+    public void putMissingPom(ResolvedGroupArtifactVersion gav, int responseCode) {
+        missingPomCache.put(gav, responseCode);
+        putPom(gav, null);
+    }
+
+    @Override
+    public @Nullable Integer getMissingPomResponseCode(ResolvedGroupArtifactVersion gav) {
+        return missingPomCache.getIfPresent(gav);
+    }
+
+    @Override
+    public void putJarResponseCode(ResolvedGroupArtifactVersion gav, int responseCode) {
+        jarResponseCache.put(gav, responseCode);
+    }
+
+    @Override
+    public @Nullable Integer getJarResponseCode(ResolvedGroupArtifactVersion gav) {
+        return jarResponseCache.getIfPresent(gav);
+    }
+
+    @Override
     public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) {
         return pomBytesCache.getIfPresent(gav);
     }
@@ -121,6 +151,16 @@ public class InMemoryMavenPomCache implements MavenPomCache {
     @Override
     public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
         pomBytesCache.put(gav, Optional.ofNullable(bytes));
+    }
+
+    @Override
+    public @Nullable Optional<byte[]> getGradleModuleBytes(ResolvedGroupArtifactVersion gav) {
+        return gradleModuleBytesCache.getIfPresent(gav);
+    }
+
+    @Override
+    public void putGradleModuleBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+        gradleModuleBytesCache.put(gav, Optional.ofNullable(bytes));
     }
 
     @Override

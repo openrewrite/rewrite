@@ -34,7 +34,7 @@ class RemoveExtensionTest implements RewriteTest {
           settingsGradle(
             """
               rootProject.name = 'my-project'
-              
+
               buildCache {
                   local {
                       enabled = true
@@ -44,12 +44,12 @@ class RemoveExtensionTest implements RewriteTest {
                       push = true
                   }
               }
-              
+
               include 'subproject'
               """,
             """
               rootProject.name = 'my-project'
-              
+
               include 'subproject'
               """
           )
@@ -62,7 +62,7 @@ class RemoveExtensionTest implements RewriteTest {
           settingsGradle(
             """
               rootProject.name = "my-project"
-              
+
               buildCache {
                   local {
                       isEnabled = true
@@ -72,12 +72,12 @@ class RemoveExtensionTest implements RewriteTest {
                       isPush = true
                   }
               }
-              
+
               include("subproject")
               """,
             """
               rootProject.name = "my-project"
-              
+
               include("subproject")
               """,
             spec -> spec.path("settings.gradle.kts")

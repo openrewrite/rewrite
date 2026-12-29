@@ -395,11 +395,6 @@ final class EnvInstaller {
         return resolved.isEmpty() ? null : resolved;
     }
 
-    private static NpmResolver.@Nullable ResolveResult resolveFromNpm(NpmResolver resolver, String name,
-                                                                      String specifier, boolean optional) {
-        return resolveFromNpm(resolver, name, specifier, optional, null);
-    }
-
     // createConfigDepResolvers' resolve (11.28.6): under policy, a release-age violation is BAD_CONFIG_DEP
     private static NpmResolver.@Nullable ResolveResult resolveFromNpm(
             NpmResolver resolver, String name, String specifier, boolean optional,

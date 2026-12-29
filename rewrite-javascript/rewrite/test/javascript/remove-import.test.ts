@@ -1099,7 +1099,7 @@ describe('RemoveImport visitor', () => {
                     `
                         import {readFile} from "fs";
                         import util = require("util");
-                        
+
                         console.log(util.isArray([]));
                         readFile("test.txt", () => {});
                     `

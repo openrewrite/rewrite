@@ -17,7 +17,6 @@ package org.openrewrite.gradle.search;
 
 import org.assertj.core.api.Condition;
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,6 +24,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.java.marker.JavaProject;
 import org.openrewrite.maven.table.DependenciesInUse;
 import org.openrewrite.maven.table.ExplainDependenciesInUse;
 import org.openrewrite.test.RecipeSpec;
@@ -34,8 +34,11 @@ import org.openrewrite.test.SourceSpecs;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.groovy.Assertions.groovy;
 
@@ -43,6 +46,7 @@ class DependencyInsightTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .recipe(new DependencyInsight("com.google.guava", "failureaccess", null, null));
     }
@@ -71,7 +75,8 @@ class DependencyInsightTest implements RewriteTest {
                   mavenCentral()
               }
               dependencies {
-                  /*~~(com.google.guava:failureaccess:1.0.1)~~>*/implementation 'com.google.guava:guava:31.1-jre'
+                  /*~~(- `com.google.guava:guava:31.1-jre`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/implementation 'com.google.guava:guava:31.1-jre'
               }
               """
           )
@@ -105,7 +110,7 @@ class DependencyInsightTest implements RewriteTest {
         }
 
         private void rewriteRunHelper(String existingConfiguration, String checkingConfiguration, boolean matched) {
-            final String matchComment = "/*~~(com.google.guava:guava:31.1-jre)~~>*/";
+            final String matchComment = "/*~~(`com.google.guava:guava:31.1-jre`)~~>*/";
             @Language("groovy")
             final String gradleTemplate = """
               plugins {
@@ -185,7 +190,8 @@ class DependencyInsightTest implements RewriteTest {
               repositories {
                   mavenCentral()
               }
-              /*~~(com.google.guava:failureaccess:1.0.1)~~>*/dependencies {
+              /*~~(- `com.google.guava:guava:31.1-jre`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/dependencies {
                   implementation 'org.openrewrite:rewrite-java:8.0.0'
               }
               """
@@ -226,7 +232,8 @@ class DependencyInsightTest implements RewriteTest {
               }
               """,
             """
-              /*~~(com.google.guava:failureaccess:1.0.1)~~>*/plugins {
+              /*~~(- `com.google.guava:guava:31.1-jre`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/plugins {
                   id 'convention-plugin'
               }
               repositories {
@@ -288,7 +295,9 @@ class DependencyInsightTest implements RewriteTest {
                   mavenCentral()
               }
               dependencies {
-                  /*~~(com.fasterxml.jackson.core:jackson-core:2.13.4)~~>*/implementation 'org.openrewrite:rewrite-core:7.39.1'
+                  /*~~(- `org.openrewrite:rewrite-core:7.39.1`
+                - `com.fasterxml.jackson.core:jackson-databind:2.13.4.2`
+                  - **`com.fasterxml.jackson.core:jackson-core:2.13.4`**)~~>*/implementation 'org.openrewrite:rewrite-core:7.39.1'
               }
               """
           )
@@ -320,7 +329,7 @@ class DependencyInsightTest implements RewriteTest {
                   mavenCentral()
               }
               dependencies {
-                  /*~~(org.openrewrite:rewrite-yaml:7.0.0)~~>*/implementation 'org.openrewrite:rewrite-yaml:7.0.0'
+                  /*~~(`org.openrewrite:rewrite-yaml:7.0.0`)~~>*/implementation 'org.openrewrite:rewrite-yaml:7.0.0'
                   implementation 'org.openrewrite:rewrite-java:8.0.0'
               }
               """
@@ -329,7 +338,6 @@ class DependencyInsightTest implements RewriteTest {
     }
 
     @Nested
-    @Disabled("2026-11-24 temporarily disabled: JBoss Maven repo is down, which stalls missing-artifact lookups")
     class VersionParameter {
 
         @ParameterizedTest
@@ -364,7 +372,7 @@ class DependencyInsightTest implements RewriteTest {
                       mavenCentral()
                   }
                   dependencies {
-                      /*~~(jakarta.data:jakarta.data-api:1.0.1)~~>*/implementation 'jakarta.data:jakarta.data-api:1.0.1'
+                      /*~~(`jakarta.data:jakarta.data-api:1.0.1`)~~>*/implementation 'jakarta.data:jakarta.data-api:1.0.1'
                       implementation 'jakarta.data:jakarta.data-spec:1.0.0'
                   }
                   """
@@ -401,8 +409,8 @@ class DependencyInsightTest implements RewriteTest {
                       mavenCentral()
                   }
                   dependencies {
-                      /*~~(jakarta.data:jakarta.data-api:1.0.1)~~>*/implementation 'jakarta.data:jakarta.data-api:1.0.1'
-                      /*~~(jakarta.data:jakarta.data-spec:1.0.0)~~>*/implementation 'jakarta.data:jakarta.data-spec:1.0.0'
+                      /*~~(`jakarta.data:jakarta.data-api:1.0.1`)~~>*/implementation 'jakarta.data:jakarta.data-api:1.0.1'
+                      /*~~(`jakarta.data:jakarta.data-spec:1.0.0`)~~>*/implementation 'jakarta.data:jakarta.data-spec:1.0.0'
                   }
                   """
               )
@@ -465,7 +473,8 @@ class DependencyInsightTest implements RewriteTest {
                   mavenCentral()
               }
               dependencies {
-                  /*~~(com.google.guava:failureaccess:1.0.1)~~>*/implementation("com.google.guava:guava:31.1-jre")
+                  /*~~(- `com.google.guava:guava:31.1-jre`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/implementation("com.google.guava:guava:31.1-jre")
               }
               """
           )
@@ -500,11 +509,282 @@ class DependencyInsightTest implements RewriteTest {
                   mavenCentral()
               }
               dependencies {
-                  /*~~(org.projectlombok:lombok:1.18.38)~~>*/compileOnly("org.projectlombok:lombok:1.18.38")
-                  /*~~(org.projectlombok:lombok:1.18.38)~~>*/annotationProcessor("org.projectlombok:lombok:1.18.38")
+                  /*~~(`org.projectlombok:lombok:1.18.38`)~~>*/compileOnly("org.projectlombok:lombok:1.18.38")
+                  /*~~(`org.projectlombok:lombok:1.18.38`)~~>*/annotationProcessor("org.projectlombok:lombok:1.18.38")
 
-                  /*~~(org.projectlombok:lombok:1.18.38)~~>*/testCompileOnly("org.projectlombok:lombok:1.18.38")
-                  /*~~(org.projectlombok:lombok:1.18.38)~~>*/testAnnotationProcessor("org.projectlombok:lombok:1.18.38")
+                  /*~~(`org.projectlombok:lombok:1.18.38`)~~>*/testCompileOnly("org.projectlombok:lombok:1.18.38")
+                  /*~~(`org.projectlombok:lombok:1.18.38`)~~>*/testAnnotationProcessor("org.projectlombok:lombok:1.18.38")
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "api project(':core')",
+      "api(project(':core'))",
+      "api(project(':core')) { transitive = true }",
+      "api project(path: ':core')",
+      "api project(path: ':core', configuration: 'runtimeElements')",
+    })
+    void projectDependency(String declaration) {
+        rewriteRun(
+          settingsGradle(
+            """
+              rootProject.name = 'my-build'
+              include 'core', 'app'
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  api 'com.google.guava:guava:31.1-jre'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  /*~~(- `com.google.guava:guava:31.1-jre`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/api 'com.google.guava:guava:31.1-jre'
+              }
+              """,
+            spec -> spec.path("core/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  %s
+              }
+              """.formatted(declaration),
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  /*~~(- `my-build:core:unspecified`
+                - `com.google.guava:guava:31.1-jre`
+                  - **`com.google.guava:failureaccess:1.0.1`**)~~>*/%s
+              }
+              """.formatted(declaration),
+            spec -> spec.path("app/build.gradle")
+          )
+        );
+    }
+
+    @Test
+    void projectDependencyKts() {
+        rewriteRun(
+          settingsGradle(
+            """
+              rootProject.name = 'my-build'
+              include 'core', 'app'
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  api 'com.google.guava:failureaccess:1.0.1'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  /*~~(`com.google.guava:failureaccess:1.0.1`)~~>*/api 'com.google.guava:failureaccess:1.0.1'
+              }
+              """,
+            spec -> spec.path("core/build.gradle")
+          ),
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  api(project(":core"))
+                  implementation(project(path = ":core"))
+              }
+              """,
+            """
+              plugins {
+                  `java-library`
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  /*~~(- `my-build:core:unspecified`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/api(project(":core"))
+                  /*~~(- `my-build:core:unspecified`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/implementation(project(path = ":core"))
+              }
+              """,
+            spec -> spec.path("app/build.gradle.kts")
+          )
+        );
+    }
+
+    @Test
+    void unrelatedDependenciesBlockBeforeTheDeclaration() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              configurations {
+                  lint
+              }
+              tasks.withType(JavaCompile).all {
+                  dependencies {
+                      lint 'org.projectlombok:lombok:1.18.38'
+                  }
+              }
+              dependencies {
+                  implementation 'com.google.guava:guava:31.1-jre'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              configurations {
+                  lint
+              }
+              tasks.withType(JavaCompile).all {
+                  dependencies {
+                      lint 'org.projectlombok:lombok:1.18.38'
+                  }
+              }
+              dependencies {
+                  /*~~(- `com.google.guava:guava:31.1-jre`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/implementation 'com.google.guava:guava:31.1-jre'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void declarationThatIsNotRecognizedIsOnTheProjectsOwnBlock() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              def guava = 'com.google.guava:guava:31.1-jre'
+              configurations {
+                  lint
+              }
+              tasks.withType(JavaCompile).all {
+                  dependencies {
+                      lint 'org.projectlombok:lombok:1.18.38'
+                  }
+              }
+              dependencies {
+                  implementation guava
+                  testImplementation 'com.google.guava:failureaccess:1.0.1'
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              def guava = 'com.google.guava:guava:31.1-jre'
+              configurations {
+                  lint
+              }
+              tasks.withType(JavaCompile).all {
+                  dependencies {
+                      lint 'org.projectlombok:lombok:1.18.38'
+                  }
+              }
+              /*~~(- `com.google.guava:guava:31.1-jre`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/dependencies {
+                  implementation guava
+                  /*~~(`com.google.guava:failureaccess:1.0.1`)~~>*/testImplementation 'com.google.guava:failureaccess:1.0.1'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void declarationThatIsNotRecognizedKts() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  `java-library`
+              }
+              repositories {
+                  mavenCentral()
+              }
+              val guava = "com.google.guava:guava:31.1-jre"
+              dependencies {
+                  implementation(guava)
+                  testImplementation("com.google.guava:failureaccess:1.0.1")
+              }
+              """,
+            """
+              plugins {
+                  `java-library`
+              }
+              repositories {
+                  mavenCentral()
+              }
+              val guava = "com.google.guava:guava:31.1-jre"
+              /*~~(- `com.google.guava:guava:31.1-jre`
+                - **`com.google.guava:failureaccess:1.0.1`**)~~>*/dependencies {
+                  implementation(guava)
+                  /*~~(`com.google.guava:failureaccess:1.0.1`)~~>*/testImplementation("com.google.guava:failureaccess:1.0.1")
               }
               """
           )
@@ -517,6 +797,7 @@ class DependencyInsightTest implements RewriteTest {
         // Spring Boot 2's Gradle plugin calls Configuration#getUploadTaskName, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"))
               .recipe(new DependencyInsight("com.google.guava", "failureaccess", null, null));
         }
@@ -623,9 +904,25 @@ class DependencyInsightTest implements RewriteTest {
                   }
 
                   dependencies {
-                      /*~~(com.fasterxml.jackson.core:jackson-annotations:2.13.2,com.fasterxml.jackson.core:jackson-core:2.13.2,com.fasterxml.jackson.core:jackson-databind:2.13.2.2,com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.13.2,com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.2,com.fasterxml.jackson.module:jackson-module-parameter-names:2.13.2)~~>*/implementation 'org.springframework.boot:spring-boot-starter-web'
-                      /*~~(com.fasterxml.jackson.core:jackson-annotations:2.13.2,com.fasterxml.jackson.core:jackson-core:2.13.2,com.fasterxml.jackson.core:jackson-databind:2.13.2.2,com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.2)~~>*/implementation 'org.springframework.boot:spring-boot-starter-actuator:2.6.4'
-                      /*~~(com.fasterxml.jackson.core:jackson-annotations:2.13.2,com.fasterxml.jackson.core:jackson-core:2.13.2,com.fasterxml.jackson.core:jackson-databind:2.13.2.2)~~>*/implementation 'io.pivotal.cfenv:java-cfenv-boot:2.5.0'
+                      /*~~(- `org.springframework.boot:spring-boot-starter-web:2.6.6`
+                    - `org.springframework.boot:spring-boot-starter-json:2.6.6`
+                      - **`com.fasterxml.jackson.core:jackson-databind:2.13.2.2`**
+                        - **`com.fasterxml.jackson.core:jackson-annotations:2.13.2`**
+                        - **`com.fasterxml.jackson.core:jackson-core:2.13.2`**
+                      - **`com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.13.2`**
+                      - **`com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.2`**
+                      - **`com.fasterxml.jackson.module:jackson-module-parameter-names:2.13.2`**)~~>*/implementation 'org.springframework.boot:spring-boot-starter-web'
+                      /*~~(- `org.springframework.boot:spring-boot-starter-actuator:2.6.4`
+                    - `org.springframework.boot:spring-boot-actuator-autoconfigure:2.6.6`
+                      - **`com.fasterxml.jackson.core:jackson-databind:2.13.2.2`**
+                        - **`com.fasterxml.jackson.core:jackson-annotations:2.13.2`**
+                        - **`com.fasterxml.jackson.core:jackson-core:2.13.2`**
+                      - **`com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.2`**)~~>*/implementation 'org.springframework.boot:spring-boot-starter-actuator:2.6.4'
+                      /*~~(- `io.pivotal.cfenv:java-cfenv-boot:2.5.0`
+                    - `io.pivotal.cfenv:java-cfenv:2.5.0`
+                      - **`com.fasterxml.jackson.core:jackson-core:2.13.2`**
+                      - **`com.fasterxml.jackson.core:jackson-databind:2.13.2.2`**
+                        - **`com.fasterxml.jackson.core:jackson-annotations:2.13.2`**)~~>*/implementation 'io.pivotal.cfenv:java-cfenv-boot:2.5.0'
                   }
                   """
               )
@@ -703,11 +1000,90 @@ class DependencyInsightTest implements RewriteTest {
                   }
 
                   dependencies {
-                      /*~~(org.springframework.boot:spring-boot-autoconfigure:2.6.6,org.springframework.boot:spring-boot-starter-json:2.6.6,org.springframework.boot:spring-boot-starter-logging:2.6.6,org.springframework.boot:spring-boot-starter-tomcat:2.6.6,org.springframework.boot:spring-boot-starter-web:2.6.6,org.springframework.boot:spring-boot-starter:2.6.6,org.springframework.boot:spring-boot:2.6.6)~~>*/implementation 'org.springframework.boot:spring-boot-starter-web'
-                      /*~~(org.springframework.boot:spring-boot-actuator-autoconfigure:2.6.6,org.springframework.boot:spring-boot-actuator:2.6.6,org.springframework.boot:spring-boot-autoconfigure:2.6.6,org.springframework.boot:spring-boot-starter-actuator:2.6.4,org.springframework.boot:spring-boot-starter-logging:2.6.6,org.springframework.boot:spring-boot-starter:2.6.6,org.springframework.boot:spring-boot:2.6.6)~~>*/implementation 'org.springframework.boot:spring-boot-starter-actuator:2.6.4'
-                      /*~~(org.springframework.boot:spring-boot-dependencies:2.6.15,org.springframework.boot:spring-boot:2.6.6)~~>*/implementation 'io.pivotal.cfenv:java-cfenv-boot:2.5.0'
+                      /*~~(- **`org.springframework.boot:spring-boot-starter-web:2.6.6`**
+                    - **`org.springframework.boot:spring-boot-starter-json:2.6.6`**
+                    - **`org.springframework.boot:spring-boot-starter-tomcat:2.6.6`**
+                    - **`org.springframework.boot:spring-boot-starter:2.6.6`**
+                      - **`org.springframework.boot:spring-boot-autoconfigure:2.6.6`**
+                      - **`org.springframework.boot:spring-boot-starter-logging:2.6.6`**
+                      - **`org.springframework.boot:spring-boot:2.6.6`**)~~>*/implementation 'org.springframework.boot:spring-boot-starter-web'
+                      /*~~(- **`org.springframework.boot:spring-boot-starter-actuator:2.6.4`**
+                    - **`org.springframework.boot:spring-boot-actuator-autoconfigure:2.6.6`**
+                      - **`org.springframework.boot:spring-boot-actuator:2.6.6`**
+                      - **`org.springframework.boot:spring-boot-autoconfigure:2.6.6`**
+                      - **`org.springframework.boot:spring-boot:2.6.6`**
+                    - **`org.springframework.boot:spring-boot-starter:2.6.6`**
+                      - **`org.springframework.boot:spring-boot-starter-logging:2.6.6`**)~~>*/implementation 'org.springframework.boot:spring-boot-starter-actuator:2.6.4'
+                      /*~~(- `io.pivotal.cfenv:java-cfenv-boot:2.5.0`
+                    - **`org.springframework.boot:spring-boot-dependencies:2.6.15`**
+                    - **`org.springframework.boot:spring-boot:2.6.6`**)~~>*/implementation 'io.pivotal.cfenv:java-cfenv-boot:2.5.0'
                   }
                   """
+              )
+            );
+        }
+    }
+
+    @Nested
+    class ProjectName {
+        @Test
+        void publishedCoordinate() {
+            assertProjectName(
+              "com.example:renamed",
+              """
+                plugins {
+                    id 'java-library'
+                    id 'maven-publish'
+                }
+                group = 'com.example'
+                version = '1.0'
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation 'org.slf4j:slf4j-api:2.0.9'
+                }
+                publishing {
+                    publications {
+                        main(MavenPublication) {
+                            from components.java
+                            artifactId = 'renamed'
+                        }
+                    }
+                }
+                """
+            );
+        }
+
+        @Test
+        void rootProjectThatPublishesNothing() {
+            assertProjectName(
+              "my-app",
+              """
+                plugins {
+                    id 'java-library'
+                }
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation 'org.slf4j:slf4j-api:2.0.9'
+                }
+                """
+            );
+        }
+
+        private void assertProjectName(String expected, @Language("groovy") String build) {
+            rewriteRun(
+              spec -> spec.recipe(new DependencyInsight("org.slf4j", "slf4j-api", null, null))
+                .dataTable(DependenciesInUse.Row.class, rows ->
+                  assertThat(rows).isNotEmpty().allMatch(row -> expected.equals(row.getProjectName()))),
+              settingsGradle("rootProject.name = 'my-app'"),
+              buildGradle(
+                build,
+                build.replace("implementation", "/*~~(`org.slf4j:slf4j-api:2.0.9`)~~>*/implementation"),
+                // The path is the project name the CLI records
+                spec -> spec.markers(new JavaProject(randomId(), ":", null))
               )
             );
         }

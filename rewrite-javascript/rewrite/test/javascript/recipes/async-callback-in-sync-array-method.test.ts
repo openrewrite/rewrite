@@ -33,7 +33,7 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                     });
                 `,
                 (actual: string) => {
-                    expect(actual).toContain('/*~~(Async callback passed to .some()');
+                    expect(actual).toContain("/*~~(`.some()` doesn't wait for this async callback.)~~>*/");
                     return actual;
                 }
             )
@@ -54,7 +54,7 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                     });
                 `,
                 (actual: string) => {
-                    expect(actual).toContain('/*~~(Async callback passed to .every()');
+                    expect(actual).toContain("/*~~(`.every()` doesn't wait for this async callback.)~~>*/");
                     return actual;
                 }
             )
@@ -75,7 +75,7 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                     });
                 `,
                 (actual: string) => {
-                    expect(actual).toContain('/*~~(Async callback passed to .filter()');
+                    expect(actual).toContain("/*~~(`.filter()` doesn't wait for this async callback.)~~>*/");
                     return actual;
                 }
             )
@@ -96,7 +96,7 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                     });
                 `,
                 (actual: string) => {
-                    expect(actual).toContain('/*~~(Async callback passed to .find()');
+                    expect(actual).toContain("/*~~(`.find()` doesn't wait for this async callback.)~~>*/");
                     return actual;
                 }
             )
@@ -117,7 +117,7 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                     });
                 `,
                 (actual: string) => {
-                    expect(actual).toContain('/*~~(Async callback passed to .forEach()');
+                    expect(actual).toContain("/*~~(`.forEach()` doesn't wait for this async callback.)~~>*/");
                     return actual;
                 }
             )
@@ -151,9 +151,9 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                     }
                     const queue = new TaskQueue();
                     const hit = queue.some(async task => task === 1);
-                    const anyOdd = /*~~(Async callback passed to .some())~~>*/[1, 2, 3].some(async n => n % 2 === 1);
+                    const anyOdd = /*~~(\`.some()\` doesn't wait for this async callback.)~~>*/[1, 2, 3].some(async n => n % 2 === 1);
                     const ids: readonly number[] = [1, 2];
-                    const anyEven = /*~~(Async callback passed to .some())~~>*/ids.some(async n => n % 2 === 0);
+                    const anyEven = /*~~(\`.some()\` doesn't wait for this async callback.)~~>*/ids.some(async n => n % 2 === 0);
                 `
             )
         );
@@ -173,7 +173,7 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                 `,
                 `
                     function anyValid(list) {
-                        return /*~~(Async callback passed to .some())~~>*/list.some(async item => await validate(item));
+                        return /*~~(\`.some()\` doesn't wait for this async callback.)~~>*/list.some(async item => await validate(item));
                     }
                 `
             )
@@ -228,7 +228,7 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                     const hasValid = items.some(isValidAsync);
                 `,
                 (actual: string) => {
-                    expect(actual).toContain('/*~~(Async callback passed to .some()');
+                    expect(actual).toContain("/*~~(`.some()` doesn't wait for this async callback.)~~>*/");
                     return actual;
                 }
             )
@@ -254,7 +254,7 @@ describe('AsyncCallbackInSyncArrayMethod', () => {
                     }
                 `,
                 (actual: string) => {
-                    expect(actual).toContain('/*~~(Async callback passed to .some()');
+                    expect(actual).toContain("/*~~(`.some()` doesn't wait for this async callback.)~~>*/");
                     return actual;
                 }
             )

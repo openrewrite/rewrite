@@ -167,31 +167,49 @@ public class RocksdbMavenPomCache implements MavenPomCache {
 
     @Override
     public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
-        try {
-            byte[] bytes = cache.get(pomBytesKey(gav));
-            return bytes == null ? null : Optional.of(bytes);
-        } catch (RocksDBException e) {
-            throw new MavenDownloadingException("Failed to read POM bytes from RocksDB cache", e,
-                    new GroupArtifactVersion(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()));
-        }
+        return getBytes("pomBytes:", gav);
     }
 
     @Override
     public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+        putBytes("pomBytes:", gav, bytes);
+    }
+
+    @Override
+    public @Nullable Optional<byte[]> getGradleModuleBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
+        return getBytes("gradleModuleBytes:", gav);
+    }
+
+    @Override
+    public void putGradleModuleBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+        putBytes("gradleModuleBytes:", gav, bytes);
+    }
+
+    private @Nullable Optional<byte[]> getBytes(String keyPrefix, ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
+        try {
+            byte[] bytes = cache.get(bytesKey(keyPrefix, gav));
+            return bytes == null ? null : Optional.of(bytes);
+        } catch (RocksDBException e) {
+            throw new MavenDownloadingException("Failed to read bytes from RocksDB cache", e,
+                    new GroupArtifactVersion(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()));
+        }
+    }
+
+    private void putBytes(String keyPrefix, ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
         if (bytes == null) {
-            // Like putPom, never store a POM that is known not to exist.
+            // Like putPom, never store a file that is known not to exist.
             return;
         }
         try {
-            cache.put(pomBytesKey(gav), bytes);
+            cache.put(bytesKey(keyPrefix, gav), bytes);
         } catch (RocksDBException e) {
-            throw new IllegalStateException("Failed to save POM bytes into RocksDB cache", e);
+            throw new IllegalStateException("Failed to save bytes into RocksDB cache", e);
         }
     }
 
     // The prefix keeps these keys apart from the parsed POM keys, which use the bare GAV.
-    private static byte[] pomBytesKey(ResolvedGroupArtifactVersion gav) {
-        return serialize(("pomBytes:" + gav).getBytes(StandardCharsets.UTF_8));
+    private static byte[] bytesKey(String prefix, ResolvedGroupArtifactVersion gav) {
+        return serialize((prefix + gav).getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
