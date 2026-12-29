@@ -59,7 +59,11 @@ class AffixedVersionVariableTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "\"io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha\"",
-      "group: 'io.opentelemetry', name: 'opentelemetry-extension-incubator', version: \"${otelVersion}-alpha\""
+      "group: 'io.opentelemetry', name: 'opentelemetry-extension-incubator', version: \"${otelVersion}-alpha\"",
+      "'io.opentelemetry:opentelemetry-extension-incubator:' + otelVersion + '-alpha'",
+      "group: 'io.opentelemetry', name: 'opentelemetry-extension-incubator', version: otelVersion + '-alpha'",
+      "'io.opentelemetry:opentelemetry-extension-incubator:' + (otelVersion + '-alpha')",
+      "platform('io.opentelemetry:opentelemetry-extension-incubator:' + otelVersion + '-alpha')"
     })
     void keepsVariableWhenAffixedVersionIsNotPublished(String incubator) {
         rewriteRun(
@@ -73,13 +77,75 @@ class AffixedVersionVariableTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "\"io.opentelemetry:opentelemetry-exporter-prometheus:${otelVersion}-alpha\"",
-      "group: 'io.opentelemetry', name: 'opentelemetry-exporter-prometheus', version: \"${otelVersion}-alpha\""
+      "group: 'io.opentelemetry', name: 'opentelemetry-exporter-prometheus', version: \"${otelVersion}-alpha\"",
+      "'io.opentelemetry:opentelemetry-exporter-prometheus:' + otelVersion + '-alpha'",
+      "group: 'io.opentelemetry', name: 'opentelemetry-exporter-prometheus', version: otelVersion + '-alpha'"
     })
     void movesVariableWhenAffixedVersionIsPublished(String prometheus) {
         rewriteRun(
           buildGradle(
             groovy("1.32.0", "${otelVersion}", prometheus),
             groovy("1.40.0", "${otelVersion}", prometheus)
+          )
+        );
+    }
+
+    @Test
+    void checksConcatenatedVersionInSecondArgument() {
+        String dependencies = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          def otelVersion = '1.32.0'
+          dependencies {
+              implementation "io.opentelemetry:opentelemetry-api:%s",
+                             'io.opentelemetry:opentelemetry-extension-incubator:' + otelVersion + '-alpha'
+          }
+          """;
+        rewriteRun(
+          buildGradle(dependencies.formatted("${otelVersion}"), dependencies.formatted("1.40.0"))
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "// shared\n                  "})
+    void detachesConcatenatedReferenceWhenAffixedVersionIsNotPublished(String comment) {
+        String dependencies = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          def otelVersion = '1.32.0'
+          dependencies {
+              implementation %s
+              implementation 'io.opentelemetry:opentelemetry-extension-incubator:' + otelVersion + '-alpha'
+          }
+          """;
+        rewriteRun(
+          buildGradle(
+            dependencies.formatted("'io.opentelemetry:opentelemetry-api:' + " + comment + "otelVersion"),
+            dependencies.formatted(comment.isEmpty() ? "'io.opentelemetry:opentelemetry-api:1.40.0'" :
+              "'io.opentelemetry:opentelemetry-api:' + " + comment + "'1.40.0'")
+          )
+        );
+    }
+
+    @Test
+    void updatesStrictVersionWhenDetachingConcatenatedReference() {
+        String dependencies = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          def otelVersion = '1.32.0'
+          dependencies {
+              implementation(
+                  %s // shared version
+              ) {
+                  version { strictly('%s') }
+              }
+              implementation 'io.opentelemetry:opentelemetry-extension-incubator:' + otelVersion + '-alpha'
+          }
+          """;
+        rewriteRun(
+          buildGradle(
+            dependencies.formatted("'io.opentelemetry:opentelemetry-api:' + otelVersion", "1.32.0"),
+            dependencies.formatted("'io.opentelemetry:opentelemetry-api:1.40.0'", "1.40.0")
           )
         );
     }
@@ -96,8 +162,14 @@ class AffixedVersionVariableTest implements RewriteTest {
         );
     }
 
-    @Test
-    void kotlinDsl() {
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "\"io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha\"",
+      "\"io.opentelemetry:opentelemetry-extension-incubator:\" + otelVersion + \"-alpha\"",
+      "\"io.opentelemetry\", \"opentelemetry-extension-incubator\", otelVersion + \"-alpha\"",
+      "\"io.opentelemetry\", \"opentelemetry-extension-incubator\", version = otelVersion + \"-alpha\""
+    })
+    void kotlinDsl(String incubator) {
         rewriteRun(
           buildGradleKts(
             """
@@ -108,9 +180,9 @@ class AffixedVersionVariableTest implements RewriteTest {
 
               dependencies {
                   implementation("io.opentelemetry:opentelemetry-api:$otelVersion")
-                  implementation("io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha")
+                  implementation(%s)
               }
-              """,
+              """.formatted(incubator),
             """
               plugins { java }
               repositories { mavenCentral() }
@@ -119,9 +191,9 @@ class AffixedVersionVariableTest implements RewriteTest {
 
               dependencies {
                   implementation("io.opentelemetry:opentelemetry-api:1.40.0")
-                  implementation("io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha")
+                  implementation(%s)
               }
-              """
+              """.formatted(incubator)
           )
         );
     }
