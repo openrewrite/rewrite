@@ -22,7 +22,6 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.trait.GradleDependency;
-import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.tree.Dependency;
@@ -42,7 +41,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Iterator;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -154,14 +152,9 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
 
 
                 DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
-                boolean matches = matchedDependency
-                        .filter(d -> dependencyMatcher.matches(d.getGroupId(), d.getArtifactId()))
-                        .isPresent();
                 if (kotlin && matchedDependency.isPresent()) {
-                    return matches ? changeConfiguration(m) : m;
-                }
-                if (declaresOther(dependencyMatcher)) {
-                    return m;
+                    return dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId()) ?
+                            changeConfiguration(m) : m;
                 }
                 List<Expression> args = m.getArguments();
                 if (args.get(0) instanceof J.Literal) {
@@ -174,8 +167,19 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                     if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
                         return m;
                     }
-                } else if (args.get(0) instanceof G.GString || args.get(0) instanceof J.Binary) {
-                    if (!matches) {
+                } else if (args.get(0) instanceof G.GString) {
+                    G.GString gString = (G.GString) args.get(0);
+                    List<J> strings = gString.getStrings();
+                    if (strings.size() != 2 || !(strings.get(0) instanceof J.Literal) || !(strings.get(1) instanceof G.GString.Value)) {
+                        return m;
+                    }
+                    J.Literal groupArtifact = (J.Literal) strings.get(0);
+                    if (!(groupArtifact.getValue() instanceof String)) {
+                        return m;
+                    }
+
+                    Dependency dependency = DependencyNotation.parse((String) groupArtifact.getValue());
+                    if (dependency == null || !dependencyMatcher.matches(dependency.getGroupId(), dependency.getArtifactId())) {
                         return m;
                     }
                 } else if (args.get(0) instanceof G.MapEntry) {
@@ -246,7 +250,7 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                     }
                     List<Expression> innerArgs = inner.getArguments();
                     if (!(innerArgs.get(0) instanceof J.Literal)) {
-                        return matches ? changeConfiguration(m) : m;
+                        return m;
                     }
                     J.Literal value = (J.Literal) innerArgs.get(0);
                     if (!(value.getValue() instanceof String)) {
@@ -270,16 +274,6 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                 }
 
                 return changeConfiguration(m);
-            }
-
-            private boolean declaresOther(DependencyMatcher dependencyMatcher) {
-                AtomicBoolean other = new AtomicBoolean();
-                GradleMultiDependency.matcher().get(getCursor()).ifPresent(multi -> multi.forEach(d -> {
-                    if (!dependencyMatcher.matches(d.getGroupId(), d.getArtifactId())) {
-                        other.set(true);
-                    }
-                }));
-                return other.get();
             }
 
             private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {

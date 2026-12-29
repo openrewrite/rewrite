@@ -18,7 +18,6 @@ package org.openrewrite.gradle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -600,55 +599,6 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
                   }
               }
               """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "'org.openrewrite:rewrite-core:' + v",
-      "'org.openrewrite:rewrite-core:' + v + ':sources'",
-      "platform('org.openrewrite:rewrite-core:' + v)",
-      "\"org.openrewrite:rewrite-core:${v}:sources\"",
-      "platform(\"org.openrewrite:rewrite-core:$v\")"
-    })
-    void changeNotationWithVersionVariable(String notation) {
-        String build = """
-          plugins {
-              id 'java-library'
-          }
-
-          def v = "latest.release"
-          dependencies {
-              %s %s
-              api 'com.google.guava:guava:' + v
-          }
-          """;
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "rewrite-core", "implementation", null)),
-          buildGradle(build.formatted("api", notation), build.formatted("implementation", notation))
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "'org.openrewrite:rewrite-core:' + v, 'com.google.guava:guava:29.0-jre'",
-      "'org.openrewrite:rewrite-core:latest.release', 'com.google.guava:guava:29.0-jre'"
-    })
-    void leaveCallThatAlsoDeclaresAnotherDependency(String notations) {
-        rewriteRun(
-          spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "rewrite-core", "implementation", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
-
-              def v = "latest.release"
-              dependencies {
-                  api %s
-              }
-              """.formatted(notations)
           )
         );
     }

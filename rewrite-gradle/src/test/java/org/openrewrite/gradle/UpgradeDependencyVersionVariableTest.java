@@ -1515,31 +1515,50 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
 
     @Test
     void librariesInMapWithConcatenatedVersion() {
-        String build = """
-          plugins {
-              id 'java'
-          }
-
-          repositories {
-              mavenCentral()
-          }
-
-          ext.versions = [caffeine: '%s']
-          ext.libs = [
-              caffeine: 'com.github.ben-manes.caffeine:caffeine:' + versions.caffeine,
-              guava: "com.github.ben-manes.caffeine:guava:" + versions.caffeine,
-              jcache: 'com.github.ben-manes.caffeine:jcache:' + '%s'
-          ]
-
-          dependencies {
-              implementation libs.caffeine
-          }
-          """;
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "*", "2.9.x", null)),
           buildGradle(
-            build.formatted("2.8.8", "2.8.8"),
-            build.formatted("2.9.3", "2.9.3").replace("jcache:' + '", "jcache:"))
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext.versions = [caffeine: '2.8.8']
+              ext.libs = [
+                  caffeine: 'com.github.ben-manes.caffeine:caffeine:' + versions.caffeine,
+                  guava: "com.github.ben-manes.caffeine:guava:" + versions.caffeine,
+                  jcache: 'com.github.ben-manes.caffeine:jcache:' + '2.8.8'
+              ]
+
+              dependencies {
+                  implementation libs.caffeine
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              ext.versions = [caffeine: '2.9.3']
+              ext.libs = [
+                  caffeine: 'com.github.ben-manes.caffeine:caffeine:' + versions.caffeine,
+                  guava: "com.github.ben-manes.caffeine:guava:" + versions.caffeine,
+                  jcache: 'com.github.ben-manes.caffeine:jcache:2.9.3'
+              ]
+
+              dependencies {
+                  implementation libs.caffeine
+              }
+              """
+          )
         );
     }
 
