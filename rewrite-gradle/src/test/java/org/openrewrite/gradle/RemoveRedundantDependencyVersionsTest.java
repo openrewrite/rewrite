@@ -421,6 +421,28 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
+    void keepSeveralDependenciesInOneDeclaration() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation 'org.flywaydb:flyway-sqlserver:10.10.0'
+                  implementation 'org.flywaydb:flyway-core:10.10.0', 'org.apache.commons:commons-lang3:3.14.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepDirectDependencyOnAnotherArtifact() {
         rewriteRun(
           buildGradle(

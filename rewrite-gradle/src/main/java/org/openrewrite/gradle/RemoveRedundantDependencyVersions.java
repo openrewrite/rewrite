@@ -263,7 +263,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         }
                                         return m;
                                     } else {
-                                        // A second argument is a block such as `exclude` or `because`, which says why the declaration is there
+                                        // A second argument is another dependency, or a block such as `exclude` or `because` that shows intent
                                         if (!isDependencyManagementMethod(m.getSimpleName()) ||
                                             m.getArguments().size() != 1 ||
                                             !(m.getArguments().get(0) instanceof J.Literal) ||
