@@ -538,18 +538,7 @@ internal class CSharpTypeMapping
             : position < parameters.Length ? parameters[position]
             : parameters.Length > 0 && parameters[^1].IsParams ? parameters[^1]
             : null;
-        if (parameter == null)
-        {
-            return null;
-        }
-
-        if (parameter.IsParams && name == null && position >= parameters.Length - 1 &&
-            parameter.Type is IArrayTypeSymbol array && IsFunctionType(array.ElementType))
-        {
-            return array.ElementType;
-        }
-
-        return parameter.Type;
+        return parameter is { IsParams: true, Type: IArrayTypeSymbol array } ? array.ElementType : parameter?.Type;
     }
 
     private static bool IsFunctionType(ITypeSymbol? type) =>

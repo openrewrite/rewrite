@@ -68,6 +68,11 @@ public class LambdaAttributionTests
     [InlineData("void M() { var f = (Missing)(x => x); }", null)]
     [InlineData("void M() { One(x => x.Unresolved); } void One(Func<X, int> f) { }", "System.Func`2<X, int>")]
     [InlineData("void M(List<X> l) { l.ForEach(x => x.Unresolved()); }", "System.Action`1<X>")]
+    [InlineData("void M() { One(f: x => x.Unresolved); } void One(Func<X, int> f) { }", "System.Func`2<X, int>")]
+    [InlineData("void M() { Many(1, () => Unresolved); } void Many(int i, params Func<int>[] f) { }", "System.Func`1<int>")]
+    [InlineData("void M() { var l = new List<Func<int>> { () => Unresolved }; }", "System.Func`1<int>")]
+    [InlineData("void M() { var d = new Dictionary<int, Func<int>> { { 1, () => Unresolved } }; }", "System.Func`1<int>")]
+    [InlineData("void M() { F(() => Unresolved); } void F(Func<int> f) { } void F(Func<string> f) { }", null)]
     [InlineData("Expression<Func<X, bool>> F => x => x.Unresolved == 1;",
         "System.Linq.Expressions.Expression`1<System.Func`2<X, boolean>>")]
     [InlineData("void M() { var e = (Expression<Func<X, bool>>)(x => x.Unresolved); }",
