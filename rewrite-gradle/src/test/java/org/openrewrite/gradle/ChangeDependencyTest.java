@@ -52,18 +52,6 @@ class ChangeDependencyTest implements RewriteTest {
 
     @Test
     void changeVersionThatIsNotDefinedInAnEditableFile() {
-        String build = """
-          plugins {
-              id 'java-library'
-          }
-
-          repositories {
-              mavenCentral()
-          }
-          dependencies {
-              implementation "%s"
-          }
-          """;
         rewriteRun(
           spec -> spec.beforeRecipe(sources -> sources.replaceAll(source ->
               source.getSourcePath().equals(Path.of("build.gradle")) ?
@@ -71,9 +59,33 @@ class ChangeDependencyTest implements RewriteTest {
             .recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
           settingsGradle("include 'app'"),
           buildGradle("ext.langVersion = '2.6'"),
-          buildGradle(build.formatted("commons-lang:commons-lang:${rootProject.langVersion}"),
-            build.formatted("org.apache.commons:commons-lang3:3.12.0"),
-            spec -> spec.path("app/build.gradle"))
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation "commons-lang:commons-lang:${rootProject.langVersion}"
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation "org.apache.commons:commons-lang3:3.12.0"
+              }
+              """,
+            spec -> spec.path("app/build.gradle")
+          )
         );
     }
 
