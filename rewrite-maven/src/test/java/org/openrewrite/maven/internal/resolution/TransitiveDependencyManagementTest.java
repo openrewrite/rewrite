@@ -47,8 +47,10 @@ import static org.openrewrite.maven.internal.resolution.SyntheticHarness.depende
 import static org.openrewrite.maven.internal.resolution.SyntheticHarness.rootPom;
 
 /**
- * The project depends on {@code a -> b -> c:1.0}, and {@code a} manages {@code c} to 2.0. Maven 3 resolves
- * {@code c:1.0} and Maven 4 resolves {@code c:2.0}.
+ * The project depends on {@code a -> b -> c:1.0}, and {@code a} manages {@code c} to 2.0. By default, Maven 3 resolves
+ * {@code c:1.0} and Maven 4 resolves {@code c:2.0}, since 4.0.0-beta-5.
+ *
+ * @see <a href="https://github.com/apache/maven/blob/maven-4.0.0-rc-7/its/core-it-suite/src/test/java/org/apache/maven/it/MavenITmng7982DependencyManagementTransitivityTest.java">Maven's own test of this</a>
  */
 @Issue("https://github.com/openrewrite/rewrite/issues/8347")
 class TransitiveDependencyManagementTest implements RewriteTest {
