@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.AffixedVersion;
+import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RequestedVersion;
@@ -2575,7 +2576,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (arg instanceof G.GString && ((G.GString) arg).getStrings().get(0) instanceof J.Literal) {
                     G.GString gString = (G.GString) arg;
                     J.Literal literal = (J.Literal) gString.getStrings().get(0);
-                    return gString.withStrings(singletonList(literal.withValue(notation).withValueSource(notation)));
+                    return ChangeStringLiteral.withoutInterpolation(gString, literal.withValue(notation).withValueSource(notation));
                 } else if (arg instanceof K.StringTemplate && ((K.StringTemplate) arg).getStrings().get(0) instanceof J.Literal) {
                     K.StringTemplate template = (K.StringTemplate) arg;
                     J.Literal literal = (J.Literal) template.getStrings().get(0);
