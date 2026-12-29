@@ -65,6 +65,13 @@ public class AffixedVersion {
         return version == null || !version.prefix.isEmpty() || !version.suffix.isEmpty() ? null : version.variable;
     }
 
+    /**
+     * @return whether the declaration's version is a variable, with or without text around it.
+     */
+    public static boolean usesVariable(J.MethodInvocation declaration, Cursor cursor) {
+        return of(declaration, cursor) != null || wholeVariable(declaration, cursor) != null;
+    }
+
     private static @Nullable AffixedVersion parse(J.MethodInvocation declaration, boolean requireName, Cursor cursor) {
         List<Expression> arguments = declaration.getArguments();
         if (arguments.isEmpty()) {

@@ -624,8 +624,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
                     boolean versionless = StringUtils.isBlank(declaredVersion) &&
-                                          AffixedVersion.of(dep.getTree(), dep.getCursor()) == null &&
-                                          AffixedVersion.wholeVariable(dep.getTree(), dep.getCursor()) == null;
+                                          !AffixedVersion.usesVariable(dep.getTree(), dep.getCursor());
                     boolean unmanaged = !StringUtils.isBlank(newVersion) && versionless &&
                                         !Boolean.TRUE.equals(overrideManagedVersion) && !resolvesWithoutVersion(dep.getConfigurationName(),
                                                 newCoordinates(dep.getGroupId(), dep.getArtifactId()), ctx);

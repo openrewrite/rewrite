@@ -128,7 +128,7 @@ public class AddExplicitDependencyVersion extends JavaIsoVisitor<ExecutionContex
                     // Skip if version is already declared
                     String declaredVersion = gradleDep.getResolvedDependency().getVersion();
                     if (!StringUtils.isBlank(declaredVersion) && gradleDep.getDeclaredVersion() != null ||
-                        AffixedVersion.of(m, getCursor()) != null || AffixedVersion.wholeVariable(m, getCursor()) != null) {
+                        AffixedVersion.usesVariable(m, getCursor())) {
                         return m;
                     }
 
