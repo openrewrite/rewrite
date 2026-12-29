@@ -20,7 +20,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.config.CompositeRecipe;
+import org.openrewrite.config.OptionDescriptor;
 import org.openrewrite.internal.InMemoryLargeSourceSet;
+import org.openrewrite.internal.RecipeLoader;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
@@ -28,6 +30,7 @@ import org.openrewrite.json.ChangeValue;
 import org.openrewrite.json.JsonParser;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.marker.Markup;
+import org.openrewrite.marketplace.RecipeClassLoader;
 import org.openrewrite.text.FindAndReplace;
 import org.openrewrite.text.PlainTextParser;
 import org.openrewrite.test.RecipeSpec;
@@ -37,10 +40,12 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
 
+import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.javascript.Assertions.dependency;
@@ -376,6 +381,91 @@ class DependencyEditAfterEarlierPackageJsonChangeTest implements RewriteTest {
         if (!importsMove) {
             assertThat(stale).as("orders whose lock no later cycle regenerates").isPositive();
         }
+    }
+
+    @Test
+    void removalsFromTwoArtifactsBuildOnEachOther() throws Exception {
+        Map<String, String> before = new LinkedHashMap<>();
+        before.put("package.json", fixture("pkg-before").replace("\"is-number\": \"^6.0.0\"",
+                "\"is-number\": \"^6.0.0\",\n    \"left-pad\": \"^1.3.0\""));
+        before.put("package-lock.json", fixture("after"));
+
+        assertThat(outcomesFromTwoArtifacts(before, emptyList(),
+                new RemoveDependency("left-pad", null, null),
+                new RemoveDependency("is-number", null, null)))
+                .allSatisfy(outcome -> assertThat(outcome).doesNotContain("left-pad", "is-number", "warned", "failed"));
+    }
+
+    @Test
+    void lockLeftStaleByOneArtifactIsRegeneratedByAnother() throws Exception {
+        Map<String, String> before = new LinkedHashMap<>();
+        // removing left-pad here regenerates the lock below, in some file orders before is-number's change is seen
+        before.put("package.json", "{\n  \"name\": \"root\",\n  \"dependencies\": {\n    \"left-pad\": \"^1.3.0\"\n  }\n}\n");
+        before.put("backend/package.json", fixture("pkg-before").replace("\"is-number\": \"^6.0.0\"",
+                "\"is-number\": \"^6.0.0\",\n    \"left-pad\": \"^1.3.0\""));
+        before.put("backend/package-lock.json", fixture("after"));
+
+        assertThat(outcomesFromTwoArtifacts(before,
+                singletonList(new ChangeValue("$.dependencies.is-number", "\"6.0.0\"")),
+                new RemoveDependency("left-pad", null, null),
+                new RegenerateLockFiles()))
+                .allSatisfy(outcome -> assertThat(outcome).contains("\"is-number\": \"6.0.0\"")
+                        .doesNotContain("left-pad", "warned", "failed"));
+    }
+
+    /**
+     * What a run leaves in each file order, having checked that it is the same when both recipes come from one artifact.
+     */
+    private static List<String> outcomesFromTwoArtifacts(Map<String, String> before, List<Recipe> steps, Recipe first,
+                                                         Recipe second) throws Exception {
+        URL[] artifact = {RemoveDependency.class.getProtectionDomain().getCodeSource().getLocation()};
+        ClassLoader host = DependencyEditAfterEarlierPackageJsonChangeTest.class.getClassLoader();
+        List<String> outcomes = new ArrayList<>();
+        try (RecipeClassLoader one = new RecipeClassLoader(artifact, host);
+             RecipeClassLoader other = new RecipeClassLoader(artifact, host)) {
+            List<Recipe> fromOne = new ArrayList<>(steps);
+            fromOne.addAll(Arrays.asList(first, second));
+            List<Recipe> fromTwo = new ArrayList<>(steps);
+            fromTwo.addAll(Arrays.asList(loadedBy(one, first), loadedBy(other, second)));
+            for (List<String> order : orders(new ArrayList<>(before.keySet()))) {
+                String outcome = outcome(before, order, new CompositeRecipe(fromTwo));
+                assertThat(outcome).as("%s", order).isEqualTo(outcome(before, order, new CompositeRecipe(fromOne)));
+                outcomes.add(outcome);
+            }
+        }
+        return outcomes;
+    }
+
+    private static Recipe loadedBy(RecipeClassLoader artifact, Recipe recipe) {
+        Map<String, Object> options = new HashMap<>();
+        for (OptionDescriptor option : recipe.getDescriptor().getOptions()) {
+            options.put(option.getName(), option.getValue());
+        }
+        Recipe loaded = new RecipeLoader(artifact).load(recipe.getName(), options);
+        assertThat(loaded.getClass().getClassLoader()).isSameAs(artifact);
+        return loaded;
+    }
+
+    private static String outcome(Map<String, String> before, List<String> order, Recipe recipe) {
+        ExecutionContext ctx = addLeafRegistry();
+        List<SourceFile> sources = new ArrayList<>();
+        for (String path : order) {
+            sources.add(parse(ctx, path, before.get(path)));
+        }
+        RecipeRun run = recipe.run(new InMemoryLargeSourceSet(sources), ctx, 3);
+        Map<String, String> files = new TreeMap<>(before);
+        for (Result result : run.getChangeset().getAllResults()) {
+            SourceFile sf = Objects.requireNonNull(result.getAfter());
+            StringBuilder text = new StringBuilder(
+                    sf.printAll(new PrintOutputCapture<>(0, PrintOutputCapture.MarkerPrinter.SANITIZED)));
+            for (Markup.Warn warn : sf.getMarkers().findAll(Markup.Warn.class)) {
+                text.append("\nwarned: ").append(warn.getMessage());
+            }
+            files.put(sf.getSourcePath().toString(), text.toString());
+        }
+        run.getDataTableStore().getRows(NodeLockRegenerationFailures.class.getName(), null)
+                .forEach(row -> files.merge("failed", row.toString(), String::concat));
+        return files.toString();
     }
 
     private static Json.Document parse(ExecutionContext ctx, String path, String text) {
