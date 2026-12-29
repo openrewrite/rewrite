@@ -331,7 +331,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                             // Duplicates are compared after managed versions are removed, as removing a version can
                             // make two declarations identical
                             J visited = super.visit(tree, ctx);
-                            J after = visited == null ? null : withoutDuplicates(visited, ctx);
+                            J after = visited == null ? null : withoutDuplicates(visited, removedDeclarations, ctx);
                             return after == original || !(after instanceof JavaSourceFile) ? after :
                                     updateMarker(original, (JavaSourceFile) after, ctx);
                         }
@@ -543,7 +543,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
         return boms.values();
     }
 
-    private J withoutDuplicates(J sourceFile, ExecutionContext ctx) {
+    private J withoutDuplicates(J sourceFile, Map<String, Set<GroupArtifactVersion>> removedDeclarations,
+                                ExecutionContext ctx) {
         return new JavaVisitor<ExecutionContext>() {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
@@ -552,7 +553,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                     return m;
                 }
                 Cursor cursor = new Cursor(getCursor().getParentOrThrow(), m);
-                Set<J.MethodInvocation> duplicates = redundantDuplicates(m, cursor);
+                Set<J.MethodInvocation> duplicates = redundantDuplicates(m, cursor, removedDeclarations);
                 return duplicates.isEmpty() ? m : new GradleDependencies.Matcher().get(cursor)
                         .map(dependencies -> dependencies.filterStatements(s -> !duplicates.contains(s)))
                         .map(Trait::getTree)
@@ -568,7 +569,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
      * compared, as they can serve another purpose, such as a Java agent. Only the statements of the
      * {@code dependencies} block itself are compared, as a declaration nested in a condition may not apply.
      */
-    private Set<J.MethodInvocation> redundantDuplicates(J.MethodInvocation dependencies, Cursor cursor) {
+    private Set<J.MethodInvocation> redundantDuplicates(J.MethodInvocation dependencies, Cursor cursor,
+                                                         Map<String, Set<GroupArtifactVersion>> removedDeclarations) {
         Map<List<Object>, List<GradleDependency>> declarations = new HashMap<>();
         Expression block = dependencies.getArguments().isEmpty() ? null : dependencies.getArguments().get(0);
         if (block instanceof J.Lambda && ((J.Lambda) block).getBody() instanceof J.Block) {
@@ -615,10 +617,16 @@ public class RemoveRedundantDependencyVersions extends Recipe {
             if (ranks.size() < versions.size()) {
                 continue;
             }
-            sameDependency.stream()
-                    .sorted((d1, d2) -> VERSION_COMPARATOR.compare(numericVersion(d2), numericVersion(d1)))
-                    .skip(1)
-                    .forEach(declaration -> redundant.add(declaration.getTree()));
+            sameDependency.sort((d1, d2) -> VERSION_COMPARATOR.compare(numericVersion(d2), numericVersion(d1)));
+            String newest = numericVersion(sameDependency.get(0));
+            for (GradleDependency older : sameDependency.subList(1, sameDependency.size())) {
+                redundant.add(older.getTree());
+                String version = numericVersion(older);
+                if (!Objects.equals(version, newest)) {
+                    removedDeclarations.computeIfAbsent(older.getConfigurationName(), k -> new HashSet<>())
+                            .add(new GroupArtifactVersion(older.getGroupId(), older.getArtifactId(), version));
+                }
+            }
         }
         return redundant;
     }
