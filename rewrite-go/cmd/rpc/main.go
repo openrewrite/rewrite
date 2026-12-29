@@ -2737,9 +2737,9 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 				mrr.Path = rel
 			}
 		}
-		// Replace what go.mod says of the build list with what the toolchain selects,
-		// plus the package->module map. Best-effort: on any toolchain/network failure
-		// keep the go.mod versions (never fail the parse).
+		// Resolve the build list and the package->module map with the toolchain.
+		// Best-effort: on any toolchain/network failure keep the versions go.mod
+		// requires (never fail the parse).
 		moduleDir := filepath.Dir(modPath)
 		var unresolved []string
 		if resolved, pkgs, rerr := goparser.ResolveModuleGraph(moduleDir); rerr != nil {
@@ -2814,10 +2814,8 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 		for _, r := range m.mrr.Replaces {
 			pi.AddReplace(r.OldPath, r.NewPath, r.NewVersion)
 		}
-		// The build list names the version MVS selected, which is the coordinate
-		// whose sources the module cache holds. Without toolchain resolution these
-		// are the go.mod requires, whose minimum versions MVS selects for every
-		// module no other requirement raises.
+		// The module cache holds sources under the selected version, or under the
+		// replacement's coordinate.
 		for _, d := range m.mrr.ResolvedDependencies {
 			if !d.Main {
 				pi.AddModule(d.ModulePath, d.ReplacePath, versionOfResolved(d))

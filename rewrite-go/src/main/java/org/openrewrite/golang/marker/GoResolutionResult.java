@@ -106,8 +106,6 @@ public class GoResolutionResult implements Marker, Heavyweight, RpcCodec<GoResol
      * A replaced module's node keeps its original version and names what is built instead in
      * {@link ResolvedDependency#replacePath} and {@link ResolvedDependency#replaceVersion}.
      * With {@link ResolutionStatus#GO_SUM_ONLY} there is no build list, and this holds the modules go.mod requires.
-     * <p>
-     * Older LSTs can also hold a node for any other version go.sum records.
      */
     List<ResolvedDependency> resolvedDependencies;
 
@@ -160,8 +158,7 @@ public class GoResolutionResult implements Marker, Heavyweight, RpcCodec<GoResol
          * The toolchain build list could not be obtained (network/proxy/toolchain failure), so
          * {@link #resolvedDependencies} holds what go.mod requires. Go may select higher versions, and
          * below go 1.17 go.mod leaves out most transitive dependencies; graph-dependent recipes must
-         * not be trusted for this module. The name is from when the fallback listed go.sum, and stays
-         * for the LSTs that record it.
+         * not be trusted for this module.
          */
         GO_SUM_ONLY
     }

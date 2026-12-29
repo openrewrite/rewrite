@@ -90,9 +90,8 @@ func ParseGoMod(path, content string) (*golang.GoResolutionResult, error) {
 	return &mrr, nil
 }
 
-// requiredModules is what go.mod alone says of the build list: each required
-// module once, at the highest version required, with its replacement. Like the go
-// command, it ignores a require of an excluded version.
+// requiredModules lists each module go.mod requires once, at the highest version
+// required, with its replacement. Requires of excluded versions are ignored.
 func requiredModules(mrr *golang.GoResolutionResult) []golang.GoResolvedDependency {
 	excluded := make(map[golang.GoExclude]bool, len(mrr.Excludes))
 	for _, e := range mrr.Excludes {
@@ -146,8 +145,7 @@ func replacementOf(replaces []golang.GoReplace, r golang.GoRequire) *golang.GoRe
 var goSumLine = regexp.MustCompile(`^\s*(\S+)\s+(\S+?)(/go\.mod)?\s+h1:(\S+)\s*$`)
 
 // ParseGoSum parses go.sum content into a slice of GoResolvedDependency,
-// one per (module, version) pair. These are hashes to look up, not a list of
-// dependencies; see AttachGoSumHashes. Bad lines are logged and skipped — go.sum
+// one per (module, version) pair it hashes. Bad lines are logged and skipped — go.sum
 // is best-effort metadata, not an authoritative spec; a single malformed
 // line should never tank a parse.
 //

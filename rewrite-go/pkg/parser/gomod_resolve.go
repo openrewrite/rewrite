@@ -46,7 +46,7 @@ const resolveTimeout = 120 * time.Second
 //
 // It degrades gracefully: any hard toolchain/network failure — including a
 // per-module lookup error that `-e` would otherwise mask as success — returns an
-// error so the caller can keep what go.mod says.
+// error so the caller can keep the versions go.mod requires.
 func ResolveModuleGraph(moduleDir string) (mods []golang.GoResolvedDependency, pkgs PackageResolution, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -339,10 +339,9 @@ func (r goRunner) run(args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// AttachGoSumHashes returns deps with the hashes fromSum records for each. go.sum
-// adds no dependency of its own, since it also hashes versions Go only considered.
-// A replaced module's hashes are recorded under its replacement, so they are left
-// out here rather than attributed to the version that was replaced.
+// AttachGoSumHashes returns deps with the hashes fromSum records for each
+// module@version. go.sum records a replaced module's hashes under its replacement,
+// so they are not attached.
 func AttachGoSumHashes(deps, fromSum []golang.GoResolvedDependency) []golang.GoResolvedDependency {
 	byRef := make(map[golang.GoModuleRef]golang.GoResolvedDependency, len(fromSum))
 	for _, s := range fromSum {

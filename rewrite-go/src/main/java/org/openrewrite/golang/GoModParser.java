@@ -255,9 +255,8 @@ public class GoModParser implements Parser {
     }
 
     /**
-     * What go.mod alone says of the build list: each required module once, at the highest version required, with
-     * its replacement. Like the go command, it ignores a require of an excluded version. Mirrors the Go-side
-     * {@code requiredModules}.
+     * Lists each module go.mod requires once, at the highest version required, with its replacement. Requires of
+     * excluded versions are ignored. Mirrors the Go-side {@code requiredModules}.
      */
     private static List<ResolvedDependency> requiredModules(List<Require> requires, List<Replace> replaces, List<Exclude> excludes) {
         LatestRelease versions = new LatestRelease(null);
@@ -295,9 +294,8 @@ public class GoModParser implements Parser {
     }
 
     /**
-     * Adds the hashes go.sum records for each module. It adds no module of its own, since go.sum also hashes versions
-     * Go only considered. A replaced module's hashes are recorded under its replacement, so they are left out rather
-     * than attributed to the version that was replaced. Mirrors the Go-side {@code parser.AttachGoSumHashes}.
+     * Adds the hashes go.sum records for each {@code module@version}. go.sum records a replaced module's hashes under
+     * its replacement, so they are not attached. Mirrors the Go-side {@code parser.AttachGoSumHashes}.
      */
     static List<ResolvedDependency> attachSumHashes(List<ResolvedDependency> modules, List<ResolvedDependency> hashes) {
         Map<ModuleRef, ResolvedDependency> byRef = new HashMap<>();
@@ -358,8 +356,8 @@ public class GoModParser implements Parser {
     }
 
     /**
-     * Parse go.sum content into the hashes of each module version it records. These are hashes to look up, not a
-     * list of dependencies. Mirrors the Go-side {@code parser.ParseGoSum} for cross-language parity.
+     * Parse go.sum content into the hashes of each module version it records. Mirrors the Go-side
+     * {@code parser.ParseGoSum} for cross-language parity.
      * <p>
      * Malformed lines are logged and skipped — go.sum is best-effort
      * metadata, not authoritative; one bad line shouldn't tank a parse.
