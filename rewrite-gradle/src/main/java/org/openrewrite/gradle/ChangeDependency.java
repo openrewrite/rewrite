@@ -875,11 +875,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
-                if (updateVersionCatalog.isAcceptable(sourceFile, ctx)) {
+                if (updateVersionCatalog.isAcceptable(sourceFile, ctx) || isGradleProperties(sourceFile)) {
                     return true;
-                }
-                if (sourceFile instanceof Properties.File) {
-                    return sourceFile.getSourcePath().endsWith(GRADLE_PROPERTIES_FILE_NAME);
                 }
                 return (sourceFile instanceof G.CompilationUnit || sourceFile instanceof K.CompilationUnit)
                         && sourceFile.getMarkers().findFirst(GradleProject.class).isPresent();
