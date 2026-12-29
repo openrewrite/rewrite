@@ -37,6 +37,18 @@ import static org.openrewrite.properties.Assertions.properties;
 
 class UpgradeDependencyVersionVariableTest implements RewriteTest {
 
+    private static final String APPLIES_SCRIPT_PLUGIN = """
+      plugins {
+          id 'java'
+      }
+
+      repositories {
+          mavenCentral()
+      }
+
+      apply from: 'gradle/dependencies.gradle'
+      """;
+
     @Override
     public void defaults(RecipeSpec spec) {
         spec.afterRecipe(matchesRealGradle());
@@ -1510,6 +1522,108 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
               }
               """
           )
+        );
+    }
+
+    @Test
+    void latestPatchOfVariableInScriptPlugin() {
+        String build = """
+          def v = '%s'
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:$v"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(APPLIES_SCRIPT_PLUGIN),
+          buildGradle(build.formatted("2.8.5"), build.formatted("2.8.8"),
+            spec -> spec.path("gradle/dependencies.gradle"))
+        );
+    }
+
+    @Test
+    void latestPatchOfUnknownVersionInScriptPlugin() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(APPLIES_SCRIPT_PLUGIN),
+          buildGradle(
+            """
+              def v = System.getProperty('caffeine.version', '2.8.5')
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:$v"
+              }
+              """,
+            spec -> spec.path("gradle/dependencies.gradle")
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfLibraryInMap() {
+        String build = """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          ext.versions = [caffeine: '%s']
+          ext.libs = [caffeine: "com.github.ben-manes.caffeine:caffeine:$versions.caffeine"]
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(build.formatted("2.8.5"), build.formatted("2.8.8"))
+        );
+    }
+
+    @Test
+    void latestPatchOfLibraryInMapWithUnknownVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = System.getProperty('caffeine.version', '2.8.5')
+              ext.libs = [caffeine: "com.github.ben-manes.caffeine:caffeine:$v"]
+              """
+          )
+        );
+    }
+
+    @Test
+    void latestPatchOfEachProjectsOwnVersionWithUnpublishedNeighbour() {
+        String build = """
+          plugins {
+              id 'java'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          def v = System.getProperty('caffeine.version', '%s')
+          dependencies {
+              implementation "com.github.ben-manes.caffeine:caffeine:%s"
+              // Has neither of the newer versions
+              runtimeOnly "com.google.errorprone:error_prone_annotations:$v"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradle(build.formatted("2.8.1", "$v"), build.formatted("2.8.1", "2.8.8"),
+            spec -> spec.path("a/build.gradle")),
+          buildGradle(build.formatted("2.9.0", "$v"), build.formatted("2.9.0", "2.9.3"),
+            spec -> spec.path("b/build.gradle"))
         );
     }
 
