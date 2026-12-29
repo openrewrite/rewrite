@@ -30,6 +30,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The settings that {@link EffectiveModelBuilder} puts on a model building request. {@link ResolverSettings} makes
@@ -37,6 +39,12 @@ import java.util.Map;
  */
 @Value
 public class EffectiveSettings {
+
+    private static final Pattern MAJOR_MINOR = Pattern.compile("^(\\d+)\\.(\\d+)");
+
+    private static final String DEPENDENCY_MANAGER_TRANSITIVITY = "maven.resolver.dependencyManagerTransitivity";
+
+    private static final String MAVEN_3_PERSONALITY = "maven.maven3Personality";
 
     /** The profiles declared in settings.xml. Maven decides which of them are active. */
     List<Profile> externalProfiles;
@@ -50,9 +58,37 @@ public class EffectiveSettings {
     /** User properties, like {@code -D} on the command line, that Maven uses to fill in placeholders. */
     Map<String, String> userProperties;
 
-    /** The version of Maven that builds the project, or null when unknown. It picks the super POM. */
+    /**
+     * The version of Maven that builds the project, or null when unknown. It picks the super POM and whether
+     * {@link #isDependencyManagementTransitive() dependency management is transitive}.
+     */
     @Nullable
     String mavenVersion;
+
+    /**
+     * Whether the {@code <dependencyManagement>} of a dependency's pom applies to that dependency's own transitive
+     * dependencies. Maven 4 does this by default, and Maven 3.10 only when asked to. Earlier versions apply only the
+     * project's own.
+     */
+    public boolean isDependencyManagementTransitive() {
+        if (!isMavenAtLeast(mavenVersion, 3, 10)) {
+            return false;
+        }
+        String transitivity = userProperties.get(DEPENDENCY_MANAGER_TRANSITIVITY);
+        if (transitivity != null) {
+            return Boolean.parseBoolean(transitivity);
+        }
+        return isMavenAtLeast(mavenVersion, 4, 0) && !Boolean.parseBoolean(userProperties.get(MAVEN_3_PERSONALITY));
+    }
+
+    static boolean isMavenAtLeast(@Nullable String mavenVersion, int major, int minor) {
+        Matcher majorMinor = MAJOR_MINOR.matcher(mavenVersion == null ? "" : mavenVersion.trim());
+        if (!majorMinor.find()) {
+            return false;
+        }
+        int actualMajor = Integer.parseInt(majorMinor.group(1));
+        return actualMajor > major || actualMajor == major && Integer.parseInt(majorMinor.group(2)) >= minor;
+    }
 
     /** The ids in {@code activeProfiles} without a {@code !} or {@code -} prefix. */
     public List<String> activeProfileIds() {
