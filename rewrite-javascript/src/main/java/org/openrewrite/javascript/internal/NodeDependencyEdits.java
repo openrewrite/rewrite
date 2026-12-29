@@ -429,7 +429,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             return out;
         }
         Path importer = importerOf(ctx, NodeDependencyScan.lockImporters(scan, p));
-        LockFileRegeneration.Result result = importer == null ? null : regeneration(ctx, importer).result;
+        Regeneration regeneration = importer == null ? null : regeneration(ctx, importer);
+        LockFileRegeneration.Result result = regeneration == null ? null : regeneration.result;
         SourceFile out = sf;
         if (result != null && result.isSuccess()) {
             String content = requireNonNull(result.getLockFileContent());
@@ -441,7 +442,9 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         } else {
             String beside = writtenBeside(ctx, p);
             out = beside == null || beside.equals(text) ? sf : PackageJsonHelper.reparseLock(sf, beside);
-            for (Path member : membersLeavingStale(p)) {
+            List<Path> leavingStale = regeneration != null && regeneration.unaffected ? Collections.emptyList() :
+                    membersLeavingStale(p);
+            for (Path member : leavingStale) {
                 String why = p + " is left as it is: yarn run at its workspace root installs " + member +
                              " too, whose edit regenerates only the lock beside it";
                 failure(ctx, member, new LockFileRegeneration.Failure(LockFileRegeneration.Kind.CANNOT_KNOW,
@@ -506,7 +509,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     // the importer whose regeneration the lock takes: the first that edits its own manifest, else the last whose
-    // regeneration this cycle's decisions affect; none once one shows that they leave the lock as it is
+    // regeneration reads this cycle's edits, whether they affect the lock or not
     private @Nullable Path importerOf(ExecutionContext ctx, List<Path> importers) {
         for (Path importer : importers) {
             Decision decision = decisions.get(importer);
@@ -518,10 +521,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         for (int i = importers.size() - 1; i >= 0; i--) {
             Path importer = importers.get(i);
             Regeneration regeneration = captured(importer) == null ? null : regeneration(ctx, importer);
-            if (regeneration != null && regeneration.unaffected) {
-                return null;
-            }
-            if (regeneration != null && regeneration.result != null) {
+            if (regeneration != null && (regeneration.unaffected || regeneration.result != null)) {
                 return importer;
             }
         }
