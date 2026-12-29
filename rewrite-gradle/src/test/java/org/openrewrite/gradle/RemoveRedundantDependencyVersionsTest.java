@@ -489,6 +489,30 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"2.17.0!!", "2.16.+", "[2.16,2.17.0]"})
+    void keepStrictOrDynamicVersionThatPlatformManages(String version) {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveRedundantDependencyVersions(null, null, RemoveRedundantDependencyVersions.Comparator.GTE)),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation platform('com.fasterxml.jackson:jackson-bom:2.17.2')
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:%s'
+              }
+              """.formatted(version)
+          )
+        );
+    }
+
     @Test
     void keepPlatformThatAlsoArrivesTransitively() {
         rewriteRun(

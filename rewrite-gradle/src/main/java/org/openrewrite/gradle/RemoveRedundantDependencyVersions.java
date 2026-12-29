@@ -390,7 +390,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                 .get(getCursor())
                                 .map(gmd -> gmd.map(gradleDependency -> {
                                     ResolvedDependency dep = gradleDependency.getResolvedDependency();
-                                    if (StringUtils.isBlank(dep.getVersion())) {
+                                    if (StringUtils.isBlank(dep.getVersion()) || isStrictOrDynamic(dep.getRequested().getVersion())) {
                                         return gradleDependency.getTree();
                                     }
 

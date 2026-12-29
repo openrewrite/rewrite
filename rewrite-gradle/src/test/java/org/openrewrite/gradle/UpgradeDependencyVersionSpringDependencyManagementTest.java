@@ -2128,6 +2128,34 @@ class UpgradeDependencyVersionSpringDependencyManagementTest implements RewriteT
     }
 
     @Test
+    void laterRecipeUpgradesSpringDependencyManagementEntryDetachedFromSharedVariable() {
+        // jackson-core has no version 2.20, so the variable can't move
+        String build = """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+
+          def jacksonVersion = '2.17.3'
+
+          dependencyManagement {
+              dependencies {
+                  dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+                  dependency "com.fasterxml.jackson.core:jackson-annotations:%s"
+              }
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.20", null),
+            new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)
+          ),
+          buildGradle(build.formatted("${jacksonVersion}"), build.formatted("2.21"))
+        );
+    }
+
+    @Test
     void springBoot3xBomDepManagementLatestPatch() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "latest.patch", null)),
