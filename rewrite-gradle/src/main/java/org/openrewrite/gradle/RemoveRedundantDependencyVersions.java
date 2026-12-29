@@ -97,6 +97,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                "same dependency, and dependency constraints older than the version that is resolved anyway, unless they " +
                "configure more than a `because`. Direct dependencies that also arrive transitively are kept.";
 
+    private static final List<String> COORDINATES = Arrays.asList("group", "name", "version");
+
     private static final List<String> DEPENDENCY_MANAGEMENT_METHODS = Arrays.asList(
             "api",
             "implementation",
@@ -234,8 +236,9 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                                 return;
                                                             }
                                                             Dependency requested = it.getResolvedDependency().getRequested();
+                                                            Dependency written = writtenDependency(m1.getArguments().get(0), requested);
                                                             declared.add(new DeclaredDependency(it.getConfigurationName(), requested.getGav().asGroupArtifact(),
-                                                                    requested.getVersion(), requested.getClassifier(), requested.getType(), it.isPlatform(), m1));
+                                                                    requested.getVersion(), written.getClassifier(), written.getType(), it.isPlatform(), m1));
                                                         });
                                                 return m1;
                                             }
@@ -314,20 +317,29 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         return true;
                                     }
                                     for (Expression argument : arguments) {
-                                        String name = argumentName(argument);
-                                        if (name == null ? argument != notation && !onlyGivesReason(argument) :
-                                                !"group".equals(name) && !"name".equals(name) && !"version".equals(name)) {
+                                        if (argument instanceof G.MapEntry || argument instanceof J.Assignment) {
+                                            if (!isCoordinate(argument)) {
+                                                return true;
+                                            }
+                                        } else if (argument != notation && !onlyGivesReason(argument)) {
                                             return true;
                                         }
                                     }
                                     return false;
                                 }
 
-                                private @Nullable String argumentName(Expression argument) {
-                                    if (argument instanceof G.MapEntry) {
-                                        return ((G.MapEntry) argument).getKey().printTrimmed(getCursor());
-                                    }
-                                    return argument instanceof J.Assignment ? ((J.Assignment) argument).getVariable().printTrimmed(getCursor()) : null;
+                                // Two declarations of the same module resolve to one model entry, which has the classifier of only one of them
+                                private Dependency writtenDependency(Expression notation, Dependency requested) {
+                                    Dependency written = notation instanceof J.Literal && ((J.Literal) notation).getValue() instanceof String ?
+                                            DependencyNotation.parse((String) ((J.Literal) notation).getValue()) : null;
+                                    return written == null ? requested : written;
+                                }
+
+                                private boolean isCoordinate(Expression namedArgument) {
+                                    Expression name = namedArgument instanceof G.MapEntry ? ((G.MapEntry) namedArgument).getKey() :
+                                            ((J.Assignment) namedArgument).getVariable();
+                                    return COORDINATES.contains(name instanceof J.Literal ? ((J.Literal) name).getValue() :
+                                            name instanceof J.Identifier ? ((J.Identifier) name).getSimpleName() : null);
                                 }
 
                                 private boolean continuesAfterVariable(Expression notation) {

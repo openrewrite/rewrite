@@ -1479,6 +1479,28 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     }
 
     @Test
+    void keepLiteralVersionsWithDifferentClassifiers() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation 'io.netty:netty-transport-native-epoll:4.1.100.Final'
+                  implementation 'io.netty:netty-transport-native-epoll:4.1.100.Final:linux-x86_64'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepVariableVersionsWithDifferentClassifiers() {
         rewriteRun(
           buildGradle(
@@ -1504,6 +1526,7 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "group: 'org.apache.commons', name: 'commons-lang3', version: '3.14.0'",
+      "'group': 'org.apache.commons', 'name': 'commons-lang3', 'version': '3.14.0'",
       "[group: 'org.apache.commons', name: 'commons-lang3', version: '3.14.0']"
     })
     void removeDuplicateInMapNotation(String notation) {
