@@ -30,10 +30,11 @@ const (
 	// map was incomplete (some imports resolved to no module) and was withheld.
 	GoResolutionIncomplete GoResolutionStatus = "INCOMPLETE"
 	// GoResolutionGoSumOnly: the toolchain build list could not be obtained
-	// (network/proxy/toolchain failure), so dependencies were derived from
-	// go.sum alone. go.sum records every version ever seen rather than the MVS
-	// selection, so the dependency set is incomplete and may be wrong; recipes
-	// that depend on the resolved module graph must not trust this result.
+	// (network/proxy/toolchain failure), so dependencies are the ones go.mod
+	// requires. MVS may select higher versions, and below go 1.17 go.mod leaves
+	// out most transitive dependencies; recipes that depend on the resolved
+	// module graph must not trust this result. The name is from when the
+	// fallback listed go.sum, and stays for the LSTs that record it.
 	GoResolutionGoSumOnly GoResolutionStatus = "GO_SUM_ONLY"
 )
 
@@ -133,18 +134,18 @@ type GoRetract struct {
 	Rationale    string // empty if no `// ...` comment
 }
 
-// GoResolvedDependency is one node in the resolved build list. It merges what
+// GoResolvedDependency is one module in the resolved build list. It merges what
 // go.sum records (content hashes) with what the toolchain resolves (`go list -m`
-// build-list metadata and `go mod graph` edges). The toolchain-sourced fields
-// are zero-valued when the parse-time resolution gate is off (go.sum-only).
+// build-list metadata and `go mod graph` edges). ModuleGoVersion and Deps are
+// zero-valued when the toolchain did not run and go.mod supplies the rest.
 type GoResolvedDependency struct {
 	ModulePath      string
 	Version         string
-	ModuleHash      string // h1:... — empty if only the go.mod hash is recorded
+	ModuleHash      string // h1:... — empty if only the go.mod hash is recorded, or the module is replaced
 	GoModHash       string
-	Indirect        bool   // from `go list -m`: present only transitively
+	Indirect        bool   // present only transitively
 	Main            bool   // from `go list -m`: this is the main module
-	ReplacePath     string // toolchain-applied replace target, empty if none
+	ReplacePath     string // replace target, empty if none
 	ReplaceVersion  string
 	ModuleGoVersion string // this module's own `go` directive, from `go list -m`
 	// Deps are the direct module dependencies of this node (from `go mod graph`),

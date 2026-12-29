@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/semver"
 
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
@@ -85,7 +86,55 @@ func ParseGoMod(path, content string) (*golang.GoResolutionResult, error) {
 		})
 	}
 
+	mrr.ResolvedDependencies = requiredModules(&mrr)
 	return &mrr, nil
+}
+
+// requiredModules is what go.mod alone says of the build list: each required
+// module once, at the highest version required, with its replacement. Like the go
+// command, it ignores a require of an excluded version.
+func requiredModules(mrr *golang.GoResolutionResult) []golang.GoResolvedDependency {
+	excluded := make(map[golang.GoExclude]bool, len(mrr.Excludes))
+	for _, e := range mrr.Excludes {
+		excluded[e] = true
+	}
+	modules := make([]golang.GoResolvedDependency, 0, len(mrr.Requires))
+	index := make(map[string]int, len(mrr.Requires))
+	for _, r := range mrr.Requires {
+		if excluded[golang.GoExclude{ModulePath: r.ModulePath, Version: r.Version}] {
+			continue
+		}
+		d := golang.GoResolvedDependency{ModulePath: r.ModulePath, Version: r.Version, Indirect: r.Indirect}
+		if to := replacementOf(mrr.Replaces, r); to != nil {
+			d.ReplacePath = to.NewPath
+			d.ReplaceVersion = to.NewVersion
+		}
+		if i, ok := index[r.ModulePath]; !ok {
+			index[r.ModulePath] = len(modules)
+			modules = append(modules, d)
+		} else if semver.Compare(r.Version, modules[i].Version) > 0 {
+			modules[i] = d
+		}
+	}
+	return modules
+}
+
+// replacementOf finds the replace directive that applies to r. One naming the
+// version takes precedence over one for every version.
+func replacementOf(replaces []golang.GoReplace, r golang.GoRequire) *golang.GoReplace {
+	var wildcard *golang.GoReplace
+	for i := range replaces {
+		if replaces[i].OldPath != r.ModulePath {
+			continue
+		}
+		if replaces[i].OldVersion == r.Version {
+			return &replaces[i]
+		}
+		if replaces[i].OldVersion == "" {
+			wildcard = &replaces[i]
+		}
+	}
+	return wildcard
 }
 
 // goSumLine matches one line of a go.sum file:
@@ -97,19 +146,16 @@ func ParseGoMod(path, content string) (*golang.GoResolutionResult, error) {
 var goSumLine = regexp.MustCompile(`^\s*(\S+)\s+(\S+?)(/go\.mod)?\s+h1:(\S+)\s*$`)
 
 // ParseGoSum parses go.sum content into a slice of GoResolvedDependency,
-// one per (module, version) pair. Bad lines are logged and skipped — go.sum
+// one per (module, version) pair. These are hashes to look up, not a list of
+// dependencies; see AttachGoSumHashes. Bad lines are logged and skipped — go.sum
 // is best-effort metadata, not an authoritative spec; a single malformed
 // line should never tank a parse.
 //
-// Mirrors org.openrewrite.golang.GoModParser#parseSumSibling. The Go side
+// Mirrors org.openrewrite.golang.GoModParser#parseSumContent. The Go side
 // is content-based (not filesystem-based) because the parser is invoked via
 // RPC where sources are passed as strings.
 func ParseGoSum(content string) []golang.GoResolvedDependency {
 	if content == "" {
-		// Return a non-nil empty slice: callers assign this directly to
-		// GoResolutionResult.ResolvedDependencies, and a nil slice would be
-		// serialized as a null list and break the LST write (see
-		// golang.NewGoResolutionResult).
 		return []golang.GoResolvedDependency{}
 	}
 	type slot struct{ module, gomod string }
