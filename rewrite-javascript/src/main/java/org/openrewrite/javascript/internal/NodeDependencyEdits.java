@@ -920,7 +920,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                     if (!decision.edits()) {
                         continue;
                     }
-                    ManagedFile file = decision.fileEdits.isEmpty() ? null : managedOf(decision.path);
+                    ManagedFile file = decision.needsFileEdits() ? managedOf(decision.path) : null;
                     if (!lock.equals(NodeDependencyScan.lockFor(scan, decision.path)) &&
                         (file == null || !regeneration.readFiles.contains(file.path))) {
                         continue;
@@ -1418,6 +1418,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         private @Nullable String description;
         private @Nullable String unmade;
         private boolean withdrawn;
+        private boolean allOrNothing;
+        private boolean reliesOnFileEdits;
 
         private Decision(NodeDependencyEdits acc, Path path, Json.@Nullable Document manifest, String text,
                          @Nullable String base, NodeDependencyScan.Manifest revision) {
@@ -1569,6 +1571,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 fileEdits.add(op);
                 file.append(op, edited);
                 acc.version++;
+            } else if (edit.apply(file.base()) != file.base()) {
+                reliesOnFileEdits = true;
             }
             return true;
         }
@@ -1609,9 +1613,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
 
         /**
-         * Undo the edits decided so far, with a warning, when one of those asked for cannot be made.
+         * Make the edits decided so far together or not at all: undo them, with a warning, when one of those asked for
+         * cannot be made, and when an edit of a shared file they rely on is undone.
          */
         public void editAllOrNothing() {
+            allOrNothing = true;
             if (unmade != null && edits()) {
                 editNothing();
                 acc.version++;
@@ -1644,6 +1650,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
 
         private boolean edits() {
             return manifestEdit != null || !fileEdits.isEmpty();
+        }
+
+        // whether undoing the edits of its package-manager file undoes the decision
+        private boolean needsFileEdits() {
+            return !fileEdits.isEmpty() || allOrNothing && reliesOnFileEdits;
         }
 
         // the edits undone, as when they cannot be made

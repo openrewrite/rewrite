@@ -40,6 +40,7 @@ import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.SourceSpecs;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -57,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.javascript.Assertions.nodeResolutionResult;
 import static org.openrewrite.javascript.Assertions.packageJson;
 import static org.openrewrite.javascript.Assertions.packageLock;
+import static org.openrewrite.javascript.Assertions.pnpmLock;
 import static org.openrewrite.yaml.Assertions.yaml;
 
 class EditDependenciesTogetherTest implements RewriteTest {
@@ -77,6 +79,8 @@ class EditDependenciesTogetherTest implements RewriteTest {
       new UpgradeDependencyVersions(Map.of("@angular/core", "8.2.14"), null);
     private static final Recipe REMOVE_HTTP = new RemoveDependency("@angular/http", null);
     private static final Recipe ADD_LOCALIZE = new AddDependency("@angular/localize", "8.2.14", null);
+    private static final Recipe ADD_UNPUBLISHED =
+      new AddDependency("unpublished", "1.0.0", null, List.of("@ngrx/store"));
     private static final Recipe UPGRADE_FASTIFY = new UpgradeDependencyVersion("fastify", null, "4.29.1");
     private static final Recipe RENAME_CORS = new ChangeDependency("fastify-cors", "@fastify/cors", "7.0.0", null);
 
@@ -316,6 +320,66 @@ class EditDependenciesTogetherTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "b"})
+    void editsNoProjectRelyingOnACatalogEditThatIsUndone(String rejected) {
+        rewriteRun(
+          spec -> spec.recipe(together(UPGRADE_CORE, REMOVE_HTTP, ADD_UNPUBLISHED))
+            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class))
+              .extracting(NodeLockRegenerationFailures.Row::getSourcePath)
+              .containsExactlyInAnyOrder("packages/a/package.json", "packages/b/package.json")),
+          Stream.concat(
+            Stream.of("a", "b").flatMap(name -> {
+                String[] dependencies = catalogProject(name.equals(rejected));
+                return Stream.of(
+                  rejectedManifest(name, dependencies),
+                  name.equals(rejected) ? rejectedLock(name, "7.2.16", dependencies) :
+                    pnpmLock(unsharedLock("7.2.16", dependencies), null,
+                      s -> s.noTrim().path("packages/" + name + "/pnpm-lock.yaml")));
+            }),
+            Stream.of(
+              packageJson(manifest("@angular/core", "7.2.16", "@angular/http", "7.2.16"),
+                manifest("@angular/core", "8.2.14"), nodeResolutionResult(PackageManager.Pnpm),
+                s -> s.path("packages/c/package.json")),
+              pnpmLock(unsharedLock("7.2.16", "@angular/core", "7.2.16", "@angular/http", "7.2.16"),
+                unsharedLock("8.2.14", "@angular/core", "8.2.14"),
+                s -> s.noTrim().path("packages/c/pnpm-lock.yaml")),
+              unsharedWorkspace("7.2.16"))).toArray(SourceSpecs[]::new)
+        );
+    }
+
+    @Test
+    void aRecipeOfItsOwnEditsAProjectWhoseCatalogEditIsUndone() {
+        String[] rejected = {"@angular/core", "catalog:", "@ngrx/store", "7.4.0"};
+        String[] before = {"@angular/core", "catalog:", "fastify", "3.29.5"};
+        String[] after = {"@angular/core", "catalog:", "fastify", "4.29.1"};
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersions(
+            Map.of("@angular/core", "8.2.14", "@ngrx/store", "99.0.0", "fastify", "4.29.1"), null)),
+          rejectedManifest("a", rejected),
+          rejectedLock("a", "7.2.16", rejected),
+          packageJson(manifest(before), manifest(after), nodeResolutionResult(PackageManager.Pnpm),
+            s -> s.path("packages/b/package.json")),
+          pnpmLock(unsharedLock("7.2.16", before), unsharedLock("7.2.16", after),
+            s -> s.noTrim().path("packages/b/pnpm-lock.yaml")),
+          unsharedWorkspace("7.2.16")
+        );
+    }
+
+    @Test
+    void editsAProjectWhoseCatalogEntryWasAtTheNewVersionWhenAnotherIsRejected() {
+        rewriteRun(
+          spec -> spec.recipe(together(UPGRADE_CORE, REMOVE_HTTP, ADD_UNPUBLISHED)),
+          rejectedManifest("a", catalogProject(true)),
+          rejectedLock("a", "8.2.14", catalogProject(true)),
+          packageJson(manifest(catalogProject(false)), manifest("@angular/core", "catalog:"),
+            nodeResolutionResult(PackageManager.Pnpm), s -> s.path("packages/b/package.json")),
+          pnpmLock(unsharedLock("8.2.14", catalogProject(false)), unsharedLock("8.2.14", "@angular/core", "catalog:"),
+            s -> s.noTrim().path("packages/b/pnpm-lock.yaml")),
+          unsharedWorkspace("8.2.14")
+        );
+    }
+
     @CsvSource(delimiter = '|', textBlock = """
       pnpm       | catalog-compose-plain-member-and-root       | is-number | ^7.0.0 | wrappy    | 1.0.2
       yarn-berry | catalog-compose-entry-then-member           | ms        | 2.1.3  | is-number | ^7.0.0
@@ -489,6 +553,93 @@ class EditDependenciesTogetherTest implements RewriteTest {
                 return actual;
             }))
         );
+    }
+
+    // @ngrx/store has ADD_UNPUBLISHED add a package the registry does not hold
+    private static String[] catalogProject(boolean rejected) {
+        return rejected ?
+          new String[]{"@angular/core", "catalog:", "@angular/http", "7.2.16", "@ngrx/store", "7.4.0"} :
+          new String[]{"@angular/core", "catalog:", "@angular/http", "7.2.16"};
+    }
+
+    private static SourceSpecs rejectedManifest(String name, String... dependencies) {
+        return packageJson(manifest(dependencies), null, nodeResolutionResult(PackageManager.Pnpm),
+          s -> s.path("packages/" + name + "/package.json").after(actual -> {
+              assertThat(actual).contains("dependency edits were not made")
+                .endsWith(manifest(dependencies).trim());
+              return actual;
+          }));
+    }
+
+    // a YAML document carries the warning in its markers only
+    private static SourceSpecs rejectedLock(String name, String coreVersion, String... dependencies) {
+        String lock = unsharedLock(coreVersion, dependencies);
+        return pnpmLock(lock, null, s -> s.noTrim().path("packages/" + name + "/pnpm-lock.yaml").after(actual -> {
+            assertThat(actual).isEqualTo(lock);
+            return actual;
+        }));
+    }
+
+    private static SourceSpecs unsharedWorkspace(String coreVersion) {
+        return yaml(
+          """
+            packages:
+              - packages/*
+            sharedWorkspaceLockfile: false
+            catalog:
+              "@angular/core": %s
+            """.formatted(coreVersion),
+          s -> s.path("pnpm-workspace.yaml"));
+    }
+
+    // the lock of one project, whose catalog holds @angular/core when it declares that from it
+    private static String unsharedLock(String coreVersion, String... nameAndSpecifiers) {
+        StringBuilder dependencies = new StringBuilder();
+        StringBuilder packages = new StringBuilder();
+        StringBuilder snapshots = new StringBuilder();
+        for (int i = 0; i < nameAndSpecifiers.length; i += 2) {
+            String name = nameAndSpecifiers[i];
+            String specifier = nameAndSpecifiers[i + 1];
+            String version = "catalog:".equals(specifier) ? coreVersion : specifier;
+            String peer = PUBLISHED.get(name).get(version).get("@angular/core");
+            String resolved = version + (peer == null ? "" : "(@angular/core@" + coreVersion + ")");
+            dependencies.append("\n      ").append(quoted(name)).append(":\n        specifier: ").append(quoted(specifier))
+              .append("\n        version: ").append(resolved);
+            packages.append("\n  ").append(quoted(name + "@" + version))
+              .append(":\n    resolution: {integrity: ").append(integrity(name, version)).append("}\n")
+              .append(peer == null ? "" : "    peerDependencies:\n      '@angular/core': " + peer + "\n");
+            snapshots.append("\n  ").append(quoted(name + "@" + resolved))
+              .append(peer == null ? ": {}\n" : ":\n    dependencies:\n      '@angular/core': " + coreVersion + "\n");
+        }
+        String catalogs = !List.of(nameAndSpecifiers).contains("catalog:") ? "" : """
+
+          catalogs:
+            default:
+              '@angular/core':
+                specifier: %s
+                version: %s
+          """.formatted(coreVersion, coreVersion);
+        return """
+          lockfileVersion: '9.0'
+
+          settings:
+            autoInstallPeers: true
+            excludeLinksFromLockfile: false
+          %s
+          importers:
+
+            .:
+              dependencies:%s
+
+          packages:
+          %s
+          snapshots:
+          %s""".formatted(catalogs, dependencies, packages, snapshots);
+    }
+
+    // pnpm quotes only what YAML would read otherwise
+    private static String quoted(String scalar) {
+        return scalar.startsWith("@") || scalar.endsWith(":") ? "'" + scalar + "'" : scalar;
     }
 
     private static EditDependenciesTogether together(Recipe... recipes) {
