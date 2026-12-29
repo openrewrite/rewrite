@@ -17,12 +17,43 @@ package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class AssignmentOperationTest implements RewriteTest {
+
+    @ParameterizedTest
+    @CsvSource({"+=, Addition", "-=, Subtraction", "*=, Multiplication", "/=, Division",
+      "%=, Modulo", "**=, Exponentiation", "&&=, And", "||=, Or"})
+    void assignToConstantPath(String operator, String expectedOperator) {
+        rewriteRun(
+          ruby(
+            """
+              Namespace::VALUE %s other
+              ::VALUE %s other
+              (side_effect; Namespace)::VALUE %s other
+              """.formatted(operator, operator, operator),
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).allSatisfy(statement -> {
+                if ("&&=".equals(operator) || "||=".equals(operator)) {
+                    assertThat(statement).isInstanceOfSatisfying(Rb.AssignmentOperation.class, assignment -> {
+                        assertThat(assignment.getOperator().name()).isEqualTo(expectedOperator);
+                        assertThat(assignment.getVariable()).isInstanceOf(J.MemberReference.class);
+                    });
+                } else {
+                    assertThat(statement).isInstanceOfSatisfying(J.AssignmentOperation.class, assignment -> {
+                        assertThat(assignment.getOperator().name()).isEqualTo(expectedOperator);
+                        assertThat(assignment.getVariable()).isInstanceOf(J.MemberReference.class);
+                    });
+                }
+            }))
+          )
+        );
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"+=", "-=", "*=", "/=", "%=", "**="})
@@ -92,5 +123,15 @@ public class AssignmentOperationTest implements RewriteTest {
               """.formatted(op)
           )
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"+", "**", "||"})
+    void compoundAssignments(String operator) {
+        for (String selector : new String[]{".", "::", "&."}) {
+            rewriteRun(
+              ruby("box" + selector + "value " + operator + "= 1\n")
+            );
+        }
     }
 }

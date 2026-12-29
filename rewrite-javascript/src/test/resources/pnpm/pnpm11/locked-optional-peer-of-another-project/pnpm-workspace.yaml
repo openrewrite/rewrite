@@ -1,0 +1,4 @@
+packages:
+  - p
+  - q
+dedupePeerDependents: false

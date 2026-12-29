@@ -33,7 +33,7 @@ class AddManagedDependencyTest implements RewriteTest {
     void onlyAddedWhenUsing() {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "2.17.2", "import",
-            "pom", null,null, null, "org.apache.logging.log4j:*", false)),
+            "pom", null,null, null, "org.apache.logging.log4j:*", false, null)),
           pomXml(
             """
             <project>
@@ -82,7 +82,7 @@ class AddManagedDependencyTest implements RewriteTest {
     void propertiesAsGAVCoordinates() {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("${quarkus.platform.group-id}", "${quarkus.platform.artifact-id}",
-            "${quarkus.platform.version}", "import", "pom", null,null, null, null, null)),
+            "${quarkus.platform.version}", "import", "pom", null,null, null, null, null, null)),
           pomXml(
             """
             <project>
@@ -126,7 +126,7 @@ class AddManagedDependencyTest implements RewriteTest {
     @Test
     void validation()  {
         var recipe = new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "latest.release", "import",
-          "pom", null, null, null, "org.apache.logging:*", true);
+          "pom", null, null, null, "org.apache.logging:*", true, null);
         Validated<Object> validated = recipe.validate();
         assertThat(validated).allMatch(Validated::isValid);
     }
@@ -134,7 +134,7 @@ class AddManagedDependencyTest implements RewriteTest {
     @Test
     void validationAllowsDashesInOnlyIfUsing()  {
         var recipe = new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "latest.release", "import",
-          "pom", null, null, null, "something-with:dashes-is-ok*", true);
+          "pom", null, null, null, "something-with:dashes-is-ok*", true, null);
         Validated<Object> validated = recipe.validate();
         assertThat(validated).allMatch(Validated::isValid);
     }
@@ -142,7 +142,7 @@ class AddManagedDependencyTest implements RewriteTest {
     @Test
     void badCharactersInOnlyIfUsingAreInvalid() {
         var recipe = new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "latest.release", "import",
-          "pom", null, null, null, "spaced group:*", true);
+          "pom", null, null, null, "spaced group:*", true, null);
         Validated<Object> validated = recipe.validate();
         assertThat(validated.isValid()).isFalse();
         assertThat(validated.failures()).anyMatch(v -> "onlyIfUsing".equals(v.getProperty()));
@@ -152,7 +152,7 @@ class AddManagedDependencyTest implements RewriteTest {
     void doNotAddIfTypeNotUsed() {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "2.17.2", "import",
-            "pom", null,null, null, "org.apache.logging.log4j:*", false)),
+            "pom", null,null, null, "org.apache.logging.log4j:*", false, null)),
           pomXml(
             """
             <project>
@@ -166,16 +166,70 @@ class AddManagedDependencyTest implements RewriteTest {
     }
 
     @Test
+    void importedBomDoesNotOverrideExistingImports() {
+        rewriteRun(
+          spec -> spec.recipe(new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "2.20.0", "import",
+            "pom", null, null, null, null, null, null)),
+          pomXml(
+            """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.springframework.boot</groupId>
+                            <artifactId>spring-boot-dependencies</artifactId>
+                            <version>2.7.18</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """,
+            """
+            <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.springframework.boot</groupId>
+                            <artifactId>spring-boot-dependencies</artifactId>
+                            <version>2.7.18</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.apache.logging.log4j</groupId>
+                            <artifactId>log4j-bom</artifactId>
+                            <version>2.20.0</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </project>
+            """
+          )
+        );
+    }
+
+    @Test
     void addedToRootPom() {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("org.apache.logging.log4j", "log4j-bom", "2.17.2", "import",
-            "pom", null,null, null, null, true)),
+            "pom", null,null, null, null, true, null)),
           pomXml(
             """
             <project>
               <groupId>com.mycompany.app</groupId>
               <artifactId>project</artifactId>
               <version>1</version>
+              <packaging>pom</packaging>
               <modules>
                 <module>core</module>
                 <module>service</module>
@@ -187,6 +241,7 @@ class AddManagedDependencyTest implements RewriteTest {
               <groupId>com.mycompany.app</groupId>
               <artifactId>project</artifactId>
               <version>1</version>
+              <packaging>pom</packaging>
               <modules>
                 <module>core</module>
                 <module>service</module>
@@ -257,7 +312,7 @@ class AddManagedDependencyTest implements RewriteTest {
     void versionSelectionTakesExistingIntoAccount() {
         rewriteRun(
           spec -> spec.recipes(new AddManagedDependency("com.fasterxml.jackson.core", "jackson-databind", "latest.patch", null,
-            null, null, null, null, null, true)),
+            null, null, null, null, null, true, null)),
           //language=xml
           pomXml(
             """
@@ -267,9 +322,9 @@ class AddManagedDependencyTest implements RewriteTest {
                 <version>1</version>
                 <dependencies>
                   <dependency>
-                    <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-java</artifactId>
-                    <version>7.0.0</version>
+                    <groupId>com.fasterxml.jackson.datatype</groupId>
+                    <artifactId>jackson-datatype-jsr310</artifactId>
+                    <version>2.8.0</version>
                   </dependency>
                 </dependencies>
               </project>
@@ -284,15 +339,15 @@ class AddManagedDependencyTest implements RewriteTest {
                     <dependency>
                       <groupId>com.fasterxml.jackson.core</groupId>
                       <artifactId>jackson-databind</artifactId>
-                      <version>2.12.7.2</version>
+                      <version>2.8.11.6</version>
                     </dependency>
                   </dependencies>
                 </dependencyManagement>
                 <dependencies>
                   <dependency>
-                    <groupId>org.openrewrite</groupId>
-                    <artifactId>rewrite-java</artifactId>
-                    <version>7.0.0</version>
+                    <groupId>com.fasterxml.jackson.datatype</groupId>
+                    <artifactId>jackson-datatype-jsr310</artifactId>
+                    <version>2.8.0</version>
                   </dependency>
                 </dependencies>
               </project>
@@ -305,7 +360,7 @@ class AddManagedDependencyTest implements RewriteTest {
     void doesNotAddManagedDependencyIfTransitiveVersionIsTheSameAsRequested() {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("com.fasterxml.jackson.core", "jackson-databind", "2.18.0", null,
-            null, null, null, null, null, false)),
+            null, null, null, null, null, false, null)),
           pomXml(
             """
               <project>
@@ -329,7 +384,7 @@ class AddManagedDependencyTest implements RewriteTest {
     void addsWhenVersionIsHigherThanTransitiveVersion() {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("com.fasterxml.jackson.core", "jackson-databind", "2.19.0", null,
-            null, null, null, null, null, false)),
+            null, null, null, null, null, false, null)),
           pomXml(
             """
               <project>
@@ -376,7 +431,7 @@ class AddManagedDependencyTest implements RewriteTest {
     void doesNotDowngradeVersionIfTransitiveDependencyAppearsOnceInTree() {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("com.fasterxml.jackson.core", "jackson-databind", "2.15.3", null,
-            null, null, null, null, null, false)),
+            null, null, null, null, null, false, null)),
           pomXml(
             """
               <project>
@@ -401,7 +456,7 @@ class AddManagedDependencyTest implements RewriteTest {
     void doesNotDowngradeVersionIfTransitiveDependencyAppearsInTreeWithDifferentVersions(String requestedVersion) {
         rewriteRun(
           spec -> spec.recipe(new AddManagedDependency("com.fasterxml.jackson.core", "jackson-databind", requestedVersion, null,
-            null, null, null, null, null, false)),
+            null, null, null, null, null, false, null)),
           pomXml(
             """
               <project>

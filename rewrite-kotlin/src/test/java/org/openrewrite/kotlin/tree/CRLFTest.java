@@ -43,11 +43,11 @@ class CRLFTest implements RewriteTest {
           kotlin(
             """
             package some.other.name
-            
-            
+
+
             class A { }
-            
-            
+
+
             class B { }\
             """
           )

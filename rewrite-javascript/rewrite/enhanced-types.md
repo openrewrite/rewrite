@@ -24,7 +24,7 @@ This document tracks the implementation of enhanced type mapping for the JavaScr
   - ✅ Already enabled in parser.ts (line 80)
   - TypeChecker now provides better type inference for JavaScript files
   - Enables type checking and richer type information for .js files
-  
+
 - [x] **1.2 Improve Type Cache Key Generation**
   - ✅ Implemented fallback strategy for types without `id`
   - ✅ Cache now accepts both string and number keys

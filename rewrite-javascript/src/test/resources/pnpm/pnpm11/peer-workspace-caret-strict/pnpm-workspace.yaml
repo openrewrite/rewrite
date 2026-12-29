@@ -1,0 +1,5 @@
+packages:
+  - app
+  - a
+  - b
+strictPeerDependencies: true

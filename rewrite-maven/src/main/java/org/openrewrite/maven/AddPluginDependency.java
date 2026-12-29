@@ -23,6 +23,7 @@ import org.openrewrite.Option;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Plugin;
@@ -239,10 +240,10 @@ public class AddPluginDependency extends Recipe {
              * in that parent's pom, which this recipe visits only when it declares the plugin too.
              */
             private boolean isPropertyOfThisPom(@Nullable String value) {
-                if (!isProperty(value)) {
+                String propertyName = MavenProperty.propertyName(value);
+                if (propertyName == null || !isProperty(value)) {
                     return false;
                 }
-                String propertyName = value.substring(2, value.length() - 1);
                 ResolvedPom pom = getResolutionResult().getPom();
                 if (pom.getRequested().getProperties().containsKey(propertyName)) {
                     return true;

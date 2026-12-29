@@ -516,7 +516,7 @@ class TypeTableAnnotationSerializationTest {
           .hasMessageContaining("Input string:       @Lorg/springframework/retry/annotation/Backoff;(")
           .hasMessageContaining("Position indicator:                                                 ^");
 
-        // Test malformed annotation - invalid character at specific position  
+        // Test malformed annotation - invalid character at specific position
         assertThatThrownBy(() -> AnnotationDeserializer.parseAnnotation("@Lorg/example/Test;(value=I123$)"))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("at position 30")

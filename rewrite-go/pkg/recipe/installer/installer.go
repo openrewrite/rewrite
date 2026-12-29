@@ -18,6 +18,7 @@ package installer
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -71,12 +72,56 @@ func (inst *Installer) ensureWorkspace() error {
 	return nil
 }
 
-// InstallFromPath installs recipes from a local Go module path.
-func (inst *Installer) InstallFromPath(localPath string, registry *recipe.Registry) (*RecipeModuleInfo, error) {
+var workspaceFiles = []string{"go.mod", "go.sum"}
+
+func (inst *Installer) transactionally(install func() (*RecipeModuleInfo, error)) (*RecipeModuleInfo, error) {
 	if err := inst.ensureWorkspace(); err != nil {
 		return nil, err
 	}
+	snapshot := make(map[string][]byte, len(workspaceFiles))
+	for _, name := range workspaceFiles {
+		data, err := os.ReadFile(filepath.Join(inst.WorkspaceDir, name))
+		if err != nil && !os.IsNotExist(err) {
+			return nil, fmt.Errorf("read %s: %w", name, err)
+		}
+		snapshot[name] = data
+	}
+	defer os.RemoveAll(inst.helperDir())
 
+	info, err := install()
+	if err == nil {
+		return info, nil
+	}
+	for _, name := range workspaceFiles {
+		path := filepath.Join(inst.WorkspaceDir, name)
+		var restoreErr error
+		if snapshot[name] == nil {
+			restoreErr = os.Remove(path)
+			if os.IsNotExist(restoreErr) {
+				restoreErr = nil
+			}
+		} else {
+			restoreErr = os.WriteFile(path, snapshot[name], 0644)
+		}
+		if restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("restore %s: %w", name, restoreErr))
+		}
+	}
+	return nil, err
+}
+
+func (inst *Installer) helperDir() string {
+	return filepath.Join(inst.WorkspaceDir, "helper")
+}
+
+// InstallFromPath installs recipes from a local Go module path.
+func (inst *Installer) InstallFromPath(localPath string, registry *recipe.Registry) (*RecipeModuleInfo, error) {
+	return inst.transactionally(func() (*RecipeModuleInfo, error) {
+		return inst.installFromPath(localPath, registry)
+	})
+}
+
+func (inst *Installer) installFromPath(localPath string, registry *recipe.Registry) (*RecipeModuleInfo, error) {
 	// Resolve absolute path
 	absPath, err := filepath.Abs(localPath)
 	if err != nil {
@@ -113,13 +158,8 @@ func (inst *Installer) InstallFromPath(localPath string, registry *recipe.Regist
 
 	// Generate the helper source BEFORE tidy, so tidy sees the
 	// imports and keeps the require/replace directives.
-	helperDir := filepath.Join(inst.WorkspaceDir, "helper")
-	if err := os.MkdirAll(helperDir, 0755); err != nil {
-		return nil, fmt.Errorf("create helper dir: %w", err)
-	}
-	helperSrc := filepath.Join(helperDir, "main.go")
-	if err := generateHelper(helperSrc, activatePkg); err != nil {
-		return nil, fmt.Errorf("generate helper: %w", err)
+	if err := inst.writeHelper(activatePkg); err != nil {
+		return nil, err
 	}
 
 	// Run go mod tidy
@@ -135,10 +175,12 @@ func (inst *Installer) InstallFromPath(localPath string, registry *recipe.Regist
 
 // InstallFromPackage installs recipes from a remote Go module.
 func (inst *Installer) InstallFromPackage(packageName string, version *string, registry *recipe.Registry) (*RecipeModuleInfo, error) {
-	if err := inst.ensureWorkspace(); err != nil {
-		return nil, err
-	}
+	return inst.transactionally(func() (*RecipeModuleInfo, error) {
+		return inst.installFromPackage(packageName, version, registry)
+	})
+}
 
+func (inst *Installer) installFromPackage(packageName string, version *string, registry *recipe.Registry) (*RecipeModuleInfo, error) {
 	// Determine version spec
 	versionSpec := "latest"
 	if version != nil && *version != "" {
@@ -190,17 +232,10 @@ func (inst *Installer) InstallFromPackage(packageName string, version *string, r
 // intentionally out of scope: Moderne CLI builds and places the custom
 // rewrite-go-rpc binary based on the workspace prepared here.
 func (inst *Installer) loadRecipes(modulePath, activatePkg string, registry *recipe.Registry) (*RecipeModuleInfo, error) {
-	helperDir := filepath.Join(inst.WorkspaceDir, "helper")
-	helperSrc := filepath.Join(helperDir, "main.go")
-
-	if _, err := os.Stat(helperSrc); os.IsNotExist(err) {
-		if err := os.MkdirAll(helperDir, 0755); err != nil {
-			return nil, fmt.Errorf("create helper dir: %w", err)
-		}
-		if err := generateHelper(helperSrc, activatePkg); err != nil {
-			return nil, fmt.Errorf("generate helper: %w", err)
-		}
+	if err := inst.writeHelper(activatePkg); err != nil {
+		return nil, err
 	}
+	helperDir := inst.helperDir()
 
 	helperBin := helperBinaryPath(helperDir, runtime.GOOS)
 	cmd := exec.Command("go", "build", "-o", helperBin, ".")
@@ -240,7 +275,6 @@ func (inst *Installer) loadRecipes(modulePath, activatePkg string, registry *rec
 		descriptors = append(descriptors, desc)
 	}
 
-	os.RemoveAll(helperDir)
 	return &RecipeModuleInfo{
 		ImportPath:  modulePath,
 		ActivatePkg: activatePkg,
@@ -327,6 +361,16 @@ func main() {
 	fmt.Print(string(data))
 }
 `))
+
+func (inst *Installer) writeHelper(activatePkg string) error {
+	if err := os.MkdirAll(inst.helperDir(), 0755); err != nil {
+		return fmt.Errorf("create helper dir: %w", err)
+	}
+	if err := generateHelper(filepath.Join(inst.helperDir(), "main.go"), activatePkg); err != nil {
+		return fmt.Errorf("generate helper: %w", err)
+	}
+	return nil
+}
 
 // generateHelper creates a Go program that imports the recipe module,
 // calls Activate, and outputs recipe descriptors as JSON.

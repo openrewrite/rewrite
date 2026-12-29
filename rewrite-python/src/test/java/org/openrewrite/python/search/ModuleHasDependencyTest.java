@@ -51,14 +51,14 @@ class ModuleHasDependencyTest implements RewriteTest {
           toml(
             PYPROJECT,
             """
-              ~~(Module has dependency: Django:4.2.x)~~>[project]
+              ~~(This module depends on `Django:4.2.x`.)~~>[project]
               name = "app"
               """,
             spec -> spec.path("services/web/pyproject.toml").markers(project(direct("django", ">=4.2,<5", resolved("django", "4.2.11"))))
           ),
           text(
             "import django",
-            "~~(Module has dependency: Django:4.2.x)~~>import django",
+            "~~(This module depends on `Django:4.2.x`.)~~>import django",
             spec -> spec.path("services/web/app/views.py")
           ),
           toml(
@@ -82,12 +82,12 @@ class ModuleHasDependencyTest implements RewriteTest {
           spec -> spec.recipe(new ModuleHasDependency("requests", null, null)),
           text(
             "requests==2.31.0",
-            "~~(Module has dependency: requests)~~>requests==2.31.0",
+            "~~(This module depends on `requests`.)~~>requests==2.31.0",
             spec -> spec.path("requirements.txt").markers(project(direct("requests", "==2.31.0", null)))
           ),
           text(
             "import requests",
-            "~~(Module has dependency: requests)~~>import requests",
+            "~~(This module depends on `requests`.)~~>import requests",
             spec -> spec.path("src/main.py")
           )
         );
@@ -98,7 +98,7 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           text(
             "Django==4.2.11",
-            "~~(Module has dependency: Django:4.2.x)~~>Django==4.2.11",
+            "~~(This module depends on `Django:4.2.x`.)~~>Django==4.2.11",
             spec -> spec.path("requirements.txt").markers(project(direct("Django", "==4.2.11", null)))
           )
         );
@@ -120,7 +120,7 @@ class ModuleHasDependencyTest implements RewriteTest {
           spec -> spec.recipe(new ModuleHasDependency("zope.interface", null, null)),
           text(
             "Zope-Interface",
-            "~~(Module has dependency: zope.interface)~~>Zope-Interface",
+            "~~(This module depends on `zope.interface`.)~~>Zope-Interface",
             spec -> spec.path("requirements.txt").markers(project(direct("Zope-Interface", null, null)))
           )
         );
@@ -136,7 +136,7 @@ class ModuleHasDependencyTest implements RewriteTest {
           toml(
             PYPROJECT,
             """
-              ~~(Module has dependency: sqlparse)~~>[project]
+              ~~(This module depends on `sqlparse`.)~~>[project]
               name = "app"
               """,
             spec -> spec.path("pyproject.toml").markers(marker)

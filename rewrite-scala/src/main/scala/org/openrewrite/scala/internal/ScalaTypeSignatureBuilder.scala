@@ -34,9 +34,26 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
 
   private var depth = 0
 
+  /** Signatures of the types described outside any type variable's bound, where they depend on the type alone. */
+  private val signatures = new java.util.IdentityHashMap[Type, String]()
+
+  private val binaryNames = new java.util.IdentityHashMap[Symbols.Symbol, String]()
+
+  /** The method whose type parameters a [[PolyType]] binds, since a [[TypeParamRef]] has no symbol to own it. */
+  private val polyTypeOwners = new java.util.IdentityHashMap[Type, Symbols.Symbol]()
+
   def signature(tpe: Type): String = {
     if (tpe == null) return "{undefined}"
+    if (typeVariableNameStack != null && !typeVariableNameStack.isEmpty) return describe(tpe)
+    var sig = signatures.get(tpe)
+    if (sig == null) {
+      sig = describe(tpe)
+      signatures.put(tpe, sig)
+    }
+    sig
+  }
 
+  private def describe(tpe: Type): String = {
     depth += 1
     try {
       tpe.dealias match {
@@ -62,10 +79,19 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
           signature(at.tp1) + " & " + signature(at.tp2)
         case ot: OrType =>
           unionMembers(ot).map(_._1).mkString(" | ")
-        case NoType =>
-          "{undefined}"
+        case ci: ClassInfo =>
+          classFqn(ci.cls)
+        case tt: ThisType =>
+          signature(tt.tref)
+        case et: ExprType =>
+          signature(et.resultType)
+        case lambda: HKTypeLambda => lambda.resType match {
+          case at: AppliedType if !at.tycon.isInstanceOf[TypeParamRef] => signature(at.tycon)
+          case _ => "{undefined}"
+        }
+        // What `ScalaTypeMapping.mapType` maps to `JavaType.Unknown`
         case _ =>
-          tpe.show
+          "{undefined}"
       }
     } catch {
       // A type too deep to describe is undefined as a whole. Answering at the level that ran out
@@ -97,7 +123,7 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
   private def typeRefSignature(tr: TypeRef): String = {
     val sym = tr.symbol
     if (!sym.exists) return tr.show
-    if (sym.isTypeParam) return typeVariableSignature(sym.name.toString, tr.underlying)
+    if (sym.isTypeParam) return typeVariableSignature(sym.name.toString + shadowedOwnerSuffix(sym.owner, sym.name), tr.underlying)
 
     mapScalaFqnToJava(binaryName(sym))
   }
@@ -118,8 +144,32 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
     base + tj.toString
   }
 
-  private def genericSignature(tp: TypeParamRef): String =
-    typeVariableSignature(tp.paramName.toString, tp.underlying)
+  private def genericSignature(tp: TypeParamRef): String = {
+    val owner = polyTypeOwners.get(tp.binder)
+    typeVariableSignature(tp.paramName.toString + (if (owner == null) "" else shadowedOwnerSuffix(owner, tp.paramName)), tp.underlying)
+  }
+
+  /**
+   * Type variables are cached by signature, so a type variable that shadows a same-named one from an enclosing
+   * declaration names its owner to avoid becoming the same `JavaType.GenericTypeVariable`. A constructor's type
+   * parameters are those of its class.
+   */
+  private def shadowedOwnerSuffix(owner: Symbols.Symbol, name: Names.Name): String = {
+    if (owner.isConstructor) return shadowedOwnerSuffix(owner.owner, name)
+    if (!(owner.isClass || owner.is(Flags.Method))) return ""
+    var enclosing = owner.owner
+    while (enclosing.exists && !enclosing.is(Flags.Package)) {
+      if (declaresTypeParam(enclosing, name)) {
+        return "@" + (if (owner.isClass) binaryName(owner) else binaryName(owner.enclosingClass) + "#" + owner.name)
+      }
+      enclosing = enclosing.owner
+    }
+    ""
+  }
+
+  private def declaresTypeParam(sym: Symbols.Symbol, name: Names.Name): Boolean =
+    if (sym.isClass) sym.typeParams.exists(_.name == name)
+    else sym.is(Flags.Method) && sym.paramSymss.exists(_.exists(p => p.isType && p.name == name))
 
   private def typeVariableSignature(name: String, bounds: Type): String = {
     if (typeVariableNameStack == null)
@@ -135,9 +185,9 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
       val sb = new StringBuilder("Generic{" + name)
 
       bounds match {
-        case tb: TypeBounds if !(tb.hi =:= ctx.definitions.AnyType) =>
+        case tb: TypeBounds if !isAny(upperBoundOfKind(tb.hi)) =>
           sb.append(" extends ")
-          sb.append(signature(tb.hi))
+          sb.append(signature(upperBoundOfKind(tb.hi)))
         case _ =>
       }
 
@@ -148,9 +198,9 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
   }
 
   private def boundsSignature(tb: TypeBounds): String = {
-    if (!(tb.hi =:= ctx.definitions.AnyType)) {
+    if (!isAny(tb.hi)) {
       "? extends " + signature(tb.hi)
-    } else if (!(tb.lo =:= ctx.definitions.NothingType)) {
+    } else if (!isNothing(tb.lo)) {
       "? super " + signature(tb.lo)
     } else {
       "?"
@@ -161,7 +211,8 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
 
   /** The signature of the method with the given parameter and result types, as instantiated at a call. */
   def methodSignature(sym: Symbols.Symbol, info: Type): String = {
-    val owner = methodOwnerFqn(sym.owner)
+    registerTypeParameterOwner(sym, info)
+    val owner = classFqn(sym.owner)
     val name = if (sym.isConstructor) "<constructor>" else sym.name.toString
     val returnType = info.finalResultType match {
       case NoType => "void"
@@ -183,6 +234,18 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
     sb.toString()
   }
 
+  /**
+   * Records the method as the owner of the type parameters its type binds, which an extension method declares in more
+   * than one clause. A type parameter described before its method is registered can't name its owner.
+   */
+  def registerTypeParameterOwner(sym: Symbols.Symbol, info: Type): Unit = info match {
+    case pt: PolyType =>
+      polyTypeOwners.put(pt, sym)
+      registerTypeParameterOwner(sym, pt.resultType)
+    case mt: MethodType => registerTypeParameterOwner(sym, mt.resultType)
+    case _ =>
+  }
+
   /** The type of a parameter of the method as the JVM sees it: a repeated parameter is an array of a Java method, a `Seq` otherwise. */
   def parameterType(method: Symbols.Symbol, pt: Type): Type =
     if (!pt.isRepeatedParam) pt
@@ -197,6 +260,23 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
     case ot: OrType => unionAlternatives(ot.tp1) ++ unionAlternatives(ot.tp2)
     case nothing if nothing.isExactlyNothing => Nil
     case other => List(other)
+  }
+
+  /** Most bounds are `Any` or `Nothing` themselves, which needs no subtype check. */
+  def isAny(tp: Type): Boolean = tp match {
+    case tr: TypeRef if tr.symbol eq ctx.definitions.AnyClass => true
+    case _ => tp =:= ctx.definitions.AnyType
+  }
+
+  def isNothing(tp: Type): Boolean = tp match {
+    case tr: TypeRef if tr.symbol eq ctx.definitions.NothingClass => true
+    case _ => tp =:= ctx.definitions.NothingType
+  }
+
+  /** The upper bound of a type constructor `CC[X] <: Iterable[X]` is that of its applications, `Iterable[X]`. */
+  def upperBoundOfKind(hi: Type): Type = hi match {
+    case lambda: HKTypeLambda => lambda.resType
+    case other => other
   }
 
   /**
@@ -223,9 +303,13 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
 
   /** `flatName` leaves out the package, and joins a nested class to a module class owner without a doubled `$`. */
   private def binaryName(sym: Symbols.Symbol): String = {
-    val pkg = sym.enclosingPackageClass
-    if (pkg.isEffectiveRoot) sym.flatName.toString
-    else pkg.fullName.toString + "." + sym.flatName
+    var name = binaryNames.get(sym)
+    if (name == null) {
+      val pkg = sym.enclosingPackageClass
+      name = if (pkg.isEffectiveRoot) sym.flatName.toString else pkg.fullName.toString + "." + sym.flatName
+      binaryNames.put(sym, name)
+    }
+    name
   }
 
   def variableSignature(name: String): String = {

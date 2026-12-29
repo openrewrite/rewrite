@@ -16,9 +16,12 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,23 +38,68 @@ final class LockfileMerger {
     private LockfileMerger() {
     }
 
-    @SuppressWarnings("unchecked")
     static LockfileObject mergeLockfileChanges(LockfileObject ours, LockfileObject theirs) {
+        return mergeLockfileChanges(ours, theirs, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #mergeLockfileChanges(LockfileObject, LockfileObject)} as {@code release} merges: from 11.28.0 the
+     * config fields too ({@link PnpmRelease#keepsTheConfigFieldsOfAMergedLock}).
+     */
+    @SuppressWarnings("unchecked")
+    static LockfileObject mergeLockfileChanges(LockfileObject ours, LockfileObject theirs, PnpmRelease release) {
         LockfileObject newLockfile = new LockfileObject();
         Object theirVersion = theirs.getLockfileVersion();
         Object ourVersion = ours.getLockfileVersion();
         newLockfile.set("lockfileVersion", gt(LockfileReader.comverToSemver(versionString(theirVersion)),
                 LockfileReader.comverToSemver(versionString(ourVersion))) ? theirVersion : ourVersion);
+        boolean keepsConfig = release.keepsTheConfigFieldsOfAMergedLock();
+        if (keepsConfig) {
+            Map<String, @Nullable Object> settings = mergeSettings(ours.getSettings(), theirs.getSettings());
+            if (settings != null) {
+                newLockfile.set("settings", settings);
+            }
+            Map<String, @Nullable Object> catalogs = mergeCatalogs(ours.getCatalogs(), theirs.getCatalogs());
+            if (catalogs != null) {
+                newLockfile.set("catalogs", catalogs);
+            }
+            spreadIfAny(newLockfile, "overrides", ours.getOverrides(), theirs.getOverrides());
+            Object packageExtensionsChecksum = orElse(ours.getPackageExtensionsChecksum(),
+                    theirs.getPackageExtensionsChecksum());
+            if (Js.truthy(packageExtensionsChecksum)) {
+                newLockfile.set("packageExtensionsChecksum", packageExtensionsChecksum);
+            }
+        }
         Object pnpmfileChecksum = ours.getPnpmfileChecksum() != null && ours.getPnpmfileChecksum() != Js.UNDEFINED ?
                 ours.getPnpmfileChecksum() : theirs.getPnpmfileChecksum();
         if (Js.truthy(pnpmfileChecksum)) {
             newLockfile.set("pnpmfileChecksum", pnpmfileChecksum);
+        }
+        if (keepsConfig) {
+            Object ourHook = nullish(ours.get(UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK));
+            Object untracked = Js.strictEquals(ourHook, nullish(theirs.get(UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK))) ?
+                    ourHook : Boolean.TRUE;
+            if (untracked != null) {
+                newLockfile.set(UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK, untracked);
+            }
         }
         Set<@Nullable Object> ignored = new LinkedHashSet<>();
         ignored.addAll(iterable(ours.getIgnoredOptionalDependencies()));
         ignored.addAll(iterable(theirs.getIgnoredOptionalDependencies()));
         if (!ignored.isEmpty()) {
             newLockfile.set("ignoredOptionalDependencies", new ArrayList<>(ignored));
+        }
+        if (keepsConfig) {
+            spreadIfAny(newLockfile, "patchedDependencies", ours.getPatchedDependencies(),
+                    theirs.getPatchedDependencies());
+            for (String key : new String[]{"neverBuiltDependencies", "onlyBuiltDependencies"}) {
+                Set<@Nullable Object> names = new LinkedHashSet<>(iterable(ours.get(key)));
+                names.addAll(iterable(theirs.get(key)));
+                if (!names.isEmpty()) {
+                    newLockfile.set(key, new ArrayList<>(names));
+                }
+            }
+            spreadIfAny(newLockfile, "time", ours.getTime(), theirs.getTime());
         }
 
         Set<String> importerIds = new LinkedHashSet<>(Js.keys(ours.getImporters()));
@@ -91,7 +139,139 @@ final class LockfileMerger {
             packages.put(depPath, pkg);
         }
         newLockfile.setPackages(packages);
+        if (keepsConfig) {
+            for (String key : Js.keys(theirs.rest())) {
+                if (!KNOWN_KEYS.contains(key) && !newLockfile.rest().containsKey(key)) {
+                    newLockfile.set(key, theirs.get(key));
+                }
+            }
+            for (String key : Js.keys(ours.rest())) {
+                if (!KNOWN_KEYS.contains(key)) {
+                    newLockfile.set(key, ours.get(key));
+                }
+            }
+        }
         return newLockfile;
+    }
+
+    private static final String UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK = "untrackedPnpmfileReadPackageHook";
+
+    private static final Set<String> KNOWN_KEYS = new LinkedHashSet<>(Arrays.asList("catalogs",
+            "ignoredOptionalDependencies", "importers", "lockfileVersion", "neverBuiltDependencies",
+            "onlyBuiltDependencies", "overrides", "packageExtensionsChecksum", "packages", "patchedDependencies",
+            "pnpmfileChecksum", "settings", "snapshots", "time", UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK));
+
+    private static @Nullable Object nullish(@Nullable Object value) {
+        return value == Js.UNDEFINED ? null : value;
+    }
+
+    // a ?? b
+    private static @Nullable Object orElse(@Nullable Object a, @Nullable Object b) {
+        return nullish(a) != null ? a : b;
+    }
+
+    // if (ours.key || theirs.key) { {...ours.key, ...theirs.key}, set where not empty }
+    @SuppressWarnings("unchecked")
+    private static void spreadIfAny(LockfileObject newLockfile, String key, @Nullable Object ours,
+                                    @Nullable Object theirs) {
+        if (!Js.truthy(ours) && !Js.truthy(theirs)) {
+            return;
+        }
+        Map<String, @Nullable Object> spread = new LinkedHashMap<>();
+        for (Object side : new Object[]{ours, theirs}) {
+            if (side instanceof Map) {
+                for (String k : Js.keys((Map<String, @Nullable Object>) side)) {
+                    spread.put(k, ((Map<String, @Nullable Object>) side).get(k));
+                }
+            } else if (Js.truthy(side)) {
+                throw new CannotKnow("what pnpm makes of a merged lock's " + key + " (" + Js.typeOf(side) +
+                                     ", where pnpm spreads an object)");
+            }
+        }
+        if (!spread.isEmpty()) {
+            newLockfile.set(key, spread);
+        }
+    }
+
+    // mergeSettings (11.28.0)
+    private static @Nullable Map<String, @Nullable Object> mergeSettings(@Nullable Object ours,
+                                                                       @Nullable Object theirs) {
+        if (!Js.truthy(ours) && !Js.truthy(theirs)) {
+            return null;
+        }
+        Map<String, @Nullable Object> settings = new LinkedHashMap<>();
+        for (String key : new String[]{"autoInstallPeers", "excludeLinksFromLockfile", "dedupePeers",
+                "injectWorkspacePackages", "peersSuffixMaxLength"}) {
+            Object our = nullish(property(ours, key));
+            Object their = nullish(property(theirs, key));
+            if (our == null && their == null) {
+                continue;
+            }
+            if ("dedupePeers".equals(key) || "peersSuffixMaxLength".equals(key)) {
+                settings.put(key, our != null ? our : their);
+            } else {
+                Object a = our != null ? our : Boolean.FALSE;
+                settings.put(key, Js.truthy(a) ? a : their != null ? their : Boolean.FALSE);
+            }
+        }
+        return settings.isEmpty() ? null : settings;
+    }
+
+    // mergeCatalogs (11.28.0)
+    @SuppressWarnings("unchecked")
+    private static @Nullable Map<String, @Nullable Object> mergeCatalogs(@Nullable Object ours,
+                                                                       @Nullable Object theirs) {
+        if (!Js.truthy(ours) && !Js.truthy(theirs)) {
+            return null;
+        }
+        Map<String, @Nullable Object> merged = new LinkedHashMap<>();
+        Set<String> catalogNames = new LinkedHashSet<>(keysOf(ours));
+        catalogNames.addAll(keysOf(theirs));
+        for (String catalogName : catalogNames) {
+            Object ourCatalog = orElse(property(ours, catalogName), Collections.emptyMap());
+            Object theirCatalog = orElse(property(theirs, catalogName), Collections.emptyMap());
+            Map<String, @Nullable Object> mergedCatalog = new LinkedHashMap<>();
+            Set<String> depNames = new LinkedHashSet<>(keysOf(ourCatalog));
+            depNames.addAll(keysOf(theirCatalog));
+            for (String depName : depNames) {
+                Object ourEntry = property(ourCatalog, depName);
+                Object theirEntry = property(theirCatalog, depName);
+                if (Js.truthy(ourEntry) && Js.truthy(theirEntry)) {
+                    Object ourSpecifier = property(ourEntry, "specifier");
+                    Object theirSpecifier = property(theirEntry, "specifier");
+                    Object ourVersion = property(ourEntry, "version");
+                    Object theirVersion = property(theirEntry, "version");
+                    if (!(isStringOrAbsent(ourSpecifier) && isStringOrAbsent(theirSpecifier) &&
+                          isStringOrAbsent(ourVersion) && isStringOrAbsent(theirVersion))) {
+                        throw new CannotKnow("what pnpm makes of the catalog entries of " + depName + " on both " +
+                                             "sides of a merge conflict that are no strings");
+                    }
+                    Map<String, @Nullable Object> entry = new LinkedHashMap<>();
+                    entry.put("specifier", takeChangedValue((String) nullish(ourSpecifier),
+                            (String) nullish(theirSpecifier)));
+                    entry.put("version", mergeVersions((String) nullish(ourVersion), (String) nullish(theirVersion)));
+                    mergedCatalog.put(depName, entry);
+                } else {
+                    mergedCatalog.put(depName, nullish(ourEntry) != null ? ourEntry : theirEntry);
+                }
+            }
+            merged.put(catalogName, mergedCatalog);
+        }
+        return merged.isEmpty() ? null : merged;
+    }
+
+    private static boolean isStringOrAbsent(@Nullable Object value) {
+        return value == null || value == Js.UNDEFINED || value instanceof String;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable Object property(@Nullable Object value, String key) {
+        return value instanceof Map ? ((Map<String, @Nullable Object>) value).get(key) : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> keysOf(@Nullable Object value) {
+        return value instanceof Map ? Js.keys((Map<String, @Nullable Object>) value) : Collections.emptyList();
     }
 
     // {...ourPkg, ...theirPkg}

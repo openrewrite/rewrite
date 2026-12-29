@@ -15,13 +15,23 @@
  */
 package org.openrewrite.ruby.tree;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.ruby.RubyVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.ruby.tree.Rb.ComplexString.RegexpOptions.*;
 
 public class StringTest implements RewriteTest {
 
@@ -111,7 +121,58 @@ public class StringTest implements RewriteTest {
           ruby(
             """
               /^[yY]/%s
-              """.formatted(options)
+              """.formatted(options),
+            spec -> spec.afterRecipe(cu -> assertThat(TypeUtils.isOfClassType(firstExpressionType(cu), "Regexp")).isTrue())
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "i", "imox", "imoximox", "ensuensuens", "ii", "nn", "uu"})
+    void regexpOptionSpelling(String options) {
+        rewriteRun(
+          ruby(
+            """
+              /foo/%1$s
+              /#{part}/%1$s
+              if /foo/%1$s
+                :matched
+              end
+              if /#{part}/%1$s
+                :matched
+              end
+              %%r{foo}%1$s
+              %%r!#{part}!%1$s
+              """.formatted(options),
+            spec -> spec.afterRecipe(cu -> {
+                AtomicInteger regexps = new AtomicInteger();
+                new RubyVisitor<Void>() {
+                    @Override
+                    public J visitComplexString(Rb.ComplexString regexp, Void unused) {
+                        assertThat(regexp.getRegexpOptions()).hasSize(options.length());
+                        regexps.incrementAndGet();
+                        return super.visitComplexString(regexp, unused);
+                    }
+                }.visit(cu, null);
+                assertThat(regexps).hasValue(6);
+            })
+          )
+        );
+    }
+
+    @Test
+    void repeatedOptionsStaySeparateFromThePattern() {
+        rewriteRun(
+          ruby(
+            "/foo/imoximox",
+            spec -> spec.afterRecipe(cu -> {
+                Rb.ComplexString regexp = (Rb.ComplexString) ((Rb.ExpressionStatement) cu.getStatements().getFirst()).getExpression();
+                assertThat(regexp.getRegexpOptions()).containsExactly(
+                  IgnoreCase, Multiline, Once, Extended, IgnoreCase, Multiline, Once, Extended);
+                J.Literal pattern = (J.Literal) regexp.getStrings().getFirst();
+                assertThat(pattern.getValue()).isEqualTo("foo");
+                assertThat(pattern.getValueSource()).isEqualTo("foo");
+            })
           )
         );
     }
@@ -122,7 +183,8 @@ public class StringTest implements RewriteTest {
           ruby(
             """
               %r[^/usr/local/.*]
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(TypeUtils.isOfClassType(firstExpressionType(cu), "Regexp")).isTrue())
           )
         );
     }
@@ -178,7 +240,8 @@ public class StringTest implements RewriteTest {
           ruby(
             """
               /my name is #{name}/o
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(TypeUtils.isOfClassType(firstExpressionType(cu), "Regexp")).isTrue())
           )
         );
     }
@@ -220,7 +283,7 @@ public class StringTest implements RewriteTest {
                   This is a string literal.
                   It has two lines and abruptly ends...
               HERE
-                            
+
               1 and 2
               """.formatted(startDelim)
           )
@@ -267,7 +330,8 @@ public class StringTest implements RewriteTest {
           ruby(
             """
               `mkdir -p src/main/java`
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(firstExpressionType(cu)).isEqualTo(JavaType.Primitive.String))
           )
         );
     }
@@ -377,7 +441,7 @@ public class StringTest implements RewriteTest {
                  "registry = https://npm.fury.io/dependabot\\n" \\
                  "//npm.fury.io/dependabot/:_authToken=my_token\\n" \\
                  "always-auth = true\\n")
-                 
+
               puts "hello"
               """
           )
@@ -392,7 +456,7 @@ public class StringTest implements RewriteTest {
               a = "Don't know how to update a #{new_req[:source][:type]} " \\
                    "declaration" \\
                    "!"
-                            
+
               puts "hello"
               """
           )
@@ -422,7 +486,7 @@ public class StringTest implements RewriteTest {
               expect(<<~HCL)
                 module "s3-webapp"
               HCL
-                            
+
               a = "hello world"
               """
           )
@@ -440,7 +504,7 @@ public class StringTest implements RewriteTest {
                     source     = "git::https://github.com/cloudposse/terraform-null-label.git?ref=tags/0.4.1"
                 DEP
               )
-                            
+
               1 and 2
               """
           )
@@ -526,5 +590,13 @@ public class StringTest implements RewriteTest {
               """
           )
         );
+    }
+
+    private static @Nullable JavaType firstExpressionType(Rb.CompilationUnit cu) {
+        J first = cu.getStatements().getFirst();
+        if (first instanceof Rb.ExpressionStatement statement) {
+            return statement.getExpression().getType();
+        }
+        return first instanceof Expression expression ? expression.getType() : null;
     }
 }

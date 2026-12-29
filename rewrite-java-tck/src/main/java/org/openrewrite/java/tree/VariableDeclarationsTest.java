@@ -27,6 +27,7 @@ import org.openrewrite.test.TypeValidation;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
@@ -277,7 +278,7 @@ class VariableDeclarationsTest implements RewriteTest {
     @Test
     void unknownVar() {
         rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.none()),
+          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false).methodDeclarations(false)),
           java(
             """
               class Test {
@@ -316,7 +317,7 @@ class VariableDeclarationsTest implements RewriteTest {
             format(
               """
                 import java.util.function.Consumer;
-                
+
                 class Foo {
                     void main() {
                         Consumer<Object> i = %s -> {};
@@ -349,7 +350,7 @@ class VariableDeclarationsTest implements RewriteTest {
             format(
               """
                 import java.util.function.BiFunction;
-                
+
                 class Foo {
                     void main() {
                         BiFunction<Object, Object, Object> f = (%s) -> null;
@@ -450,5 +451,24 @@ class VariableDeclarationsTest implements RewriteTest {
             })
           )
         );
+    }
+
+    @Test
+    void modifiersWithTurkishDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            rewriteRun(
+              java(
+                """
+                  class Test {
+                      private static final int A = 1;
+                  }
+                  """
+              )
+            );
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 }

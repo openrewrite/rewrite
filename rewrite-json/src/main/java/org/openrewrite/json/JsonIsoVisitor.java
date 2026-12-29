@@ -30,6 +30,11 @@ public class JsonIsoVisitor<P> extends JsonVisitor<P> {
     }
 
     @Override
+    public Json.Lines visitLines(Json.Lines lines, P p) {
+        return (Json.Lines) super.visitLines(lines, p);
+    }
+
+    @Override
     public Json.Empty visitEmpty(Json.Empty empty, P p) {
         return (Json.Empty) super.visitEmpty(empty, p);
     }

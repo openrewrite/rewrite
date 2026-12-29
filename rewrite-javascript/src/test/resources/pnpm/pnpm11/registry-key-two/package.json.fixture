@@ -1,0 +1,1 @@
+{"name":"root","version":"0.0.0","dependencies":{"b":"1.0.0","a2":"work:a@^1.0.0","a3":"other:a@^1.0.0"}}

@@ -1,3 +1,4 @@
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -52,7 +53,7 @@ def test_install_marketplace_owner_route_uninstall_and_shutdown(tmp_path):
         return child
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=ops)
+                        spawn=fake_spawn, venv_ops=ops, activate=None)
 
     # install: venv created + package installed + child spawned + marketplace cached + ownership
     rows = bc.install("pkga", "pkga==1.0")
@@ -90,6 +91,8 @@ def _ops_recording(created, installed):
     ops.create_venv = lambda py, d, clear=False: (created.append(d), _make_venv(d))
     ops.install_into_venv = lambda d, spec, force=False: installed.append(d)
     ops.installed_version = lambda d, dist: "1.0.0"
+    ops.built_by_running_interpreter = lambda d: True
+    ops.remove_venv = lambda d: None
     return ops
 
 
@@ -101,7 +104,7 @@ def test_set_data_table_store_broadcasts_to_live_children_and_replays_on_spawn(t
         return _FakeChild([{"descriptor": {"name": f"{bundle}.R"}}])
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed))
+                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed), activate=None)
 
     bc.install("pkga", "pkga")                       # a live child before the store is configured
     live = bc._children["pkga"]
@@ -114,20 +117,27 @@ def test_set_data_table_store_broadcasts_to_live_children_and_replays_on_spawn(t
     assert ("SetDataTableStore", store) in bc._children["pkgb"].requests  # replayed at spawn
 
 
-def test_broadcast_evict_fans_out_to_live_children(tmp_path):
+def test_evict_reaches_only_the_children_named(tmp_path):
     def fake_spawn(cmd, upstream=None, exclude_paths=()):
         bundle = cmd[cmd.index("--child-bundle") + 1]
         return _FakeChild([{"descriptor": {"name": f"{bundle}.R"}}])
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=_ops_recording([], []))
+                        spawn=fake_spawn, venv_ops=_ops_recording([], []), activate=None)
     bc.install("pkga", "pkga")
     bc.install("pkgb", "pkgb")
 
-    bc.broadcast_evict({"id": "tree-1"})
-    # every live child is told to evict the file so each rolls back its own ref map
+    bc.evict({"pkga"}, {"id": "tree-1"})
+
     assert ("Evict", {"id": "tree-1"}) in bc._children["pkga"].requests
-    assert ("Evict", {"id": "tree-1"}) in bc._children["pkgb"].requests
+    assert ("Evict", {"id": "tree-1"}) not in bc._children["pkgb"].requests
+
+
+def test_with_nothing_installed_nothing_is_routed(tmp_path):
+    bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
+                        venv_ops=_ops_recording([], []), activate=None)
+
+    assert bc.hosts_every_bundle()
 
 
 def test_install_reuses_an_existing_venv_but_still_upgrades(tmp_path):
@@ -137,7 +147,7 @@ def test_install_reuses_an_existing_venv_but_still_upgrades(tmp_path):
         return _FakeChild([{"descriptor": {"name": "pkg.R"}}])
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed))
+                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed), activate=None)
 
     # a real venv from a prior session (it has an interpreter) is reused, not recreated...
     _make_venv(tmp_path / "venvs" / "pkg")
@@ -156,7 +166,7 @@ def test_install_rebuilds_a_directory_that_is_not_a_venv(tmp_path):
         return _FakeChild([{"descriptor": {"name": "pkg.R"}}])
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed))
+                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed), activate=None)
 
     legacy = tmp_path / "venvs" / "pkg"          # e.g. ~/.moderne/recipes/pip/pkg/__init__.py
     legacy.mkdir(parents=True)
@@ -183,7 +193,7 @@ def test_install_rebuilds_a_venv_orphaned_by_a_python_upgrade(tmp_path):
     _make_venv(venv_dir)                           # looks like a venv; its base is gone
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=ops)
+                        spawn=fake_spawn, venv_ops=ops, activate=None)
     orphaned_child = _FakeChild([])                # a child still bound to the dead venv
     bc._children["pkg"] = orphaned_child
 
@@ -205,7 +215,7 @@ def test_child_is_denied_the_shared_venvs_root_on_its_path(tmp_path):
 
     venvs_root = tmp_path / "venvs"
     bc = BundleChildren("py", venvs_root, upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed))
+                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed), activate=None)
     bc.install("pkg", "pkg")
 
     assert seen["exclude_paths"] == (str(venvs_root),)
@@ -220,7 +230,7 @@ def test_local_install_spawns_the_child_with_the_supplied_attribution_name(tmp_p
         return _FakeChild([{"descriptor": {"name": "pkg.R"}}])
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed))
+                        spawn=fake_spawn, venv_ops=_ops_recording(created, installed), activate=None)
     bc.install("my-local-recipes", "/abs/path/to/src", force=True,
                attribution_name="/abs/path/to/src")
 
@@ -251,7 +261,7 @@ def test_install_normalizes_distribution_name_so_spellings_dedup(tmp_path):
         return _FakeChild([{"descriptor": {"name": "R"}}])
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
-                        spawn=fake_spawn, venv_ops=ops)
+                        spawn=fake_spawn, venv_ops=ops, activate=None)
 
     # PEP 503 treats these as the same distribution -> one venv, one child, one normalized key.
     bc.install("Foo-Bar", "Foo-Bar")
@@ -276,7 +286,7 @@ def _spawning_children(tmp_path, spawned, replaced=None):
 
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None, spawn=fake_spawn,
                         venv_ops=_ops_recording(created, installed),
-                        on_child_replaced=(replaced.append if replaced is not None else None))
+                        on_child_replaced=(replaced.append if replaced is not None else None), activate=None)
     return bc, created, installed
 
 
@@ -333,6 +343,27 @@ def test_every_attach_restarts_the_bundles_child(tmp_path):
     assert len(bc.marketplace()) == 1
     with pytest.raises(ValueError):
         bc.request(str(first), "Visit", {})                      # never respawned on the old venv
+
+
+def test_a_reinstall_that_changes_the_bundle_restarts_its_child(tmp_path):
+    spawned, replaced = [], []
+    bc, _, _ = _spawning_children(tmp_path, spawned, replaced)
+    installed_version = "1.0"
+    bc._venv_ops.installed_version = lambda d, dist: installed_version
+    bc.install("pkg", "pkg")
+
+    bc.install("pkg", "pkg")                                   # nothing changed
+    assert len(spawned) == 1 and replaced == []
+
+    installed_version = "1.1"
+    bc.install("pkg", "pkg")                                   # upgraded
+    assert spawned[0].closed and len(spawned) == 2 and replaced == ["pkg"]
+
+    bc.install("pkg", "/src/pkg", attribution_name="/src/pkg")  # same version under another name
+    assert spawned[1].closed and "/src/pkg" in spawned[2].cmd
+
+    bc.install("pkg", "/src/pkg", force=True, attribution_name="/src/pkg")  # same version re-copied
+    assert spawned[2].closed and not spawned[3].closed
 
 
 def test_a_source_path_is_either_installed_or_attached_never_both(tmp_path):
@@ -392,7 +423,7 @@ def test_a_failed_attach_reaps_its_child_and_registers_nothing(tmp_path):
 
     failed = []
     bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None, spawn=failing_spawn,
-                        venv_ops=_ops_recording([], []))
+                        venv_ops=_ops_recording([], []), activate=None)
     venv = tmp_path / "prebuilt"
     _make_venv(venv)
 
@@ -401,3 +432,224 @@ def test_a_failed_attach_reaps_its_child_and_registers_nothing(tmp_path):
 
     assert failed[0].closed
     assert bc._children == {} and bc._attached == {}
+
+
+def _hosting(rows_by_dist, hosted):
+    """A stand-in for the server's in-process activation, recording what it was asked to host."""
+    def activate(venv_dir, bundle_dist, attribution_name):
+        hosted.append((venv_dir, bundle_dist, attribution_name))
+        return rows_by_dist(bundle_dist)
+    return activate
+
+
+def test_a_lone_bundle_runs_in_the_facades_own_process(tmp_path):
+    hosted = []
+
+    def fake_spawn(cmd, upstream=None, exclude_paths=()):
+        raise AssertionError("a lone bundle must not spawn a child")
+
+    bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
+                        spawn=fake_spawn, venv_ops=_ops_recording([], []),
+                        activate=_hosting(lambda d: [{"descriptor": {"name": f"{d}.R"}}], hosted))
+
+    rows = bc.install("pkga", "pkga")
+
+    assert hosted == [(tmp_path / "venvs" / "pkga", "pkga", None)]
+    assert rows == [{"descriptor": {"name": "pkga.R"}}]
+    assert bc.owner("pkga.R") == "pkga"      # ownership still resolves...
+    assert bc.hosts_every_bundle()           # ...but to this process, so nothing is routed
+
+
+def test_a_second_bundle_runs_behind_a_child_beside_the_hosted_one(tmp_path):
+    spawned = {}
+
+    def fake_spawn(cmd, upstream=None, exclude_paths=()):
+        bundle = cmd[cmd.index("--child-bundle") + 1]
+        spawned[bundle] = _FakeChild([{"descriptor": {"name": f"{bundle}.R"}}])
+        return spawned[bundle]
+
+    bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
+                        spawn=fake_spawn, venv_ops=_ops_recording([], []),
+                        activate=_hosting(lambda d: [{"descriptor": {"name": f"{d}.R"}}], []))
+
+    bc.install("pkga", "pkga")
+    bc.install("pkgb", "pkgb")
+    bc.install("pkga", "pkga")   # a re-install finds it where its modules already are
+
+    assert set(spawned) == {"pkgb"}           # pkga's recipes may already be prepared here
+    assert bc.hosts("pkga") and not bc.hosts("pkgb")
+    assert not bc.hosts_every_bundle()
+    assert bc.request("pkgb", "Visit", {}) == {"ran": "Visit"}
+
+
+def test_a_venv_built_by_another_python_is_left_to_a_child(tmp_path):
+    ops = _ops_recording([], [])
+    ops.built_by_running_interpreter = lambda d: False
+    spawned = []
+
+    def fake_spawn(cmd, upstream=None, exclude_paths=()):
+        spawned.append(cmd[cmd.index("--child-bundle") + 1])
+        return _FakeChild([{"descriptor": {"name": "pkg.R"}}])
+
+    bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None, spawn=fake_spawn,
+                        venv_ops=ops, activate=_never_hosted)
+    bc.install("pkg", "pkg")
+
+    assert spawned == ["pkg"]
+
+
+def _hosting_then_spawning(tmp_path, spawned, activate=None, venv_ops=None):
+    def fake_spawn(cmd, upstream=None, exclude_paths=()):
+        bundle = cmd[cmd.index("--child-bundle") + 1]
+        spawned.append(bundle)
+        return _FakeChild([{"descriptor": {"name": f"{bundle}.R"}}])
+
+    return BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None, spawn=fake_spawn,
+                          venv_ops=venv_ops or _ops_recording([], []),
+                          activate=activate or (lambda venv, dist, name: [{"descriptor": {"name": f"{dist}.R"}}]))
+
+
+def test_a_process_hosts_one_bundles_packages_once(tmp_path):
+    spawned = []
+    bc = _hosting_then_spawning(tmp_path, spawned)
+
+    bc.install("pkga", "pkga")
+    bc.uninstall("pkga")
+    bc.install("pkga", "pkga")
+    bc.install("pkgb", "pkgb")
+
+    assert spawned == ["pkga", "pkgb"]   # uninstalling pkga does not un-import it
+
+
+def test_a_hosted_bundle_whose_modules_may_be_stale_goes_to_a_child(tmp_path):
+    spawned = []
+    bc = _hosting_then_spawning(tmp_path / "renamed", spawned)
+    bc.install("pkga", "pkga")
+    bc.install("pkga", "/src/pkga", force=True, attribution_name="/src/pkga")
+    assert spawned == ["pkga"] and bc.owner("pkga.R") == "pkga"
+
+    spawned = []
+    bc = _hosting_then_spawning(tmp_path / "rebuilt", spawned)
+    bc.install("pkga", "pkga")
+    shutil.rmtree(tmp_path / "rebuilt" / "venvs" / "pkga")
+    bc.install("pkga", "pkga")
+    assert spawned == ["pkga"] and not bc.hosts("pkga")
+
+
+def test_a_bundle_that_fails_to_activate_here_is_retried_behind_a_child(tmp_path):
+    def broken(venv_dir, bundle_dist, attribution_name):
+        raise RuntimeError("bad descriptor")
+
+    spawned = []
+    bc = _hosting_then_spawning(tmp_path, spawned, activate=broken)
+    with pytest.raises(RuntimeError, match="bad descriptor"):
+        bc.install("pkga", "pkga")
+    assert not bc.hosting()
+
+    bc.install("pkga", "pkga")
+    assert spawned == ["pkga"]
+
+
+def test_every_installed_bundle_must_be_hosted_for_this_process_to_serve_them_itself(tmp_path):
+    ops = _ops_recording([], [])
+    spawned = []
+    bc = _hosting_then_spawning(tmp_path, spawned, venv_ops=ops)
+    bc.install("pkga", "pkga")
+    bc.install("pkgb", "pkgb")
+
+    shutil.rmtree(tmp_path / "venvs" / "pkgb")
+    ops.create_venv = lambda py, d, clear=False: (_ for _ in ()).throw(OSError("disk full"))
+    with pytest.raises(OSError):
+        bc.install("pkgb", "pkgb")
+    assert not bc.hosts_every_bundle()   # pkgb is still installed though its child is gone
+
+
+def _never_hosted(venv_dir, bundle_dist, attribution_name):
+    raise AssertionError(f"{bundle_dist} should have gone to a child")
+
+
+def test_an_attached_bundle_is_left_to_a_child_even_alone(tmp_path):
+    spawned = []
+
+    def fake_spawn(cmd, upstream=None, exclude_paths=()):
+        spawned.append(cmd)
+        return _FakeChild([{"descriptor": {"name": "pkg.R"}}])
+
+    bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None, spawn=fake_spawn,
+                        venv_ops=_ops_recording([], []), activate=_never_hosted)
+    venv = tmp_path / "prebuilt"
+    _make_venv(venv)
+    bc.attach("pkg", str(venv), attribution_name="/src/pkg")
+
+    assert len(spawned) == 1   # a venv rebuilt in place is re-imported only by a fresh child
+
+
+class _DyingChild(_FakeChild):
+    def __init__(self):
+        super().__init__([])
+        self.broken = False
+
+    def request(self, method, params):
+        self.broken = True
+        raise RuntimeError(f"child closed the connection during {method}")
+
+
+def _children_dying_on(tmp_path, spawned, dying):
+    def fake_spawn(cmd, upstream=None, exclude_paths=()):
+        child = _DyingChild() if len(spawned) in dying else _FakeChild([{"descriptor": {"name": "pkg.R"}}])
+        spawned.append(child)
+        return child
+
+    return BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None, spawn=fake_spawn,
+                          venv_ops=_ops_recording([], []), activate=None)
+
+
+def test_a_child_that_dies_discovering_a_new_bundle_is_replaced_on_retry(tmp_path):
+    # given
+    spawned = []
+    bc = _children_dying_on(tmp_path, spawned, dying={0})
+    with pytest.raises(RuntimeError, match="child closed the connection"):
+        bc.install("pkg", "pkg==1.0")
+
+    # when
+    rows = bc.install("pkg", "pkg==1.0")
+
+    # then
+    assert rows == [{"descriptor": {"name": "pkg.R"}}]
+    assert spawned[0].closed and len(spawned) == 2
+    assert bc.owner("pkg.R") == "pkg"
+
+
+def test_a_failed_first_install_leaves_no_child_or_version_behind(tmp_path):
+    # given
+    spawned = []
+    bc = _children_dying_on(tmp_path, spawned, dying={0})
+
+    # when
+    with pytest.raises(RuntimeError, match="child closed the connection"):
+        bc.install("pkg", "pkg==1.0")
+
+    # then
+    assert spawned[0].closed
+    assert bc._children == {}
+    assert bc.resolved_version("pkg") is None
+    assert bc.marketplace() == []
+
+
+def test_a_child_that_dies_rediscovering_an_installed_bundle_is_replaced_on_retry(tmp_path):
+    # given
+    spawned = []
+    bc = _children_dying_on(tmp_path, spawned, dying=set())
+    bc.install("pkg", "pkg==1.0")
+    dead = _DyingChild()
+    bc._children["pkg"] = dead
+    with pytest.raises(RuntimeError, match="child closed the connection"):
+        bc.install("pkg", "pkg==1.0")
+
+    # when
+    rows = bc.install("pkg", "pkg==1.0")
+
+    # then
+    assert rows == [{"descriptor": {"name": "pkg.R"}}]
+    assert dead.closed and len(spawned) == 2
+    assert bc.owner("pkg.R") == "pkg"

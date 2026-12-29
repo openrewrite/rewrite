@@ -666,6 +666,17 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
     }
 
     @Override
+    public J visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, RpcReceiveQueue q) {
+        return extensionBlockDeclaration
+                .withAttributeLists(q.receiveList(extensionBlockDeclaration.getAttributeLists(), el -> (Cs.AttributeList) visitNonNull(el, q)))
+                .withModifiers(q.receiveList(extensionBlockDeclaration.getModifiers(), el -> (J.Modifier) visitNonNull(el, q)))
+                .withExtensionKeyword(q.receive(extensionBlockDeclaration.getExtensionKeyword(), el -> (Cs.Keyword) visitNonNull(el, q)))
+                .getPadding().withTypeParameters(q.receive(extensionBlockDeclaration.getPadding().getTypeParameters(), el -> visitContainer(el, q)))
+                .getPadding().withParameters(q.receive(extensionBlockDeclaration.getPadding().getParameters(), el -> visitContainer(el, q)))
+                .withBody(q.receive(extensionBlockDeclaration.getBody(), el -> (J.Block) visitNonNull(el, q)));
+    }
+
+    @Override
     public J visitConversionOperatorDeclaration(Cs.ConversionOperatorDeclaration conversionOperatorDeclaration, RpcReceiveQueue q) {
         return conversionOperatorDeclaration
                 .withModifiers(q.receiveList(conversionOperatorDeclaration.getModifiers(), el -> (J.Modifier) visitNonNull(el, q)))
@@ -908,6 +919,13 @@ public class CSharpReceiver extends CSharpVisitor<RpcReceiveQueue> {
                     .withComments(q.receiveList(space.getComments(), c -> {
                         if (c instanceof CsDocComment.DocComment) {
                             return (Comment) new CsDocCommentReceiver(delegate).visit((CsDocComment.DocComment) c, q);
+                        }
+                        if (c instanceof Cs.DirectiveComment) {
+                            Cs.DirectiveComment dc = (Cs.DirectiveComment) c;
+                            return dc.withId(q.receiveAndGet(dc.getId(), UUID::fromString))
+                                    .withMarkers(q.receive(dc.getMarkers()))
+                                    .withDirective(q.receive(dc.getDirective(), d -> (Statement) delegate.visitNonNull(d, q)))
+                                    .withSuffix(q.receive(dc.getSuffix()));
                         }
                         if (c instanceof TextComment) {
                             TextComment tc = (TextComment) c;

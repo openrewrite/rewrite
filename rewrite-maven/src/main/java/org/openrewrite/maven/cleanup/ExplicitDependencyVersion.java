@@ -21,8 +21,9 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenIsoVisitor;
+import org.openrewrite.maven.VersionSelector;
 import org.openrewrite.maven.table.MavenMetadataFailures;
-import org.openrewrite.maven.trait.MavenDependency;
+import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.semver.LatestRelease;
 import org.openrewrite.xml.tree.Xml;
 
@@ -37,7 +38,6 @@ public class ExplicitDependencyVersion extends Recipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        LatestRelease latestRelease = new LatestRelease(null);
         return new MavenIsoVisitor<ExecutionContext>() {
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
@@ -49,15 +49,9 @@ public class ExplicitDependencyVersion extends Recipe {
                         String artifactId = getResolutionResult().getPom().getValue(t.getChildValue("artifactId").orElse(null));
                         if (groupId != null && artifactId != null) {
                             try {
-                                String newerVersion = MavenDependency.findNewerVersion(
-                                        groupId,
-                                        artifactId,
-                                        null, // current version is not valid semver
-                                        getResolutionResult(),
-                                        metadataFailures,
-                                        latestRelease,
-                                        ctx
-                                );
+                                String newerVersion = new VersionSelector(new LatestRelease(null), null, false, false, metadataFailures).select(
+                                        new GroupArtifact(groupId, artifactId), null, pomDownloader(ctx),
+                                        getResolutionResult().getPom().getRepositories(), ctx);
                                 if (newerVersion != null) {
                                     t = changeChildTagValue(t, "version", newerVersion, ctx);
                                     maybeUpdateModel();

@@ -1,0 +1,7 @@
+packages:
+  - a
+  - b
+disallowWorkspaceCycles: true
+overrides:
+  "b": "1.0.0"
+linkWorkspacePackages: false

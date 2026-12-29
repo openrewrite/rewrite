@@ -190,6 +190,33 @@ public class NuGetRestoreGraphTests : IDisposable
     }
 
     [Fact]
+    public async Task DotNetCliToolRestoreDoesNotReplaceTheProjectsLockFile()
+    {
+        WriteFile("Web/Web.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+              </ItemGroup>
+              <ItemGroup>
+                <DotNetCliToolReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Tools" Version="2.0.4" />
+              </ItemGroup>
+            </Project>
+            """);
+        var project = Path.Combine(_tempDir, "Web", "Web.csproj");
+
+        var dgSpec = NuGetResolver.CreateDependencyGraphSpec(project);
+        Assert.NotNull(dgSpec);
+
+        var lockFiles = await NuGetResolver.RestoreAsync(dgSpec, commit: false, CancellationToken.None);
+        var lockFile = Assert.Contains(project, (IDictionary<string, global::NuGet.ProjectModel.LockFile>)lockFiles);
+        Assert.Equal("net10.0", Assert.Single(lockFile.Targets.Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier))).TargetFramework.GetShortFolderName());
+        Assert.Contains(lockFile.Libraries, l => l.Name == "Newtonsoft.Json");
+    }
+
+    [Fact]
     public void ProjectReachedThroughSymbolicLinkKeepsItsProjectReferences()
     {
         WriteFile("real/src/Lib/Lib.csproj", """

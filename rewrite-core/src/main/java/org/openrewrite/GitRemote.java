@@ -279,7 +279,8 @@ public class GitRemote {
                     .orElseGet(() -> {
                         String[] segments = normalizedUri.getPath().split("/");
                         String origin = normalizedUri.getHost() + maybePort(normalizedUri.getPort(), normalizedUri.getScheme());
-                        if (segments.length > 2) {
+                        // Append context path to origin for BitBucket and others, except for arbitrarily nested GitLab
+                        if (segments.length > 2 && !normalizedUri.getHost().toLowerCase(Locale.ENGLISH).contains("gitlab")) {
                             origin += Arrays.stream(segments, 0, segments.length - 2).collect(joining("/"));
                         }
                         return new RemoteServerMatch(Service.Unknown, origin, URI.create(normalizedUri.getScheme() + "://" + origin));
@@ -388,11 +389,20 @@ public class GitRemote {
             String lowerCaseNormalizedUri = normalizedUri.toString().toLowerCase(Locale.ENGLISH);
             for (URI uri : uris) {
                 String normalizedServerUri = Parser.normalize(uri.toString()).toString().toLowerCase(Locale.ENGLISH);
-                if (lowerCaseNormalizedUri.startsWith(normalizedServerUri)) {
+                if (lowerCaseNormalizedUri.startsWith(normalizedServerUri) &&
+                    endsAtBoundary(lowerCaseNormalizedUri, normalizedServerUri)) {
                     return new Parser.RemoteServerMatch(service, origin, uri);
                 }
             }
             return null;
+        }
+
+        private static boolean endsAtBoundary(String uri, String prefix) {
+            if (uri.length() == prefix.length() || prefix.endsWith("/")) {
+                return true;
+            }
+            char next = uri.charAt(prefix.length());
+            return next == '/' || next == ':';
         }
 
         public Set<String> allOrigins() {

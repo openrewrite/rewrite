@@ -21,16 +21,29 @@ namespace OpenRewrite.CSharp;
 /// Utility methods for working with <see cref="JavaType"/> instances.
 /// C# equivalent of Java's <c>org.openrewrite.java.tree.TypeUtils</c>.
 /// </summary>
-public static class TypeUtils
+public static partial class TypeUtils
 {
     /// <summary>
     /// Check if a type is a specific fully-qualified class type (exact match, no inheritance).
+    /// A generic type is named with its arity, as .NET metadata names it
+    /// (<c>System.Collections.Generic.List`1</c>), and a name without arity names only the
+    /// non-generic type.
     /// </summary>
     public static bool IsOfClassType(JavaType? type, string fullyQualifiedName)
     {
         var fqn = GetFullyQualifiedName(type);
         return fqn != null && string.Equals(fqn, fullyQualifiedName, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The name as C# source writes it, without the arity of the type or of the types it is nested in,
+    /// so <c>N.Outer`1$Inner`2</c> becomes <c>N.Outer$Inner</c>.
+    /// </summary>
+    internal static string WithoutArity(string fullyQualifiedName) =>
+        fullyQualifiedName.Contains('`') ? AritySuffix().Replace(fullyQualifiedName, "") : fullyQualifiedName;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"`\d+")]
+    private static partial System.Text.RegularExpressions.Regex AritySuffix();
 
     /// <summary>
     /// Check if a type is assignable to the target type — i.e., the type IS the target,
@@ -40,22 +53,7 @@ public static class TypeUtils
     {
         if (type == null) return false;
 
-        // Primitives (int, bool, string, etc.) have no Class representation —
-        // map to their .NET FQN and compare directly
-        if (type is JavaType.Primitive prim)
-        {
-            var primFqn = PrimitiveToFqn(prim.Kind);
-            return primFqn != null && string.Equals(primFqn, fullyQualifiedName, StringComparison.Ordinal);
-        }
-
-        // Arrays implement a known set of non-generic interfaces
-        if (type is JavaType.Array)
-            return IsArrayAssignableTo(fullyQualifiedName);
-
-        var cls = AsClass(type);
-        if (cls == null) return false;
-
-        return IsAssignableToInternal(cls, fullyQualifiedName, new HashSet<string>());
+        return IsAssignableToName(type, fullyQualifiedName);
     }
 
     /// <summary>
@@ -67,7 +65,7 @@ public static class TypeUtils
     /// <see cref="JavaType.GenericTypeVariable"/> type parameters, those positions are treated
     /// as wildcards: any concrete type argument satisfies an unbounded type variable, and
     /// bounded type variables check that the candidate's type argument satisfies the bound.
-    /// Concrete type parameters require an exact FQN match.
+    /// Concrete type parameters must match exactly, recursing into nested generic arguments.
     /// </para>
     /// </summary>
     public static bool IsAssignableTo(JavaType? type, JavaType? targetType)
@@ -80,16 +78,19 @@ public static class TypeUtils
 
         // Nullable<T>: both Nullable<T> and T are assignable to Nullable<T>
         if (targetType is JavaType.Parameterized { TypeParameters: [var innerType] } nullableParam
-            && GetFullyQualifiedName(nullableParam.Type) == "System.Nullable")
+            && GetFullyQualifiedName(nullableParam.Type) == "System.Nullable`1")
         {
             // Nullable<T> → Nullable<T>
             if (type is JavaType.Parameterized { TypeParameters: [var sourceInner] } sourceParam
-                && GetFullyQualifiedName(sourceParam.Type) == "System.Nullable")
+                && GetFullyQualifiedName(sourceParam.Type) == "System.Nullable`1")
                 return IsAssignableTo(sourceInner, innerType);
 
             // T → Nullable<T>
             return IsAssignableTo(type, innerType);
         }
+
+        if (targetType is JavaType.Array targetArray)
+            return type is JavaType.Array sourceArray && IsArrayAssignableToArray(sourceArray, targetArray);
 
         // When target is parameterized with type parameters, do parameter-aware matching.
         // This handles both open generics (with GenericTypeVariable wildcards) and concrete
@@ -112,19 +113,9 @@ public static class TypeUtils
     {
         if (type == null) return false;
 
-        // Primitives have no Class representation — map to FQN and check
-        if (type is JavaType.Primitive prim2)
-        {
-            var primFqn = PrimitiveToFqn(prim2.Kind);
-            return primFqn != null && fullyQualifiedNames.Contains(primFqn);
-        }
-
-        var cls = AsClass(type);
-        if (cls == null) return false;
-
         foreach (var fqn in fullyQualifiedNames)
         {
-            if (IsAssignableToInternal(cls, fqn, new HashSet<string>()))
+            if (IsAssignableToName(type, fqn))
                 return true;
         }
         return false;
@@ -231,6 +222,26 @@ public static class TypeUtils
             Literal lit => lit.Type,
             _ => TryGetTypeDynamic(expr)
         };
+    }
+
+    private static bool IsAssignableToName(JavaType type, string fullyQualifiedName)
+    {
+        // Primitives (int, bool, string, etc.) have no Class representation —
+        // map to their .NET FQN and compare directly
+        if (type is JavaType.Primitive prim)
+        {
+            var primFqn = PrimitiveToFqn(prim.Kind);
+            return primFqn != null && string.Equals(primFqn, fullyQualifiedName, StringComparison.Ordinal);
+        }
+
+        // Arrays implement a known set of non-generic interfaces
+        if (type is JavaType.Array)
+            return IsArrayAssignableTo(fullyQualifiedName);
+
+        var cls = AsClass(type);
+        if (cls == null) return false;
+
+        return IsAssignableToInternal(cls, fullyQualifiedName, new HashSet<string>());
     }
 
     private static bool IsAssignableToInternal(JavaType.Class cls, string fqn, HashSet<string> seen)
@@ -469,43 +480,57 @@ public static class TypeUtils
     /// Compare type parameter lists position-by-position. A <see cref="JavaType.GenericTypeVariable"/>
     /// in the target acts as a wildcard (any concrete type matches). If the variable has bounds,
     /// the candidate's type argument must be assignable to all bounds.
-    /// Concrete type parameters require exact FQN match.
+    /// Concrete type parameters are compared invariantly and structurally: nested generic
+    /// arguments must match recursively, and other arguments require an exact FQN match.
     /// </summary>
-    private static bool TypeParametersMatch(IList<JavaType>? candidateParams, IList<JavaType>? targetParams)
+    private static bool TypeParametersMatch(IList<JavaType>? candidateParams, IList<JavaType>? targetParams) =>
+        TypeParametersMatch(candidateParams, targetParams, new HashSet<(JavaType, JavaType)>());
+
+    private static bool TypeParametersMatch(IList<JavaType>? candidateParams, IList<JavaType>? targetParams,
+        HashSet<(JavaType, JavaType)> inProgress)
     {
         if (targetParams == null || targetParams.Count == 0) return true;
         if (candidateParams == null || candidateParams.Count != targetParams.Count) return false;
 
         for (int i = 0; i < targetParams.Count; i++)
         {
-            var targetParam = targetParams[i];
-            var candidateParam = candidateParams[i];
+            if (!TypeArgumentMatches(candidateParams[i], targetParams[i], inProgress))
+                return false;
+        }
+        return true;
+    }
 
-            if (targetParam is JavaType.GenericTypeVariable gtv)
-            {
-                // Unbounded type variable — any type matches
-                if (gtv.Bounds == null || gtv.Bounds.Count == 0)
-                    continue;
+    private static bool TypeArgumentMatches(JavaType? candidate, JavaType? target,
+        HashSet<(JavaType, JavaType)> inProgress)
+    {
+        if (candidate == null || target == null) return false;
 
-                // Bounded — candidate must be assignable to all bounds
+        switch (target)
+        {
+            case JavaType.GenericTypeVariable gtv:
+                if (gtv.Bounds == null) return true;
                 foreach (var bound in gtv.Bounds)
                 {
                     var boundFqn = GetFullyQualifiedName(bound);
-                    if (boundFqn != null && !IsAssignableTo(candidateParam, boundFqn))
+                    if (boundFqn != null && !IsAssignableTo(candidate, boundFqn))
                         return false;
                 }
-            }
-            else
-            {
-                // Concrete type parameter — require exact FQN match
-                var targetFqn = GetFullyQualifiedName(targetParam);
-                var candidateFqn = GetFullyQualifiedName(candidateParam);
-                if (targetFqn == null || candidateFqn == null ||
-                    !string.Equals(targetFqn, candidateFqn, StringComparison.Ordinal))
+                return true;
+
+            case JavaType.Parameterized { TypeParameters.Count: > 0 } targetParam:
+                if (candidate is not JavaType.Parameterized candidateParam) return false;
+                var targetFqn = GetFullyQualifiedName(targetParam.Type);
+                if (targetFqn == null ||
+                    !string.Equals(targetFqn, GetFullyQualifiedName(candidateParam.Type), StringComparison.Ordinal))
                     return false;
-            }
+                // A pair already being compared is assumed to match; any real difference
+                // is still found on the path that reaches a non-cyclic argument.
+                if (!inProgress.Add((candidate, target))) return true;
+                return TypeParametersMatch(candidateParam.TypeParameters, targetParam.TypeParameters, inProgress);
+
+            default:
+                return AreEquivalent(candidate, target);
         }
-        return true;
     }
 
     /// <summary>
@@ -551,17 +576,124 @@ public static class TypeUtils
     /// </summary>
     private static readonly string[] ArrayGenericInterfaceFqns =
     [
-        "System.Collections.Generic.IEnumerable",
-        "System.Collections.Generic.ICollection",
-        "System.Collections.Generic.IList",
-        "System.Collections.Generic.IReadOnlyCollection",
-        "System.Collections.Generic.IReadOnlyList"
+        "System.Collections.Generic.IEnumerable`1",
+        "System.Collections.Generic.ICollection`1",
+        "System.Collections.Generic.IList`1",
+        "System.Collections.Generic.IReadOnlyCollection`1",
+        "System.Collections.Generic.IReadOnlyList`1"
     ];
 
     /// <summary>
     /// Check if a <see cref="JavaType.Array"/> is assignable to a non-generic target FQN.
     /// </summary>
     private static bool IsArrayAssignableTo(string fqn) => ArrayNonGenericSupertypes.Contains(fqn);
+
+    /// <summary>
+    /// Check if <c>S[]</c> is assignable to <c>T[]</c>: identical element types always are,
+    /// and reference element types are additionally covariant (<c>string[]</c> to <c>object[]</c>).
+    /// Value element types are invariant. Rank is not compared because the type model
+    /// does not retain it.
+    /// </summary>
+    private static bool IsArrayAssignableToArray(JavaType.Array source, JavaType.Array target)
+    {
+        if (ReferenceEquals(source, target)) return true;
+
+        var sourceElem = source.ElemType;
+        var targetElem = target.ElemType;
+        if (sourceElem == null || targetElem == null) return false;
+
+        if (AreEquivalent(sourceElem, targetElem)) return true;
+
+        if (!IsReferenceType(sourceElem) || !IsReferenceType(targetElem)) return false;
+
+        return IsObject(targetElem) || IsAssignableTo(sourceElem, targetElem);
+    }
+
+    private static bool AreEquivalent(JavaType? a, JavaType? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a == null || b == null) return false;
+
+        switch (a, b)
+        {
+            case (JavaType.Array arrA, JavaType.Array arrB):
+                return AreEquivalent(arrA.ElemType, arrB.ElemType);
+            case (JavaType.Primitive primA, JavaType.Primitive primB):
+                return primA.Kind == primB.Kind;
+            case (JavaType.GenericTypeVariable gtvA, JavaType.GenericTypeVariable gtvB):
+                return string.Equals(gtvA.Name, gtvB.Name, StringComparison.Ordinal);
+            case (JavaType.Array, _) or (_, JavaType.Array):
+            case (JavaType.GenericTypeVariable, _) or (_, JavaType.GenericTypeVariable):
+                return false;
+        }
+
+        var fqnA = a is JavaType.Primitive pa ? PrimitiveToFqn(pa.Kind) : GetFullyQualifiedName(a);
+        var fqnB = b is JavaType.Primitive pb ? PrimitiveToFqn(pb.Kind) : GetFullyQualifiedName(b);
+        if (fqnA == null || !string.Equals(fqnA, fqnB, StringComparison.Ordinal)) return false;
+
+        var paramsA = (a as JavaType.Parameterized)?.TypeParameters;
+        var paramsB = (b as JavaType.Parameterized)?.TypeParameters;
+        var countA = paramsA?.Count ?? 0;
+        var countB = paramsB?.Count ?? 0;
+        if (countA != countB) return false;
+        for (var i = 0; i < countA; i++)
+        {
+            if (!AreEquivalent(paramsA![i], paramsB![i]))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsReferenceType(JavaType type)
+    {
+        switch (type)
+        {
+            case JavaType.Array:
+                return true;
+            case JavaType.Primitive prim:
+                return prim.Kind == JavaType.Primitive.PrimitiveKind.String;
+            case JavaType.Class or JavaType.Parameterized:
+                var cls = AsClass(type);
+                if (cls == null) return false;
+                if (cls.FullyQualifiedName is "System.ValueType" or "System.Enum") return true;
+                if (cls.ClassKind is JavaType.FullyQualified.FullyQualifiedKind.Value
+                    or JavaType.FullyQualified.FullyQualifiedKind.Enum)
+                    return false;
+                if (ValueTypeFqns.Contains(cls.FullyQualifiedName)) return false;
+                return !InheritsFrom(cls, "System.ValueType");
+            default:
+                return false;
+        }
+    }
+
+    private static readonly HashSet<string> ValueTypeFqns =
+    [
+        "System.Boolean",
+        "System.Byte",
+        "System.SByte",
+        "System.Char",
+        "System.Decimal",
+        "System.Double",
+        "System.Single",
+        "System.Int16",
+        "System.UInt16",
+        "System.Int32",
+        "System.UInt32",
+        "System.Int64",
+        "System.UInt64",
+        "System.IntPtr",
+        "System.UIntPtr",
+        "System.Nullable`1",
+        "System.ValueTuple",
+        "System.ValueTuple`1",
+        "System.ValueTuple`2",
+        "System.ValueTuple`3",
+        "System.ValueTuple`4",
+        "System.ValueTuple`5",
+        "System.ValueTuple`6",
+        "System.ValueTuple`7",
+        "System.ValueTuple`8"
+    ];
 
     /// <summary>
     /// Synthesize the generic interfaces that <c>T[]</c> implements as

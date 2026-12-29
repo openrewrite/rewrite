@@ -48,14 +48,14 @@ class ModuleHasDependencyTest implements RewriteTest {
           xml(
             CSPROJ,
             """
-              <!--~~(Module has dependency: Newtonsoft.*:13.x)~~>--><Project Sdk="Microsoft.NET.Sdk">
+              <!--~~(This module depends on `Newtonsoft.*:13.x`.)~~>--><Project Sdk="Microsoft.NET.Sdk">
               </Project>
               """,
             spec -> spec.path("src/App/App.csproj").markers(project(resolved("Newtonsoft.Json", "13.0.3", 0)))
           ),
           text(
             "class A {}",
-            "~~(Module has dependency: Newtonsoft.*:13.x)~~>class A {}",
+            "~~(This module depends on `Newtonsoft.*:13.x`.)~~>class A {}",
             spec -> spec.path("src/App/Services/A.cs").markers(dotNetProject("App"))
           ),
           xml(
@@ -93,12 +93,12 @@ class ModuleHasDependencyTest implements RewriteTest {
           spec -> spec.recipe(new ModuleHasDependency("newtonsoft.json", null, null)),
           xml(
             CSPROJ,
-            "<!--~~(Module has dependency: newtonsoft.json)~~>-->" + CSPROJ,
+            "<!--~~(This module depends on `newtonsoft.json`.)~~>-->" + CSPROJ,
             spec -> spec.path("App.csproj").markers(project(resolved("Newtonsoft.Json", "13.0.3", 0)))
           ),
           text(
             "class A {}",
-            "~~(Module has dependency: newtonsoft.json)~~>class A {}",
+            "~~(This module depends on `newtonsoft.json`.)~~>class A {}",
             spec -> spec.path("A.cs")
           )
         );
@@ -110,7 +110,7 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           xml(
             CSPROJ,
-            "<!--~~(Module has dependency: Newtonsoft.*:13.x)~~>-->" + CSPROJ,
+            "<!--~~(This module depends on `Newtonsoft.*:13.x`.)~~>-->" + CSPROJ,
             spec -> spec.path("App/App.csproj").markers(marker)
           )
         );
@@ -146,7 +146,7 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           xml(
             CSPROJ,
-            "<!--~~(Module has dependency: Newtonsoft.*:13.x)~~>-->" + CSPROJ,
+            "<!--~~(This module depends on `Newtonsoft.*:13.x`.)~~>-->" + CSPROJ,
             spec -> spec.path("App/App.csproj").markers(marker)
           )
         );
@@ -157,7 +157,7 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           xml(
             CSPROJ,
-            "<!--~~(Module has dependency: Newtonsoft.*:13.x)~~>-->" + CSPROJ,
+            "<!--~~(This module depends on `Newtonsoft.*:13.x`.)~~>-->" + CSPROJ,
             spec -> spec.path("App/App.csproj").markers(project(resolved("Newtonsoft.Json", "13.0.3", 0)))
           ),
           xml(
@@ -176,7 +176,7 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           xml(
             CSPROJ,
-            "<!--~~(Module has dependency: Newtonsoft.*:13.x)~~>-->" + CSPROJ,
+            "<!--~~(This module depends on `Newtonsoft.*:13.x`.)~~>-->" + CSPROJ,
             spec -> spec.path("App/App.csproj").markers(project(resolved("Newtonsoft.Json", "13.0.3", 0)))
           ),
           xml(
@@ -185,7 +185,7 @@ class ModuleHasDependencyTest implements RewriteTest {
           ),
           text(
             "class A {}",
-            "~~(Module has dependency: Newtonsoft.*:13.x)~~>class A {}",
+            "~~(This module depends on `Newtonsoft.*:13.x`.)~~>class A {}",
             spec -> spec.path("App/A.cs").markers(dotNetProject("App"))
           ),
           text(

@@ -1,0 +1,1 @@
+{"name":"a","dependencies":{"b":"workspace:1","is-odd":"^3.0.0"}}

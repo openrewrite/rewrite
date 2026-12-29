@@ -1,0 +1,2 @@
+pnpm_config_minimum_release_age_exclude_prune=true
+pnpm_config_trust_policy_exclude_prune=true

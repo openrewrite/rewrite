@@ -16,8 +16,10 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.ruby.marker.Colon2;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class MethodDeclarationTest implements RewriteTest {
@@ -332,6 +334,72 @@ public class MethodDeclarationTest implements RewriteTest {
               def g(a, **nil)
               end
               def h(a, ** nil, & nil)
+              end
+              """
+          )
+        );
+    }
+
+    @Test
+    void selfMethodSeparator() {
+        rewriteRun(
+          ruby(
+            """
+              def self::create(value)
+                value
+              end
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
+              .isInstanceOfSatisfying(Rb.ClassMethod.class,
+                method -> assertThat(method.getMarkers().findFirst(Colon2.class)).isPresent()))
+          )
+        );
+    }
+
+    @Test
+    void endlessMethodSeparator() {
+        rewriteRun(
+          ruby(
+            """
+              def self::create(value) = value
+              """
+          )
+        );
+    }
+
+    @Test
+    void receiverMethodSeparator() {
+        rewriteRun(
+          ruby(
+            """
+              def (factory())::create(value)
+                value
+              end
+              """
+          )
+        );
+    }
+
+    @Test
+    void spacedMethodSeparator() {
+        rewriteRun(
+          ruby(
+            """
+              def self :: create value
+                value
+              end
+              """
+          )
+        );
+    }
+
+    @Test
+    void dotMethodSeparator() {
+        rewriteRun(
+          ruby(
+            """
+              def self.create(value)
+                value
               end
               """
           )

@@ -1,0 +1,68 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+catalogs:
+  default:
+    p:
+      specifier: '*'
+      version: 10.0.0
+
+importers:
+
+  .: {}
+
+  app:
+    dependencies:
+      lib:
+        specifier: workspace:*
+        version: file:lib(p@9.0.0)
+      p:
+        specifier: 9.0.0
+        version: 9.0.0
+    dependenciesMeta:
+      lib:
+        injected: true
+
+  app2:
+    dependencies:
+      lib:
+        specifier: workspace:*
+        version: file:lib(p@10.0.0)
+      p:
+        specifier: 10.0.0
+        version: 10.0.0
+    dependenciesMeta:
+      lib:
+        injected: true
+
+  lib: {}
+
+packages:
+
+  lib@file:lib:
+    resolution: {directory: lib, type: directory}
+    peerDependencies:
+      p: 'catalog:'
+
+  p@10.0.0:
+    resolution: {integrity: sha512-9Xk1uj5pKzzGhXHuV/oHy7cz/qaAeEi4lwJ0YUWRdhQ0xHDUUAxbJn5uY/KKVjn0njJLYpfxELNalRiJoFUTng==}
+
+  p@9.0.0:
+    resolution: {integrity: sha512-yn2Yc2PO3pGDYONbfU6PBx/12soOQFdWtP6W7dDgbwOgtTGnwqxQja5AWENADr70w/5SJRxZPAQdUX/EnTRx2Q==}
+
+snapshots:
+
+  lib@file:lib(p@10.0.0):
+    dependencies:
+      p: 10.0.0
+
+  lib@file:lib(p@9.0.0):
+    dependencies:
+      p: 9.0.0
+
+  p@10.0.0: {}
+
+  p@9.0.0: {}

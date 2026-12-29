@@ -1,0 +1,4 @@
+ ERR_PNPM_SPEC_NOT_SUPPORTED_BY_ANY_RESOLVER  is-positive@catalog: isn't supported by any available resolver.
+
+This error happened while installing a direct dependency of /project
+Progress: resolved 1, reused 0, downloaded 0, added 0

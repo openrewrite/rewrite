@@ -15,10 +15,12 @@
  */
 package org.openrewrite.java.internal;
 
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.Incubating;
 import org.openrewrite.java.JavaTypeSignatureBuilder;
 import org.openrewrite.java.tree.JavaType;
 
+import java.nio.file.Path;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -120,6 +122,22 @@ public interface JavaTypeFactory {
     JavaType.Class computeClass(String fqn, long flags,
                                 JavaType.FullyQualified.Kind kind,
                                 Consumer<JavaType.Class> initializer);
+
+    /**
+     * {@link #computeClass(String, long, JavaType.FullyQualified.Kind, Consumer)} for a class whose source the parser
+     * knows. A factory that also serves classes from elsewhere, as a dependency's, can tell by it a class one of the
+     * parsed sources declares from another of the same name. The default ignores it.
+     *
+     * @param source the path of the {@link org.openrewrite.Parser.Input} that declares the class, or null for a
+     *               class the compiler read from a class file or a library.
+     */
+    @Incubating(since = "8.125.0")
+    default JavaType.Class computeClass(String fqn, long flags,
+                                        JavaType.FullyQualified.Kind kind,
+                                        @Nullable Path source,
+                                        Consumer<JavaType.Class> initializer) {
+        return computeClass(fqn, flags, kind, initializer);
+    }
 
     /**
      * Cache-or-build for {@link JavaType.Parameterized}. The initializer's

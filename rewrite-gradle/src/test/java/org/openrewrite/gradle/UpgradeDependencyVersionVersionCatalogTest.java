@@ -16,16 +16,23 @@
 package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 
 class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
+
+    @Override
+    public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
+    }
 
     @Test
     void sequentialRecipesDetachAllButTheLastReferrer() {
@@ -851,7 +858,7 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
     void symbolicVersionResolvedWhenCatalogAppliedFromSeparateFileWithRepoInBuildGradle() {
         rewriteRun(
           spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre")),
+            .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
           settingsGradle(
             """
               rootProject.name = 'catalog-applied-file'
@@ -863,7 +870,7 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
               dependencyResolutionManagement {
                   versionCatalogs {
                       libs {
-                          library('guava', 'com.google.guava', 'guava').version('29.0-jre')
+                          library('caffeine', 'com.github.ben-manes.caffeine', 'caffeine').version('2.8.8')
                       }
                   }
               }
@@ -872,7 +879,7 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
               dependencyResolutionManagement {
                   versionCatalogs {
                       libs {
-                          library('guava', 'com.google.guava', 'guava').version('30.1.1-jre')
+                          library('caffeine', 'com.github.ben-manes.caffeine', 'caffeine').version('2.9.3')
                       }
                   }
               }
@@ -890,7 +897,7 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation libs.guava
+                  implementation libs.caffeine
               }
               """
           )
@@ -901,7 +908,7 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
     void kotlinSymbolicVersionResolvedWhenCatalogAppliedFromSeparateFileWithRepoInBuildGradle() {
         rewriteRun(
           spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre")),
+            .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null)),
           settingsGradleKts(
             """
               rootProject.name = "catalog-applied-file"
@@ -913,7 +920,7 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
               dependencyResolutionManagement {
                   versionCatalogs {
                       create("libs") {
-                          library("guava", "com.google.guava", "guava").version("29.0-jre")
+                          library("caffeine", "com.github.ben-manes.caffeine", "caffeine").version("2.8.8")
                       }
                   }
               }
@@ -922,7 +929,7 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
               dependencyResolutionManagement {
                   versionCatalogs {
                       create("libs") {
-                          library("guava", "com.google.guava", "guava").version("30.1.1-jre")
+                          library("caffeine", "com.github.ben-manes.caffeine", "caffeine").version("2.9.3")
                       }
                   }
               }
@@ -940,7 +947,7 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation(libs.guava)
+                  implementation(libs.caffeine)
               }
               """
           )

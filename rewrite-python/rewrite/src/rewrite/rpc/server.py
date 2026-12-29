@@ -35,8 +35,8 @@ import threading
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Any, Iterator, Optional, List, Callable, Set
-from uuid import uuid4
+from typing import Dict, Any, Iterator, Optional, List, Callable, Sequence, Set
+from uuid import UUID, uuid4
 
 try:
     import resource
@@ -757,28 +757,49 @@ DEFAULT_PARSE_EXCLUSIONS = [
 
 # Build output, which only ever sits at the project root; deeper down these are
 # ordinary packages — ``src/build/`` is the PyPI ``build`` package's own layout.
-ROOT_PARSE_EXCLUSIONS = ['build', 'dist']
+ROOT_PARSE_EXCLUSIONS = ['/build', '/dist']
+
+
+class _Exclusions:
+    """Patterns as ``exclusions`` in ``ParseProjectOptions`` describes them."""
+
+    def __init__(self, patterns: List[str]):
+        self._names, self._paths = set(), set()
+        self._name_globs, self._path_globs = [], []
+        for pattern in patterns:
+            anchored = '/' in pattern
+            pattern = os.path.normcase(pattern.lstrip('/'))
+            # A caller can list thousands of files, so a pattern without wildcards is a lookup.
+            if any(c in pattern for c in '*?['):
+                (self._path_globs if anchored else self._name_globs).append(pattern)
+            else:
+                (self._paths if anchored else self._names).add(pattern)
+
+    def cover(self, name: str, path: str) -> bool:
+        import fnmatch
+        name, path = os.path.normcase(name), os.path.normcase(path)
+        return (name in self._names or path in self._paths
+                or any(fnmatch.fnmatch(name, glob) for glob in self._name_globs)
+                or any(fnmatch.fnmatch(path, glob) for glob in self._path_globs))
 
 
 def _walk_python_files(project_path: str, exclusions: List[str]) -> Iterator[str]:
-    """Yield every ``.py`` path under ``project_path`` outside an excluded directory."""
-    import fnmatch
-
-    def excluded(name: str, patterns: List[str]) -> bool:
-        return any(fnmatch.fnmatch(name, pattern) for pattern in patterns)
-
+    """Yield every ``.py`` path under ``project_path`` that no exclusion covers."""
+    excluded = _Exclusions(exclusions + ROOT_PARSE_EXCLUSIONS)
     for root, dirs, files in os.walk(project_path):
-        at_root = root == project_path
-        patterns = exclusions + ROOT_PARSE_EXCLUSIONS if at_root else exclusions
-        dirs[:] = [d for d in dirs if not excluded(d, patterns)]
+        below = os.path.relpath(root, project_path)
+        prefix = '' if below == os.curdir else below.replace(os.sep, '/') + '/'
+        dirs[:] = [d for d in dirs if not excluded.cover(d, prefix + d)]
 
         for file in files:
-            if file.endswith('.py'):
+            if file.endswith('.py') and not excluded.cover(file, prefix + file):
                 yield os.path.join(root, file)
 
 
 def handle_parse_project(params: dict) -> List[dict]:
-    """Handle a ParseProject RPC request."""
+    """Handle a ParseProject RPC request: list the project's files, each parsed only when it is
+    first fetched, so a caller gets its first tree without waiting on the rest and a peer that
+    evicts each tree it receives holds about one at a time."""
     project_path = params.get('projectPath', '.')
     exclusions = DEFAULT_PARSE_EXCLUSIONS + [
         excl for excl in (params.get('exclusions') or []) if excl not in DEFAULT_PARSE_EXCLUSIONS
@@ -799,8 +820,6 @@ def handle_parse_project(params: dict) -> List[dict]:
     project_language_level = detect_from_project(project_path)
     ty_version = ty_python_version(language_level, project_language_level)
 
-    results = []
-
     ty_client = None
     try:
         from rewrite.python.ty_client import TyTypesClient
@@ -812,30 +831,99 @@ def handle_parse_project(params: dict) -> List[dict]:
     except (ImportError, RuntimeError):
         pass
 
+    project = _ProjectParse(relative_to, ty_client, language_level, project_language_level, check_print)
+    results = []
     try:
         for path in _walk_python_files(project_path, exclusions):
             try:
                 oversize = os.path.getsize(path) > MAX_PARSEABLE_SIZE_BYTES
             except OSError:
-                oversize = False  # let the normal path surface the read error
+                oversize = False  # let the parse surface the read error
             if oversize:
                 results.append(_create_quark(path, relative_to))
                 continue
-            try:
-                result = parse_python_file(path, relative_to, ty_client,
-                                           language_level=language_level,
-                                           project_language_level=project_language_level,
-                                           check_print=check_print)
-                results.append(result)
-            except Exception as e:
-                logger.exception(f"Error parsing {path}: {e}")
-                # Every file the walk finds is accounted for in the response.
-                results.append(_create_parse_error(str(_source_path(path, relative_to)), str(e)))
-    finally:
-        if ty_client is not None:
-            ty_client.shutdown()
-
+            obj_id = str(uuid4())
+            local_objects[obj_id] = _PendingParse(project, path)
+            project.pending += 1
+            results.append({
+                'id': obj_id,
+                # The parse may yet fail, but the receiver decodes the tree by the type it carries.
+                'sourceFileType': 'org.openrewrite.python.tree.Py$CompilationUnit',
+                'sourcePath': str(_source_path(path, relative_to)),
+            })
+    except BaseException:
+        # The caller never learns these ids, so nothing would fetch them and end the ty session.
+        for result in results:
+            local_objects.pop(result['id'], None)
+        project.close()
+        raise
+    project.close_if_done()
     return results
+
+
+class _ProjectParse:
+    """The settings and ty session that one ParseProject's files are parsed with."""
+
+    def __init__(self, relative_to, ty_client, language_level, project_language_level, check_print):
+        self.relative_to = relative_to
+        self.ty_client = ty_client
+        self.language_level = language_level
+        self.project_language_level = project_language_level
+        self.check_print = check_print
+        self.pending = 0
+        if ty_client is not None:
+            _open_project_parses.add(self)
+
+    def parse(self, path: str, obj_id: str):
+        try:
+            result = parse_python_file(path, self.relative_to, self.ty_client,
+                                       language_level=self.language_level,
+                                       project_language_level=self.project_language_level,
+                                       check_print=self.check_print)
+        except Exception as e:
+            logger.exception(f"Error parsing {path}: {e}")
+            result = _create_parse_error(str(_source_path(path, self.relative_to)), str(e))
+        finally:
+            self.pending -= 1
+            self.close_if_done()
+        return local_objects.pop(result['id']).replace(id=UUID(obj_id))
+
+    def close_if_done(self) -> None:
+        if self.pending == 0:
+            self.close()
+
+    def forget(self) -> None:
+        """Account for a listed file that was evicted before anything fetched it."""
+        self.pending -= 1
+        self.close_if_done()
+
+    def close(self) -> None:
+        _open_project_parses.discard(self)
+        if self.ty_client is not None:
+            self.ty_client.shutdown()
+            self.ty_client = None
+
+
+class _PendingParse:
+    """A file ParseProject listed, parsed when its tree is first fetched."""
+
+    __slots__ = ('project', 'path')
+
+    def __init__(self, project: _ProjectParse, path: str):
+        self.project = project
+        self.path = path
+
+
+# Reset closes the ty sessions of callers that stopped taking files.
+_open_project_parses: Set[_ProjectParse] = set()
+
+
+def resolve_local_object(obj_id: str) -> Any:
+    """The object this side holds under ``obj_id``, parsing it first when ParseProject listed it."""
+    obj = local_objects.get(obj_id)
+    if isinstance(obj, _PendingParse):
+        obj = local_objects[obj_id] = obj.project.parse(obj.path, obj_id)
+    return obj
 
 
 def _richness(cls) -> int:
@@ -908,10 +996,8 @@ def _enumerate_artifact(artifact: str, root: str, client, by_fqn: Dict[str, Any]
     plus a synthetic per-module class carrying its module-level functions and
     constants (see ``PythonTypeMapping.module_type``).
 
-    ty has no module enumeration, so walk the package's own .py/.pyi, run the
-    per-file type extraction, and keep the classLiteral descriptors whose module
-    is the package's own — mapping each via the classLiteral branch of
-    PythonTypeMapping, which builds a full class (supertypes, methods, members).
+    Per-file attribution includes referenced classes in its registry. Filter
+    by defining module so the listed definitions reflect the selected sources.
 
     ``processed_ids`` holds ty's session-stable type ids already enumerated. ty
     deduplicates descriptors across a session and back-fills them into later
@@ -1020,6 +1106,20 @@ def _write_stdlib_ty_config(stdlib: Path, python_version: Optional[str]) -> str:
     return ty_config_dir
 
 
+def _write_site_packages_ty_config(site_packages: str, search_paths: Sequence[str] = ()) -> str:
+    """Throwaway ty.toml dir making ``site_packages`` ty's first-party root. Rooted at the dir
+    itself, ty takes a ``pyproject.toml`` or ``ty.toml`` above it (``proj/.venv/lib/...``) as
+    the project and types none of the distribution's classes. ``search_paths`` become ty's
+    ``extra-paths``, which it searches ahead of the first-party root."""
+    ty_config_dir = tempfile.mkdtemp(prefix='ty-site-packages-')
+    # TOML forbids the surrogate-pair escapes ensure_ascii writes for characters outside the BMP.
+    with open(os.path.join(ty_config_dir, 'ty.toml'), 'w', encoding='utf-8') as f:
+        f.write('[environment]\nroot = [%s]\n' % json.dumps(site_packages, ensure_ascii=False))
+        if search_paths:
+            f.write('extra-paths = %s\n' % json.dumps(list(search_paths), ensure_ascii=False))
+    return ty_config_dir
+
+
 def _dist_info_dir(site_packages: Path, name: str, version: str) -> Path:
     """The coordinate's dist-info dir: the exact ``<name>-<version>.dist-info``, else
     any whose dist name part normalizes to the requested name."""
@@ -1034,11 +1134,23 @@ def _dist_info_dir(site_packages: Path, name: str, version: str) -> Path:
     raise ValueError(f"{name}=={version} is not installed in the dependency environment")
 
 
+def _strip_data_scheme(record_path: str) -> str:
+    """Some installers leave RECORD entries as ``<dist>.data/purelib/<path>`` (or ``platlib``)
+    while installing the files at ``<path>`` in site-packages (libclang, tritonclient)."""
+    head, sep, rest = record_path.partition('/')
+    if sep and head.endswith('.data'):
+        scheme, sep, tail = rest.partition('/')
+        if sep and scheme in ('purelib', 'platlib'):
+            return tail
+    return record_path
+
+
 def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> List[str]:
-    """The dist's own .py/.pyi files from its RECORD (entries outside site-packages
-    dropped); a RECORD-less dist falls back to its import package dir(s)."""
+    """The dist's own .py/.pyi files from its RECORD. A RECORD-less dist falls back to its
+    import package dir(s). An entry is kept when its path lies under site-packages, whatever a
+    symlink there points to, since a Bazel sandbox links every file in from outside."""
     dist_info = _dist_info_dir(site_packages, name, version)
-    sp = site_packages.resolve()
+    sp = Path(os.path.normpath(site_packages))
     record = dist_info / 'RECORD'
     if record.is_file():
         try:
@@ -1047,12 +1159,15 @@ def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> Lis
                 for row in csv.reader(fh):
                     if not row or not row[0].endswith(('.py', '.pyi')):
                         continue
-                    p = (site_packages / row[0]).resolve()
-                    if p.is_file() and p.is_relative_to(sp):
-                        own.append(p)
+                    for candidate in (_strip_data_scheme(row[0]), row[0]):
+                        p = Path(os.path.normpath(sp / candidate))
+                        if p.is_file() and p.is_relative_to(sp):
+                            own.append(p)
+                            break
                 # Stubs ahead of runtime siblings, matching _artifact_files ordering.
                 own.sort(key=lambda f: (str(f.with_suffix('')), f.suffix != '.pyi'))
-                return [str(f) for f in own]
+                if own:
+                    return [str(f) for f in own]
         except OSError:
             pass
     try:
@@ -1069,13 +1184,60 @@ def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> Lis
     return own
 
 
+def _enumerate_library_api(artifacts: List[str], root: str, client) -> Dict[str, Any]:
+    from rewrite.java import JavaType
+    from rewrite.python.type_mapping import PythonTypeMapping
+
+    # Keep RECORD files as individual roots so a shared namespace stays scoped to the wheel.
+    files = []
+    for artifact in artifacts:
+        path = Path(artifact)
+        files.extend(_artifact_files(path) if path.is_dir() else [artifact])
+    roots = []
+    sources = {}
+    for fp in files:
+        if not os.path.isfile(fp) or (fp.endswith('.py') and os.path.isfile(fp + 'i')):
+            continue
+        module = _module_name(fp, root)
+        if 'tests' in module.split('.'):
+            continue
+        roots.append(fp)
+        package, sep, rest = module.partition('.')
+        sources[package.removesuffix('-stubs') + sep + rest] = Path(fp)
+    if not roots:
+        return {}
+
+    api = client.get_library_api(roots)
+    if api is None:
+        raise RuntimeError("ty-types did not return the dependency's library API")
+    mapping = PythonTypeMapping.from_type_registry(api['types'])
+    by_fqn: Dict[str, Any] = {}
+    for tid, descriptor in mapping._type_registry.items():
+        if descriptor.get('kind') != 'classLiteral':
+            continue
+        java_type = mapping._resolve_type(tid)
+        if not isinstance(java_type, JavaType.Class):
+            continue
+        fqn = java_type.fully_qualified_name
+        existing = by_fqn.get(fqn)
+        if fqn and (existing is None or _richness(java_type) > _richness(existing)):
+            by_fqn[fqn] = java_type
+
+    for module_type in mapping.library_module_types(api['modules'], sources):
+        by_fqn.setdefault(module_type.fully_qualified_name, module_type)
+    return by_fqn
+
+
 def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env: Optional[str],
                                stdlib: Optional[Path],
-                               python_version: Optional[str] = None) -> List[dict]:
+                               python_version: Optional[str] = None,
+                               search_paths: Sequence[str] = ()) -> List[dict]:
     """Enumerate the public types ``own_artifacts`` define into the full ref-deduplicated
     RpcObjectData list terminated by END_OF_OBJECT (see ``handle_dependency_types``).
     ``root`` anchors module names: the typeshed stdlib dir, or the venv's site-packages
-    so dotted paths resolve fully (e.g. google.cloud.storage for a namespace package)."""
+    so dotted paths resolve fully (e.g. google.cloud.storage for a namespace package).
+    ``python_version`` picks the stdlib surface ty types against. ``search_paths`` resolve
+    imports when there is no environment."""
     import shutil
     from rewrite.python.ty_client import TyTypesClient
     from rewrite.rpc.send_queue import RpcSendQueue, RpcObjectState
@@ -1084,23 +1246,30 @@ def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env:
     ty_config_dir = None
     if stdlib is not None:
         ty_config_dir = _write_stdlib_ty_config(stdlib, python_version)
-        ty_project_root = ty_config_dir
-    else:
-        ty_project_root = root
+    elif virtual_env is None:
+        # With no environment, root is a search path only as ty's first-party root.
+        ty_config_dir = _write_site_packages_ty_config(root, search_paths)
+    ty_project_root = ty_config_dir or root
 
     by_fqn: Dict[str, Any] = {}
     if root and os.path.isdir(root):
         client = None
         try:
             try:
-                client = TyTypesClient(virtual_env=virtual_env)
+                # The stdlib ty.toml already pins the version, and a project config outranks the
+                # client's user-level one, so passing it there only adds a retry that cannot help.
+                client = TyTypesClient(virtual_env=virtual_env,
+                                       python_version=python_version if stdlib is None else None)
                 client.initialize(ty_project_root)
             except (ImportError, RuntimeError):
                 client = None
             if client is not None and client.is_available:
-                processed_ids: Set[int] = set()  # ty type ids are per-session
-                for artifact in own_artifacts:
-                    _enumerate_artifact(artifact, root, client, by_fqn, processed_ids)
+                if stdlib is None:
+                    by_fqn = _enumerate_library_api(own_artifacts, root, client)
+                else:
+                    processed_ids: Set[int] = set()
+                    for artifact in own_artifacts:
+                        _enumerate_artifact(artifact, root, client, by_fqn, processed_ids)
         finally:
             if client is not None:
                 client.shutdown()
@@ -1124,19 +1293,28 @@ def handle_dependency_types(params: dict) -> List[dict]:
     """Handle a DependencyTypes request: enumerate the public types of one dependency, named by
     its pip coordinate (a null version names a standard-library module), streamed back terminated
     by END_OF_OBJECT. Built once, returned in ``_DEPENDENCY_TYPES_BATCH_SIZE`` slices across the
-    client's repeated pulls. An optional ``pythonVersion`` ("3.12") picks the stdlib stub surface.
-    An optional ``path`` is a site-packages-shaped directory holding the distribution, used in
-    place of the last parse's dependency environment.
+    client's repeated pulls. An optional ``pythonVersion`` ("3.12") picks the stdlib stub surface
+    for a stdlib module or a ``path`` request. An optional ``path`` is a site-packages-shaped
+    directory holding the distribution. Its optional ``searchPaths`` are the directories its
+    imports resolve in, such as the site-packages of its own dependencies. Without ``path``, the
+    last parse's dependency environment supplies the distribution, its imports and, through its
+    interpreter, the version.
     """
     name = params.get('name')
     version = params.get('version')
     path = params.get('path')
+    search_paths = tuple(str(Path(p).resolve()) for p in params.get('searchPaths') or ())
+    if search_paths and not path:
+        raise ValueError("DependencyTypes takes searchPaths only together with a path")
+    if path:
+        # A symlinked root yields no types, as _typeshed_stdlib_dir notes for its own root.
+        path = str(Path(path).resolve())
     # Stdlib stubs are version-conditioned; a malformed value falls back to the interpreter minor.
     python_version = requested_python_version(params.get('pythonVersion'))
     if not name:
         raise ValueError("DependencyTypes requires a dependency name")
 
-    key = (name, version, python_version, path)
+    key = (name, version, python_version, path, search_paths)
     data = _dependency_types_pending.get(key)
     if data is None:
         if version is None:
@@ -1150,11 +1328,14 @@ def handle_dependency_types(params: dict) -> List[dict]:
                                               python_version=python_version)
         elif path:
             own_artifacts = _resolve_dist_artifacts(name, version, Path(path))
-            data = _build_exported_types_data(own_artifacts, path, None, None)
+            data = _build_exported_types_data(own_artifacts, path, None, None,
+                                              python_version=python_version,
+                                              search_paths=search_paths)
         else:
             dependency_path = _last_dependency_path or os.environ.get('VIRTUAL_ENV')
             if not dependency_path:
                 raise ValueError("no dependency environment: parse with dependencyPath or set VIRTUAL_ENV")
+            dependency_path = str(Path(dependency_path).resolve())
             site_packages = _site_packages(dependency_path)
             if site_packages is None:
                 raise ValueError(f"no site-packages under {dependency_path}")
@@ -1183,7 +1364,7 @@ def handle_get_object(params: dict) -> List[dict]:
     source_file_type = params.get('sourceFileType')
     if obj_id is None:
         return [{'state': 'DELETE'}, {'state': 'END_OF_OBJECT'}]
-    obj = local_objects.get(obj_id)
+    obj = resolve_local_object(obj_id)
     logger.debug(f"handle_get_object: id={obj_id}, type={type(obj).__name__ if obj else 'None'}")
 
     if obj is None:
@@ -1309,12 +1490,15 @@ def handle_print(params: dict) -> str:
 def handle_reset(params: dict) -> bool:
     """Handle a Reset RPC request - clears all cached state."""
     global local_objects, remote_objects, remote_refs
+    for project in list(_open_project_parses):
+        project.close()
     local_objects.clear()
     remote_objects.clear()
     remote_refs.clear()
     _prepared_recipes.clear()
     _delegating_recipes.clear()
     _prepared_unwrapped_editors.clear()
+    _prepared_unwrapped_scanners.clear()
     _prepared_edit_preconditions.clear()
     _execution_contexts.clear()
     _local_object_ids.clear()
@@ -1331,6 +1515,7 @@ def handle_reset(params: dict) -> bool:
     _hub_send_checkpoint.clear()
     _hub_recv_checkpoint.clear()
     _hub_last_served.clear()
+    _hub_deleted.clear()
     # A half-drained page would resume mid-list for a host that expects to start over.
     _dependency_types_pending.clear()
 
@@ -1349,7 +1534,8 @@ def handle_evict(params: dict) -> bool:
     obj_id = params.get('id')
     if obj_id is None:
         return True
-    local_objects.pop(obj_id, None)
+    if isinstance(evicted := local_objects.pop(obj_id, None), _PendingParse):
+        evicted.project.forget()
     remote_objects.pop(obj_id, None)
     checkpoint = _ref_checkpoints.pop(obj_id, None)
     if checkpoint is not None:
@@ -1384,21 +1570,25 @@ def _get_marketplace():
     global _marketplace
     if _marketplace is None:
         from rewrite.marketplace import RecipeMarketplace
-        _marketplace = RecipeMarketplace()
+        marketplace = RecipeMarketplace()
 
         if _child_bundle:
             from rewrite.discovery import discover_root_recipes
-            discover_root_recipes(_child_bundle, marketplace=_marketplace, attribution=_attribution,
+            discover_root_recipes(_child_bundle, marketplace=marketplace, attribution=_attribution,
                                   attribution_name=_attribution_name)
-        else:
+        elif not _facade_mode():
+            # A facade's is scoped the same way, to the bundles activate_bundle_in_process
+            # installs into it. Ambient discovery belongs to a plain server.
             from rewrite.discovery import discover_recipes, recipe_name_set
             from rewrite import activate
 
-            discover_recipes(marketplace=_marketplace, attribution=_attribution)
+            discover_recipes(marketplace=marketplace, attribution=_attribution)
 
-            before = recipe_name_set(_marketplace)
-            activate(_marketplace)
-            _attribution.record("openrewrite", recipe_name_set(_marketplace) - before)
+            before = recipe_name_set(marketplace)
+            activate(marketplace)
+            _attribution.record("openrewrite", recipe_name_set(marketplace) - before)
+
+        _marketplace = marketplace
 
     return _marketplace
 
@@ -1621,8 +1811,14 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
     If entry points aren't found (e.g., package not pip-installed) and a
     local_path is provided, the source directory is added to sys.path
     as a fallback so the module can be imported directly.
+
+    Activation goes into a marketplace of its own, merged into ``marketplace`` only once every
+    entry point has succeeded, so a failed install leaves none of its recipes behind.
     """
     from importlib.metadata import entry_points
+    from rewrite.marketplace import RecipeMarketplace
+
+    staged = RecipeMarketplace()
 
     # Normalize package name for comparison
     def normalize(name: str) -> str:
@@ -1635,32 +1831,32 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
     activated = False
 
     for ep in eps:
-        try:
-            # Try to match this entry point to our package using the dist attribute
-            dist_name = None
-            if hasattr(ep, 'dist') and ep.dist is not None:
-                dist_name = ep.dist.name if hasattr(ep.dist, 'name') else str(ep.dist)
+        # Try to match this entry point to our package using the dist attribute
+        dist_name = None
+        if hasattr(ep, 'dist') and ep.dist is not None:
+            dist_name = ep.dist.name if hasattr(ep.dist, 'name') else str(ep.dist)
 
-            # Check if this entry point belongs to our package
-            matches_package = False
-            if dist_name and normalize(dist_name) == normalized_name:
+        # Check if this entry point belongs to our package
+        matches_package = False
+        if dist_name and normalize(dist_name) == normalized_name:
+            matches_package = True
+        elif ep.name and normalize(ep.name) == normalized_name:
+            matches_package = True
+        elif ':' in ep.value:
+            # Check module name in value (e.g., "sample_recipe:activate")
+            module_name = ep.value.split(':')[0]
+            if normalize(module_name) == normalized_name:
                 matches_package = True
-            elif ep.name and normalize(ep.name) == normalized_name:
-                matches_package = True
-            elif ':' in ep.value:
-                # Check module name in value (e.g., "sample_recipe:activate")
-                module_name = ep.value.split(':')[0]
-                if normalize(module_name) == normalized_name:
-                    matches_package = True
 
-            if matches_package:
-                logger.info(f"Loading entry point: {ep.name} -> {ep.value} (dist: {dist_name})")
+        if matches_package:
+            logger.info(f"Loading entry point: {ep.name} -> {ep.value} (dist: {dist_name})")
+            try:
                 activate_fn = ep.load()
-                activate_fn(marketplace)
-                activated = True
-                logger.info(f"Successfully activated {ep.name}")
-        except Exception as e:
-            logger.warning(f"Failed to process entry point {ep.name}: {e}")
+                activate_fn(staged)
+            except Exception as e:
+                raise RuntimeError(f"Failed to activate recipes from entry point {ep.name}: {e}") from e
+            activated = True
+            logger.info(f"Successfully activated {ep.name}")
 
     if not activated:
         # Fallback: try direct module import (for packages without entry points)
@@ -1679,11 +1875,13 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
             module = sys.modules.get(module_name)
             if module and hasattr(module, 'activate'):
                 logger.info(f"Calling activate() on {module_name}")
-                module.activate(marketplace)
+                module.activate(staged)
             else:
                 logger.warning(f"Package {package_name} does not have an activate() function")
         except ImportError as e:
             logger.warning(f"Could not import {module_name}: {e}")
+
+    marketplace.merge(staged)
 
 
 def handle_get_marketplace(params: dict) -> List[dict]:
@@ -1748,6 +1946,36 @@ def _collect_marketplace_rows(
         collect(category, [])
 
     return rows
+
+
+def activate_bundle_in_process(venv_dir: Path, bundle_dist: str,
+                               attribution_name: Optional[str] = None) -> List[dict]:
+    """Activate a recipe bundle in the facade's own process and return its marketplace rows.
+
+    The bundle's venv joins this process's path, which is what ``--child-bundle`` on the venv
+    interpreter buys a child. ``addsitedir`` appends, so the engine keeps the precedence
+    ``_child_env`` gives it in a child, and it processes the venv's ``.pth`` files. The shared
+    recipe-install directory leaves the path, as ``_child_env`` keeps it off a child's.
+    """
+    import importlib
+    import site
+
+    from rewrite.discovery import discover_root_recipes
+    from rewrite.rpc import venv_manager
+
+    if _recipe_install_dir is not None:
+        install_root = os.path.realpath(_recipe_install_dir)
+        sys.path[:] = [p for p in sys.path if not p or os.path.realpath(p) != install_root]
+    packages = venv_manager.site_packages(venv_dir)
+    if packages is not None:
+        site.addsitedir(str(packages))
+        importlib.invalidate_caches()
+
+    marketplace = _get_marketplace()
+    discover_root_recipes(bundle_dist, marketplace=marketplace, attribution=_attribution,
+                          attribution_name=attribution_name)
+    return _collect_marketplace_rows(
+        marketplace, recipe_filter=_attribution.recipes_for(attribution_name or bundle_dist))
 
 
 def _category_descriptor_to_dict(descriptor) -> dict:
@@ -1837,6 +2065,8 @@ _delegating_recipes: Dict[str, Any] = {}
 # with every precondition sent in editPreconditions. The host evaluates those,
 # so dispatching edit:<id> unwraps the editor to keep them from running twice.
 _prepared_unwrapped_editors: Set[str] = set()
+# The same for a scanning recipe's scanner() and its scanPreconditions.
+_prepared_unwrapped_scanners: Set[str] = set()
 # Per-recipe-edit-phase precondition wire entries collected at PrepareRecipe
 # time from a Preconditions.check(...) wrapper around recipe.editor().
 _prepared_edit_preconditions: Dict[str, List[Dict[str, Any]]] = {}
@@ -1942,8 +2172,8 @@ def _prepare_instance(recipe, marketplace, accepts_causes_another_cycle: bool = 
 
     is_scanning = isinstance(recipe, ScanningRecipe)
 
-    # A Preconditions.check(...) wrapper around the editor is sent as editPreconditions, so the
-    # host can skip the visit RPC for files that don't match.
+    # A Preconditions.check(...) wrapper around the editor or scanner is sent as editPreconditions
+    # or scanPreconditions, so the host can skip the visit RPC for files that don't match.
     edit_preconditions: List[Dict[str, Any]] = list(_get_preconditions(recipe, 'edit'))
     if not is_scanning:
         try:
@@ -1951,11 +2181,26 @@ def _prepare_instance(recipe, marketplace, accepts_causes_another_cycle: bool = 
         except Exception:
             editor_visitor = None
         if editor_visitor is not None:
-            extracted = _extract_preconditions_from_editor(editor_visitor)
+            extracted = _extract_preconditions(editor_visitor)
             if extracted is not None:
                 _prepared_unwrapped_editors.add(prepared_id)
                 edit_preconditions.extend(extracted[1])
     _prepared_edit_preconditions[prepared_id] = edit_preconditions
+
+    scan_preconditions: List[Dict[str, Any]] = []
+    if is_scanning:
+        scan_preconditions.extend(_get_preconditions(recipe, 'scan'))
+        # No run has started, so the scanner gets a fresh accumulator of its own.
+        from rewrite import InMemoryExecutionContext
+        try:
+            scanner = recipe.scanner(recipe.initial_value(InMemoryExecutionContext()))
+        except Exception:
+            scanner = None
+        if scanner is not None:
+            extracted = _extract_preconditions(scanner)
+            if extracted is not None:
+                _prepared_unwrapped_scanners.add(prepared_id)
+                scan_preconditions.extend(extracted[1])
 
     response = {
         'id': prepared_id,
@@ -1963,7 +2208,7 @@ def _prepare_instance(recipe, marketplace, accepts_causes_another_cycle: bool = 
         'editVisitor': f'edit:{prepared_id}',
         'editPreconditions': edit_preconditions,
         'scanVisitor': f'scan:{prepared_id}' if is_scanning else None,
-        'scanPreconditions': _get_preconditions(recipe, 'scan') if is_scanning else [],
+        'scanPreconditions': scan_preconditions,
     }
     # Older Java hosts reject unknown response fields, so this is only sent when asked.
     if accepts_causes_another_cycle and getattr(recipe, 'causes_another_cycle', False):
@@ -2091,8 +2336,8 @@ def _get_preconditions(recipe, phase: str) -> List[dict]:
 
     Always includes the language gate (only visit Python source files). Recipe-
     declared preconditions from a ``Preconditions.check(...)`` wrapper around
-    ``recipe.editor()`` are added on top by ``handle_prepare_recipe`` — see
-    :func:`_extract_preconditions_from_editor`.
+    ``recipe.editor()`` or ``recipe.scanner()`` are added on top by
+    ``_prepare_instance`` — see :func:`_extract_preconditions`.
     """
     return [{
         'visitorName': 'org.openrewrite.rpc.internal.FindTreesOfType',
@@ -2100,11 +2345,11 @@ def _get_preconditions(recipe, phase: str) -> List[dict]:
     }]
 
 
-def _extract_preconditions_from_editor(editor_visitor):
-    """Walk a ``Preconditions.check(...)`` wrapper chain on an editor result.
+def _extract_preconditions(visitor):
+    """Walk a ``Preconditions.check(...)`` wrapper chain on an editor or scanner.
 
-    If ``editor_visitor`` is a :class:`rewrite.preconditions.Check`, returns a
-    tuple ``(bare_editor, [precondition_wire_entry, ...])`` where ``bare_editor``
+    If ``visitor`` is a :class:`rewrite.preconditions.Check`, returns a
+    tuple ``(bare_visitor, [precondition_wire_entry, ...])`` where ``bare_visitor``
     is the innermost non-Check visitor and the wire entries describe each
     precondition in evaluation order. Returns ``None`` if no Check wrapper
     is present.
@@ -2128,16 +2373,16 @@ def _extract_preconditions_from_editor(editor_visitor):
     """
     from rewrite.preconditions import Check, RecipeCheck
 
-    if not isinstance(editor_visitor, Check):
+    if not isinstance(visitor, Check):
         return None
 
     wire_entries: List[Dict[str, Any]] = []
-    inner: Any = editor_visitor
+    inner: Any = visitor
     while isinstance(inner, Check):
         wire = _check_wire_entry(inner)
         if wire is None:
             # Cannot serialize this check to the wire; abort the optimization
-            # for this editor. Returning None leaves the wrapper intact so
+            # for this visitor. Returning None leaves the wrapper intact so
             # the precondition runs Python-side as a fallback.
             return None
         wire_entries.append(wire)
@@ -2484,7 +2729,12 @@ def _instantiate_visitor(visitor_name: str, ctx, visitor_options: Optional[Dict[
             _recipe_accumulators[recipe_id] = recipe.initial_value(ctx)
         acc = _recipe_accumulators[recipe_id]
 
-        return recipe.scanner(acc)
+        scanner = recipe.scanner(acc)
+        if recipe_id in _prepared_unwrapped_scanners:
+            from rewrite.preconditions import Check
+            while isinstance(scanner, Check):
+                scanner = scanner.wrapped
+        return scanner
 
     else:
         # Look up visitor by fully-qualified name from registry
@@ -2535,6 +2785,7 @@ def handle_generate(params: dict) -> dict:
 
     # Only scanning recipes can generate files
     from rewrite.recipe import ScanningRecipe
+    from rewrite.rpc.receive_queue import get_java_type_name
     if isinstance(recipe, ScanningRecipe):
         # Use the persisted accumulator from the scan phase, or create new one if not available
         if recipe_id in _recipe_accumulators:
@@ -2551,7 +2802,10 @@ def handle_generate(params: dict) -> dict:
             sf_id = str(sf.id)
             local_objects[sf_id] = sf
             ids.append(sf_id)
-            source_file_types.append(sf.__class__.__module__ + '.' + sf.__class__.__name__)
+            # The host builds each file from this name, so it is the Java type the file is
+            # registered as, `org.openrewrite.python.tree.Py$CompilationUnit` for Python source.
+            source_file_types.append(get_java_type_name(type(sf))
+                                     or sf.__class__.__module__ + '.' + sf.__class__.__name__)
 
         return {'ids': ids, 'sourceFileTypes': source_file_types}
 
@@ -2574,16 +2828,15 @@ _hub_served: Dict[tuple, Any] = {}          # (bundle, obj_id) -> what that chil
 _hub_send_checkpoint: Dict[tuple, int] = {}  # (bundle, obj_id) -> send ref counter before this file
 _hub_recv_checkpoint: Dict[tuple, int] = {}  # (bundle, obj_id) -> highest received ref before this file
 _hub_last_served: Dict[str, tuple] = {}     # bundle -> (obj_id, send ref counter before it), its latest transfer
+_hub_deleted: Set[str] = set()              # obj_ids a visit deleted, which Java holds until their Evict
 
-def _hub_acquire(obj_id: str, source_file_type: Optional[str]):
-    """The facade's copy of the in-flight tree, fetched from Java (over the facade<->Java table) the
-    first time it is needed and owned by the facade from then on."""
+def _hub_acquire(obj_id: str, source_file_type: Optional[str], refresh: bool = False):
+    """The facade's copy of the in-flight tree, fetched from Java (over the facade<->Java table) when
+    the facade holds none or ``refresh`` asks for Java's current one. Between fetches the facade's
+    copy is authoritative, as a child's pulled edit puts it ahead of Java."""
     if obj_id is None:
         return None
-    # The facade routes Visit and BatchVisit past handle_visit, so this is the only place
-    # it sees a file early enough to checkpoint the facade<->Java tables.
-    _checkpoint_refs(obj_id)
-    tree = _hub_tree.get(obj_id)
+    tree = None if refresh else _hub_tree.get(obj_id)
     if tree is None:
         tree = get_object_from_java(obj_id, source_file_type)
         if tree is not None:
@@ -2597,17 +2850,20 @@ def _hub_serve_child(bundle: str, obj_id: str, source_file_type: Optional[str]) 
     whatever that child was last served, or a full object the first time."""
     from rewrite.rpc.send_queue import RpcSendQueue
 
+    refs = _hub_send_refs.setdefault(bundle, ReferenceMap())
     # Serve only from what the facade already holds. Fetching from Java here would deadlock: we are
     # inside a child's callback, the child is blocked on us, and Java is blocked on the request that
     # got us here. handle_request acquires the tree at the top level before dispatching instead.
     tree = _hub_tree.get(obj_id)
+    # Remember where this child's ref numbering stood before this file, so Evict can roll it back
+    # in lockstep with the child's own rollback (see _hub_release). Recorded for a visited tree the
+    # facade does not hold too, as the child checkpointed its own refs and only its Evict drops that.
+    # No Evict names any other id, such as a cursor's.
+    if tree is not None or obj_id in _ref_checkpoints:
+        _hub_send_checkpoint.setdefault((bundle, obj_id), refs.snapshot())
     if tree is None:
         return [{'state': 'DELETE'}, {'state': 'END_OF_OBJECT'}]
 
-    refs = _hub_send_refs.setdefault(bundle, ReferenceMap())
-    # Remember where this child's ref numbering stood before this file, so Evict can roll it back
-    # in lockstep with the child's own rollback (see _hub_release).
-    _hub_send_checkpoint.setdefault((bundle, obj_id), refs.snapshot())
     _hub_last_served[bundle] = (obj_id, refs.snapshot())
     data = RpcSendQueue(source_file_type, refs).generate(tree, _hub_served.get((bundle, obj_id)))
     _hub_served[(bundle, obj_id)] = tree
@@ -2632,16 +2888,21 @@ def _hub_abort_child(bundle: str, obj_id: Optional[str]) -> bool:
 
 
 def _hub_pull_child_edit(children, bundle: str, obj_id: str, source_file_type: Optional[str],
-                         may_delete: bool = False) -> None:
+                         may_delete: bool = False, checkpoint: bool = True) -> None:
     """Pull a child's edit back as a diff against what it was served and apply it to the facade's
-    tree, so the next bundle starts from this bundle's result."""
+    tree, so the next bundle starts from this bundle's result.
+
+    ``checkpoint=False`` pulls a file the child generated. The child checkpoints a file's refs only
+    when it is visited, so the refs that carried the generated file survive its Evict there, and
+    must here too."""
     from rewrite.rpc.receive_queue import RpcReceiveQueue
 
     served = _hub_served.get((bundle, obj_id))
     # The child's send map spans its connection, so a bundle pulled twice — a BatchVisit whose
     # owners alternate, or a later file — cites on the second pull a ref it ADDed on the first.
     refs = _hub_recv_refs.setdefault(bundle, {})
-    _hub_recv_checkpoint.setdefault((bundle, obj_id), max(refs, default=-1))
+    if checkpoint:
+        _hub_recv_checkpoint.setdefault((bundle, obj_id), max(refs, default=-1))
     remaining = [children.request(bundle, 'GetObject',
                                   {'id': obj_id, 'sourceFileType': source_file_type})]
 
@@ -2687,13 +2948,14 @@ def _hub_drop_bundle(bundle: str) -> None:
 
 
 def _hub_forget(obj_id: str) -> None:
-    """Let go of a file while leaving every child's ref numbering where it stands. This is the half
-    of _hub_release that is safe without an Evict: a child that has not been told to roll back still
-    holds this file's refs, and dropping ours would strand the ones it goes on to cite."""
+    """Let go of a file a visit deleted while leaving every child's ref numbering where it stands.
+    This is the half of _hub_release that is safe without an Evict: a child that has not been told to
+    roll back still holds this file's refs, and dropping ours would strand the ones it goes on to cite."""
     _hub_tree.pop(obj_id, None)
     local_objects.pop(obj_id, None)
     for key in [k for k in _hub_served if k[1] == obj_id]:
         del _hub_served[key]
+    _hub_deleted.add(obj_id)
 
 
 def _hub_release(obj_id: str) -> None:
@@ -2702,6 +2964,7 @@ def _hub_release(obj_id: str) -> None:
     holds ("Received reference to unknown object").
     """
     _hub_forget(obj_id)
+    _hub_deleted.discard(obj_id)
     for key in [k for k in _hub_send_checkpoint if k[1] == obj_id]:
         checkpoint = _hub_send_checkpoint.pop(key)
         refs = _hub_send_refs.get(key[0])
@@ -2715,14 +2978,18 @@ def _hub_release(obj_id: str) -> None:
                 del refs[ref_id]
 
 
-def _hub_is_builtin_visitor(visitor_name: Optional[str]) -> bool:
-    """True for a visitor the server implements itself rather than one a recipe bundle owns."""
-    return bool(visitor_name) and visitor_name in _get_visitor_registry()
+def _hub_is_local_visitor(visitor_name: Optional[str]) -> bool:
+    """True for a built-in visitor, or one of a recipe prepared in this process."""
+    if not visitor_name:
+        return False
+    if visitor_name.startswith(('edit:', 'scan:')):
+        return visitor_name[5:] in _prepared_recipes
+    return visitor_name in _get_visitor_registry()
 
 
 def _hub_local_visit(visitor_items: List[dict], params: dict) -> List[dict]:
-    """Run the built-in service visitors (no recipe bundle owns them) against the facade's own tree
-    in order, threading each result into the next as a child would sequence a BatchVisit."""
+    """Run visitors that belong to no child against the facade's own tree in order, threading each
+    result into the next as a child would sequence a BatchVisit."""
     tree_id = params.get('treeId')
     source_file_type = params.get('sourceFileType')
     tree = _hub_acquire(tree_id, source_file_type)
@@ -2734,15 +3001,22 @@ def _hub_local_visit(visitor_items: List[dict], params: dict) -> List[dict]:
     cursor = _build_cursor(params.get('cursor'), source_file_type)
 
     results = []
+    known_ids = None  # collected on the first edit, as most visits edit nothing
     for item in visitor_items:
         before = tree
         visitor = _instantiate_visitor(item['visitor'], ctx, item.get('visitorOptions'))
         after = visitor.visit(before, ctx, cursor)
+        search_result_ids = []
+        if after is not None and after is not before:
+            if known_ids is None:
+                known_ids = _collect_search_result_ids(before)
+            search_result_ids = list(_collect_search_result_ids(after) - known_ids)
+            known_ids.update(search_result_ids)
         results.append({
             'modified': after is not before,
             'deleted': after is None,
             'hasNewMessages': False,
-            'searchResultIds': [],
+            'searchResultIds': search_result_ids,
         })
         if after is None:
             _hub_forget(tree_id)
@@ -2795,11 +3069,14 @@ def _get_facade():
                         len(removed), _recipe_install_dir, ", ".join(removed))
         _facade = Facade(BundleChildren(sys.executable, _recipe_install_dir,
                                         upstream=_serve_child_object,
+                                        activate=activate_bundle_in_process,
                                         on_child_replaced=_hub_drop_bundle),
                          hub_pull=_hub_pull_child_edit,
                          hub_drop=_hub_forget,
                          local_visit=_hub_local_visit,
-                         is_local_visitor=_hub_is_builtin_visitor)
+                         is_local_visitor=_hub_is_local_visitor,
+                         local_prepare=handle_prepare_recipe,
+                         local_generate=handle_generate)
     return _facade
 
 
@@ -2808,38 +3085,59 @@ def handle_request(method: str, params: dict) -> Any:
     if _facade_mode():
         facade = _get_facade()
 
-        if method == 'Evict':
-            facade.evict(params)
-            _hub_release(params.get('id'))
-            return handle_evict(params)
-        if method == 'Reset':
+        # Bundle lifecycle is always the facade's. SetDataTableStore, Evict and Reset also fall
+        # through to the server's own handlers, which serve a bundle hosted in this process.
+        if method == 'InstallRecipes':
+            return facade.install_recipes(params)
+        if method == 'GetMarketplace':
+            return facade.get_marketplace(params)
+        if method == 'SetDataTableStore':
+            facade.set_data_table_store(params)
+        elif method == 'Evict':
+            obj_id = params.get('id')
+            # A child holds a file only once it has been served it or generated it, so only those
+            # children have anything to evict. The facade adds the one that generated it.
+            facade.evict({bundle for bundle, served in _hub_send_checkpoint if served == obj_id}, params)
+            _hub_release(obj_id)
+        elif method == 'Reset':
             facade.reset(params)
-            return handle_reset(params)
-        facade_handlers = {
-            'InstallRecipes': facade.install_recipes,
-            'GetMarketplace': facade.get_marketplace,
-            'PrepareRecipe': facade.prepare_recipe,
-            'SetDataTableStore': facade.set_data_table_store,
-            'Visit': facade.visit,
-            'BatchVisit': facade.batch_visit,
-            'Generate': facade.generate,
-        }
-        facade_handler = facade_handlers.get(method)
-        if facade_handler:
-            # Acquire at the top level, before any child runs — acquiring inside a child's
-            # GetObject callback would deadlock (the child waits on us, Java on this request).
-            if method in ('Visit', 'BatchVisit'):
-                _hub_acquire(params.get('treeId'), params.get('sourceFileType'))
-            return facade_handler(params)
-        if method in ('Print', 'GetObject'):
-            obj_id = params.get('treeId') or params.get('id')
-            source_file_type = params.get('sourceFileType')
-            # Java fetches non-tree objects by id as well (the execution context, cursors).
-            # `GetObject.sourceFileType` is nullable and only set for trees, so it is what tells
-            # the two apart. Acquiring a non-tree would hand its property messages to a receiver
-            # that has no codec for them, desynchronizing the queue for every later object.
-            if obj_id is not None and source_file_type and obj_id not in _hub_tree:
-                _hub_acquire(obj_id, source_file_type)
+        elif facade.routes_to_children():
+            facade_handlers = {
+                'PrepareRecipe': facade.prepare_recipe,
+                'Visit': facade.visit,
+                'BatchVisit': facade.batch_visit,
+                'Generate': facade.generate,
+            }
+            facade_handler = facade_handlers.get(method)
+            if facade_handler:
+                # Acquire at the top level, before any child runs — acquiring inside a child's
+                # GetObject callback would deadlock (the child waits on us, Java on this request).
+                # Refreshed on every request, as a Java recipe may have edited the file since the last
+                # one and Java evicts a file only after the cycle has run every recipe on it.
+                if method in ('Visit', 'BatchVisit'):
+                    tree_id = params.get('treeId')
+                    if tree_id is not None:
+                        # The facade routes these past handle_visit, which checkpoints a plain server's refs.
+                        _checkpoint_refs(tree_id)
+                    _hub_acquire(tree_id, params.get('sourceFileType'), refresh=True)
+                return facade_handler(params)
+            if method in ('Print', 'GetObject'):
+                obj_id = params.get('treeId') or params.get('id')
+                source_file_type = params.get('sourceFileType')
+                if method == 'GetObject' and obj_id is not None and obj_id not in _hub_tree \
+                        and obj_id not in _hub_deleted:
+                    facade.pull_generated(obj_id, source_file_type)
+                # Java fetches non-tree objects by id as well (the execution context, cursors).
+                # `GetObject.sourceFileType` is nullable and only set for trees, so it is what tells
+                # the two apart. Acquiring a non-tree would hand its property messages to a receiver
+                # that has no codec for them, desynchronizing the queue for every later object.
+                # Acquiring a deleted file would hand Java back its own copy and undo the deletion.
+                # A tree Java fetches that this side holds and the hub does not is one this side
+                # produced, such as a parse result. Java has no copy of it to hand over first.
+                if (obj_id is not None and source_file_type and obj_id not in _hub_tree
+                        and obj_id not in _hub_deleted
+                        and not (method == 'GetObject' and obj_id in local_objects)):
+                    _hub_acquire(obj_id, source_file_type)
 
     handlers = {
         'Parse': handle_parse,

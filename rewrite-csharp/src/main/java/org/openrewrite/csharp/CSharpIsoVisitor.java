@@ -424,6 +424,11 @@ public class CSharpIsoVisitor<P> extends CSharpVisitor<P>
     }
 
     @Override
+    public Cs.ExtensionBlockDeclaration visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, P p) {
+        return (Cs.ExtensionBlockDeclaration) super.visitExtensionBlockDeclaration(extensionBlockDeclaration, p);
+    }
+
+    @Override
     public Cs.ConversionOperatorDeclaration visitConversionOperatorDeclaration(Cs.ConversionOperatorDeclaration conversionOperatorDeclaration, P p) {
         return (Cs.ConversionOperatorDeclaration) super.visitConversionOperatorDeclaration(conversionOperatorDeclaration, p);
     }

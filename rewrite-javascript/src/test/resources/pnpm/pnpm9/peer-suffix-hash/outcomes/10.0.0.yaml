@@ -1,0 +1,43 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+  peersSuffixMaxLength: 10
+
+importers:
+
+  .:
+    dependencies:
+      other:
+        specifier: 1.0.0
+        version: 1.0.0
+      peer-with-a-long-name:
+        specifier: 1.0.0
+        version: 1.0.0
+      wp:
+        specifier: 1.0.0
+        version: 1.0.0(a36f0e770d6de92fef21fe666732a779)
+
+packages:
+
+  other@1.0.0:
+    resolution: {integrity: sha512-wOX2brBZd1sUhZ4oD7pMJG63yJhG2A0D+5lfooJf+Cv5OIsEiPBiFdkuSfAqqCDC/kATZr0GL5p7Wihea7Hr9w==}
+
+  peer-with-a-long-name@1.0.0:
+    resolution: {integrity: sha512-YPu9PM1Ig4ce3Q/bapfOE+0j1dbyZAWzu9bghnzu2NPHB4ahNDThEw8U3+ocwBUTu4++T818hOkKLBJYUO+oLg==}
+
+  wp@1.0.0:
+    resolution: {integrity: sha512-A6ACHsP/yP2BaBgzZZDZhte4nRFGnnea39ZvfRiqzY13UElAHwYYFP3vfF5qU9Bird6sblU/xNC2WOvWKxTtiw==}
+    peerDependencies:
+      peer-with-a-long-name: ^1.0.0
+
+snapshots:
+
+  other@1.0.0: {}
+
+  peer-with-a-long-name@1.0.0: {}
+
+  wp@1.0.0(a36f0e770d6de92fef21fe666732a779):
+    dependencies:
+      peer-with-a-long-name: 1.0.0

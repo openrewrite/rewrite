@@ -1,0 +1,2 @@
+[ERROR] The "externalDependencies" setting should be an array of strings, but got string
+For help, run: pnpm help install

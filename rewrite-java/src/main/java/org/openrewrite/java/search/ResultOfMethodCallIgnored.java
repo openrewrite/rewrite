@@ -36,7 +36,7 @@ public class ResultOfMethodCallIgnored extends Recipe {
      * See {@link MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "java.io.File mkdir*()")
     String methodPattern;
 

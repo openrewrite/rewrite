@@ -1,0 +1,14 @@
+packages:
+  - 'packages/*'
+configDependencies:
+  cfg: 1.0.0
+minimumReleaseAgeExcludePrune: true
+trustPolicyExcludePrune: true
+minimumReleaseAgeExclude:
+  - cfg@1.0.0 || 0.9.0
+  - gone
+trustPolicyExclude:
+  - cfg
+  - gone
+allowBuilds:
+  cfg: set this to true or false

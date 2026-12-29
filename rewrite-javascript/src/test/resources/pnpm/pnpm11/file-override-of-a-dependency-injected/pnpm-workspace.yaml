@@ -1,0 +1,6 @@
+packages:
+  - packages/deep/c
+  - packages/t
+injectWorkspacePackages: true
+overrides:
+  "t": "file:./packages/t"

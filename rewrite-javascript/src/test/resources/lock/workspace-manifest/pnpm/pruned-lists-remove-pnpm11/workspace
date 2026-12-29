@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude:
+  - gone # no longer used
+  - ms@2.1.2 || 2.1.3
+  - wrappy
+trustPolicyExcludePrune: true
+trustPolicyExclude:
+  - ms@2.1.2
+  - wrappy@1.0.2
+allowBuilds:
+  esbuild: set this to true or false
+  wrappy: set this to true or false

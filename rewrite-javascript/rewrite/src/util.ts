@@ -166,6 +166,11 @@ function compileMergeBuilder(originalKeys: string[], updateKeys: string[]): Merg
     }
 }
 
+/** Whether `value` is a plain object such as a parsed JSON object: not `null` and not an array. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Helper function to create a new object only if any properties have changed.
  * Compares each property in updates with the original object.

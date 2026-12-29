@@ -1,0 +1,1 @@
+{"name": "lib", "version": "1.0.0", "dependencies": {"child": "../child", "k": "1.0.0"}}

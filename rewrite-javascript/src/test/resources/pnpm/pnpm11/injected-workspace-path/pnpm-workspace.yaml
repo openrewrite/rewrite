@@ -1,0 +1,5 @@
+packages:
+  - a
+  - b
+injectWorkspacePackages: true
+dedupeInjectedDeps: false

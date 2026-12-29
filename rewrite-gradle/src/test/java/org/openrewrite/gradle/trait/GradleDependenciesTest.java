@@ -18,12 +18,18 @@ package org.openrewrite.gradle.trait;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Parser;
+import org.openrewrite.SourceFile;
+import org.openrewrite.gradle.GradleParser;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.trait.Trait;
 
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -101,11 +107,11 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               repositories {
                   mavenCentral()
               }
-              
+
               dependencies {
                   //First comment remains
                   implementation 'javax.validation:validation-api:2.0.1.Final'
@@ -127,15 +133,15 @@ class GradleDependenciesTest implements RewriteTest {
                   /*
                       But this one does not
                   */
-              
+
                   //Section 1
                   implementation 'javax.validation:validation-api:2.0.1.Final'
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   //Section 2
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
-              
+
+
                   //Section3
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
                   //comment will also be at end
@@ -147,11 +153,11 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               repositories {
                   mavenCentral()
               }
-              
+
               dependencies {
                   //First comment remains
                   implementation 'org.apache.commons:commons-lang3:3.17.0' //Comment at the end of a dependency remains
@@ -165,14 +171,14 @@ class GradleDependenciesTest implements RewriteTest {
                   /*
                       But this one does not
                   */
-              
+
                   //Section 1
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   //Section 2
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
-              
+
+
                   //Section3
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
                   //comment will also be at end
@@ -191,12 +197,12 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               dependencies {
                   implementation 'javax.validation:validation-api:2.0.1.Final'
                   implementation 'javax.validation:validation-api:2.0.2.Final'
               }
-              
+
               repositories {
                   mavenCentral()
               }
@@ -205,7 +211,7 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               repositories {
                   mavenCentral()
               }
@@ -222,12 +228,12 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               dependencies {
                   // This comment should preserve the block
                   implementation 'javax.validation:validation-api:2.0.1.Final'
               }
-              
+
               repositories {
                   mavenCentral()
               }
@@ -236,11 +242,11 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               dependencies {
                   // This comment should preserve the block
               }
-              
+
               repositories {
                   mavenCentral()
               }
@@ -257,15 +263,15 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               dependencies {
                   implementation 'javax.validation:validation-api:2.0.1.Final'
-              
+
                   constraints {
                       implementation 'org.apache.commons:commons-lang3:3.17.0'
                   } // end of constraints comment
                   // after constraints comment
-              
+
                   implementation 'javax.validation:validation-api:2.0.2.Final'
               }
               """,
@@ -273,9 +279,9 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               dependencies {
-              
+
                   constraints {
                       implementation 'org.apache.commons:commons-lang3:3.17.0'
                   } // end of constraints comment
@@ -294,7 +300,7 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               dependencies {
                   implementation 'org.apache.commons:commons-lang3:3.17.0' // end of line comment
                   implementation /* inline block */ 'javax.validation:validation-api:2.0.2.Final'
@@ -311,7 +317,7 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               dependencies {
                   implementation 'org.apache.commons:commons-lang3:3.17.0' // end of line comment
                   /*
@@ -340,7 +346,7 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment
                   implementation 'javax.validation:validation-api:2.0.1.Final'
-              
+
                   // Second kept statement
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
               }
@@ -354,7 +360,7 @@ class GradleDependenciesTest implements RewriteTest {
               }
               dependencies {
                   // First statement comment
-              
+
                   // Second kept statement
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
               }
@@ -377,10 +383,10 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   // Middle statement removed
                   implementation 'javax.validation:validation-api:2.0.1.Final'
-              
+
                   // Another kept statement
                   implementation 'org.apache.commons:commons-lang3:3.18.0'
               }
@@ -395,9 +401,9 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   // Middle statement removed
-              
+
                   // Another kept statement
                   implementation 'org.apache.commons:commons-lang3:3.18.0'
               }
@@ -420,7 +426,7 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment kept
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   // Second statement removed
                   implementation 'javax.validation:validation-api:2.0.1.Final'
               }
@@ -435,7 +441,7 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment kept
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   // Second statement removed
               }
               """
@@ -457,7 +463,7 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment
                   implementation 'javax.validation:validation-api:2.0.1.Final' // End of line comment
-              
+
                   // Second kept statement
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
               }
@@ -471,7 +477,7 @@ class GradleDependenciesTest implements RewriteTest {
               }
               dependencies {
                   // First statement comment
-              
+
                   // Second kept statement
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
               }
@@ -494,10 +500,10 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   // Middle statement removed
                   implementation 'javax.validation:validation-api:2.0.1.Final' // End of line comment
-              
+
                   // Another kept statement
                   implementation 'org.apache.commons:commons-lang3:3.18.0'
               }
@@ -512,9 +518,9 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   // Middle statement removed
-              
+
                   // Another kept statement
                   implementation 'org.apache.commons:commons-lang3:3.18.0'
               }
@@ -537,7 +543,7 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment kept
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   // Second statement removed
                   implementation 'javax.validation:validation-api:2.0.1.Final' // End of line comment
               }
@@ -552,7 +558,7 @@ class GradleDependenciesTest implements RewriteTest {
               dependencies {
                   // First statement comment kept
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   // Second statement removed
               }
               """
@@ -837,7 +843,7 @@ class GradleDependenciesTest implements RewriteTest {
                   //Comment in between 2 removed ones remains
                   implementation 'javax.validation:validation-api:2.0.1.Final'
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   implementation 'org.apache.commons:commons-lang3:3.17.0' //Also if the kept item has a end of line
                   implementation 'javax.validation:validation-api:2.0.1.Final'//Comment at end of removed ones not put at end of previous one.
                   //Comment in between 2 removed ones remains
@@ -856,7 +862,7 @@ class GradleDependenciesTest implements RewriteTest {
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
                   //Comment in between 2 removed ones remains
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
-              
+
                   implementation 'org.apache.commons:commons-lang3:3.17.0' //Also if the kept item has a end of line
                   //Comment in between 2 removed ones remains
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
@@ -874,22 +880,22 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               repositories {
                   mavenCentral()
               }
-              
+
               dependencies {
                   /* First comment remains */
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
                   /* before line comment remains */ implementation 'org.apache.commons:commons-lang3:3.17.0'
                   implementation 'org.apache.commons:commons-lang3:3.17.0' /* Comment at the end of a dependency remains */
                   implementation 'org.apache.commons:commons-lang3:3.17.0'         /* Even if they are indented with more than a single space */
-                  implementation 'org.apache.commons:commons-lang3:3.17.0' /* 
+                  implementation 'org.apache.commons:commons-lang3:3.17.0' /*
                   Comment at end over multiple lines
                   */
-                  implementation 'org.apache.commons:commons-lang3:3.17.0' 
-                  /* 
+                  implementation 'org.apache.commons:commons-lang3:3.17.0'
+                  /*
                   Comment at new line
                    */
                    /* First comment remains */
@@ -898,11 +904,11 @@ class GradleDependenciesTest implements RewriteTest {
                   /* even gets removed if preceded by another comment not on a new line */ implementation 'javax.validation:validation-api:2.0.1.Final'
                   implementation 'javax.validation:validation-api:2.0.1.Final' /* Comment at the end of a dependency is removed */
                   implementation 'javax.validation:validation-api:2.0.1.Final'         /* Even removed if they are indented with more than a single space */
-                  implementation 'javax.validation:validation-api:2.0.1.Final' /* 
+                  implementation 'javax.validation:validation-api:2.0.1.Final' /*
                   Comment at end over multiple lines is removed
                   */
-                  implementation 'javax.validation:validation-api:2.0.1.Final' 
-                  /* 
+                  implementation 'javax.validation:validation-api:2.0.1.Final'
+                  /*
                   Comment at new line
                    */
               }
@@ -911,31 +917,48 @@ class GradleDependenciesTest implements RewriteTest {
               plugins {
                   id 'java'
               }
-              
+
               repositories {
                   mavenCentral()
               }
-              
+
               dependencies {
                   /* First comment remains */
                   implementation 'org.apache.commons:commons-lang3:3.17.0'
                   /* before line comment remains */ implementation 'org.apache.commons:commons-lang3:3.17.0'
                   implementation 'org.apache.commons:commons-lang3:3.17.0' /* Comment at the end of a dependency remains */
                   implementation 'org.apache.commons:commons-lang3:3.17.0'         /* Even if they are indented with more than a single space */
-                  implementation 'org.apache.commons:commons-lang3:3.17.0' /* 
+                  implementation 'org.apache.commons:commons-lang3:3.17.0' /*
                   Comment at end over multiple lines
                   */
-                  implementation 'org.apache.commons:commons-lang3:3.17.0' 
-                  /* 
+                  implementation 'org.apache.commons:commons-lang3:3.17.0'
+                  /*
                   Comment at new line
                    */
                    /* First comment remains */
-                  /* 
+                  /*
                   Comment at new line
                    */
               }
               """
           )
         );
+    }
+
+    @Test
+    void kotlinDependenciesBlockWithoutGradleProject() {
+        SourceFile buildGradleKts = GradleParser.builder().build().parseInputs(
+            List.of(Parser.Input.fromString(Path.of("build.gradle.kts"), """
+              dependencies {
+                  implementation("org.apache.commons:commons-lang3:3.17.0")
+              }
+              """)), null, new InMemoryExecutionContext(Throwable::printStackTrace))
+          .findFirst().orElseThrow();
+        AtomicReference<GradleDependencies> found = new AtomicReference<>();
+        new GradleDependencies.Matcher().asVisitor(deps -> {
+            found.set(deps);
+            return deps.getTree();
+        }).visit(buildGradleKts, 0);
+        assertThat(found.get()).isNotNull();
     }
 }

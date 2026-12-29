@@ -68,7 +68,7 @@ class HealthcheckTest implements RewriteTest {
             """
               FROM golang:1.21 AS builder
               RUN go build -o app .
-              
+
               FROM alpine:3.18
               HEALTHCHECK CMD curl -f http://localhost/ || exit 1
               COPY --from=builder /app /app

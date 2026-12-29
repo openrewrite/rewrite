@@ -1,0 +1,60 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  app-a:
+    dependencies:
+      grandparent:
+        specifier: file:../grandparent
+        version: file:grandparent(is-positive@1.0.0)
+
+  app-b:
+    dependencies:
+      is-positive:
+        specifier: 1.0.0
+        version: 1.0.0
+      parent:
+        specifier: file:../parent
+        version: file:parent(is-positive@1.0.0)
+
+packages:
+
+  child@file:child:
+    resolution: {directory: child, type: directory}
+    peerDependencies:
+      is-positive: 1.0.0
+
+  grandparent@file:grandparent:
+    resolution: {directory: grandparent, type: directory}
+
+  is-positive@1.0.0:
+    resolution: {integrity: sha512-epQ/J/dL6EnbV1hcVWFQjJD0ETqsostWgOdk/n4mvLZGobotM70XPdy6ZtNkhXdQmr6pwb3HOtwwTH+n2+HMKg==}
+
+  parent@file:parent:
+    resolution: {directory: parent, type: directory}
+
+snapshots:
+
+  child@file:child(is-positive@1.0.0):
+    dependencies:
+      is-positive: 1.0.0
+
+  grandparent@file:grandparent(is-positive@1.0.0):
+    dependencies:
+      parent: file:parent(is-positive@1.0.0)
+    transitivePeerDependencies:
+      - is-positive
+
+  is-positive@1.0.0: {}
+
+  parent@file:parent(is-positive@1.0.0):
+    dependencies:
+      child: file:child(is-positive@1.0.0)
+    transitivePeerDependencies:
+      - is-positive

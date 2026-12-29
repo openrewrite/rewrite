@@ -15,17 +15,28 @@
  */
 package org.openrewrite.toml;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
-import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.toml.internal.TomlKeyParts;
+import org.openrewrite.toml.internal.TomlString;
 import org.openrewrite.toml.tree.Toml;
 import org.openrewrite.toml.tree.TomlValue;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static java.util.Collections.singletonList;
+import static java.util.Objects.requireNonNull;
+
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -57,11 +68,36 @@ public class ChangeTableRowValue extends Recipe {
     String propertyKey;
 
     @Option(displayName = "New value",
-            description = "The new value to set for the property. If null, the property will be removed.",
+            description = "The new value to set for the property, read as `ChangeValue` reads it: as TOML, or else as a string. If null, the property will be removed.",
             example = "\"alice.new@example.com\"",
             required = false)
     @Nullable
     String newValue;
+
+    @Option(displayName = "Add if missing",
+            description = "Whether to add the property to each matched row that does not have it yet. Default is false. " +
+                          "Unlike `MergeTableRow`, this matches rows by a regular expression when asked to, and never adds a row.",
+            required = false)
+    @Nullable
+    Boolean addIfMissing;
+
+    @JsonCreator
+    public ChangeTableRowValue(String tableName, String identifyingKey, String identifyingValue, @Nullable Boolean useRegex,
+                               String propertyKey, @Nullable String newValue, @Nullable Boolean addIfMissing) {
+        this.tableName = tableName;
+        this.identifyingKey = identifyingKey;
+        this.identifyingValue = identifyingValue;
+        this.useRegex = useRegex;
+        this.propertyKey = propertyKey;
+        this.newValue = newValue;
+        this.addIfMissing = addIfMissing;
+    }
+
+    @Deprecated
+    public ChangeTableRowValue(String tableName, String identifyingKey, String identifyingValue, @Nullable Boolean useRegex,
+                               String propertyKey, @Nullable String newValue) {
+        this(tableName, identifyingKey, identifyingValue, useRegex, propertyKey, newValue, null);
+    }
 
     String displayName = "Change TOML table row value";
 
@@ -70,10 +106,18 @@ public class ChangeTableRowValue extends Recipe {
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         return new TomlVisitor<ExecutionContext>() {
+            final List<String> property = TomlKeyParts.split(propertyKey);
+
+            @Override
+            public Toml visitDocument(Toml.Document document, ExecutionContext ctx) {
+                getCursor().putMessage(ROWS_WITH_PROPERTY_IN_SUBTABLE, rowsWithPropertyInSubtable(document));
+                return TableRowMatcher.keepCommentsOnLastLines((Toml.Document) super.visitDocument(document, ctx));
+            }
+
             @Override
             public Toml visitTable(Toml.Table table, ExecutionContext ctx) {
                 // Check if this is the correct table
-                if (table.getName() == null || !tableName.equals(table.getName().getName())) {
+                if (!TableRowMatcher.isNamed(table, tableName)) {
                     return super.visitTable(table, ctx);
                 }
 
@@ -82,50 +126,96 @@ public class ChangeTableRowValue extends Recipe {
                     return super.visitTable(table, ctx);
                 }
 
+                if (newValue != null && Boolean.TRUE.equals(addIfMissing) && isMissing(table)) {
+                    Toml.KeyValue added = parseKeyValue();
+                    return added == null ? table : TableRowMatcher.append(table, table.getValues(), singletonList(added));
+                }
+
                 return table.withValues(ListUtils.map(table.getValues(), value -> {
                     if (!(value instanceof Toml.KeyValue)) {
                         return value;
                     }
                     Toml.KeyValue kv = (Toml.KeyValue) value;
                     if (kv.getKey() instanceof Toml.Identifier &&
-                            propertyKey.equals(((Toml.Identifier) kv.getKey()).getName())) {
+                            TomlKeyParts.of((Toml.Identifier) kv.getKey()).equals(property)) {
                         if (newValue == null) {
                             return null; // Remove the key-value pair
                         }
-                        // Parse the complete key-value pair with the new value
-                        Toml.KeyValue newKv = parseKeyValue(propertyKey, newValue);
-
-                        // Check if the key-value is actually different
-                        if (newKv != null && !SemanticallyEqual.areEqual(kv, newKv)) {
-                            return newKv.withPrefix(kv.getPrefix());
+                        // Replace only the value, so the key keeps how it is written and aligned
+                        Toml newValueNode = TomlSnippets.valueOrString(newValue);
+                        if (!SemanticallyEqual.areEqual(kv.getValue(), newValueNode)) {
+                            return kv.withValue(newValueNode.withPrefix(kv.getValue().getPrefix()));
                         }
                     }
                     return value;
                 }));
             }
 
-            // Parse a complete TOML key-value pair using TomlParser.
-            private Toml.@Nullable KeyValue parseKeyValue(String key, String value) {
-                try {
-                    // Create a minimal TOML document with the key-value pair
-                    @Language("toml") String tomlDoc = key + " = " + value.trim();
-                    Toml.Document doc = new TomlParser().parse(tomlDoc)
-                            .findFirst()
-                            .map(Toml.Document.class::cast)
-                            .orElse(null);
-
-                    if (doc != null && !doc.getValues().isEmpty()) {
-                        TomlValue firstValue = doc.getValues().get(0);
-                        if (firstValue instanceof Toml.KeyValue) {
-                            return (Toml.KeyValue) firstValue;
-                        }
-                    }
-                } catch (Exception e) {
-                    // If parsing fails, return null
+            /**
+             * Whether adding the property to the row keeps it valid TOML: no key-value of the row, and no subtable of it,
+             * already defines the property, a table holding it, or a key under it.
+             */
+            private boolean isMissing(Toml.Table row) {
+                Set<UUID> rows = getCursor().getNearestMessage(ROWS_WITH_PROPERTY_IN_SUBTABLE);
+                if (rows != null && rows.contains(row.getId())) {
+                    return false;
                 }
+                for (Toml value : row.getValues()) {
+                    if (value instanceof Toml.KeyValue && ((Toml.KeyValue) value).getKey() instanceof Toml.Identifier &&
+                        overlaps(TomlKeyParts.of((Toml.Identifier) ((Toml.KeyValue) value).getKey()))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
 
-                return null;
+            /**
+             * The rows followed by a subtable, such as {@code [pkg.meta]} after {@code [[pkg]]}, that defines the
+             * property, a table holding it, or a key under it.
+             */
+            private Set<UUID> rowsWithPropertyInSubtable(Toml.Document document) {
+                List<String> rowName = TomlKeyParts.split(tableName);
+                Set<UUID> rows = new HashSet<>();
+                Toml.Table row = null;
+                for (TomlValue value : document.getValues()) {
+                    if (!(value instanceof Toml.Table) || ((Toml.Table) value).getName() == null) {
+                        continue;
+                    }
+                    Toml.Table table = (Toml.Table) value;
+                    List<String> name = TomlKeyParts.of(requireNonNull(table.getName()));
+                    if (name.equals(rowName)) {
+                        row = table;
+                    } else if (TomlKeyParts.startsWith(rowName, name)) {
+                        row = null;
+                    } else if (row != null && TomlKeyParts.startsWith(name, rowName) &&
+                               overlaps(name.subList(rowName.size(), name.size()))) {
+                        rows.add(row.getId());
+                    }
+                }
+                return rows;
+            }
+
+            private boolean overlaps(List<String> key) {
+                return TomlKeyParts.startsWith(key, property) || TomlKeyParts.startsWith(property, key);
+            }
+
+            /**
+             * @return the property as a key-value, its key as TOML reads {@code propertyKey}, so {@code meta.url} is a
+             * dotted key as it is when changed, and its value as {@link ChangeValue} reads the new value
+             */
+            private Toml.@Nullable KeyValue parseKeyValue() {
+                Toml.Document doc = TomlSnippets.parse(propertyKey + " = 0");
+                if (doc == null || doc.getValues().size() != 1 || !(doc.getValues().get(0) instanceof Toml.KeyValue)) {
+                    doc = TomlSnippets.parse("\"" + TomlString.quoteBasic(propertyKey) + "\" = 0");
+                }
+                if (doc == null || newValue == null) {
+                    return null;
+                }
+                Toml.KeyValue kv = (Toml.KeyValue) doc.getValues().get(0);
+                return kv.withValue(TomlSnippets.valueOrString(newValue).withPrefix(kv.getValue().getPrefix()));
             }
         };
     }
+
+    private static final String ROWS_WITH_PROPERTY_IN_SUBTABLE = "ROWS_WITH_PROPERTY_IN_SUBTABLE";
 }

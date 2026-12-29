@@ -421,6 +421,7 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <modules>
                     <module>module1</module>
@@ -773,6 +774,7 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <modules>
                     <module>module1</module>
@@ -852,6 +854,7 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <modules>
                     <module>module1</module>
@@ -939,11 +942,11 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
               <version>1.0.0</version>
               <name>test-application</name>
               <packaging>jar</packaging>
-            
+
               <properties>
                 <junk>junk</junk>
               </properties>
-            
+
               <build>
                 <resources>
                   <resource>
@@ -962,7 +965,7 @@ class RemoveUnusedPropertiesTest implements RewriteTest {
               <version>1.0.0</version>
               <name>test-application</name>
               <packaging>jar</packaging>
-            
+
               <build>
                 <resources>
                   <resource>

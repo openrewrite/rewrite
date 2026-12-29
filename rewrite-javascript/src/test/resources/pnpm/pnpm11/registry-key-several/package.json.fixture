@@ -1,0 +1,1 @@
+{"name":"root","version":"0.0.0","dependencies":{"@acme/b":"zeta:^1.0.0","b2":"work:@acme/b@^1.0.0","b3":"npm:@acme/b@1.0.0","z":"1.0.0"}}

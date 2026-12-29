@@ -24,6 +24,7 @@ import (
 
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/matcher"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/parser"
+	"github.com/openrewrite/rewrite/rewrite-go/pkg/printer"
 	rwtest "github.com/openrewrite/rewrite/rewrite-go/pkg/test"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/java"
@@ -291,6 +292,135 @@ func k(dst, src []byte) {
 		}
 	}
 	assert.Equal(t, []string{"copy", "len", "append"}, marked)
+}
+
+type constantIdentifiers struct {
+	visitor.GoVisitor
+	byName map[string][]*java.Identifier
+}
+
+func (v *constantIdentifiers) VisitIdentifier(id *java.Identifier, p any) java.J {
+	v.byName[id.Name] = append(v.byName[id.Name], id)
+	return v.GoVisitor.VisitIdentifier(id, p)
+}
+
+func identifiersIn(cu *golang.CompilationUnit) map[string][]*java.Identifier {
+	v := visitor.Init(&constantIdentifiers{byName: make(map[string][]*java.Identifier)})
+	v.Visit(cu, nil)
+	return v.byName
+}
+
+func TestPredeclaredReferencesRetainTheirBinding(t *testing.T) {
+	const src = `package p
+const count = iota
+var _ = []any{true, false, nil, int(1), len("x")}
+`
+	cu := parseAttribution(t, src)
+	ids := identifiersIn(cu)
+	for _, name := range []string{"true", "false", "iota", "nil", "int", "len"} {
+		require.NotEmpty(t, ids[name], name)
+		for _, id := range ids[name] {
+			assert.Nil(t, java.FindMarker[golang.Builtin](id.Markers), name)
+		}
+	}
+	for _, name := range []string{"true", "false", "iota"} {
+		binding := ids[name][0].FieldType
+		require.NotNil(t, binding, name)
+		assert.Equal(t, name, binding.Name)
+		assert.NotZero(t, binding.FlagsBitMap&16, "constants are final")
+		owner, ok := binding.Owner.(java.FullyQualified)
+		require.True(t, ok, name)
+		assert.Equal(t, "builtin", owner.GetFullyQualifiedName())
+	}
+	assert.Equal(t, src, printer.Print(cu))
+}
+
+func TestShadowedPredeclaredConstantsRetainTheirOwnBindings(t *testing.T) {
+	const src = `package p
+const true = 1 == 0
+const false = 1 == 1
+func f(len func(string) int) int { if true { return 0 }; return len("x") }
+var _ = false
+`
+	cu := parseAttribution(t, src)
+	ids := identifiersIn(cu)
+	for _, name := range []string{"true", "false", "len"} {
+		require.NotEmpty(t, ids[name], name)
+		for _, id := range ids[name] {
+			assert.Nil(t, java.FindMarker[golang.Builtin](id.Markers), name)
+			require.NotNil(t, id.FieldType, name)
+			if name != "len" {
+				assert.Equal(t, "p", matcher.GetFullyQualifiedName(id.FieldType.Owner))
+			}
+		}
+	}
+	assert.Equal(t, src, printer.Print(cu))
+}
+
+func TestPackageConstantBindingIsSharedAcrossFiles(t *testing.T) {
+	gp := parser.NewGoParser()
+	inputs := []parser.FileInput{
+		{Path: "defs.go", Content: "package p\nconst Answer = 42\n"},
+		{Path: "use.go", Content: "package p\nfunc f() int { return Answer }\n"},
+	}
+	cus, err := gp.ParsePackage(inputs)
+	require.NoError(t, err)
+	require.Len(t, cus, 2)
+	for i, cu := range cus {
+		assert.Equal(t, inputs[i].Content, printer.Print(cu))
+	}
+	declared := identifiersIn(cus[0])["Answer"]
+	used := identifiersIn(cus[1])["Answer"]
+	require.Len(t, declared, 1)
+	require.Len(t, used, 1)
+	require.NotNil(t, declared[0].FieldType)
+	assert.Same(t, declared[0].FieldType, used[0].FieldType)
+	assert.Equal(t, "Answer", declared[0].FieldType.Name)
+	assert.NotZero(t, declared[0].FieldType.FlagsBitMap&16)
+	assert.NotZero(t, declared[0].FieldType.FlagsBitMap&8)
+}
+
+func TestParseOnlyDoesNotGuessBuiltinBindings(t *testing.T) {
+	gp := parser.NewGoParser()
+	gp.ParseOnly = true
+	const src = "package p\nvar _ = true\n"
+	cu, err := gp.Parse("p.go", src)
+	require.NoError(t, err)
+	ids := identifiersIn(cu)["true"]
+	require.Len(t, ids, 1)
+	assert.Nil(t, java.FindMarker[golang.Builtin](ids[0].Markers))
+	assert.Nil(t, ids[0].FieldType)
+	assert.Equal(t, src, printer.Print(cu))
+}
+
+func TestPackageVariablesAndConstantsAreStatic(t *testing.T) {
+	const src = `package p
+var Exported, hidden int
+const Answer, answer = 42, 42
+type T struct { Field int }
+func f(param int) {
+	var local int
+	const Local = 1
+	_, _, _, _, _, _, _ = Exported, hidden, Answer, answer, param, local, Local
+}
+`
+	cu := parseAttribution(t, src)
+	ids := identifiersIn(cu)
+	for _, tc := range []struct {
+		name  string
+		flags int64
+	}{
+		{"Exported", 1 | 8}, {"hidden", 2 | 8},
+		{"Answer", 1 | 8 | 16}, {"answer", 2 | 8 | 16},
+		{"Field", 1}, {"param", 0}, {"local", 0}, {"Local", 16},
+	} {
+		require.NotEmpty(t, ids[tc.name], tc.name)
+		for _, id := range ids[tc.name] {
+			require.NotNil(t, id.FieldType, tc.name)
+			assert.Equal(t, tc.flags, id.FieldType.FlagsBitMap, tc.name)
+		}
+	}
+	assert.Equal(t, src, printer.Print(cu))
 }
 
 // Go resolves a predeclared function to a *types.Builtin, whose own type is
@@ -662,4 +792,138 @@ func f(b Box[int], p Pair[string, int]) {
 		types = append(types, matcher.GetFullyQualifiedName(matcher.TypeOfExpression(pt)))
 	}
 	assert.Equal(t, []string{"main.Box", "main.Pair"}, types)
+}
+
+func TestGenericInstantiationIsParameterized(t *testing.T) {
+	// given
+	src := `package main
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Push(item T) { s.items = append(s.items, item) }
+
+func (s *Stack[T]) Peek() T { return s.items[len(s.items)-1] }
+
+type Peeker interface{ Peek() string }
+
+func f(strs Stack[string], ints Stack[int]) {
+	strs.Push("x")
+	_ = strs.items
+	var _ Peeker = &strs
+}
+`
+
+	// when
+	cu := parseAttribution(t, src)
+	c := rwtest.CollectTypedNodes(cu)
+
+	// then
+	require.Len(t, c.ParameterizedTypes, 4)
+	pt, ok := c.ParameterizedTypes[2].Type.(*java.JavaTypeParameterized)
+	require.Truef(t, ok, "expected Stack[string] to be parameterized, got %T", c.ParameterizedTypes[2].Type)
+	assert.Equal(t, "main.Stack", pt.GetFullyQualifiedName())
+	require.Len(t, pt.TypeParameters, 1)
+	assert.Equal(t, "string", matcher.GetFullyQualifiedName(pt.TypeParameters[0]))
+	stack := matcher.AsClass(pt)
+	require.NotNil(t, stack)
+	require.Len(t, stack.TypeParameters, 1)
+	assert.IsType(t, &java.JavaTypeGenericTypeVariable{}, stack.TypeParameters[0])
+
+	assert.Equal(t, "main.Stack<string>", java.TypeSignature(identType(t, cu, "strs")))
+	assert.Equal(t, "main.Stack<int>", java.TypeSignature(identType(t, cu, "ints")))
+	assert.False(t, matcher.IsSameGoType(identType(t, cu, "strs"), identType(t, cu, "ints")))
+
+	push := invocationNamed(t, c, "Push")
+	assert.Equal(t, "main.Stack", matcher.DeclaringTypeFQN(push))
+	require.Len(t, push.MethodType.ParameterTypes, 1)
+	assert.Equal(t, "string", matcher.GetFullyQualifiedName(push.MethodType.ParameterTypes[0]))
+
+	var items *java.JavaTypeVariable
+	visitor.Walk(cu, func(n java.Tree) bool {
+		if fa, ok := n.(*java.FieldAccess); ok && fa.Name.Element.Name == "items" {
+			items = fa.Name.Element.FieldType
+		}
+		return items == nil
+	})
+	require.NotNil(t, items)
+	assert.Equal(t, "main.Stack", matcher.GetFullyQualifiedName(items.Owner))
+
+	var peeker java.JavaType
+	visitor.Walk(cu, func(n java.Tree) bool {
+		if id, ok := n.(*java.Identifier); ok && id.Name == "Peeker" && id.Type != nil {
+			peeker = id.Type
+		}
+		return peeker == nil
+	})
+	require.NotNil(t, peeker)
+	assert.True(t, matcher.IsAssignableToType(identType(t, cu, "strs"), peeker))
+	assert.False(t, matcher.IsAssignableToType(identType(t, cu, "ints"), peeker))
+}
+
+func TestFuncValueOfGenericInstantiationKeepsDeclaringType(t *testing.T) {
+	// given
+	src := `package main
+
+type Handler[T any] struct{ fn func(T) }
+
+type Fn[T any] func(T)
+
+func f(h Handler[int], g Fn[string]) {
+	h.fn(1)
+	g("x")
+}
+`
+
+	// when
+	c := collectAttribution(t, src)
+
+	// then
+	assert.Equal(t, "main.Handler", matcher.DeclaringTypeFQN(invocationNamed(t, c, "fn")))
+	assert.Equal(t, "main.Fn", matcher.DeclaringTypeFQN(invocationNamed(t, c, "g")))
+}
+
+func TestGenericInterfaceAssignability(t *testing.T) {
+	// given
+	cu := parseAttribution(t, `package main
+
+type Stack[T any] struct{}
+func (Stack[T]) Peek() T { var zero T; return zero }
+
+type Peeker[U any] interface { Peek() U }
+type StringPeeker struct{}
+func (StringPeeker) Peek() string { return "" }
+
+func f(strings Stack[string], ints Stack[int], target Peeker[string], other Peeker[int], concrete StringPeeker) {}
+`)
+
+	// when
+	target := identType(t, cu, "target")
+
+	// then
+	assert.True(t, matcher.IsAssignableToType(identType(t, cu, "strings"), target))
+	assert.True(t, matcher.IsAssignableToType(identType(t, cu, "concrete"), target))
+	assert.False(t, matcher.IsAssignableToType(identType(t, cu, "ints"), target))
+	assert.False(t, matcher.IsAssignableToType(identType(t, cu, "other"), target))
+}
+
+func TestGenericReceiverTypeParametersArePositional(t *testing.T) {
+	// given
+	cu := parseAttribution(t, `package main
+
+type Pair[A comparable, B any] struct{}
+func (Pair[B, A]) Values(value B, convert func(A) []B) (B, map[B]chan A) {
+	var first B
+	return first, nil
+}
+
+type Values interface { Values(string, func(int) []string) (string, map[string]chan int) }
+func f(pair Pair[string, int], other Pair[int, string], target Values) {}
+`)
+
+	// when
+	target := identType(t, cu, "target")
+
+	// then
+	assert.True(t, matcher.IsAssignableToType(identType(t, cu, "pair"), target))
+	assert.False(t, matcher.IsAssignableToType(identType(t, cu, "other"), target))
 }

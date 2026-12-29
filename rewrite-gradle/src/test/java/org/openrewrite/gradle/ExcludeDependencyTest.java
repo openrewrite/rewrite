@@ -30,12 +30,14 @@ import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class ExcludeDependencyTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .recipe(new ExcludeDependency("commons-logging", "commons-logging", null));
     }
@@ -118,12 +120,11 @@ class ExcludeDependencyTest implements RewriteTest {
                   }
               }
               """,
-            spec -> spec.afterRecipe(cu -> {
+            spec -> spec.afterRecipe(cu ->
                 assertThat(resolved(cu, "compileClasspath"))
                   .as("the pre-existing httpcore exclude must survive re-resolution")
                   .doesNotContain("commons-logging:commons-logging", "org.apache.httpcomponents:httpcore")
-                  .contains("commons-codec:commons-codec");
-            })
+                  .contains("commons-codec:commons-codec"))
           )
         );
     }
@@ -783,9 +784,8 @@ class ExcludeDependencyTest implements RewriteTest {
                   }
               }
               """,
-            spec -> spec.afterRecipe(cu -> {
-                assertThat(resolved(cu, "compileClasspath")).doesNotContain("commons-logging:commons-logging");
-            })
+            spec -> spec.afterRecipe(cu ->
+                assertThat(resolved(cu, "compileClasspath")).doesNotContain("commons-logging:commons-logging"))
           )
         );
     }
@@ -823,9 +823,8 @@ class ExcludeDependencyTest implements RewriteTest {
                   }
               }
               """,
-            spec -> spec.afterRecipe(cu -> {
-                assertThat(resolved(cu, "compileClasspath")).doesNotContain("commons-logging:commons-logging");
-            })
+            spec -> spec.afterRecipe(cu ->
+                assertThat(resolved(cu, "compileClasspath")).doesNotContain("commons-logging:commons-logging"))
           )
         );
     }
@@ -991,5 +990,64 @@ class ExcludeDependencyTest implements RewriteTest {
           .filter(d -> artifactId.equals(d.getArtifactId()))
           .flatMap(d -> d.getExclusions().stream())
           .collect(toList());
+    }
+
+    @Test
+    void configurationFilterMatchesJvmTestSuite() {
+        rewriteRun(
+          spec -> spec.recipe(new ExcludeDependency("com.google.code.findbugs", "jsr305", "integrationTestImplementation")),
+          buildGradle(
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation "com.google.guava:guava:29.0-jre"
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id "java-library"
+                  id "jvm-test-suite"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation "com.google.guava:guava:29.0-jre"
+              }
+
+              testing {
+                  suites {
+                      integrationTest(JvmTestSuite) {
+                          dependencies {
+                              implementation("com.google.guava:guava:29.0-jre") {
+                                  exclude group: 'com.google.code.findbugs', module: 'jsr305'
+                              }
+                          }
+                      }
+                  }
+              }
+              """
+          )
+        );
     }
 }

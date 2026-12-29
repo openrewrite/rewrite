@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.marker.SearchResult;
 
 import java.time.Duration;
@@ -77,7 +78,8 @@ public class RepositoryContainsFile extends ScanningRecipe<AtomicBoolean> {
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public Tree visit(Tree tree, ExecutionContext ctx) {
-                return SearchResult.mergingFound(tree, "Repository contains file matching pattern: " + filePattern);
+                return SearchResult.mergingFound(tree, "This repository contains a file" +
+                        (StringUtils.isBlank(filePattern) ? "." : " that matches `" + filePattern.replaceAll("\\s*;\\s*", "` or `") + "`."), " ");
             }
         };
     }

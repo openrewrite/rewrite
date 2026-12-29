@@ -84,7 +84,7 @@ def _call_facts(root):
             return super().visit_method_invocation(mi, p)
 
     for item in server.handle_parse_project({'projectPath': str(root), 'relativeTo': str(root)}):
-        obj = server.local_objects.get(item['id'] if isinstance(item, dict) else item)
+        obj = server.resolve_local_object(item['id'])
         if obj is not None and obj.__class__.__name__ == 'CompilationUnit':
             Collect().visit(obj, None)
     return found

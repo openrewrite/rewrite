@@ -97,6 +97,11 @@ func TestClassifiesALiteralsPrimitiveKeyword(t *testing.T) {
 	assert.False(t, IsInt(litType("boolean")), "a bool literal is not an integer")
 }
 
+func TestAWidenedLiteralIsAssignableToTheNarrowerGoType(t *testing.T) {
+	assert.True(t, IsAssignableToType(litType("short"), goType("byte")))
+	assert.True(t, IsAssignableToType(litType("int"), goType("rune")))
+}
+
 func TestALiteralsKeywordEstablishesNoIdentity(t *testing.T) {
 	assert.False(t, IsSameGoType(litType("int"), goType("int")))
 	assert.False(t, IsSameGoType(litType("int"), litType("int")))
@@ -112,6 +117,12 @@ func TestMatchesALiteralArgumentAgainstItsGoTypeName(t *testing.T) {
 		{"int8", "byte"},
 		{"byte", "byte"},
 		{"rune", "char"},
+		{"uint16", "short"},
+		{"uint32", "int"},
+		{"uint64", "long"},
+		{"byte", "short"},
+		{"uint16", "int"},
+		{"uint32", "long"},
 		{"float32", "float"},
 		{"float64", "double"},
 	} {

@@ -22,6 +22,8 @@ export * from "./markers";
 export * from "./node-resolution-result";
 export * from "./node-runtime";
 export * from "./package-json-parser";
+export * from "./package-manifest";
+export * from "./syntax";
 export * from "./package-manager";
 export * from "./dependency-manager";
 export * from "./preconditions";
@@ -34,6 +36,7 @@ export * from "./tree-debug";
 export {isEqual} from "./comparator";
 export * from "./type-report";
 export * from "./project-parser";
+export {isEsModule, isUseStrict, isStrictCode} from "./strict-code";
 
 export type {Scope, Meaning, Reference} from "./scope";
 // `cursorOf` is deliberately absent: a visitor of one's own reaches `this.cursor` directly, and
@@ -45,12 +48,15 @@ export {
 } from "./scope";
 export type {QuoteChar, AddImportOptions} from "./add-import";
 export {
-    ImportStyle, moduleNameOf, AddImport, hasEsmSyntax, isCommonJs, isDirective, prologueLength, withStringValue
+    ImportStyle, moduleNameOf, AddImport, hasEsmSyntax, isCommonJs, isDirective, prologueLength, withStringValue,
+    requiredModule, preferredQuote, quoted
 } from "./add-import";
 export {
     isObjectLiteral, isFunctionOrClassExpression, functionExpressionOf, leftmostExpression, leftmostChild,
     isLeftmostChild
 } from "./templating/precedence";
+export type {StatementContext} from "./templating/asi";
+export {endsUnterminated, startsWithContinuationToken, needsSeparatingSemicolon} from "./templating/asi";
 // AMD mechanics `recipes-ui5` builds on directly, beyond the `maybeBind` surface below.
 export type {AmdBlock, AmdCalleeOptions} from "./amd";
 export {

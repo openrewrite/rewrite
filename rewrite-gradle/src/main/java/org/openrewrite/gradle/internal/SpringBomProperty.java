@@ -44,6 +44,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 
 /**
@@ -59,6 +60,11 @@ public class SpringBomProperty {
     String name;
 
     /**
+     * The BOM at the version the project imports now.
+     */
+    GroupArtifactVersion bom;
+
+    /**
      * Every artifact whose version the BOM derives from this property, directly or through a nested BOM import.
      */
     Set<GroupArtifact> governed;
@@ -72,8 +78,15 @@ public class SpringBomProperty {
      * order. A version given as a script property is resolved; one that cannot be determined is skipped.
      */
     public static List<GroupArtifactVersion> importedBoms(JavaSourceFile cu) {
-        Map<String, String> properties = new HashMap<>();
-        new ExtraProperty.Matcher().<Integer>asVisitor((property, p) -> {
+        return importedBoms(cu, emptyMap());
+    }
+
+    /**
+     * @param variablesElsewhere the variables the script reads from other files, such as {@code gradle.properties}.
+     */
+    static List<GroupArtifactVersion> importedBoms(JavaSourceFile cu, Map<String, String> variablesElsewhere) {
+        Map<String, String> properties = new HashMap<>(variablesElsewhere);
+        new ExtraProperty.Matcher().qualifiedNames(true).<Integer>asVisitor((property, p) -> {
             properties.put(property.getName(), property.getValue());
             return property.getTree();
         }).visit(cu, 0);
@@ -81,7 +94,7 @@ public class SpringBomProperty {
         new SpringDependencyManagementPluginEntry.Matcher().<Integer>asVisitor((entry, p) -> {
             if ("mavenBom".equals(entry.getTree().getSimpleName())) {
                 String version = entry.getVersion();
-                String property = placeholder(version);
+                String property = ExtraProperty.Matcher.referenceName(placeholder(version));
                 if (property != null) {
                     version = properties.get(property);
                 }
@@ -111,7 +124,7 @@ public class SpringBomProperty {
                 Pom bom = downloader.download(bomGav, null, null, repositories);
                 String name = governingProperty(bom, ga, downloader, repositories);
                 if (name != null && honorsOverrideOf(project.getImportedProperties(), name)) {
-                    return new SpringBomProperty(name, governedBy(bom, name, downloader, repositories));
+                    return new SpringBomProperty(name, bomGav, governedBy(bom, name, downloader, repositories));
                 }
             } catch (MavenDownloadingException ignored) {
                 // A BOM we cannot read cannot be overridden through its properties either

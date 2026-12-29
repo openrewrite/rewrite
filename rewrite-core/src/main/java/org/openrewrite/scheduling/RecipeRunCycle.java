@@ -23,6 +23,7 @@ import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.config.DeclarativeRecipe;
+import org.openrewrite.config.ScannedPreconditions;
 import org.openrewrite.internal.ExceptionUtils;
 import org.openrewrite.internal.FindRecipeRunException;
 import org.openrewrite.marker.Markup;
@@ -145,6 +146,22 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     public @Nullable Recipe getCurrentRecipe() {
         return allRecipeStack.getCurrentRecipe();
     }
+
+    /**
+     * Which files the YAML preconditions above a recipe apply to. Recipes are those that {@link #getCurrentRecipe()}
+     * returned in this cycle.
+     */
+    @Incubating(since = "8.146.0")
+    public ScannedPreconditions getPreconditions() {
+        if (preconditions == null) {
+            preconditions = new ScannedPreconditions(rootCursor, ctx);
+        }
+        return preconditions;
+    }
+
+    @NonFinal
+    @Nullable
+    ScannedPreconditions preconditions;
 
     /**
      * Whether the elapsed time for this cycle has exceeded the run timeout, firing the
@@ -273,6 +290,9 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
                                 TreeVisitor<?, ExecutionContext> scanner = scanningRecipe.getScanner(acc);
                                 if (scanner.isAcceptable(source, ctx)) {
                                     Tree maybeMutated = scanner.visit(source, ctx, rootCursor);
+                                    if (maybeMutated != source) {
+                                        recordScannerEdit(scanningRecipe, source);
+                                    }
                                     assert maybeMutated == source || !ctx.getMessage(SCANNING_MUTATION_VALIDATION, false) :
                                             scanningRecipe.getName() + "'s scanner changed " + source.getSourcePath() +
                                             ", and the scanning phase discards edits. Record what the scanner finds " +
@@ -820,18 +840,11 @@ public class RecipeRunCycle<LSS extends LargeSourceSet> {
     }
 
     /**
-     * Records source file results and search results for a batched recipe,
-     * using the attribution map to correctly assign search results to the recipe
-     * that created them (rather than attributing all search results to every
-     * recipe in the batch).
+     * Called when a recipe's scanner returns a tree other than the source file it visited. The scanning phase
+     * discards that tree.
      */
-    private void recordBatchSourceFileResult(@Nullable SourceFile before, @Nullable SourceFile after,
-                                             List<Recipe> recipeStack,
-                                             Map<UUID, String> attributionMap,
-                                             ExecutionContext ctx) {
-        // Use the attribution map: only include search results created by this recipe
-        recordSourceFileResultAndSearchResults(before, after, recipeStack,
-                collectSearchResults(before, after, leaf(recipeStack).getName(), attributionMap), ctx);
+    @Incubating(since = "8.106.0")
+    protected void recordScannerEdit(Recipe recipe, SourceFile source) {
     }
 
     protected void recordSourceFileResultAndSearchResults(@Nullable SourceFile before, @Nullable SourceFile after, List<Recipe> recipeStack, ExecutionContext ctx) {

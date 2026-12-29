@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+
+allowBuilds:
+  esbuild: set this to true or false
+catalogMode: prefer
+
+minimumReleaseAgeExclude:
+  - gone
+  - ms@2.1.3 # still locked
+minimumReleaseAgeExcludePrune: true

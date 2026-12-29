@@ -323,11 +323,12 @@ public abstract class NodeCatalogs {
         }
 
         /**
-         * Whether {@code cleanupUnusedCatalogs} is a value JavaScript holds true.
+         * Whether {@code cleanupUnusedCatalogs}, or from 11.22.0 {@code catalogPrune}, turns the catalog cleanup on
+         * ({@link PnpmRelease#prunesCatalogs}).
          */
         public boolean isCleanupUnusedCatalogs() {
             Map<String, @Nullable Object> read = getSettings();
-            return read != null && EcmaScript.truthy(read.get("cleanupUnusedCatalogs"));
+            return read != null && getRelease().prunesCatalogs(read);
         }
 
         /**
@@ -347,7 +348,7 @@ public abstract class NodeCatalogs {
             if (!getRelease().cleanupKeepsOverrideReferences()) {
                 cleaned.remove("overrides");
             }
-            if (!WorkspaceManifestWriter.cleanupUnusedCatalogs(cleaned, projects)) {
+            if (!requireNonNull(getRelease().writer()).cleanupUnusedCatalogs(cleaned, projects)) {
                 return this;
             }
             if (isFlowStyle()) {
@@ -425,11 +426,11 @@ public abstract class NodeCatalogs {
             return singletonList("catalog");
         }
 
-        // pnpm 9 never writes the file, so its entry is the recipe's own edit
+        // a release that writes no catalog (pnpm 9, pnpm 10 before 10.12.0) leaves the entry to the recipe's own edit
         @Override
         @Nullable
         NodeCatalogs replaced(List<String> path, String key, String value) {
-            if (getRelease().writer() == null) {
+            if (!getRelease().writesCatalogEntries()) {
                 return super.replaced(path, key, value);
             }
             return inserted(path, key, value);
@@ -439,7 +440,7 @@ public abstract class NodeCatalogs {
         @Override
         @Nullable
         NodeCatalogs inserted(List<String> path, String key, String value) {
-            if (getRelease().writer() == null) {
+            if (!getRelease().writesCatalogEntries()) {
                 return null;
             }
             try {
@@ -470,7 +471,7 @@ public abstract class NodeCatalogs {
          * updateWorkspaceManifest: the manifest pnpm's yaml reads from the file, as {@code edit} leaves it, patched
          * into the document and printed; this file when the edit changes nothing.
          */
-        private NodeCatalogs written(Edit edit) {
+        private NodeCatalogs written(WorkspaceManifestWriter.Edit edit) {
             String declined = declined();
             if (declined != null) {
                 throw new IllegalArgumentException(declined);
@@ -483,45 +484,14 @@ public abstract class NodeCatalogs {
             if (writer == null) {
                 throw new IllegalArgumentException(getRelease() + " never writes pnpm-workspace.yaml");
             }
-            YamlDocument document = YamlDocument.parse((Yaml.Documents) getDocument());
-            Object read = document.toJs();
-            if (read != null && !(read instanceof Map)) {
-                throw new IllegalArgumentException("pnpm-workspace.yaml is not a mapping");
-            }
-            Map<String, @Nullable Object> manifest = read == null ? new LinkedHashMap<>() : asMap(read);
-            Object original = keyOrder(manifest);
-            if (!edit.apply(manifest)) {
-                return this;
-            }
-            if (manifest.isEmpty()) {
-                throw new IllegalArgumentException("pnpm would delete pnpm-workspace.yaml, which it leaves empty");
-            }
-            writer.write(document, original, manifest);
-            return reread(PackageJsonHelper.reparseYaml((Yaml.Documents) getDocument(), document.toString()));
-        }
-
-        // captureKeyOrder
-        private static @Nullable Object keyOrder(@Nullable Object value) {
-            if (!(value instanceof Map)) {
-                return null;
-            }
-            Map<String, @Nullable Object> order = new LinkedHashMap<>();
-            for (Map.Entry<String, @Nullable Object> entry : asMap(value).entrySet()) {
-                order.put(entry.getKey(), keyOrder(entry.getValue()));
-            }
-            return order;
+            String updated = writer.update((Yaml.Documents) getDocument(), edit);
+            return updated == null ? this :
+                    reread(PackageJsonHelper.reparseYaml((Yaml.Documents) getDocument(), updated));
         }
 
         @SuppressWarnings("unchecked")
         private static Map<String, @Nullable Object> asMap(Object value) {
             return (Map<String, @Nullable Object>) value;
-        }
-
-        private interface Edit {
-            /**
-             * Whether it changed the manifest pnpm read.
-             */
-            boolean apply(Map<String, @Nullable Object> manifest);
         }
     }
 

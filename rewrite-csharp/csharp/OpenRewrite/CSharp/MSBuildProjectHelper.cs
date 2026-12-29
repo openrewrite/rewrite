@@ -31,7 +31,8 @@ namespace OpenRewrite.CSharp;
 ///     metadata (target frameworks, package references, resolved packages,
 ///     project references) comes from the in-memory NuGet <see cref="LockFile" />
 ///     produced by <see cref="NuGetResolver" /> (in-process PackageSpec/RestoreRunner
-///     restore — no <c>dotnet restore</c> child process, no <c>project.assets.json</c> read).
+///     restore — no <c>dotnet restore</c> child process, no <c>project.assets.json</c> read),
+///     except the identity and version properties, which come from an MSBuild evaluation of the project.
 ///     Legacy <c>packages.config</c> projects get the same full attestation via a
 ///     PackageSpec synthesized from their packages.config entries.
 ///     After a recipe modifies a .csproj file, this helper regenerates the
@@ -98,7 +99,8 @@ public static class MSBuildProjectHelper
 
     /// <summary>
     ///     Creates an MSBuildProject marker. Only the Sdk attribute is read from the XML document.
-    ///     All dependency and framework metadata comes from an in-process NuGet restore of the
+    ///     Identity and version properties come from an MSBuild evaluation of the project on disk, and all
+    ///     dependency and framework metadata from an in-process NuGet restore of the
     ///     project on disk under <paramref name="rootDir"/> (PackageReference projects via
     ///     restore-graph generation; packages.config projects via a synthesized PackageSpec).
     /// </summary>
@@ -106,7 +108,7 @@ public static class MSBuildProjectHelper
     /// <param name="rootDir">Root directory the document's SourcePath is relative to.</param>
     public static MSBuildProject? CreateMarker(Document doc, string? rootDir = null)
     {
-        var sdk = doc.Root.GetAttributeValue("Sdk");
+        var sdk = doc.Root?.GetAttributeValue("Sdk");
 
         if (rootDir == null)
             return new MSBuildProject(Tree.RandomId(), sdk);
@@ -124,8 +126,9 @@ public static class MSBuildProjectHelper
                 return new MSBuildProject(Tree.RandomId(), sdk);
 
             var projectDir = Path.GetDirectoryName(projectPath)!;
-            return CreateFromLockFile(sdk, lockFile, projectDir,
-                includeDeclaredPackageReferences: !HasPackagesConfigSibling(projectDir));
+            return WithGlobalJson(CreateFromLockFile(sdk, lockFile, projectDir,
+                includeDeclaredPackageReferences: !HasPackagesConfigSibling(projectDir),
+                properties: ReadProjectProperties(projectPath, Path.GetFullPath(rootDir))), projectDir, Path.GetFullPath(rootDir));
         }
         catch (Exception ex)
         {
@@ -140,9 +143,99 @@ public static class MSBuildProjectHelper
     /// </summary>
     public static MSBuildProject CreateMarker(Document doc, LockFile lockFile, string projectDir)
     {
-        var sdk = doc.Root.GetAttributeValue("Sdk");
-        return CreateFromLockFile(sdk, lockFile, projectDir,
-            includeDeclaredPackageReferences: !HasPackagesConfigSibling(projectDir));
+        var sdk = doc.Root?.GetAttributeValue("Sdk");
+        var projectPath = Path.GetFullPath(Path.Combine(projectDir, Path.GetFileName(doc.SourcePath)));
+        var rootDir = RootDirOf(projectPath, doc.SourcePath);
+        var marker = CreateFromLockFile(sdk, lockFile, projectDir,
+            includeDeclaredPackageReferences: !HasPackagesConfigSibling(projectDir),
+            properties: ReadProjectProperties(projectPath, rootDir));
+        return rootDir == null ? marker : WithGlobalJson(marker, projectDir, rootDir);
+    }
+
+    /// <summary>
+    ///     Records on <paramref name="marker"/> the nearest <c>global.json</c> at or above <paramref name="projectDir"/>
+    ///     within <paramref name="rootDir"/>, the one the .NET SDK applies to the project.
+    /// </summary>
+    internal static MSBuildProject WithGlobalJson(MSBuildProject marker, string projectDir, string rootDir)
+    {
+        var root = Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar);
+        for (var dir = Path.GetFullPath(projectDir); dir != null; dir = Path.GetDirectoryName(dir))
+        {
+            if (RelativeToRoot(dir, root) == null && !dir.Equals(root, StringComparison.Ordinal))
+                break;
+            var file = Path.Combine(dir, "global.json");
+            if (File.Exists(file))
+            {
+                try
+                {
+                    return marker.WithGlobalJson(Path.GetRelativePath(root, file).Replace('\\', '/'), File.ReadAllText(file));
+                }
+                catch (IOException ex)
+                {
+                    Log.Debug("Failed to read {Path}: {Error}", file, ex.Message);
+                    return marker;
+                }
+            }
+            if (dir.Equals(root, StringComparison.Ordinal))
+                break;
+        }
+        return marker;
+    }
+
+    private static readonly string[] VersionProperties = ["Version", "VersionPrefix", "VersionSuffix", "PackageVersion"];
+    private static readonly string[] IdentityProperties = ["PackageId", "AssemblyName", "IsPackable"];
+
+    /// <summary>
+    ///     The project's identity, packability and version properties, as MSBuild evaluates them. A property counts only when a
+    ///     file under <paramref name="rootDir"/> sets it, so SDK defaults (the implicit <c>1.0.0</c>) are left out.
+    ///     <c>Version</c> and <c>PackageVersion</c> derive from <c>VersionPrefix</c>/<c>VersionSuffix</c> and from
+    ///     each other in the SDK, so once the repository sets any version property their evaluated values are
+    ///     recorded too, without a <see cref="PropertyValue.DefinedIn"/> when the SDK did the derivation.
+    /// </summary>
+    private static Dictionary<string, PropertyValue> ReadProjectProperties(string projectPath, string? rootDir)
+    {
+        var properties = new Dictionary<string, PropertyValue>(StringComparer.OrdinalIgnoreCase);
+        if (rootDir == null)
+            return properties;
+        var evaluated = NuGetResolver.EvaluateProperties(projectPath, VersionProperties.Concat(IdentityProperties));
+        foreach (var (name, property) in evaluated)
+        {
+            var definedIn = RelativeToRoot(property.DefinedIn, rootDir);
+            if (definedIn != null)
+                properties[name] = new PropertyValue(property.Value, definedIn);
+        }
+        if (!VersionProperties.Any(properties.ContainsKey))
+            return properties;
+        foreach (var name in new[] { "Version", "PackageVersion" })
+        {
+            if (!properties.ContainsKey(name) && evaluated.TryGetValue(name, out var derived))
+                properties[name] = new PropertyValue(derived.Value);
+        }
+        return properties;
+    }
+
+    private static string? RelativeToRoot(string? path, string rootDir)
+    {
+        if (path == null)
+            return null;
+        var relative = Path.GetRelativePath(rootDir, path);
+        return relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar) || Path.IsPathRooted(relative)
+            ? null
+            : relative.Replace('\\', '/');
+    }
+
+    /// <summary>The directory <paramref name="sourcePath"/> is relative to, or null when the paths disagree.</summary>
+    private static string? RootDirOf(string projectPath, string sourcePath)
+    {
+        var root = Path.GetDirectoryName(projectPath);
+        var segments = sourcePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = segments.Length - 2; i >= 0 && root != null; i--)
+        {
+            if (!string.Equals(Path.GetFileName(root), segments[i], StringComparison.Ordinal))
+                return null;
+            root = Path.GetDirectoryName(root);
+        }
+        return root;
     }
 
     /// <summary>
@@ -172,7 +265,7 @@ public static class MSBuildProjectHelper
     ///     through a project reference is still reported at its true distance from the project.
     /// </summary>
     public static MSBuildProject CreateFromLockFile(string? sdk, LockFile lockFile, string projectDir,
-        bool includeDeclaredPackageReferences = true)
+        bool includeDeclaredPackageReferences = true, IDictionary<string, PropertyValue>? properties = null)
     {
         var spec = lockFile.PackageSpec;
 
@@ -377,7 +470,7 @@ public static class MSBuildProjectHelper
         return new MSBuildProject(
             Tree.RandomId(),
             sdk,
-            new Dictionary<string, PropertyValue>(),
+            properties ?? new Dictionary<string, PropertyValue>(),
             packageSources,
             tfmList);
     }
@@ -454,94 +547,25 @@ public static class MSBuildProjectHelper
     }
 
     /// <summary>
-    ///     Reads package sources by walking up the directory tree from projectDir to the root,
-    ///     collecting nuget.config files (case-insensitive). Processes them from farthest to
-    ///     closest, honoring &lt;clear/&gt; and &lt;remove/&gt; elements in packageSources.
+    ///     The enabled package sources NuGet uses for a project in <paramref name="projectDir"/>: the NuGet.Config
+    ///     files from the directory up to the root, then the user and machine configuration, merged by NuGet itself,
+    ///     with local sources as absolute paths.
     /// </summary>
     private static List<PackageSource> ReadPackageSourcesFromTree(string projectDir)
     {
-        // Collect nuget.config files from project dir up to root
-        var configFiles = new List<string>();
-        var dir = projectDir;
-        while (dir != null)
-        {
-            var configPath = FindNuGetConfig(dir);
-            if (configPath != null)
-                configFiles.Add(configPath);
-
-            var parent = Path.GetDirectoryName(dir);
-            if (parent == dir) break; // root
-            dir = parent;
-        }
-
-        // Process from farthest (root) to closest (project) so that closer configs
-        // can override or clear sources from farther ones
-        configFiles.Reverse();
-
-        var sources = new List<PackageSource>();
-        foreach (var configFile in configFiles)
-            try
-            {
-                ApplyPackageSources(configFile, sources);
-            }
-            catch (Exception ex)
-            {
-                Log.Debug("Failed to read nuget.config at {Path}: {Error}", configFile, ex.Message);
-            }
-
-        return sources;
-    }
-
-    /// <summary>
-    ///     Finds a nuget.config file in the given directory using case-insensitive matching.
-    /// </summary>
-    private static string? FindNuGetConfig(string directory)
-    {
         try
         {
-            foreach (var file in Directory.EnumerateFiles(directory))
-                if (Path.GetFileName(file).Equals("nuget.config", StringComparison.OrdinalIgnoreCase))
-                    return file;
+            var settings = global::NuGet.Configuration.Settings.LoadDefaultSettings(projectDir);
+            return new global::NuGet.Configuration.PackageSourceProvider(settings).LoadPackageSources()
+                .Where(s => s.IsEnabled)
+                .Select(s => new PackageSource(s.Name, s.Source))
+                .ToList();
         }
-        catch
+        catch (Exception ex)
         {
-            // Permission denied or other IO error
+            Log.Debug("Failed to read the NuGet configuration for {Path}: {Error}", projectDir, ex.Message);
+            return [];
         }
-
-        return null;
-    }
-
-    /// <summary>
-    ///     Applies package sources from a nuget.config file, honoring &lt;clear/&gt; elements.
-    ///     A &lt;clear/&gt; element removes all previously accumulated sources.
-    /// </summary>
-    private static void ApplyPackageSources(string configPath, List<PackageSource> sources)
-    {
-        var xmlDoc = XDocument.Load(configPath);
-        var packageSources = xmlDoc.Root?.Element("packageSources");
-        if (packageSources == null) return;
-
-        foreach (var element in packageSources.Elements())
-            if (element.Name.LocalName.Equals("clear", StringComparison.OrdinalIgnoreCase))
-            {
-                sources.Clear();
-            }
-            else if (element.Name.LocalName.Equals("add", StringComparison.OrdinalIgnoreCase))
-            {
-                var key = element.Attribute("key")?.Value;
-                var url = element.Attribute("value")?.Value;
-                if (key != null && url != null)
-                {
-                    // Remove existing source with same key before adding (closer config wins)
-                    sources.RemoveAll(s => s.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-                    sources.Add(new PackageSource(key, url));
-                }
-            }
-            else if (element.Name.LocalName.Equals("remove", StringComparison.OrdinalIgnoreCase))
-            {
-                var key = element.Attribute("key")?.Value;
-                if (key != null) sources.RemoveAll(s => s.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-            }
     }
 
     #endregion
@@ -570,23 +594,26 @@ public static class MSBuildProjectHelper
         {
             tempDir = Path.Combine(Path.GetTempPath(), "openrewrite-dotnet-" + Tree.RandomId().ToString("N")[..8]);
             Directory.CreateDirectory(tempDir);
+            // The repository copy goes one level down, below the package sources it inherited from outside itself.
+            NuGetResolver.WriteInheritedPackageSources(tempDir, existingMarker.PackageSources);
+            var repositoryDir = Directory.CreateDirectory(Path.Combine(tempDir, "repository")).FullName;
 
             // Materialize all captured build files from the repository context
             var buildContext = DotNetBuildContext.Get(ctx);
-            if (buildContext != null) buildContext.MaterializeAll(tempDir, updated.SourcePath);
+            if (buildContext != null) buildContext.MaterializeAll(repositoryDir, updated.SourcePath);
 
             // Write the modified .csproj file (overwrites any version from build context)
-            var csprojPath = Path.Combine(tempDir, updated.SourcePath);
+            var csprojPath = Path.Combine(repositoryDir, updated.SourcePath);
             var csprojDir = Path.GetDirectoryName(csprojPath);
             if (csprojDir != null)
                 Directory.CreateDirectory(csprojDir);
             File.WriteAllText(csprojPath, content);
 
             // In-process restore + marker rebuild from the in-memory lock file
-            var newMarker = CreateMarker(updated, tempDir);
+            var newMarker = CreateMarker(updated, repositoryDir);
             if (newMarker != null)
             {
-                newMarker = newMarker.WithId(existingMarker.Id);
+                newMarker = newMarker.WithId(existingMarker.Id).WithGlobalJson(existingMarker.GlobalJsonPath, existingMarker.GlobalJson);
                 updated = updated.WithMarkers(
                     updated.Markers.Remove<MSBuildProject>().Add(newMarker));
             }
@@ -644,7 +671,7 @@ public static class MSBuildProjectHelper
         var newMarker = CreateMarker(updated);
         if (newMarker != null)
         {
-            newMarker = newMarker.WithId(existingMarker.Id);
+            newMarker = newMarker.WithId(existingMarker.Id).WithGlobalJson(existingMarker.GlobalJsonPath, existingMarker.GlobalJson);
             updated = updated.WithMarkers(
                 updated.Markers.Remove<MSBuildProject>().Add(newMarker));
         }

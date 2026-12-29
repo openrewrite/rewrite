@@ -19,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.marker.JavaProject;
 import org.openrewrite.marker.SearchResult;
 
@@ -98,7 +99,8 @@ public class ModuleContainsFile extends ScanningRecipe<ModuleContainsFile.Accumu
                 if (sourceFile.getMarkers().findFirst(JavaProject.class)
                         .filter(acc.modulesWithMatchingFile::contains)
                         .isPresent()) {
-                    return SearchResult.mergingFound(sourceFile, "Module contains file matching pattern: " + filePattern);
+                    return SearchResult.mergingFound(sourceFile, "This module contains a file" +
+                            (StringUtils.isBlank(filePattern) ? "." : " that matches `" + filePattern.replaceAll("\\s*;\\s*", "` or `") + "`."), " ");
                 }
                 return sourceFile;
             }

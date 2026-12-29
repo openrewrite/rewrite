@@ -1,0 +1,30 @@
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies:
+      cfg:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  cfg@1.0.0:
+    resolution: {integrity: sha512-51V7PHAeYlRV0hhuKXyzkQQaA/3oxZhjo3/0Vw/ztZMH5iATYQujAjgOUv8CUXQnuArNCgTKyLIaY6Z8Pf2dpw==}
+
+snapshots:
+
+  cfg@1.0.0: {}
+
+---
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}

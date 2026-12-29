@@ -464,6 +464,45 @@ class PnpmLockAdapterTest {
         assertThat(result.getTopLevel().get("lodash").getVersion()).isEqualTo("4.17.21");
     }
 
+    /**
+     * The lock pnpm 11.28.9 writes where {@code work} names the registry of the {@code @acme} scope.
+     */
+    @Test
+    void leavesTheRegistryOutOfAQualifiedVersion() {
+        String pnpm = "lockfileVersion: '9.0'\n" +
+                "\n" +
+                "importers:\n" +
+                "\n" +
+                "  .:\n" +
+                "    dependencies:\n" +
+                "      '@acme/a':\n" +
+                "        specifier: ^1.0.0\n" +
+                "        version: work:1.0.0(@acme/p@work:1.0.0)\n" +
+                "\n" +
+                "packages:\n" +
+                "\n" +
+                "  '@acme/a@work:1.0.0':\n" +
+                "    resolution: {integrity: sha512-x}\n" +
+                "\n" +
+                "  '@acme/b@work:1.1.0':\n" +
+                "    resolution: {integrity: sha512-y}\n" +
+                "\n" +
+                "  'c@file:../c':\n" +
+                "    resolution: {directory: ../c, type: directory}\n" +
+                "\n" +
+                "snapshots:\n" +
+                "\n" +
+                "  '@acme/a@work:1.0.0(@acme/p@work:1.0.0)':\n" +
+                "    dependencies:\n" +
+                "      '@acme/b': work:1.1.0\n";
+        LockFileParser.ParseResult result = LockFileParser.parse(PnpmLockAdapter.toNpmV3(pnpm));
+
+        assertThat(result.getAll())
+                .extracting(d -> d.getName() + "@" + d.getVersion())
+                .containsExactlyInAnyOrder("@acme/a@1.0.0", "@acme/b@1.1.0", "c@file:../c");
+        assertThat(result.getTopLevel()).containsOnlyKeys("@acme/a");
+    }
+
     @Test
     void readsTheLockfileDocumentOfALockWithAnEnvDocument() {
         // given

@@ -17,6 +17,7 @@
 package parser
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -517,6 +518,7 @@ func (ctx *parseContext) mapImports(file *ast.File) *java.Container[*java.Import
 		is := spec.(*ast.ImportSpec)
 		rp := java.RightPadded[*java.Import]{Element: ctx.mapImportSpec(is)}
 		takeSemicolon(ctx, &rp, importSpecBoundary(ctx, first, i))
+		takeImportComment(ctx, &rp, is)
 		elements = append(elements, rp)
 	}
 
@@ -573,6 +575,7 @@ func (ctx *parseContext) mapImportBlockSpecs(decl *ast.GenDecl, elements *[]java
 		}
 		rp := java.RightPadded[*java.Import]{Element: imp}
 		takeSemicolon(ctx, &rp, importSpecBoundary(ctx, decl, j))
+		takeImportComment(ctx, &rp, is)
 		*elements = append(*elements, rp)
 	}
 }
@@ -594,7 +597,7 @@ func importSpecBoundary(ctx *parseContext, decl *ast.GenDecl, i int) int {
 // way closeSpecGroup does for a declaration group.
 func closeImportGroup(elements []java.RightPadded[*java.Import], closeParen java.Space) []java.RightPadded[*java.Import] {
 	if n := len(elements); n > 0 && java.FindMarker[golang.Semicolon](elements[n-1].Markers) == nil {
-		elements[n-1].After = closeParen
+		elements[n-1].After = appendImportSpace(elements[n-1].After, closeParen)
 		return elements
 	}
 	if len(elements) == 0 && len(closeParen.Comments()) == 0 && closeParen.Whitespace() == "" {
@@ -604,6 +607,34 @@ func closeImportGroup(elements []java.RightPadded[*java.Import], closeParen java
 		Element: &java.Import{ID: uuid.New(), Qualid: importQualid(java.EmptySpace, "", nil)},
 		After:   closeParen,
 	})
+}
+
+func appendImportSpace(before, after java.Space) java.Space {
+	comments := append([]java.Comment(nil), before.Comments()...)
+	if len(comments) == 0 {
+		return after
+	}
+	comments[len(comments)-1].Suffix += after.Whitespace()
+	comments = append(comments, after.Comments()...)
+	return java.MakeSpace(comments, before.Whitespace())
+}
+
+func takeImportComment(ctx *parseContext, rp *java.RightPadded[*java.Import], spec *ast.ImportSpec) {
+	if spec.Comment == nil || java.FindMarker[golang.Semicolon](rp.Markers) != nil {
+		return
+	}
+	end := ctx.file.Offset(spec.Comment.End())
+	last := spec.Comment.List[len(spec.Comment.List)-1]
+	if strings.HasPrefix(last.Text, "/*") {
+		start := ctx.file.Offset(last.Pos())
+		if close := bytes.Index(ctx.src[start:], []byte("*/")); close >= 0 {
+			end = start + close + 2
+		}
+	}
+	if end > ctx.cursor {
+		rp.After = java.ParseSpace(string(ctx.src[ctx.cursor:end]))
+		ctx.cursor = end
+	}
 }
 
 // mapImportSpec maps a single import spec.
@@ -2313,31 +2344,21 @@ func (ctx *parseContext) mapIdent(ident *ast.Ident) *java.Identifier {
 // mapBasicLit maps a basic literal (string, int, float, etc.)
 func (ctx *parseContext) mapBasicLit(lit *ast.BasicLit) *java.Literal {
 	prefix := ctx.prefix(lit.Pos())
-	ctx.skip(len(lit.Value))
-
-	l := &java.Literal{ID: uuid.New(), Prefix: prefix, Value: decodeBasicLitValue(lit), Source: lit.Value}
-
-	l.Type = ctx.literalTypeOf(lit)
-
-	// A Go int constant is 64-bit, but Java's int is 32-bit. When the value
-	// overflows Integer, fall back to long so the JVM LST deserializer does not
-	// reconstruct it via Integer.valueOf, which throws and drops the file.
-	if lit.Kind == token.INT {
-		if prim, ok := l.Type.(*java.JavaTypePrimitive); ok && prim.Keyword == "int" {
-			if v, ok := l.Value.(int64); ok && v > math.MaxInt32 {
-				l.Type = &java.JavaTypePrimitive{Keyword: "long"}
-			}
-		}
+	source := lit.Value
+	if lit.Kind == token.STRING && strings.HasPrefix(source, "`") {
+		source = ctx.literalSource(lit.Pos())
 	}
+	ctx.skip(len(source))
 
-	return l
+	value, typ := fitLiteral(decodeBasicLitValue(lit), ctx.literalBasicOf(lit))
+	return &java.Literal{ID: uuid.New(), Prefix: prefix, Value: value, Source: source, Type: typ}
 }
 
-// literalTypeOf resolves a literal's type through a named type's underlying
+// literalBasicOf resolves a literal's type through a named type's underlying
 // basic, since an untyped constant compared against a value of a named type
 // (`type Code int`; `2052 <= i` where `i Code`) is converted to that named type
-// by go/types. Nil when Go's type has no Java primitive to name it.
-func (ctx *parseContext) literalTypeOf(lit *ast.BasicLit) java.JavaType {
+// by go/types. Nil when the literal's type is not a basic one.
+func (ctx *parseContext) literalBasicOf(lit *ast.BasicLit) *types.Basic {
 	tv, ok := ctx.typeInfo.Types[lit]
 	if !ok {
 		return nil
@@ -2346,14 +2367,103 @@ func (ctx *parseContext) literalTypeOf(lit *ast.BasicLit) java.JavaType {
 	if named, ok := types.Unalias(t).(*types.Named); ok {
 		t = named.Underlying()
 	}
-	basic, ok := t.(*types.Basic)
-	if !ok {
-		return nil
+	basic, _ := t.(*types.Basic)
+	return basic
+}
+
+// fitLiteral derives a literal's value and primitive together, so that the
+// primitive's Java box class holds the value. A consumer may re-box the value
+// from the keyword, and Byte.valueOf("191") throws. An integer type takes the
+// narrowest keyword at or above its own that holds the value.
+func fitLiteral(value any, basic *types.Basic) (any, java.JavaType) {
+	if basic == nil {
+		return value, nil
 	}
-	if prim := literalPrimitive(basic); prim != nil {
-		return prim
+	prim := literalPrimitive(basic)
+	if prim == nil {
+		return value, nil
 	}
-	return nil
+	switch prim.Keyword {
+	case "byte", "short", "int", "long", "char":
+		n, ok := integerValue(value, basic.Info()&types.IsUnsigned != 0)
+		if !ok {
+			return value, nil
+		}
+		return n, &java.JavaTypePrimitive{Keyword: widenToHold(prim.Keyword, n)}
+	case "float", "double":
+		f := floatValue(value)
+		if v, ok := f.(float64); ok && prim.Keyword == "float" {
+			// A float32 constant holds only float32 precision, so `3.14159265358979`
+			// is sent as the shortest text of its float32, which Java reads back as a Float.
+			f, _ = strconv.ParseFloat(strconv.FormatFloat(v, 'g', -1, 32), 64)
+		}
+		return f, prim
+	}
+	return value, prim
+}
+
+// integerValue is an integer constant's value as an int64. A float constant
+// under an integer type (`time.Sleep(1e9)`) is integral, since go/types accepts
+// it only then. An unsigned value above MaxInt64 keeps its bits, as Java's own
+// `0xFFFFFFFFFFFFFFFFL` is -1.
+func integerValue(value any, unsigned bool) (int64, bool) {
+	switch v := value.(type) {
+	case int64:
+		return v, true
+	case float64:
+		if v == math.Trunc(v) && v >= math.MinInt64 && v < math.MaxInt64 {
+			return int64(v), true
+		}
+		if unsigned && v == math.Trunc(v) && v >= 0 && v < math.MaxUint64 {
+			return int64(uint64(v)), true
+		}
+	case *big.Int:
+		if v.IsInt64() {
+			return v.Int64(), true
+		}
+		if unsigned && v.IsUint64() {
+			return int64(v.Uint64()), true
+		}
+	}
+	return 0, false
+}
+
+func floatValue(value any) any {
+	switch v := value.(type) {
+	case int64:
+		return float64(v)
+	case *big.Int:
+		f, _ := new(big.Float).SetInt(v).Float64()
+		return f
+	}
+	return value
+}
+
+// widenToHold is the first keyword from `keyword` on that holds n. A char is
+// a UTF-16 unit, so a rune beyond the Basic Multilingual Plane is an int.
+func widenToHold(keyword string, n int64) string {
+	if keyword == "char" {
+		if n >= 0 && n <= math.MaxUint16 {
+			return "char"
+		}
+		keyword = "int"
+	}
+	widths := []struct {
+		keyword  string
+		min, max int64
+	}{
+		{"byte", math.MinInt8, math.MaxInt8},
+		{"short", math.MinInt16, math.MaxInt16},
+		{"int", math.MinInt32, math.MaxInt32},
+	}
+	reached := false
+	for _, w := range widths {
+		reached = reached || w.keyword == keyword
+		if reached && n >= w.min && n <= w.max {
+			return w.keyword
+		}
+	}
+	return "long"
 }
 
 func decodeBasicLitValue(lit *ast.BasicLit) any {
@@ -2431,6 +2541,7 @@ func (ctx *parseContext) mapBinaryExpr(expr *ast.BinaryExpr) java.Expression {
 			Left:     left,
 			Operator: java.LeftPadded[golang.BinaryOperator]{Before: opPrefix, Element: golang.BinAndNot},
 			Right:    right,
+			Type:     ctx.valueTypeOf(expr),
 		}
 	}
 
@@ -2710,9 +2821,9 @@ func (ctx *parseContext) calleeSignature(obj types.Object, name string, recv typ
 		// mapType is the depth-bounded, panic-guarded entry; the
 		// mapNamed underneath it is not.
 		if _, ok := obj.Type().(*types.Named); ok {
-			declaring, _ = ctx.mapper.mapType(obj.Type()).(*java.JavaTypeClass)
+			declaring = classOf(ctx.mapper.mapType(obj.Type()))
 		} else if recv != nil {
-			declaring, _ = ctx.mapper.mapType(recv).(*java.JavaTypeClass)
+			declaring = classOf(ctx.mapper.mapType(recv))
 		}
 		return ctx.mapper.mapSignature(sig, name, declaring)
 	}
@@ -3190,6 +3301,15 @@ func (ctx *parseContext) mapTypeArgsMulti(expr *ast.IndexListExpr) *java.Contain
 func (ctx *parseContext) mapIndexExpr(expr *ast.IndexExpr) java.Expression {
 	target := ctx.mapExpr(expr.X)
 	prefix, target := hoistLeftPrefix(target)
+	if ctx.isGenericInstantiation(expr.X) {
+		return &golang.IndexList{
+			ID:      uuid.New(),
+			Prefix:  prefix,
+			Target:  target,
+			Indices: *ctx.mapTypeArgsSingle(expr),
+			Type:    ctx.valueTypeOf(expr),
+		}
+	}
 	lbrackPrefix := ctx.prefix(expr.Lbrack)
 	ctx.skip(1) // "["
 	index := ctx.mapExpr(expr.Index)
@@ -3249,31 +3369,11 @@ func (ctx *parseContext) resultsType(results *ast.FieldList) java.JavaType {
 func (ctx *parseContext) mapIndexListExpr(expr *ast.IndexListExpr) java.Expression {
 	target := ctx.mapExpr(expr.X)
 	prefix, target := hoistLeftPrefix(target)
-	lbrackPrefix := ctx.prefix(expr.Lbrack)
-	ctx.skip(1) // "["
-
-	var elements []java.RightPadded[java.Expression]
-	for i, idx := range expr.Indices {
-		mapped := ctx.mapExpr(idx)
-		var after java.Space
-		if i < len(expr.Indices)-1 {
-			commaOffset := ctx.findNext(',')
-			if commaOffset >= 0 {
-				after = ctx.prefix(ctx.file.Pos(commaOffset))
-				ctx.skip(1) // ","
-			}
-		} else {
-			after = ctx.prefix(expr.Rbrack)
-		}
-		elements = append(elements, java.RightPadded[java.Expression]{Element: mapped, After: after})
-	}
-	ctx.skip(1) // "]"
-
 	return &golang.IndexList{
 		ID:      uuid.New(),
 		Prefix:  prefix,
 		Target:  target,
-		Indices: java.Container[java.Expression]{Before: lbrackPrefix, Elements: elements},
+		Indices: *ctx.mapTypeArgsMulti(expr),
 		Type:    ctx.valueTypeOf(expr),
 	}
 }
@@ -3378,6 +3478,7 @@ func (ctx *parseContext) mapKeyValueExpr(expr *ast.KeyValueExpr) java.Expression
 		Prefix: prefix,
 		Key:    key,
 		Value:  java.LeftPadded[java.Expression]{Before: colonPrefix, Element: value},
+		Type:   ctx.valueTypeOf(expr.Value),
 	}
 }
 
@@ -3436,6 +3537,7 @@ func (ctx *parseContext) mapSliceExpr(expr *ast.SliceExpr) java.Expression {
 		High:         java.RightPadded[java.Expression]{Element: high, After: colon2Prefix},
 		Max:          max,
 		CloseBracket: rbrackPrefix,
+		Type:         ctx.valueTypeOf(expr),
 	}
 }
 
@@ -4034,6 +4136,13 @@ func (ctx *parseContext) findNext(ch byte) int {
 // backtick or `/` is therefore never found: those open the regions the
 // scan steps over.
 func (ctx *parseContext) findNextBefore(ch byte, before int) int {
+	return ctx.scanCodeBefore(before, func(i int) bool { return ctx.src[i] == ch })
+}
+
+// scanCodeBefore returns the first offset from the cursor, and before the
+// `before` bound as findNextBefore reads it, at which match holds, stepping
+// over rune, string and raw string literals and comments.
+func (ctx *parseContext) scanCodeBefore(before int, match func(i int) bool) int {
 	if before < 0 {
 		return -1
 	}
@@ -4081,7 +4190,7 @@ func (ctx *parseContext) findNextBefore(ch byte, before int) int {
 				i += 2
 			}
 		default:
-			if b == ch {
+			if match(i) {
 				return i
 			}
 			i++
@@ -4091,11 +4200,9 @@ func (ctx *parseContext) findNextBefore(ch byte, before int) int {
 }
 
 func (ctx *parseContext) findNextString(s string) int {
-	idx := strings.Index(string(ctx.src[ctx.cursor:]), s)
-	if idx < 0 {
-		return -1
-	}
-	return ctx.cursor + idx
+	return ctx.scanCodeBefore(0, func(i int) bool {
+		return i+len(s) <= len(ctx.src) && string(ctx.src[i:i+len(s)]) == s
+	})
 }
 
 func (ctx *parseContext) prefixString(pos token.Pos) string {

@@ -57,7 +57,7 @@ public class AddMethodParameter extends Recipe {
     String parameterName;
 
     @Option(displayName = "Parameter index",
-            description = "A zero-based index that indicates the position at which the parameter will be added. At the end by default.",
+            description = "A zero-based index that indicates the position at which the parameter will be added. At the end by default, or before a trailing varargs parameter.",
             example = "0",
             required = false)
     @Nullable
@@ -109,29 +109,31 @@ public class AddMethodParameter extends Recipe {
 
         private J.MethodDeclaration addParameter(J.MethodDeclaration method, J.VariableDeclarations parameter) {
             List<Statement> originalParameters = method.getParameters();
+            Integer index = parameterIndex == null && method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Varargs) ?
+                    Integer.valueOf(originalParameters.size() - 1) : parameterIndex;
             if (method.getParameters().isEmpty() || method.getParameters().size() == 1 && method.getParameters().get(0) instanceof J.Empty) {
                 originalParameters = new ArrayList<>();
             } else {
-                if (parameterIndex == null || parameterIndex != 0) {
+                if (index == null || index != 0) {
                     parameter = parameter.withPrefix(Space.SINGLE_SPACE);
                 } else {
                     originalParameters = ListUtils.mapFirst(originalParameters, p -> p.getPrefix().isEmpty() ? p.withPrefix(Space.SINGLE_SPACE) : p);
                 }
             }
 
-            if (parameterIndex == null) {
+            if (index == null) {
                 method = method.withParameters(ListUtils.concat(originalParameters, parameter));
             } else {
-                method = method.withParameters(ListUtils.insert(originalParameters, parameter, parameterIndex));
+                method = method.withParameters(ListUtils.insert(originalParameters, parameter, index));
             }
 
             JavaType.Method methodType = method.getMethodType();
             if (methodType != null) {
-                int index = parameterIndex == null ? methodType.getParameterNames().size() : parameterIndex;
+                int typeIndex = index == null ? methodType.getParameterNames().size() : index;
                 JavaType type = parameter.getType() == null ? JavaType.Unknown.getInstance() : parameter.getType();
                 methodType = methodType
-                        .withParameterNames(ListUtils.insert(methodType.getParameterNames(), parameterName, index))
-                        .withParameterTypes(ListUtils.insert(methodType.getParameterTypes(), type, index));
+                        .withParameterNames(ListUtils.insert(methodType.getParameterNames(), parameterName, typeIndex))
+                        .withParameterTypes(ListUtils.insert(methodType.getParameterTypes(), type, typeIndex));
                 method = method.withMethodType(methodType).withName(method.getName().withType(methodType));
             }
 
@@ -203,8 +205,11 @@ public class AddMethodParameter extends Recipe {
             if (genericsIndex != -1) {
                 TypeTree rawType = createTypeTree(typeName.substring(0, genericsIndex));
                 List<JRightPadded<Expression>> typeParameters = new ArrayList<>();
+                List<JavaType> typeArguments = new ArrayList<>();
                 for (String typeParam : typeName.substring(genericsIndex + 1, typeName.lastIndexOf('>')).split(",")) {
-                    typeParameters.add(JRightPadded.build((Expression) createTypeTree(typeParam.trim())));
+                    TypeTree typeArgument = createTypeTree(typeParam.trim());
+                    typeParameters.add(JRightPadded.build((Expression) typeArgument));
+                    typeArguments.add(typeArgumentType(typeArgument));
                 }
                 return new J.ParameterizedType(
                         randomId(),
@@ -212,7 +217,7 @@ public class AddMethodParameter extends Recipe {
                         Markers.EMPTY,
                         rawType,
                         JContainer.build(Space.EMPTY, typeParameters, Markers.EMPTY),
-                        new JavaType.Parameterized(null, (JavaType.FullyQualified) rawType.getType(), null)
+                        new JavaType.Parameterized(null, (JavaType.FullyQualified) rawType.getType(), typeArguments)
                 );
             }
             JavaType.Primitive type = JavaType.Primitive.fromKeyword(typeName);
@@ -266,6 +271,25 @@ public class AddMethodParameter extends Recipe {
             }
             return typeTree;
         }
+    }
+
+    /**
+     * A wildcard has no type of its own, so its type as an argument is the generic type variable the parser makes of
+     * it, without the bound {@code Object}, which the parser leaves out.
+     */
+    private static JavaType typeArgumentType(TypeTree typeArgument) {
+        if (!(typeArgument instanceof J.Wildcard)) {
+            return typeArgument.getType() == null ? JavaType.Unknown.getInstance() : typeArgument.getType();
+        }
+        J.Wildcard wildcard = (J.Wildcard) typeArgument;
+        JavaType bound = wildcard.getBoundedType() == null ? null : wildcard.getBoundedType().getType();
+        JavaType.GenericTypeVariable.Variance variance = wildcard.getBound() == null ?
+                JavaType.GenericTypeVariable.Variance.INVARIANT :
+                wildcard.getBound() == J.Wildcard.Bound.Extends ?
+                        JavaType.GenericTypeVariable.Variance.COVARIANT :
+                        JavaType.GenericTypeVariable.Variance.CONTRAVARIANT;
+        return new JavaType.GenericTypeVariable(null, "?", variance,
+                bound == null || TypeUtils.isObject(bound) ? emptyList() : singletonList(bound));
     }
 
     private static class DeclaresMatchingType extends JavaIsoVisitor<ExecutionContext> {

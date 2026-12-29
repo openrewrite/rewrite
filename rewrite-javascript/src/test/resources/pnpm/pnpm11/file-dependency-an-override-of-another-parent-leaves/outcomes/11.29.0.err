@@ -1,0 +1,4 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 15ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED] Cannot resolve local filesystem dependency "file:../b" for "b" declared by non-local package "a@1.0.0"

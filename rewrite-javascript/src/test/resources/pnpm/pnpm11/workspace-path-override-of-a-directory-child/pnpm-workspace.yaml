@@ -1,0 +1,5 @@
+packages:
+  - a
+injectWorkspacePackages: true
+overrides:
+  "x": "workspace:./pkgs/x"

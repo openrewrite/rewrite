@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.xml.Assertions.xml;
 
 class ChangeNamespaceValueTest implements RewriteTest {
@@ -388,5 +389,12 @@ class ChangeNamespaceValueTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ChangeNamespaceValue(
+          "web-app", null, "http://java.sun.com/xml/ns/j2ee", "2.4", false, null, null).getInstanceName())
+          .isEqualTo("Change XML attribute of a specific resource version `web-app` to `http://java.sun.com/xml/ns/j2ee`");
     }
 }

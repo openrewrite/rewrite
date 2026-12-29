@@ -29,6 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
+import static java.util.Objects.requireNonNull;
+
 /**
  * Port of @pnpm/resolving.npm-resolver src/pickPackage.ts (pnpm 11.2.2), the pickers it runs over a
  * packument.
@@ -50,6 +52,12 @@ final class PickPackage {
 
         @Nullable
         Function<String, @Nullable Object> publishedByExclude;
+
+        /**
+         * The minimumReleaseAge cutoff, tried where a tighter time-based one admits no version (11.28.1).
+         */
+        @Nullable
+        Instant fallbackPublishedBy;
 
         boolean pickLowestVersion;
 
@@ -122,6 +130,17 @@ final class PickPackage {
                                    !pickerOpts.getRelease().checksTheReleaseAgeAsAPolicy()) {
                 return highest;
             }
+            Instant fallbackPublishedBy = pickerOpts.getFallbackPublishedBy();
+            if (fallbackPublishedBy != null && pickerOpts.getPublishedBy() != null &&
+                fallbackPublishedBy.isAfter(pickerOpts.getPublishedBy()) &&
+                pickerOpts.getRelease().picksUnderTheReleaseAgeCutoffAfterTheTimeBasedOne()) {
+                Map<String, @Nullable Object> fallback = pickLowest(pickerOpts.getPreferredVersionSelectors(),
+                        fallbackPublishedBy, pickerOpts.getPublishedByExclude(), meta, targetSpec,
+                        pickerOpts.getRelease());
+                if (fallback != null) {
+                    return fallback;
+                }
+            }
             return pickLowest(pickerOpts.getPreferredVersionSelectors(), null, null, meta, targetSpec,
                     pickerOpts.getRelease());
         });
@@ -190,15 +209,12 @@ final class PickPackage {
             return new PickResult(upgraded, pickMatchingVersionFinal(pickerOpts, spec, upgraded));
         }
         Map<String, @Nullable Object> meta = fetch(registry, registryUrl, name, fullMetadata, release);
+        // pnpm 10 fetches the packument in full from 10.34.0, whatever its modified
+        // (PnpmRelease#fetchesAFullPackumentForTheReleaseAge)
         if (pickerOpts.getPublishedBy() != null && !fullMetadata && meta.get("time") == null &&
-            !excluded(pickerOpts, name)) {
-            Instant modified = modifiedDate(meta);
-            // before 11.2.0 a packument modified at the cutoff is fetched in full too
-            if (modified == null || modified.isAfter(pickerOpts.getPublishedBy()) ||
-                modified.equals(pickerOpts.getPublishedBy()) &&
-                !release.takesAPackumentModifiedAtTheCutoffAsMature()) {
-                meta = fetch(registry, registryUrl, name, true, release);
-            }
+            !excluded(pickerOpts, name) && !matureByItsModifiedDate(pickerOpts, meta) &&
+            release.fetchesAFullPackumentForTheReleaseAge()) {
+            meta = fetch(registry, registryUrl, name, true, release);
         }
         if (filterMetadata) {
             meta = clearMeta(meta);
@@ -244,11 +260,19 @@ final class PickPackage {
         if (pickerOpts.getPublishedBy() == null || meta.get("time") != null || excluded(pickerOpts, spec.getName())) {
             return false;
         }
+        return !matureByItsModifiedDate(pickerOpts, meta);
+    }
+
+    // whether an abbreviated packument is mature by its modified, which pnpm 10 does not read
+    // (PnpmRelease#readsTheModifiedDateOfAnAbbreviatedPackument); before 11.2.0 one modified at the cutoff is not
+    private static boolean matureByItsModifiedDate(PickerOptions pickerOpts, Map<String, @Nullable Object> meta) {
         Instant modified = modifiedDate(meta);
-        // before 11.2.0 a packument modified at the cutoff is upgraded too
-        return modified == null || !(modified.isBefore(pickerOpts.getPublishedBy()) ||
-                                     modified.equals(pickerOpts.getPublishedBy()) &&
-                                     pickerOpts.getRelease().takesAPackumentModifiedAtTheCutoffAsMature());
+        Instant publishedBy = requireNonNull(pickerOpts.getPublishedBy());
+        if (modified == null || modified.isAfter(publishedBy) ||
+            modified.equals(publishedBy) && !pickerOpts.getRelease().takesAPackumentModifiedAtTheCutoffAsMature()) {
+            return false;
+        }
+        return pickerOpts.getRelease().readsTheModifiedDateOfAnAbbreviatedPackument();
     }
 
     private static final String[] VERSION_FIELDS = {"name", "version", "bin", "directories", "devDependencies",
@@ -306,7 +330,30 @@ final class PickPackage {
         if (!(meta instanceof Map)) {
             throw new CannotKnow("what pnpm makes of the packument of " + name + " (JSON, but not an object)");
         }
+        dropIncompletePublishTimes((Map<String, @Nullable Object>) meta, release);
         return (Map<String, @Nullable Object>) meta;
+    }
+
+    /**
+     * publishTimes.ts {@code dropIncompletePublishTimes} (11.23.0): a {@code time} that lacks a version the packument
+     * lists, or dates one with an empty string, is dropped ({@link PnpmRelease#dropsAnIncompletePublishTimeMap}).
+     */
+    @SuppressWarnings("unchecked")
+    static void dropIncompletePublishTimes(Map<String, @Nullable Object> meta, PnpmRelease release) {
+        Object time = meta.get("time");
+        Object versions = meta.get("versions");
+        if (!(time instanceof Map) || !(versions instanceof Map)) {
+            return;
+        }
+        Map<String, @Nullable Object> times = (Map<String, @Nullable Object>) time;
+        for (String version : Js.keys((Map<String, @Nullable Object>) versions)) {
+            if (!times.containsKey(version) || !Js.truthy(times.get(version))) {
+                if (release.dropsAnIncompletePublishTimeMap()) {
+                    meta.remove("time");
+                }
+                return;
+            }
+        }
     }
 
     // the registry path of a name, a scoped name's slash escaped

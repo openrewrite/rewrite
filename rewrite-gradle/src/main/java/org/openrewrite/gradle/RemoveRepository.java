@@ -19,7 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.gradle.internal.RemoveStatementsVisitor;
 import org.openrewrite.java.tree.J;
 
 @Value
@@ -27,7 +27,8 @@ import org.openrewrite.java.tree.J;
 public class RemoveRepository extends Recipe {
     String displayName = "Remove repository";
 
-    String description = "Removes a repository from Gradle build scripts. Named repositories include \"jcenter\", \"mavenCentral\", \"mavenLocal\", and \"google\".";
+    String description = "Removes a repository from Gradle build scripts, along with the `repositories` block it leaves empty. " +
+            "Named repositories include \"jcenter\", \"mavenCentral\", \"mavenLocal\", and \"google\".";
 
     @Option(displayName = "Repository",
             description = "The name of the repository to remove",
@@ -36,19 +37,33 @@ public class RemoveRepository extends Recipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
+        return Preconditions.check(new IsBuildGradle<>(), new RemoveStatementsVisitor<ExecutionContext>() {
             @Override
-            public J.@Nullable MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                if (repository.equals(method.getSimpleName())) {
-                    try {
-                        Cursor cursor = getCursor().dropParentUntil(e -> e instanceof J.MethodInvocation);
-                        if ("repositories".equals(((J.MethodInvocation) cursor.getValue()).getSimpleName())) {
-                            return null;
-                        }
-                    } catch (Exception ignored) {}
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
+                if (repository.equals(m.getSimpleName()) &&
+                        isRepositoriesBlock(getCursor().getParentTreeCursor().firstEnclosing(J.MethodInvocation.class))) {
+                    remove(m);
+                } else if (!isEmptyRepositoriesBlock(method) && isEmptyRepositoriesBlock(m)) {
+                    remove(m);
                 }
-                return super.visitMethodInvocation(method, ctx);
+                return m;
             }
         });
+    }
+
+    private static boolean isRepositoriesBlock(J.@Nullable MethodInvocation method) {
+        return method != null && "repositories".equals(method.getSimpleName()) &&
+                method.getArguments().size() == 1 &&
+                method.getArguments().get(0) instanceof J.Lambda &&
+                ((J.Lambda) method.getArguments().get(0)).getBody() instanceof J.Block;
+    }
+
+    private static boolean isEmptyRepositoriesBlock(J.MethodInvocation method) {
+        if (!isRepositoriesBlock(method)) {
+            return false;
+        }
+        J.Block body = (J.Block) ((J.Lambda) method.getArguments().get(0)).getBody();
+        return body.getStatements().isEmpty() && body.getEnd().getComments().isEmpty();
     }
 }

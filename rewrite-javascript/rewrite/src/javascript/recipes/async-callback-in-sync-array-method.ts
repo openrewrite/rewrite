@@ -235,8 +235,10 @@ export class AsyncCallbackInSyncArrayMethod extends Recipe {
                 if (callbackReturnsPromise(firstArg)) {
                     return markupWarn(
                         m,
-                        `Async callback passed to .${methodName}()`,
-                        `Array methods like .${methodName}() don't await async callbacks, so Promises are treated as truthy values. Consider using a for...of loop with await instead.`
+                        `\`.${methodName}()\` doesn't wait for this async callback.`,
+                        methodName === 'forEach' ?
+                            "The code after it runs before the callback has finished, and an error in the callback goes unhandled. Use a `for...of` loop with `await` instead." :
+                            "It gets a promise back, which always counts as true. Use a `for...of` loop with `await` instead."
                     );
                 }
 

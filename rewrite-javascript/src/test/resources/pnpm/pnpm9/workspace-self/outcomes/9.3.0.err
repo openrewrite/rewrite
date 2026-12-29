@@ -1,0 +1,6 @@
+ ERR_PNPM_WORKSPACE_PKG_NOT_FOUND  In : "foo@workspace:*" is in the dependencies but no package named "foo" is present in the workspace
+
+This error happened while installing a direct dependency of /project
+
+Packages found in the workspace: 
+Progress: resolved 1, reused 0, downloaded 0, added 0

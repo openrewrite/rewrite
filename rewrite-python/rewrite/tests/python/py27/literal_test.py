@@ -27,7 +27,7 @@ Covers the literal shapes that differ from Python 3:
 
 import pytest
 
-from rewrite.java import tree as j
+from rewrite.java import JavaType, tree as j
 from rewrite.python._py2_parser_visitor import Py2ParserVisitor
 from rewrite.python.printer import PythonPrinter
 
@@ -58,6 +58,19 @@ class TestNumericLiterals:
         e = _expr(src)
         assert isinstance(e, j.Literal), src
         assert e.value_source == value_source
+
+    @pytest.mark.parametrize("src,value,type_", [
+        ("x = 0xff\n",                 255,                 JavaType.Primitive.Int),
+        ("x = 0xe\n",                  14,                  JavaType.Primitive.Int),
+        ("x = 0777\n",                 511,                 JavaType.Primitive.Int),
+        ("x = 10L\n",                  10,                  JavaType.Primitive.Long),
+        ("x = 3000000000\n",           3000000000,          JavaType.Primitive.Long),
+        ("x = 9223372036854775808\n",  9223372036854775808, JavaType.Primitive.None_),
+        ("x = 1.5e-3\n",               1.5e-3,              JavaType.Primitive.Double),
+    ])
+    def test_value_is_the_number_its_type_holds(self, src, value, type_):
+        e = _expr(src)
+        assert (e.value, e.type) == (value, type_)
 
     @pytest.mark.parametrize("src", [
         "x = 100L\n",
