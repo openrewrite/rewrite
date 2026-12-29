@@ -106,14 +106,14 @@ class FindMethodsTest implements RewriteTest {
           typescript(
             """
               import assert from 'node:assert'
-              
+
               const publishNxProject = (path: string): void => {
                 assert(path, 'hello world')
               }
               """,
             """
               import assert from 'node:assert'
-              
+
               const publishNxProject = (path: string): void => {
                 /*~~>*/assert(path, 'hello world')
               }

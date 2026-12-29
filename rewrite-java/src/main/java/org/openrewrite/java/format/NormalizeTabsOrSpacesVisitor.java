@@ -47,11 +47,6 @@ public class NormalizeTabsOrSpacesVisitor<P> extends JavaIsoVisitor<P> {
         this(StyleHelper.getStyle(TabsAndIndentsStyle.class, styles, (Supplier<TabsAndIndentsStyle>) IntelliJ::tabsAndIndents), stopAfter);
     }
 
-    @Deprecated
-    public NormalizeTabsOrSpacesVisitor(TabsAndIndentsStyle style) {
-        this(style, null);
-    }
-
     public NormalizeTabsOrSpacesVisitor(TabsAndIndentsStyle style, @Nullable Tree stopAfter) {
         this.style = style;
         this.stopAfter = stopAfter;

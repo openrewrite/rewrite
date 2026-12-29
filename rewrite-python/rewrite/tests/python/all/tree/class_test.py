@@ -90,7 +90,7 @@ def test_bases_via_call():
         """\
         def fun():
             return []
-    
+
         class Derived(fun()):
             pass
         """

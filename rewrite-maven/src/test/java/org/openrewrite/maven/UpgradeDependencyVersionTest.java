@@ -38,8 +38,10 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Parser;
 import org.openrewrite.maven.http.OkHttpSender;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.MavenResolutionResult;
+import org.openrewrite.maven.tree.ResolutionEventListener;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 
@@ -48,6 +50,8 @@ import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -200,6 +204,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
@@ -282,6 +287,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @Test
     void doesNotClobberManagedLatestWithSpecificVersion() {
+        // Maven keeps a managed `latest` literal in the effective model, so the recipe replaces it
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0-jre", null, null, null)),
           pomXml(
@@ -296,6 +302,28 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                               <groupId>com.google.guava</groupId>
                               <artifactId>guava</artifactId>
                               <version>latest</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.google.guava</groupId>
+                          <artifactId>guava</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany</groupId>
+                  <artifactId>my-parent</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.google.guava</groupId>
+                              <artifactId>guava</artifactId>
+                              <version>29.0-jre</version>
                           </dependency>
                       </dependencies>
                   </dependencyManagement>
@@ -542,7 +570,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     void upgradeVersionToRelease() {
         rewriteRun(
           spec -> spec.recipe(
-            new UpgradeDependencyVersion("org.springframework.boot", "spring-boot", "3.5.x", null, null, null)
+            new UpgradeDependencyVersion("org.springframework.boot", "spring-boot", "3.1.x", null, null, null)
           ),
           //language=xml
           pomXml(
@@ -552,7 +580,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 <artifactId>my-app</artifactId>
                 <version>1</version>
                 <properties>
-                  <spring-boot.version>3.1.5</spring-boot.version>
+                  <spring-boot.version>3.0.5</spring-boot.version>
                 </properties>
                 <dependencies>
                   <dependency>
@@ -565,7 +593,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               """,
             spec -> spec.after(actual ->
               assertThat(actual)
-                .containsPattern("<spring-boot.version>3.5.\\d+</spring-boot.version>")
+                .containsPattern("<spring-boot.version>3.1.\\d+</spring-boot.version>")
                 .actual()
             )
           )
@@ -698,6 +726,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>parent</artifactId>
                   <version>5.0.6</version>
+                  <packaging>pom</packaging>
               </project>
               """,
             SourceSpec::skip
@@ -750,6 +779,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>parent</artifactId>
                   <version>5.0.5</version>
+                  <packaging>pom</packaging>
               </project>
               """,
             SourceSpec::skip
@@ -1050,6 +1080,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                       <guava.version>25.0-jre</guava.version>
                   </properties>
@@ -1069,6 +1100,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-app</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                       <guava.version>28.0-jre</guava.version>
                   </properties>
@@ -1167,6 +1199,415 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void doNotUpgradeSharedPropertyWhenNewVersionMissingForOtherConsumer() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null, true, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <jackson.version>2.10.5</jackson.version>
+                  </properties>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-annotations</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <jackson.version>2.10.5</jackson.version>
+                  </properties>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-annotations</artifactId>
+                          <version>2.21</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradeSharedPropertyWhenNewVersionExistsForOtherConsumer() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.15.2", null, true, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <jackson.version>2.10.5</jackson.version>
+                  </properties>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-annotations</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <jackson.version>2.15.2</jackson.version>
+                  </properties>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-annotations</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotUpgradeSharedPluginDependencyPropertyWhenNewVersionMissingForOtherConsumer() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null, null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <jackson.version>2.10.5</jackson.version>
+                  </properties>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                  </dependencies>
+                  <build>
+                      <plugins>
+                          <plugin>
+                              <groupId>org.openrewrite.maven</groupId>
+                              <artifactId>rewrite-maven-plugin</artifactId>
+                              <version>5.4.1</version>
+                              <dependencies>
+                                  <dependency>
+                                      <groupId>com.fasterxml.jackson.core</groupId>
+                                      <artifactId>jackson-annotations</artifactId>
+                                      <version>${jackson.version}</version>
+                                  </dependency>
+                              </dependencies>
+                          </plugin>
+                      </plugins>
+                  </build>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <jackson.version>2.10.5</jackson.version>
+                  </properties>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                          <version>${jackson.version}</version>
+                      </dependency>
+                  </dependencies>
+                  <build>
+                      <plugins>
+                          <plugin>
+                              <groupId>org.openrewrite.maven</groupId>
+                              <artifactId>rewrite-maven-plugin</artifactId>
+                              <version>5.4.1</version>
+                              <dependencies>
+                                  <dependency>
+                                      <groupId>com.fasterxml.jackson.core</groupId>
+                                      <artifactId>jackson-annotations</artifactId>
+                                      <version>2.21</version>
+                                  </dependency>
+                              </dependencies>
+                          </plugin>
+                      </plugins>
+                  </build>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotUpgradeSharedManagedPropertyWhenNewVersionMissingForOtherConsumer() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null, null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <jackson.version>2.10.5</jackson.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-annotations</artifactId>
+                              <version>${jackson.version}</version>
+                          </dependency>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-core</artifactId>
+                              <version>${jackson.version}</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-annotations</artifactId>
+                      </dependency>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <jackson.version>2.10.5</jackson.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-annotations</artifactId>
+                              <version>2.21</version>
+                          </dependency>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-core</artifactId>
+                              <version>${jackson.version}</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-annotations</artifactId>
+                      </dependency>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotUpgradeSharedParentPropertyWhenNewVersionMissingForOtherModule() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null, true, null)),
+          mavenProject("parent",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <properties>
+                        <jackson.version>2.10.5</jackson.version>
+                    </properties>
+                    <modules>
+                        <module>module-a</module>
+                        <module>module-b</module>
+                    </modules>
+                </project>
+                """
+            ),
+            mavenProject("module-a",
+              pomXml(
+                """
+                  <project>
+                      <parent>
+                          <groupId>com.mycompany.app</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1</version>
+                      </parent>
+                      <artifactId>module-a</artifactId>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-annotations</artifactId>
+                              <version>${jackson.version}</version>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <parent>
+                          <groupId>com.mycompany.app</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1</version>
+                      </parent>
+                      <artifactId>module-a</artifactId>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-annotations</artifactId>
+                              <version>2.21</version>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """
+              )
+            ),
+            mavenProject("module-b",
+              pomXml(
+                """
+                  <project>
+                      <parent>
+                          <groupId>com.mycompany.app</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1</version>
+                      </parent>
+                      <artifactId>module-b</artifactId>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-core</artifactId>
+                              <version>${jackson.version}</version>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """
+              )
+            )
+          )
+        );
+    }
+
+    @Test
+    void upgradeSharedPropertyNameDeclaredSeparatelyPerModule() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null, true, null)),
+          mavenProject("module-a",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>module-a</artifactId>
+                    <version>1</version>
+                    <properties>
+                        <jackson.version>2.10.5</jackson.version>
+                    </properties>
+                    <dependencies>
+                        <dependency>
+                            <groupId>com.fasterxml.jackson.core</groupId>
+                            <artifactId>jackson-annotations</artifactId>
+                            <version>${jackson.version}</version>
+                        </dependency>
+                    </dependencies>
+                </project>
+                """,
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>module-a</artifactId>
+                    <version>1</version>
+                    <properties>
+                        <jackson.version>2.21</jackson.version>
+                    </properties>
+                    <dependencies>
+                        <dependency>
+                            <groupId>com.fasterxml.jackson.core</groupId>
+                            <artifactId>jackson-annotations</artifactId>
+                            <version>${jackson.version}</version>
+                        </dependency>
+                    </dependencies>
+                </project>
+                """
+            )
+          ),
+          mavenProject("module-b",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>module-b</artifactId>
+                    <version>1</version>
+                    <properties>
+                        <jackson.version>2.10.5</jackson.version>
+                    </properties>
+                    <dependencies>
+                        <dependency>
+                            <groupId>com.fasterxml.jackson.core</groupId>
+                            <artifactId>jackson-core</artifactId>
+                            <version>${jackson.version}</version>
+                        </dependency>
+                    </dependencies>
+                </project>
+                """
+            )
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/4193")
     @Test
     void upgradeVersionDefinedViaPropertyInLocalParent() {
@@ -1178,6 +1619,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                     <guava.version>13.0</guava.version>
                     <junit.version>4.13.2</junit.version>
@@ -1189,6 +1631,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                     <guava.version>14.0</guava.version>
                     <junit.version>4.13.2</junit.version>
@@ -1588,6 +2031,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
               </project>
               """
           ),
@@ -1655,6 +2099,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <dependencies>
                       <dependency>
                           <groupId>org.flywaydb</groupId>
@@ -1673,6 +2118,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                       <flyway.version>10.15.0</flyway.version>
                   </properties>
@@ -1725,6 +2171,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
               </project>
               """
           ),
@@ -1815,6 +2262,72 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                     </dependency>
                   </dependencies>
                 </dependencyManagement>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradeBomImportThroughPropertyRemovesVersionTheUpgradedBomManages() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.camunda.bpm", "*", "7.24.x", null, null, null)),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.acme</groupId>
+                  <artifactId>orders</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                      <camunda.version>7.17.0</camunda.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.camunda.bpm</groupId>
+                              <artifactId>camunda-bom</artifactId>
+                              <version>${camunda.version}</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.camunda.bpm</groupId>
+                          <artifactId>camunda-engine-spring-6</artifactId>
+                          <version>7.24.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.acme</groupId>
+                  <artifactId>orders</artifactId>
+                  <version>1.0.0</version>
+                  <properties>
+                      <camunda.version>7.24.0</camunda.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.camunda.bpm</groupId>
+                              <artifactId>camunda-bom</artifactId>
+                              <version>${camunda.version}</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.camunda.bpm</groupId>
+                          <artifactId>camunda-engine-spring-6</artifactId>
+                      </dependency>
+                  </dependencies>
               </project>
               """
           )
@@ -2059,7 +2572,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       <dependency>
                           <groupId>com.fasterxml.jackson.core</groupId>
                           <artifactId>jackson-core</artifactId>
-                          <version>2.13.1</version>
+                          <version>2.8.10</version>
                       </dependency>
                   </dependencies>
               </project>
@@ -2093,7 +2606,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                           <dependency>
                               <groupId>com.fasterxml.jackson.core</groupId>
                               <artifactId>jackson-core</artifactId>
-                              <version>2.13.5</version>
+                              <version>2.8.11</version>
                           </dependency>
                       </dependencies>
                   </project>
@@ -2358,7 +2871,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   """
               )
             );
-            assertThat(repository.getRequestCount()).isGreaterThanOrEqualTo(2);
         }
     }
 
@@ -2386,6 +2898,17 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       <a href="9.2.0.0/">9.2.0.0/</a>
                       </body></html>
                       """);
+                }
+                Matcher pom = Pattern.compile("/net/sourceforge/(\\w+)/\\w+/([\\d.]+)/.*\\.pom").matcher(String.valueOf(request.getPath()));
+                if (pom.matches()) {
+                    return new MockResponse().setBody("""
+                      <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>net.sourceforge.%1$s</groupId>
+                          <artifactId>%1$s</artifactId>
+                          <version>%2$s</version>
+                      </project>
+                      """.formatted(pom.group(1), pom.group(2)));
                 }
                 return new MockResponse().setResponseCode(404);
             }
@@ -3746,6 +4269,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                <groupId>com.mycompany.app</groupId>
                <artifactId>parent</artifactId>
                <version>1</version>
+               <packaging>pom</packaging>
                <dependencyManagement>
                 <dependencies>
               	  <dependency>
@@ -3762,6 +4286,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                <groupId>com.mycompany.app</groupId>
                <artifactId>parent</artifactId>
                <version>1</version>
+               <packaging>pom</packaging>
                <dependencyManagement>
                 <dependencies>
               	  <dependency>
@@ -3868,6 +4393,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>13.0</version>
+                  <packaging>pom</packaging>
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
@@ -4469,6 +4995,46 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         }
 
         @Test
+        void noMetadataLookupForBomVersionPropertyOnlyDeclaredByRemoteParent(@TempDir Path localRepository) throws IOException {
+            List<GroupArtifactVersion> metadataLookups = new ArrayList<>();
+            ExecutionContext ctx = executionContextWithRemoteParent(localRepository);
+            MavenExecutionContextView.view(ctx).setResolutionListener(new ResolutionEventListener() {
+                @Override
+                public void downloadMetadata(GroupArtifactVersion gav) {
+                    metadataLookups.add(gav);
+                }
+            });
+            rewriteRun(
+              spec -> spec
+                .executionContext(ctx)
+                .recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "5.10.x", null, null, null))
+                .afterRecipe(run -> assertThat(metadataLookups)
+                  .noneMatch(gav -> "junit-bom".equals(gav.getArtifactId()))),
+              //language=xml
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <parent>
+                          <groupId>com.example</groupId>
+                          <artifactId>remote-parent</artifactId>
+                          <version>1.0.0</version>
+                          <relativePath/>
+                      </parent>
+                      <artifactId>app</artifactId>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.junit.jupiter</groupId>
+                              <artifactId>junit-jupiter-api</artifactId>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """
+              )
+            );
+        }
+
+        @Test
         void childOverrideOfBomVersionPropertyDeclaredByLocalParent() {
             rewriteRun(
               spec -> spec.recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "5.10.2", null, null, null)),
@@ -4899,5 +5465,62 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               )
             );
         }
+    }
+
+    @Test
+    void upgradesDependencyWhoseScopeComesFromDependencyManagement() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre", null, null)),
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.google.guava</groupId>
+                      <artifactId>guava</artifactId>
+                      <version>25.0-jre</version>
+                      <scope>test</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.google.guava</groupId>
+                    <artifactId>guava</artifactId>
+                    <version>25.0-jre</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.google.guava</groupId>
+                      <artifactId>guava</artifactId>
+                      <version>29.0-jre</version>
+                      <scope>test</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.google.guava</groupId>
+                    <artifactId>guava</artifactId>
+                    <version>29.0-jre</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
     }
 }

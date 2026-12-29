@@ -79,6 +79,9 @@ public final class NestingDepth {
         boolean lineStart = true;
         while (i < n) {
             char c = s.charAt(i);
+            if (c == '\0' || c == '\4' || c == '\32') {
+                return;
+            }
             if (lineStart && c == '=' && s.startsWith("=begin", i)) {
                 skipEmbeddedDocument();
                 continue;

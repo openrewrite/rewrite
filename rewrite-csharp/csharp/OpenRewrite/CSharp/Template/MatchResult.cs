@@ -132,4 +132,6 @@ public sealed class MatchResult
         _nullSafeCaptures != null && _nullSafeCaptures.TryGetValue(name, out var ns) ? ns : null;
 
     internal Dictionary<string, object> AsDict() => _captures;
+
+    internal MatchResult WithCaptures(Dictionary<string, object> captures) => new(captures, _nullSafeCaptures);
 }

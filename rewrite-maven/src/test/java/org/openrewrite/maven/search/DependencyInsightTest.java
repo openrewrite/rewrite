@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.search;
 
+import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -57,7 +58,9 @@ class DependencyInsightTest implements RewriteTest {
                 <artifactId>my-app</artifactId>
                 <version>1</version>
                 <dependencies>
-                  <!--~~(com.google.guava:failureaccess:1.0.1,com.google.guava:guava:29.0-jre,com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava)~~>--><dependency>
+                  <!--~~(- **`com.google.guava:guava:29.0-jre`**
+                - **`com.google.guava:failureaccess:1.0.1`**
+                - **`com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava`**)~~>--><dependency>
                       <groupId>com.google.guava</groupId>
                       <artifactId>guava</artifactId>
                       <version>29.0-jre</version>
@@ -119,7 +122,9 @@ class DependencyInsightTest implements RewriteTest {
                 <artifactId>my-app</artifactId>
                 <version>1</version>
                 <dependencies>
-                  <!--~~(io.prometheus:simpleclient:0.9.0,io.prometheus:simpleclient_common:0.9.0)~~>--><dependency>
+                  <!--~~(- `io.micrometer:micrometer-registry-prometheus:1.6.3`
+                - **`io.prometheus:simpleclient_common:0.9.0`**
+                  - **`io.prometheus:simpleclient:0.9.0`**)~~>--><dependency>
                       <groupId>io.micrometer</groupId>
                       <artifactId>micrometer-registry-prometheus</artifactId>
                       <version>1.6.3</version>
@@ -185,7 +190,8 @@ class DependencyInsightTest implements RewriteTest {
                 <artifactId>my-app</artifactId>
                 <version>1</version>
                 <dependencies>
-                  <!--~~(org.openrewrite:rewrite-core:8.0.0,org.openrewrite:rewrite-java:8.0.0)~~>--><dependency>
+                  <!--~~(- **`org.openrewrite:rewrite-java:8.0.0`**
+                - **`org.openrewrite:rewrite-core:8.0.0`**)~~>--><dependency>
                       <groupId>org.openrewrite</groupId>
                       <artifactId>rewrite-java</artifactId>
                       <version>8.0.0</version>
@@ -220,7 +226,7 @@ class DependencyInsightTest implements RewriteTest {
                 <groupId>com.example</groupId>
                 <artifactId>foo</artifactId>
                 <version>1.0.0</version>
-              
+
                 <dependencies>
                   <dependency>
                     <groupId>org.springframework</groupId>
@@ -240,9 +246,10 @@ class DependencyInsightTest implements RewriteTest {
                 <groupId>com.example</groupId>
                 <artifactId>foo</artifactId>
                 <version>1.0.0</version>
-              
+
                 <dependencies>
-                  <!--~~(org.springframework:spring-core:6.1.5,org.springframework:spring-jcl:6.1.5)~~>--><dependency>
+                  <!--~~(- **`org.springframework:spring-core:6.1.5`**
+                - **`org.springframework:spring-jcl:6.1.5`**)~~>--><dependency>
                     <groupId>org.springframework</groupId>
                     <artifactId>spring-core</artifactId>
                     <version>6.1.5</version>
@@ -295,12 +302,12 @@ class DependencyInsightTest implements RewriteTest {
                 <artifactId>my-app</artifactId>
                 <version>1</version>
                 <dependencies>
-                  <!--~~(com.google.guava:guava:29.0-jre)~~>--><dependency>
+                  <!--~~(`com.google.guava:guava:29.0-jre`)~~>--><dependency>
                       <groupId>com.google.guava</groupId>
                       <artifactId>guava</artifactId>
                       <version>29.0-jre</version>
                   </dependency>
-                  <!--~~(org.projectlombok:lombok:1.18.42)~~>--><dependency>
+                  <!--~~(`org.projectlombok:lombok:1.18.42`)~~>--><dependency>
                       <groupId>org.projectlombok</groupId>
                       <artifactId>lombok</artifactId>
                       <version>1.18.42</version>
@@ -347,7 +354,7 @@ class DependencyInsightTest implements RewriteTest {
                     <module>child</module>
                   </modules>
                   <dependencies>
-                    <!--~~(com.google.guava:guava:29.0-jre)~~>--><dependency>
+                    <!--~~(`com.google.guava:guava:29.0-jre`)~~>--><dependency>
                       <groupId>com.google.guava</groupId>
                       <artifactId>guava</artifactId>
                       <version>29.0-jre</version>
@@ -371,7 +378,7 @@ class DependencyInsightTest implements RewriteTest {
                   """,
                 """
                   <project>
-                    <!--~~(com.google.guava:guava:29.0-jre)~~>--><parent>
+                    <!--~~(`com.google.guava:guava:29.0-jre`)~~>--><parent>
                       <groupId>org.sample</groupId>
                       <artifactId>parent</artifactId>
                       <version>1.0.0</version>
@@ -444,7 +451,7 @@ class DependencyInsightTest implements RewriteTest {
                     </parent>
                     <artifactId>child</artifactId>
                     <dependencies>
-                      <!--~~(com.google.guava:guava:29.0-jre)~~>--><dependency>
+                      <!--~~(`com.google.guava:guava:29.0-jre`)~~>--><dependency>
                         <groupId>com.google.guava</groupId>
                         <artifactId>guava</artifactId>
                       </dependency>
@@ -507,7 +514,9 @@ class DependencyInsightTest implements RewriteTest {
                     </parent>
                     <artifactId>child</artifactId>
                     <dependencies>
-                      <!--~~(org.springframework:spring-core:5.3.31)~~>--><dependency>
+                      <!--~~(- `org.springframework.boot:spring-boot-starter-web:2.7.18`
+                    - `org.springframework.boot:spring-boot-starter:2.7.18`
+                      - **`org.springframework:spring-core:5.3.31`**)~~>--><dependency>
                         <groupId>org.springframework.boot</groupId>
                         <artifactId>spring-boot-starter-web</artifactId>
                         <version>2.7.18</version>
@@ -517,6 +526,58 @@ class DependencyInsightTest implements RewriteTest {
                   """,
                 spec -> spec.path("child/pom.xml")
               )
+            )
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void transitiveMatchInheritedFromParent(boolean onlyDirect) {
+        @Language("xml") String parent = """
+          <project>
+            <groupId>org.sample</groupId>
+            <artifactId>parent</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+            <modules>
+              <module>child</module>
+            </modules>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>29.0-jre</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """;
+        @Language("xml") String child = """
+          <project>
+            <parent>
+              <groupId>org.sample</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0.0</version>
+            </parent>
+            <artifactId>child</artifactId>
+            <dependencies>
+              <dependency>
+                <groupId>org.projectlombok</groupId>
+                <artifactId>lombok</artifactId>
+                <version>1.18.42</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """;
+        String marker = """
+          <!--~~(- `com.google.guava:guava:29.0-jre`
+            - **`com.google.guava:failureaccess:1.0.1`**)~~>-->""";
+        rewriteRun(
+          spec -> spec.recipe(new DependencyInsight("com.google.guava", "failureaccess", null, null, onlyDirect)),
+          mavenProject("parent",
+            onlyDirect ? pomXml(parent) : pomXml(parent, parent.replace("<dependency>", marker + "<dependency>")),
+            mavenProject("child",
+              onlyDirect ? pomXml(child) : pomXml(child, child.replace("<parent>", marker + "<parent>"))
             )
           )
         );
@@ -624,16 +685,32 @@ class DependencyInsightTest implements RewriteTest {
                   </dependencies>
                 </dependencyManagement>
                 <dependencies>
-                  <!--~~(com.fasterxml.jackson.core:jackson-annotations:2.13.2,com.fasterxml.jackson.core:jackson-core:2.13.2,com.fasterxml.jackson.core:jackson-databind:2.13.2.2,com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.13.2,com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.2,com.fasterxml.jackson.module:jackson-module-parameter-names:2.13.2)~~>--><dependency>
+                  <!--~~(- `org.springframework.boot:spring-boot-starter-web:2.6.6`
+                - `org.springframework.boot:spring-boot-starter-json:2.6.6`
+                  - **`com.fasterxml.jackson.core:jackson-databind:2.13.2.2`**
+                    - **`com.fasterxml.jackson.core:jackson-annotations:2.13.2`**
+                    - **`com.fasterxml.jackson.core:jackson-core:2.13.2`**
+                  - **`com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.13.2`**
+                  - **`com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.2`**
+                  - **`com.fasterxml.jackson.module:jackson-module-parameter-names:2.13.2`**)~~>--><dependency>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-web</artifactId>
                   </dependency>
-                  <!--~~(com.fasterxml.jackson.core:jackson-annotations:2.13.2,com.fasterxml.jackson.core:jackson-core:2.13.2,com.fasterxml.jackson.core:jackson-databind:2.13.2.2,com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.2)~~>--><dependency>
+                  <!--~~(- `org.springframework.boot:spring-boot-starter-actuator:2.6.4`
+                - `org.springframework.boot:spring-boot-actuator-autoconfigure:2.6.6`
+                  - **`com.fasterxml.jackson.core:jackson-databind:2.13.2.2`**
+                    - **`com.fasterxml.jackson.core:jackson-annotations:2.13.2`**
+                    - **`com.fasterxml.jackson.core:jackson-core:2.13.2`**
+                  - **`com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.2`**)~~>--><dependency>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-actuator</artifactId>
                       <version>2.6.4</version>
                   </dependency>
-                  <!--~~(com.fasterxml.jackson.core:jackson-annotations:2.13.2,com.fasterxml.jackson.core:jackson-core:2.13.2,com.fasterxml.jackson.core:jackson-databind:2.13.2.2)~~>--><dependency>
+                  <!--~~(- `io.pivotal.cfenv:java-cfenv-boot:2.5.0`
+                - `io.pivotal.cfenv:java-cfenv:2.5.0`
+                  - **`com.fasterxml.jackson.core:jackson-core:2.13.2`**
+                  - **`com.fasterxml.jackson.core:jackson-databind:2.13.2.2`**
+                    - **`com.fasterxml.jackson.core:jackson-annotations:2.13.2`**)~~>--><dependency>
                     <groupId>io.pivotal.cfenv</groupId>
                     <artifactId>java-cfenv-boot</artifactId>
                     <version>2.5.0</version>

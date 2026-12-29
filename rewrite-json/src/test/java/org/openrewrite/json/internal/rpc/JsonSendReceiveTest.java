@@ -104,6 +104,17 @@ class JsonSendReceiveTest implements RewriteTest {
         );
     }
 
+    @Test
+    void sendReceiveJsonLines() {
+        rewriteRun(
+          json(
+            "{\"key\": \"value\"} // c\r\n\r\n[\"value\"]\n{\"key\": \"other\"}",
+            "{\"key\": \"changed\"} // c\r\n\r\n[\"changed\"]\n{\"key\": \"other\"}",
+            spec -> spec.path("events.jsonl")
+          )
+        );
+    }
+
     static class ChangeValue extends JsonVisitor<Integer> {
         @Override
         public Json visitLiteral(Json.Literal literal, Integer p) {

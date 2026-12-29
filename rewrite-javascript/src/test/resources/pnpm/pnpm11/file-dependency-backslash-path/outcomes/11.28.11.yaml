@@ -1,0 +1,49 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  app:
+    dependencies:
+      is-odd:
+        specifier: ^3.0.0
+        version: 3.0.1
+      lib:
+        specifier: workspace:../lib
+        version: file:lib
+    dependenciesMeta:
+      lib:
+        injected: true
+
+  lib:
+    dependencies:
+      vendor:
+        specifier: file:..\\vendor
+        version: file:vendor
+
+packages:
+
+  is-odd@3.0.1:
+    resolution: {integrity: sha512-7zpOJ5MQxalANcOzE3srLhkHqARPHJm/mLUA9h+nX+StOFlOlVinqjywkrpEps0FUVLDOo3paVWluffpw8C9nA==}
+    deprecated: gone
+
+  lib@file:lib:
+    resolution: {directory: lib, type: directory}
+
+  vendor@file:vendor:
+    resolution: {directory: vendor, type: directory}
+
+snapshots:
+
+  is-odd@3.0.1: {}
+
+  lib@file:lib:
+    dependencies:
+      vendor: file:vendor
+
+  vendor@file:vendor: {}

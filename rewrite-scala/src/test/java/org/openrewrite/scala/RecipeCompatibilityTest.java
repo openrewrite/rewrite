@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.java.ChangeMethodName;
 import org.openrewrite.java.ChangeType;
+import org.openrewrite.java.InlineMethodCalls;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.RemoveAnnotation;
 import org.openrewrite.java.RemoveImport;
@@ -89,6 +90,50 @@ class RecipeCompatibilityTest implements RewriteTest {
 
               class MyClass {
                 val list: /*~~>*/List[String] = new /*~~>*/ArrayList[String]()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void findFullyQualifiedGenericType() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("java.util.LinkedList", false)),
+          scala(
+            """
+              class MyClass {
+                val x: java.util.LinkedList[String] = null
+              }
+              """,
+            """
+              class MyClass {
+                val x: /*~~>*/java.util.LinkedList[String] = null
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void findTypesInTypeParameterBounds() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("java.util.LinkedList", false)),
+          scala(
+            """
+              import java.util.LinkedList
+
+              object T {
+                def f[A <: LinkedList[String]](a: A): A = a
+                def g[A >: LinkedList[String]](a: A): A = a
+              }
+              """,
+            """
+              import java.util.LinkedList
+
+              object T {
+                def f[A <: /*~~>*/LinkedList[String]](a: A): A = a
+                def g[A >: /*~~>*/LinkedList[String]](a: A): A = a
               }
               """
           )
@@ -391,6 +436,31 @@ class RecipeCompatibilityTest implements RewriteTest {
               class MyClass {
                 val list = new LinkedList[String](emptyList[String]())
                 val pi = Pi
+              }
+              """
+          )
+        );
+    }
+
+    // ---- InlineMethodCalls ----
+
+    @Test
+    void inlineMethodCallsLeavesScalaUnchanged() {
+        rewriteRun(
+          spec -> spec
+            .recipe(new InlineMethodCalls(
+              "com.google.common.primitives.Longs compare(long, long)",
+              "Long.compare(a, b)",
+              null,
+              null,
+              null))
+            .parser(ScalaParser.builder().classpath("guava")),
+          scala(
+            """
+              import com.google.common.primitives.Longs
+
+              class A {
+                def c(a: Long, b: Long): Int = Longs.compare(a, b)
               }
               """
           )

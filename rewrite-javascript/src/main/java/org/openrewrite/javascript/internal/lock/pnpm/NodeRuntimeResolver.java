@@ -25,7 +25,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -63,13 +65,15 @@ final class NodeRuntimeResolver {
         }
         NpmResolver.ResolveResult result = new NpmResolver.ResolveResult();
         result.resolvedVia = "nodejs.org";
-        if (current != null && current.getResolution() != null && update == null) {
+        if (current != null && current.getResolution() != null && update == null &&
+            (lockedOnReleaseChannel(current.getVersion(), bareSpecifier, release) ||
+             !release.keepsALockedRuntimeInItsRange())) {
             result.id = current.getPkgId();
             result.resolution = current.getResolution();
             return result;
         }
         String versionSpec = runtimeSpec(bareSpecifier.substring("runtime:".length()), release);
-        String[] parsed = parseNodeSpecifier(versionSpec);
+        String[] parsed = parseNodeSpecifier(versionSpec, release);
         String nodeMirrorBaseUrl = getNodeMirror(mirrors, parsed[0]);
         String version = resolveNodeVersion(fetch, parsed[1], nodeMirrorBaseUrl, release);
         if (version == null) {
@@ -77,11 +81,12 @@ final class NodeRuntimeResolver {
                                                             versionSpec);
         }
         List<Object> variants = readNodeAssets(fetch, nodeMirrorBaseUrl, version,
-                "release".equals(parsed[0]) && release.verifiesTheNodeShasumsSignature());
+                "release".equals(parsed[0]) && release.verifiesTheNodeShasumsSignature(), release);
         // from 11.8.0 the saved range keeps the ^ or ~ of the specifier it replaces, else pins the version
         // (PnpmRelease#keepsARuntimeSpecifiersRangeOperator); before, ^ unless the specifier was the version
         String caret = version.equals(versionSpec) ? version : "^" + version;
-        String kept = createNodeRuntimeVersionSpec(versionSpec, version, wantedDependency.getPrevSpecifier());
+        String kept = createNodeRuntimeVersionSpec(versionSpec, version, wantedDependency.getPrevSpecifier(),
+                release);
         String range = caret.equals(kept) || !release.keepsARuntimeSpecifiersRangeOperator() ? caret : kept;
         result.id = "node@runtime:" + version;
         result.normalizedBareSpecifier = "runtime:" + range;
@@ -93,6 +98,17 @@ final class NodeRuntimeResolver {
         result.resolution.put("type", "variations");
         result.resolution.put("variants", variants);
         return result;
+    }
+
+    // lockedOnReleaseChannel (11.28.12)
+    private static boolean lockedOnReleaseChannel(@Nullable String lockedVersion, String bareSpecifier,
+                                                  PnpmRelease release) {
+        if (lockedVersion == null) {
+            return true;
+        }
+        String lockedChannel = parseNodeSpecifier(lockedVersion, release)[0];
+        return "release".equals(lockedChannel) || lockedChannel.equals(parseNodeSpecifier(runtimeSpec(
+                bareSpecifier.substring("runtime:".length()), release), release)[0]);
     }
 
     /**
@@ -108,7 +124,7 @@ final class NodeRuntimeResolver {
 
     // createNodeRuntimeVersionSpec (11.8.0)
     private static String createNodeRuntimeVersionSpec(String versionSpec, String resolvedVersion,
-                                                       @Nullable String prevSpecifier) {
+                                                       @Nullable String prevSpecifier, PnpmRelease release) {
         List<Object> prerelease = NodeSemver.valid(resolvedVersion, NodeSemver.Options.DEFAULT) == null ? null :
                 NodeSemver.prerelease(resolvedVersion, NodeSemver.Options.DEFAULT);
         if (resolvedVersion.equals(versionSpec) || prerelease != null && !prerelease.isEmpty()) {
@@ -117,6 +133,10 @@ final class NodeRuntimeResolver {
         String source = prevSpecifier != null && prevSpecifier.startsWith("runtime:") ?
                 prevSpecifier.substring("runtime:".length()) : versionSpec;
         String spec = source.contains("/") ? source.split("/", -1)[1] : source;
+        if ((spec.startsWith("^") || spec.startsWith("~")) && resolvedVersion.equals(stripLeadingV(versionSpec)) &&
+            release.stripsTheLeadingVOfANodeVersion()) {
+            return resolvedVersion;
+        }
         if (spec.startsWith("^")) {
             return "^" + resolvedVersion;
         }
@@ -127,7 +147,7 @@ final class NodeRuntimeResolver {
     }
 
     private static List<Object> readNodeAssets(RegistryMetadata fetch, String nodeMirrorBaseUrl, String version,
-                                               boolean verifySignature) {
+                                               boolean verifySignature, PnpmRelease release) {
         if (verifySignature && !DEFAULT_NODE_MIRROR_BASE_URL.equals(nodeMirrorBaseUrl)) {
             // fetchVerifiedNodeShasums: SHASUMS256.txt and its .sig at once, a failed fetch named by its HTTP status,
             // and the signature checked against the Node.js release keys pnpm holds. The release's own SHASUMS256.txt
@@ -140,10 +160,16 @@ final class NodeRuntimeResolver {
             throw new CannotKnow("the HTTP status " + shasumsUrl + " answers with, which pnpm names where it cannot " +
                                  "verify the Node.js download");
         }
-        List<Object> assets = readNodeAssetsFromMirror(fetch, nodeMirrorBaseUrl, version, false);
+        List<Object> assets = readNodeAssetsFromMirror(fetch, nodeMirrorBaseUrl, version, false, release);
         if (DEFAULT_NODE_MIRROR_BASE_URL.equals(nodeMirrorBaseUrl)) {
+            String muslShasumsUrl = UNOFFICIAL_NODE_MIRROR_BASE_URL + "v" + version + "/SHASUMS256.txt";
+            if (release.leavesOutMuslAssetsOnlyOnA404() && fetch.document(muslShasumsUrl) == null) {
+                throw new CannotKnow("the HTTP status " + muslShasumsUrl + " answers with, which leaves the musl " +
+                                     "assets out only where it is 404");
+            }
             try {
-                assets.addAll(readNodeAssetsFromMirror(fetch, UNOFFICIAL_NODE_MIRROR_BASE_URL, version, true));
+                assets.addAll(readNodeAssetsFromMirror(fetch, UNOFFICIAL_NODE_MIRROR_BASE_URL, version, true,
+                        release));
             } catch (PnpmError e) {
                 // musl builds are missing for some releases
             }
@@ -152,7 +178,7 @@ final class NodeRuntimeResolver {
     }
 
     private static List<Object> readNodeAssetsFromMirror(RegistryMetadata fetch, String nodeMirrorBaseUrl,
-                                                         String version, boolean muslOnly) {
+                                                         String version, boolean muslOnly, PnpmRelease release) {
         String integritiesFileUrl = nodeMirrorBaseUrl + "v" + version + "/SHASUMS256.txt";
         Pattern pattern = Pattern.compile("^node-v" + Pattern.quote(version) +
                                           "-([^-.]+)-([^.-]+)(-musl)?\\.(?:tar\\.gz|zip)$");
@@ -174,7 +200,7 @@ final class NodeRuntimeResolver {
             }
             boolean windows = "win32".equals(platform);
             String basename = "node-v" + version + "-" + (windows ? "win" : platform) + "-" +
-                              getNormalizedArch(platform, arch, version) + (isMusl ? "-musl" : "");
+                              getNormalizedArch(platform, arch, version, release) + (isMusl ? "-musl" : "");
             String extname = windows ? ".zip" : ".tar.gz";
             Map<String, @Nullable Object> resolution = new LinkedHashMap<>();
             resolution.put("type", "binary");
@@ -193,6 +219,16 @@ final class NodeRuntimeResolver {
             }
             List<Object> targets = new ArrayList<>();
             targets.add(target);
+            if (release.targetsArm64WithAnOlderX64NodeAsset() && "x64".equals(arch)) {
+                int nodeMajorVersion = nodeMajorVersion(version);
+                if ("darwin".equals(platform) && nodeMajorVersion < 16 ||
+                    "win32".equals(platform) && nodeMajorVersion < 20) {
+                    Map<String, @Nullable Object> arm64 = new LinkedHashMap<>();
+                    arm64.put("os", platform);
+                    arm64.put("cpu", "arm64");
+                    targets.add(arm64);
+                }
+            }
             Map<String, @Nullable Object> asset = new LinkedHashMap<>();
             asset.put("targets", targets);
             asset.put("resolution", resolution);
@@ -219,7 +255,7 @@ final class NodeRuntimeResolver {
         // from 11.9.0 the specifier after a release channel is trimmed too
         versionSpec = runtimeSpec(versionSpec, release);
         if ("latest".equals(versionSpec)) {
-            return all.isEmpty() ? null : all.get(0);
+            return latestVersion(all, release);
         }
         List<String> versions = new ArrayList<>();
         String versionRange = versionSpec;
@@ -237,13 +273,67 @@ final class NodeRuntimeResolver {
         } else {
             versions.addAll(all);
         }
-        String range = versionRange;
+        return maxSatisfyingVersion(versions, versionRange, release);
+    }
+
+    private static @Nullable String latestVersion(List<String> versions, PnpmRelease release) {
+        String first = versions.isEmpty() ? null : versions.get(0);
+        String stable = first;
+        for (String version : versions) {
+            if (NodeSemver.valid(version, NodeSemver.Options.DEFAULT) != null &&
+                NodeSemver.prerelease(version, NodeSemver.Options.DEFAULT) == null) {
+                stable = version;
+                break;
+            }
+        }
+        return Objects.equals(first, stable) || release.takesTheFirstStableNodeReleaseAsTheLatest() ? stable : first;
+    }
+
+    private static @Nullable String maxSatisfyingVersion(List<String> versions, String range, PnpmRelease release) {
+        String highest = maxSatisfying(versions, range, release);
+        if (highest == null || prereleaseOf(highest) == null) {
+            return highest;
+        }
+        List<String> stableVersions = new ArrayList<>();
+        for (String version : versions) {
+            if (prereleaseOf(version) == null) {
+                stableVersions.add(version);
+            }
+        }
+        String stable = maxSatisfying(stableVersions, range, release);
+        return stable != null && release.prefersAStableNodeReleaseInARange() ? stable : highest;
+    }
+
+    private static @Nullable String maxSatisfying(List<String> versions, String range, PnpmRelease release) {
         return release.underSemver(semver -> NodeSemver.maxSatisfying(versions, range,
                 NodeSemver.Options.LOOSE_INCLUDE_PRERELEASE.release(semver)));
     }
 
-    // {releaseChannel, versionSpecifier}
+    private static @Nullable List<Object> prereleaseOf(String version) {
+        return NodeSemver.prerelease(version, NodeSemver.Options.LOOSE_INCLUDE_PRERELEASE);
+    }
+
+    private static final Pattern LEADING_V = Pattern.compile("^[vV](?=\\d)");
+
+    static String stripLeadingV(String value) {
+        return value.toLowerCase(Locale.ROOT).startsWith("v8-canary") ? value :
+                LEADING_V.matcher(value).replaceFirst("");
+    }
+
     static String[] parseNodeSpecifier(String specifier) {
+        return parseNodeSpecifier(specifier, PnpmRelease.PORTED);
+    }
+
+    /**
+     * parseNodeSpecifier.ts: the release channel and the version specifier; from 11.28.13 of a version without its
+     * leading {@code v} ({@link PnpmRelease#stripsTheLeadingVOfANodeVersion}).
+     */
+    static String[] parseNodeSpecifier(String specifier, PnpmRelease release) {
+        int slash = specifier.indexOf('/') + 1;
+        String stripped = specifier.substring(0, slash) + stripLeadingV(specifier.substring(slash));
+        if (!stripped.equals(specifier) && release.stripsTheLeadingVOfANodeVersion()) {
+            specifier = stripped;
+        }
         if (specifier.contains("/")) {
             String[] parts = specifier.split("/", -1);
             if (!RELEASE_CHANNELS.contains(parts[0])) {
@@ -274,10 +364,12 @@ final class NodeRuntimeResolver {
         return nodeMirror.endsWith("/") ? nodeMirror : nodeMirror + "/";
     }
 
-    static String getNormalizedArch(String platform, String arch, String nodeVersion) {
+    static String getNormalizedArch(String platform, String arch, String nodeVersion, PnpmRelease release) {
         String major = nodeVersion.split("\\.", -1)[0];
-        if ("darwin".equals(platform) && "arm64".equals(arch) && major.matches("\\d+") &&
-            Integer.parseInt(major) < 16) {
+        if ("arm64".equals(arch) && major.matches("\\d+") &&
+            ("darwin".equals(platform) && Integer.parseInt(major) < 16 ||
+             "win32".equals(platform) && Integer.parseInt(major) < 20 &&
+             release.targetsArm64WithAnOlderX64NodeAsset())) {
             return "x64";
         }
         if ("win32".equals(platform) && "ia32".equals(arch)) {
@@ -287,6 +379,12 @@ final class NodeRuntimeResolver {
             return "armv7l";
         }
         return arch;
+    }
+
+    // +version.split('.')[0], NaN failing every comparison
+    private static int nodeMajorVersion(String version) {
+        String major = version.split("\\.", -1)[0];
+        return major.matches("\\d+") ? Integer.parseInt(major) : Integer.MAX_VALUE;
     }
 
     private static Map<String, @Nullable Object> nodeBins(@Nullable String platform) {

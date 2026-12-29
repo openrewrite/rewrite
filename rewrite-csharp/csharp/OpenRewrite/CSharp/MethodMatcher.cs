@@ -28,6 +28,7 @@ namespace OpenRewrite.CSharp;
 ///
 ///   Examples:
 ///     System.Threading.Tasks.Task Delay(..)          — any overload
+///     System.Collections.Generic.List`1 Add(..)      — a generic type is named with its arity
 ///     System.String *(bool)                          — any method taking a bool
 ///     *..* *(..)                                     — any method on any type
 ///     System.IO.File WriteAllTextAsync(string, ..)   — first arg is string

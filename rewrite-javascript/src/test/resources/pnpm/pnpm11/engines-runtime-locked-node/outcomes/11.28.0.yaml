@@ -1,0 +1,190 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+    devDependencies:
+      node:
+        specifier: runtime:^22.0.0
+        version: runtime:22.24.0
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: sha512-5xYPpZ73DRR/SWCQ+NC2JSzjCA8+KWSGOozVMW2ehOQO/HsxP0x5pG4fvIIDVcL9hMWFTJPeGtd/VzWyAgykvg==}
+    engines: {node: '>=22.12.0'}
+
+  node@runtime:22.24.0:
+    resolution:
+      type: variations
+      variants:
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-HUJo5urI3+d85JQYM2ujb78kB8APaOV4rudvvwYIR9A=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-aix-ppc64.tar.gz
+          targets:
+            - cpu: ppc64
+              os: aix
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-PFCHDHR1I0DxQTvptQBfGx1x276OGokKlCVWhhSnW1s=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz
+          targets:
+            - cpu: arm64
+              os: darwin
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-wx2OjgMSqlNEcvm7wIdFzADfEewyA4oppSw0pIZHh0E=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-darwin-x64.tar.gz
+          targets:
+            - cpu: x64
+              os: darwin
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-xDFhcUVG5dZXUnJ3R6os7EkkiwNCm8JtQGqMGwl87oU=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-arm64.tar.gz
+          targets:
+            - cpu: arm64
+              os: linux
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-M0ahUPIRoyE5l8XHND0CX7UwMjl0qeEskEy/FdV+XS4=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-armv7l.tar.gz
+          targets:
+            - cpu: armv7l
+              os: linux
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-hbjw53WUifGtDIz7RQu203WMTaCXiU4/aviaj+88Drk=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-ppc64le.tar.gz
+          targets:
+            - cpu: ppc64le
+              os: linux
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-dk61x7tWF0Z0zIowTtq616T8kzqicB76+39CqO8EqIo=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-s390x.tar.gz
+          targets:
+            - cpu: s390x
+              os: linux
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-Me4poGPFNjJUrA9Aup8R3TjrNmPgsb4KVBViSlC+6oQ=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-x64-musl.tar.gz
+          targets:
+            - cpu: x64
+              os: linux
+              libc: musl
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-BBuQuiPmzflTKVqp60N+TroeFh60ktUrY8GGCuQopGM=
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-x64.tar.gz
+          targets:
+            - cpu: x64
+              os: linux
+        - resolution:
+            archive: zip
+            bin:
+              node: node.exe
+            integrity: sha256-BfRYpvFqnwNbHujgB0FokrCB/D486J+PYP66majvrmE=
+            prefix: node-v22.24.0-win-arm64
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-win-arm64.zip
+          targets:
+            - cpu: arm64
+              os: win32
+        - resolution:
+            archive: zip
+            bin:
+              node: node.exe
+            integrity: sha256-QmO29xmykc7sZj1EFhAOdFQp85geduuX02JAnmNeM2Y=
+            prefix: node-v22.24.0-win-x64
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-win-x64.zip
+          targets:
+            - cpu: x64
+              os: win32
+        - resolution:
+            archive: zip
+            bin:
+              node: node.exe
+            integrity: sha256-hNV7hejk/rgzE1kZSGNxOXknj10n4cUKLNmoOqz7Uy0=
+            prefix: node-v22.24.0-win-x86
+            type: binary
+            url: https://nodejs.org/download/release/v22.24.0/node-v22.24.0-win-x86.zip
+          targets:
+            - cpu: x86
+              os: win32
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-YLuV7w1vavczWEE3cGD/Si8QBFBiD8Bt1hsleN5QaQM=
+            type: binary
+            url: https://unofficial-builds.nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-arm64-musl.tar.gz
+          targets:
+            - cpu: arm64
+              os: linux
+              libc: musl
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-Tcj5HszcaAr9/80Xw71OTLyHw3kOLZKXP0274N4GwGk=
+            type: binary
+            url: https://unofficial-builds.nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-x64-musl.tar.gz
+          targets:
+            - cpu: x64
+              os: linux
+              libc: musl
+    version: 22.24.0
+    hasBin: true
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  a@1.0.0: {}
+
+  node@runtime:22.24.0: {}
+
+  z@1.0.0: {}

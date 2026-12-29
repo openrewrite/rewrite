@@ -35,4 +35,12 @@ describe("upgradeDependencyVersions", () => {
             .toEqual({versions, reconcileNpmPeerDependencies});
         expect(descriptor.recipeList).toEqual([]);
     });
+
+    test("passes onlyIfDeclaring to the Java recipe", async () => {
+        const versions = {"@angular/*": "16.x", "typescript": "5.0.x"};
+        const recipe = await upgradeDependencyVersions({versions, onlyIfDeclaring: ["@angular/core"]});
+        const descriptor = await recipe.descriptor();
+        expect(Object.fromEntries(descriptor.options.map(o => [o.name, o.value])))
+            .toEqual({versions, onlyIfDeclaring: ["@angular/core"]});
+    });
 });

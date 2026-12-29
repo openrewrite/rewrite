@@ -41,6 +41,17 @@ class SyncEnvLockfileTest {
           .isEqualTo("11.2.2");
     }
 
+    /**
+     * pnpm has no syncEnvLockfile before 11.0.1.
+     */
+    @Test
+    void syncsTheEnvLockfileFrom1101() {
+        assertThat(SyncEnvLockfile.syncEnvLockfile(pm("^11.0.0", true), () -> staleEnvLockfile("9.0.0"),
+          PnpmRelease.of("11.0.0"))).isNull();
+        assertThat(SyncEnvLockfile.syncEnvLockfile(pm("^11.0.0", true), () -> staleEnvLockfile("9.0.0"),
+          PnpmRelease.of("11.0.1"))).isEqualTo("11.0.1");
+    }
+
     private static PnpmOptions.WantedPackageManager pm(@Nullable String version, boolean fromDevEngines) {
         return new PnpmOptions.WantedPackageManager("pnpm", version, "download", fromDevEngines);
     }

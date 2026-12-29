@@ -162,6 +162,20 @@ class PackageJsonOverridesTest {
         assertThat(release(root, "pmOnFail: off\n")).isEqualTo(-1);
     }
 
+    // pnpm 10 reads settings from pnpm-workspace.yaml from 10.5.0; before, package.json's overrides only, as pnpm 9
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+      "10.0.0 ; PNPM_FIELD",
+      "10.4.1 ; PNPM_FIELD",
+      "10.8.0 ; WORKSPACE_MANIFEST",
+      "10.20.0 ; WORKSPACE_MANIFEST",
+    })
+    void pnpm10BeforeItReadsWorkspaceSettingsTakesTheOverrideInPackageJson(String release, OverridePlace expected) {
+        Json.Document root = manifest("{\"packageManager\":\"pnpm@" + release + "\"}");
+        assertThat(place(Pnpm, root, "packages:\n  - .\noverrides:\n  ms: 2.1.3")).isEqualTo(expected);
+        assertThat(declined(Pnpm, root, null)).isNull();
+    }
+
     @Test
     void anOverrideIsDecidedAgainFromLaterRevisionsOfTheRootAndTheWorkspaceManifest() {
         Json.Document pnpm9 = manifest("{\"packageManager\":\"pnpm@9.15.9\"}");
@@ -227,9 +241,9 @@ class PackageJsonOverridesTest {
         assertThat(declined(Pnpm, plain, twoParents)).contains("ERR_PNPM_INVALID_SELECTOR");
         assertThat(declined(Pnpm, manifest("{\"packageManager\":\"pnpm@8.15.9\"}"), null))
           .contains("pnpm 8.15.9 is not a release whose writes are recorded");
-        // pnpm 10.0.0 rejects a pnpm-workspace.yaml without packages and reads no overrides from it
-        assertThat(declined(Pnpm, manifest("{\"packageManager\":\"pnpm@10.0.0\"}"), null))
-          .contains("pnpm 10.0.0 is not a release whose writes are recorded");
+        // pnpm 10.5.0's writer of pnpm-workspace.yaml fails
+        assertThat(declined(Pnpm, manifest("{\"packageManager\":\"pnpm@10.5.0\"}"), null))
+          .contains("pnpm 10.5.0 is not a release whose writes are recorded");
         assertThat(declined(YarnBerry, plain, oneParent)).isNull();
         assertThat(declined(YarnBerry, plain, twoParents)).contains("YN0057");
         assertThat(declined(YarnBerry, plain, PackageJsonOverrides.parsePath("is-odd@3.0.1"))).isNull();

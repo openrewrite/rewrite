@@ -79,7 +79,9 @@ describe("print-equals-input check", () => {
         const parsed = await new FixedTextParser("hell").parseOne(input);
         expect(isParseError(parsed)).toBe(true);
         if (isParseError(parsed)) {
-            expect(parsed.markers.markers[0]).toMatchObject({message: expect.stringContaining("a.txt is not print idempotent.")});
+            expect(parsed.markers.markers[0]).toMatchObject({message: expect.stringContaining(
+                "a.txt is not print idempotent. \n--- a/a.txt\n+++ b/a.txt\n@@ -1,1 +1,1 @@\n-hello\n")});
+            expect(parsed.markers.markers[0]).toMatchObject({message: expect.stringContaining("\n+hell\n")});
             expect(parsed.erroneous).toMatchObject({kind: PlainText.Kind.PlainText, text: "hell"});
         }
     });

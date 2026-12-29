@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RewriteTest;
 
+import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
 
 class ChangeTagNameTest implements RewriteTest {
@@ -43,6 +44,28 @@ class ChangeTagNameTest implements RewriteTest {
                   </enhanced-virtual-patch>
               </virtual-patches>
               """
+          )
+        );
+    }
+
+    @Test
+    void htmlElementWhoseEndTagWasLeftOffGetsOneWhenRenamed() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagName("//p", "section")),
+          html(
+            "<div><p>one<p>two</div>",
+            "<div><section>one</section><section>two</section></div>"
+          )
+        );
+    }
+
+    @Test
+    void htmlCaseOnlyRenameKeepsTheEndTagLeftOff() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagName("//LI", "li")),
+          html(
+            "<ul><LI>one<LI>two</ul>",
+            "<ul><li>one<li>two</ul>"
           )
         );
     }

@@ -125,8 +125,6 @@ class RemoveRepositoryTest implements RewriteTest {
               <groupId>com.mycompany.app</groupId>
               <artifactId>my-app</artifactId>
               <version>1</version>
-              <repositories>
-              </repositories>
               <pluginRepositories>
                 <pluginRepository>
                   <id>myRepo</id>
@@ -138,4 +136,63 @@ class RemoveRepositoryTest implements RewriteTest {
         ));
     }
 
+    @Test
+    void removeEmptiedPluginRepositories() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveRepository(null, "https://myrepo.maven.com/repo")),
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <pluginRepositories>
+                  <!-- Our own repository -->
+                  <pluginRepository>
+                    <id>myRepo</id>
+                    <url>https://myrepo.maven.com/repo</url>
+                  </pluginRepository>
+                </pluginRepositories>
+              </project>
+              """,
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeTrailingCommentWithRepository() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveRepository(null, "https://myrepo.maven.com/repo")),
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <repositories>
+                  <repository><id>myRepo</id><url>https://myrepo.maven.com/repo</url></repository> <!-- going away -->
+                  <repository><id>other</id><url>https://other.maven.com/repo</url></repository>
+                </repositories>
+              </project>
+              """,
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <repositories>
+                  <repository><id>other</id><url>https://other.maven.com/repo</url></repository>
+                </repositories>
+              </project>
+              """
+          )
+        );
+    }
 }

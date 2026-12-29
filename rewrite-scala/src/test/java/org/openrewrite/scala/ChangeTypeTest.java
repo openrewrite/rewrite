@@ -234,4 +234,52 @@ class ChangeTypeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void typeAliasRightHandSide() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.LinkedList", "java.util.ArrayList", true)),
+          scala(
+            """
+              object T {
+                type L = java.util.LinkedList[String]
+                val x: java.util.LinkedList[String] = null
+              }
+              """,
+            """
+              import java.util.ArrayList
+
+              object T {
+                type L = ArrayList[String]
+                val x: ArrayList[String] = null
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changesTypeInTypeParameterBounds() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.LinkedList", "java.util.ArrayList", true)),
+          scala(
+            """
+              import java.util.LinkedList
+
+              object T {
+                def f[A <: LinkedList[String]](a: A): A = a
+                def g[A >: LinkedList[String]](a: A): A = a
+              }
+              """,
+            """
+              import java.util.ArrayList
+
+              object T {
+                def f[A <: ArrayList[String]](a: A): A = a
+                def g[A >: ArrayList[String]](a: A): A = a
+              }
+              """
+          )
+        );
+    }
 }

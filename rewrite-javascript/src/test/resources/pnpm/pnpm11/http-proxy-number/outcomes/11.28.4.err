@@ -1,0 +1,3 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✗ Lockfile failed supply-chain policy check (1 entry in 16ms)
+[ERR_PNPM_META_FETCH_FAIL] GET http://localhost:5334/foo: proxyUrl.includes is not a function

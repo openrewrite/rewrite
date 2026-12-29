@@ -45,7 +45,7 @@ public class ReorderMethodArguments extends Recipe {
      * See {@link  MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "com.yourorg.A foo(String, Integer, Integer)")
     String methodPattern;
 
@@ -85,6 +85,11 @@ public class ReorderMethodArguments extends Recipe {
     }
 
     String displayName = "Reorder method arguments";
+
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("of `%s`", methodPattern);
+    }
 
     String description = "Reorder method arguments into the specified order.";
 

@@ -16,6 +16,8 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.java.marker.ImplicitReturn;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
@@ -114,5 +116,32 @@ public class ReturnTest implements RewriteTest {
             })
           )
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "def values; return [], []; end",
+      "def values; return [1], [2]; end",
+      "def values; return [[1, 2]], 3; end",
+      "def values; return %w[a], []; end",
+      "def values; return [], [] if empty?; end",
+      "def values; return [], # first value\n  []; end"
+    })
+    void multipleArrayValues(String source) {
+        rewriteRun(ruby(source, spec -> spec.afterRecipe(cu -> {
+            AtomicInteger values = new AtomicInteger();
+            new RubyIsoVisitor<Integer>() {
+                @Override
+                public J.Return visitReturn(J.Return control, Integer p) {
+                    if (control.getMarkers().findFirst(ImplicitReturn.class).isEmpty()) {
+                        assertThat(control.getExpression()).isInstanceOfSatisfying(Rb.Array.class,
+                          array -> assertThat(array.getElements()).hasSize(2));
+                        values.incrementAndGet();
+                    }
+                    return super.visitReturn(control, p);
+                }
+            }.visit(cu, 0);
+            assertThat(values).hasValue(1);
+        })));
     }
 }

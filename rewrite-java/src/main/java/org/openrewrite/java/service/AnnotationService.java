@@ -61,6 +61,8 @@ public class AnnotationService {
             return getAllAnnotations((J.AnnotatedType) j);
         } else if (j instanceof J.ArrayType) {
             return getAllAnnotations((J.ArrayType) j);
+        } else if (j instanceof J.ParameterizedType) {
+            return getAllAnnotations((J.ParameterizedType) j);
         } else if (j instanceof J.FieldAccess) {
             return getAllAnnotations((J.FieldAccess) j);
         } else if (j instanceof J.Identifier) {
@@ -74,6 +76,8 @@ public class AnnotationService {
             return getAllAnnotations((J.AnnotatedType) j);
         } else if (j instanceof J.ArrayType) {
             return getAllAnnotations((J.ArrayType) j);
+        } else if (j instanceof J.ParameterizedType) {
+            return getAllAnnotations((J.ParameterizedType) j);
         } else if (j instanceof J.Identifier) {
             return getAllAnnotations((J.Identifier) j);
         } else if (j instanceof J.FieldAccess) {
@@ -89,8 +93,12 @@ public class AnnotationService {
         for (J.Modifier modifier : variableDeclarations.getModifiers()) {
             allAnnotations.addAll(modifier.getAnnotations());
         }
-        if (variableDeclarations.getTypeExpression() instanceof J.AnnotatedType) {
-            allAnnotations.addAll(getAllAnnotations(((J.AnnotatedType) variableDeclarations.getTypeExpression())));
+        J typeExpression = variableDeclarations.getTypeExpression();
+        if (typeExpression instanceof J.ParameterizedType) {
+            typeExpression = ((J.ParameterizedType) typeExpression).getClazz();
+        }
+        if (typeExpression instanceof J.AnnotatedType) {
+            allAnnotations.addAll(getAllAnnotations((J.AnnotatedType) typeExpression));
         }
         return allAnnotations;
     }
@@ -111,6 +119,10 @@ public class AnnotationService {
             return arrayType.getAnnotations();
         }
         return emptyList();
+    }
+
+    private List<J.Annotation> getAllAnnotations(J.ParameterizedType parameterizedType) {
+        return getAllAnnotations(parameterizedType.getClazz());
     }
 
     private List<J.Annotation> getAllAnnotations(J.FieldAccess fieldAccess) {

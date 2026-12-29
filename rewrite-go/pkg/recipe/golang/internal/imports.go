@@ -229,26 +229,31 @@ func IsLocal(importPath, modulePath string) bool {
 // it. Build one per compilation unit with UsesOf and ask it about as many
 // imports as needed; the file is walked once.
 type ImportUses struct {
-	// refs holds the import paths the parser's Type attribution names.
+	// refs holds packages named by explicit references, including dot-imported names.
 	refs map[string]bool
 	// quals holds the identifiers used lexically as package qualifiers — the
 	// attribution-free signal goimports relies on.
 	quals map[string]bool
-	// resolvedQuals holds the qualifiers an import refs names already binds.
-	// Valid Go cannot bind one qualifier twice, so a non-empty entry means
-	// either a tree mid-rewrite — how a major-version move reads — or input
-	// that arrived invalid, where the qualifier binds arbitrarily and no
-	// answer is better than another.
+	// A resolved qualifier takes precedence over spelling during package migrations.
 	resolvedQuals map[string]bool
+	qualified     map[string]map[string]bool // qualifier to attributed import paths
+	aliases       map[string]map[string]bool // explicit aliases already declared in the file
 }
 
 // UsesOf walks cu once and gathers the signals its imports are judged by.
 func UsesOf(cu *golang.CompilationUnit) ImportUses {
-	refs, quals := referencedImports(cu)
-	u := ImportUses{refs: refs, quals: quals, resolvedQuals: map[string]bool{}}
+	v := referencedImports(cu)
+	u := ImportUses{refs: v.refs, quals: v.quals, qualified: v.qualified,
+		resolvedQuals: map[string]bool{}, aliases: map[string]map[string]bool{}}
+	for name := range v.qualified {
+		u.resolvedQuals[name] = true
+	}
 	for _, imp := range ImportsOf(cu) {
-		if name := PackageName(imp); name != "" && refs[ImportPath(imp)] {
-			u.resolvedQuals[name] = true
+		if alias := AliasName(imp); alias != "" && alias != "." && alias != "_" {
+			if u.aliases[alias] == nil {
+				u.aliases[alias] = map[string]bool{}
+			}
+			u.aliases[alias][ImportPath(imp)] = true
 		}
 	}
 	return u
@@ -256,14 +261,24 @@ func UsesOf(cu *golang.CompilationUnit) ImportUses {
 
 // Referenced reports whether the file still uses imp.
 func (u ImportUses) Referenced(imp *java.Import) bool {
-	if u.refs[ImportPath(imp)] {
-		return true
-	}
 	// Blank and dot imports bind no qualifier; whether they survive is a
 	// policy their callers hold.
 	name := PackageName(imp)
 	if name == "" {
-		return false
+		return u.refs[ImportPath(imp)]
+	}
+	for qualifier, paths := range u.qualified {
+		if !paths[ImportPath(imp)] {
+			continue
+		}
+		if AliasName(imp) != "" {
+			if qualifier == name {
+				return true
+			}
+		} else if !u.aliases[qualifier][ImportPath(imp)] {
+			// An attributed package name need not match its import path's last segment.
+			return true
+		}
 	}
 	if u.quals[name] && !u.resolvedQuals[name] {
 		return true
@@ -287,28 +302,28 @@ func ImportsOf(cu *golang.CompilationUnit) []*java.Import {
 	return imps
 }
 
-// ReferencedPackages returns the import paths the parser's Type attribution
-// names in the body of cu.
+// ReferencedPackages returns the import paths explicitly referenced in cu.
 func ReferencedPackages(cu *golang.CompilationUnit) map[string]bool {
-	refs, _ := referencedImports(cu)
-	return refs
+	return referencedImports(cu).refs
 }
 
-func referencedImports(cu *golang.CompilationUnit) (refs, quals map[string]bool) {
-	refs = map[string]bool{}
-	quals = map[string]bool{}
-	if cu == nil {
-		return refs, quals
+func referencedImports(cu *golang.CompilationUnit) *referencedPackagesVisitor {
+	v := &referencedPackagesVisitor{refs: map[string]bool{}, quals: map[string]bool{}, qualified: map[string]map[string]bool{}, imports: map[string]bool{}}
+	for _, imp := range ImportsOf(cu) {
+		v.imports[ImportPath(imp)] = true
 	}
-	v := visitor.Init(&referencedPackagesVisitor{refs: refs, quals: quals})
-	v.Visit(cu, nil)
-	return refs, quals
+	if cu != nil {
+		visitor.Init(v).Visit(cu, nil)
+	}
+	return v
 }
 
 type referencedPackagesVisitor struct {
 	visitor.GoVisitor
-	refs  map[string]bool
-	quals map[string]bool
+	refs      map[string]bool
+	quals     map[string]bool
+	qualified map[string]map[string]bool
+	imports   map[string]bool
 }
 
 // The alias in `import s "strings"` carries the imported package as its
@@ -319,9 +334,10 @@ func (v *referencedPackagesVisitor) VisitImport(imp *java.Import, p any) java.J 
 }
 
 func (v *referencedPackagesVisitor) VisitIdentifier(ident *java.Identifier, p any) java.J {
-	if ident.Type != nil {
+	if ident.FieldType == nil && ident.Type != nil {
 		if fq, ok := ident.Type.(java.FullyQualified); ok {
-			if path := pkgPathOf(fq.GetFullyQualifiedName()); path != "" {
+			fqn := fq.GetFullyQualifiedName()
+			if path := pkgPathOf(fqn); path != "" && fqn == path+"."+ident.Name {
 				v.refs[path] = true
 			}
 		}
@@ -330,14 +346,18 @@ func (v *referencedPackagesVisitor) VisitIdentifier(ident *java.Identifier, p an
 }
 
 func (v *referencedPackagesVisitor) VisitMethodInvocation(mi *java.MethodInvocation, p any) java.J {
-	if mi.MethodType != nil && mi.MethodType.DeclaringType != nil {
+	if mi.Select == nil && mi.Name != nil && mi.Name.FieldType == nil && mi.MethodType != nil && mi.MethodType.DeclaringType != nil {
 		if path := pkgPathOf(mi.MethodType.DeclaringType.GetFullyQualifiedName()); path != "" {
 			v.refs[path] = true
 		}
 	}
 	if mi.Select != nil {
 		if id, ok := mi.Select.Element.(*java.Identifier); ok {
-			v.quals[id.Name] = true
+			var owner string
+			if mi.MethodType != nil && mi.MethodType.DeclaringType != nil {
+				owner = mi.MethodType.DeclaringType.GetFullyQualifiedName()
+			}
+			v.qualifier(id, owner)
 		}
 	}
 	return v.GoVisitor.VisitMethodInvocation(mi, p)
@@ -345,9 +365,70 @@ func (v *referencedPackagesVisitor) VisitMethodInvocation(mi *java.MethodInvocat
 
 func (v *referencedPackagesVisitor) VisitFieldAccess(fa *java.FieldAccess, p any) java.J {
 	if id, ok := fa.Target.(*java.Identifier); ok {
-		v.quals[id.Name] = true
+		var owner string
+		if fa.Name.Element != nil {
+			member := fa.Name.Element
+			if member.FieldType != nil && !v.embeddedType() {
+				if fq, ok := member.FieldType.Owner.(java.FullyQualified); ok {
+					owner = fq.GetFullyQualifiedName()
+				}
+			} else if mt, ok := member.Type.(*java.JavaTypeMethod); ok && mt.DeclaringType != nil {
+				owner = mt.DeclaringType.GetFullyQualifiedName()
+			} else if fq, ok := member.Type.(java.FullyQualified); ok {
+				fqn := fq.GetFullyQualifiedName()
+				if strings.HasSuffix(fqn, "."+member.Name) {
+					owner = strings.TrimSuffix(fqn, "."+member.Name)
+				}
+			}
+		}
+		v.qualifier(id, owner)
 	}
 	return v.GoVisitor.VisitFieldAccess(fa, p)
+}
+
+// An embedded field's name carries its enclosing struct as FieldType.Owner,
+// while its Type names the imported type written in the source.
+func (v *referencedPackagesVisitor) embeddedType() bool {
+	for cursor := v.Cursor(); cursor != nil && cursor.Parent() != nil; cursor = cursor.Parent() {
+		switch parent := cursor.Parent().Value().(type) {
+		case *java.VariableDeclarations:
+			return parent.TypeExpr == cursor.Value() && len(parent.Variables) == 1 &&
+				parent.Variables[0].Element.Name != nil && parent.Variables[0].Element.Name.Name == ""
+		case *golang.PointerType, *java.ParameterizedType:
+			continue
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func (v *referencedPackagesVisitor) qualifier(id *java.Identifier, owner string) {
+	if id.FieldType != nil {
+		return
+	}
+	var path string
+	fq, attributed := id.Type.(java.FullyQualified)
+	if attributed {
+		path = fq.GetFullyQualifiedName()
+	}
+	if id.Type == nil || java.IsUnknown(id.Type) || attributed && path == "" {
+		v.quals[id.Name] = true
+		// A template may retain the member's attribution without the qualifier's.
+		path = ""
+		if owner != "<unknown>" && (v.imports[owner] || pkgPathOf(owner) == owner) {
+			path = owner
+		}
+	}
+	if path == "" {
+		return
+	}
+	if v.qualified[id.Name] == nil {
+		v.qualified[id.Name] = map[string]bool{}
+	}
+	v.qualified[id.Name][path] = true
+	v.refs[path] = true
+	v.quals[id.Name] = true
 }
 
 // pkgPathOf returns the package import path implied by an FQN. The

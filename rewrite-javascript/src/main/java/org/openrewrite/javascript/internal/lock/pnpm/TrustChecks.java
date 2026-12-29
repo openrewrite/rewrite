@@ -54,6 +54,19 @@ final class TrustChecks {
     static void failIfTrustDowngraded(Map<String, @Nullable Object> meta, String version,
                                       @Nullable Function<String, Object> trustPolicyExclude,
                                       @Nullable Double trustPolicyIgnoreAfter, Instant now, PnpmRelease release) {
+        failIfTrustDowngraded(meta, version, trustPolicyExclude, trustPolicyIgnoreAfter, now, false, release);
+    }
+
+    /**
+     * {@link #failIfTrustDowngraded(Map, String, Function, Double, Instant, PnpmRelease)} under
+     * {@code minimumReleaseAgeIgnoreMissingTime}, which from 11.23.0 skips a packument without {@code time}
+     * ({@link PnpmRelease#scopesTheMissingTimeToleranceToAnUndatedPackument}).
+     */
+    @SuppressWarnings("unchecked")
+    static void failIfTrustDowngraded(Map<String, @Nullable Object> meta, String version,
+                                      @Nullable Function<String, Object> trustPolicyExclude,
+                                      @Nullable Double trustPolicyIgnoreAfter, Instant now,
+                                      boolean ignoreMissingTimeField, PnpmRelease release) {
         if (trustPolicyExclude != null) {
             Object excludeResult = trustPolicyExclude.apply(Js.string(meta.get("name")));
             if (Boolean.TRUE.equals(excludeResult)) {
@@ -62,6 +75,11 @@ final class TrustChecks {
             if (excludeResult instanceof List && ((List<?>) excludeResult).contains(version)) {
                 return;
             }
+        }
+        Object time = meta.get("time");
+        if ((time == null || time == Js.UNDEFINED) && ignoreMissingTimeField &&
+            release.scopesTheMissingTimeToleranceToAnUndatedPackument()) {
+            return;
         }
         PickPackageFromMeta.assertMetaHasTime(meta);
         Object versionPublishedAt = property(meta.get("time"), version);

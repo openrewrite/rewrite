@@ -75,6 +75,38 @@ class VariableNameUtilsTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @CsvSource({"class, class1", "null, null1", "_, _1"})
+    void skipReservedNames(String baseName, String expected) {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.Identifier visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+                  if ("name".equals(identifier.getSimpleName())) {
+                      return identifier.withSimpleName(VariableNameUtils.generateVariableName(baseName, getCursor(), VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER));
+                  }
+                  return identifier;
+              }
+          })).typeValidationOptions(TypeValidation.all().identifiers(false)),
+          java(
+            """
+              class Test {
+                  void method() {
+                      int name = 0;
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void method() {
+                      int %s = 0;
+                  }
+              }
+              """.formatted(expected)
+          )
+        );
+    }
+
     private static Consumer<RecipeSpec> baseTest(String scope, String expected) {
         return spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
             @Override

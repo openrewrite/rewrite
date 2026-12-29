@@ -1,0 +1,2 @@
+[ERROR] The "tasks['build'].concurrency" setting should be a positive integer, but got 0
+For help, run: pnpm help install

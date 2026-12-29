@@ -1,0 +1,18 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  local-dep: ./local-dep
+
+importers:
+
+  .:
+    dependencies:
+      local-dep:
+        specifier: ./local-dep
+        version: link:local-dep
+
+  packages/foo: {}

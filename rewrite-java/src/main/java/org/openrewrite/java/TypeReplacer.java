@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
@@ -36,6 +37,7 @@ import static java.util.Objects.requireNonNull;
  */
 class TypeReplacer {
     private final Function<JavaType.FullyQualified, JavaType.@Nullable FullyQualified> replacement;
+    private final Predicate<JavaType.Class> keepsSupertypes;
     private final Map<JavaType, JavaType> replaced = new IdentityHashMap<>();
     private final Map<JavaType.FullyQualified, JavaType.FullyQualified> replacements = new IdentityHashMap<>();
 
@@ -44,7 +46,17 @@ class TypeReplacer {
      *                    asked about a parameterized type, only about the class that is parameterized.
      */
     TypeReplacer(Function<JavaType.FullyQualified, JavaType.@Nullable FullyQualified> replacement) {
+        this(replacement, clazz -> false);
+    }
+
+    /**
+     * @param keepsSupertypes Whether a class still extends or implements the replaced classes it names as its direct
+     *                        supertypes. It is only asked about a class that has such a supertype.
+     */
+    TypeReplacer(Function<JavaType.FullyQualified, JavaType.@Nullable FullyQualified> replacement,
+                 Predicate<JavaType.Class> keepsSupertypes) {
         this.replacement = replacement;
+        this.keepsSupertypes = keepsSupertypes;
     }
 
     /**
@@ -94,10 +106,17 @@ class TypeReplacer {
                 replaced.put(changed, changed);
                 return changed;
             } else if (oldType instanceof JavaType.Class) {
-                JavaType.Class clazz = ((JavaType.Class) oldType)
-                        .withInterfaces(ListUtils.map(original.getInterfaces(),
-                                t -> (JavaType.FullyQualified) replace(t)))
-                        .withSupertype((JavaType.FullyQualified) replace(original.getSupertype()));
+                // in the map before its supertypes change, for a malformed hierarchy that loops back to it
+                replaced.put(oldType, oldType);
+                JavaType.Class subtype = (JavaType.Class) oldType;
+                JavaType.Class clazz = subtype.withSupertype(replaceSupertype(subtype, original.getSupertype()));
+                List<JavaType.FullyQualified> interfaces = original.getInterfaces();
+                List<JavaType.FullyQualified> changedInterfaces =
+                        ListUtils.map(interfaces, t -> replaceSupertype(subtype, t));
+                if (changedInterfaces != interfaces) {
+                    // cleared first, as withInterfaces ignores interfaces of the same names whose supertypes changed
+                    clazz = clazz.withInterfaces(null).withInterfaces(changedInterfaces);
+                }
                 replaced.put(oldType, clazz);
                 replaced.put(clazz, clazz);
                 return clazz;
@@ -156,6 +175,12 @@ class TypeReplacer {
         replaced.put(oldMethodType, method);
         replaced.put(method, method);
         return method;
+    }
+
+    private JavaType.@Nullable FullyQualified replaceSupertype(JavaType.Class subtype,
+                                                                JavaType.@Nullable FullyQualified supertype) {
+        JavaType.FullyQualified changed = (JavaType.FullyQualified) replace(supertype);
+        return changed != supertype && isReplaced(supertype) && keepsSupertypes.test(subtype) ? supertype : changed;
     }
 
     /**

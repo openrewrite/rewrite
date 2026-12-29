@@ -147,13 +147,6 @@ public class YamlVisitor<P> extends TreeVisitor<Yaml, P> {
         return tag.withMarkers(visitMarkers(tag.getMarkers(), p));
     }
 
-    @Deprecated
-    public void maybeCoalesceProperties() {
-        if (getAfterVisit().stream().noneMatch(CoalescePropertiesVisitor.class::isInstance)) {
-            doAfterVisit(new CoalescePropertiesVisitor<>(null, null));
-        }
-    }
-
     public void removeUnused(@Nullable Cursor cursorParent) {
         if (getAfterVisit().stream().noneMatch(RemoveUnusedVisitor.class::isInstance)) {
             doAfterVisit(new RemoveUnusedVisitor<>(cursorParent));

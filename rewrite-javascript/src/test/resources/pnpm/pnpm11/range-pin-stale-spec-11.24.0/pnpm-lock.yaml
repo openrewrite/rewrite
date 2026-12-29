@@ -1,0 +1,52 @@
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      '@pnpm/exe':
+        specifier: 11.24.0
+        version: 11.24.0
+      pnpm:
+        specifier: 11.24.0
+        version: 11.24.0
+
+packages:
+
+  '@pnpm/exe@11.24.0':
+    resolution: {integrity: sha512-g+hquc47F2W9U0pwgtwqsXdwi3ktSwLPzycmx6vFnVUz263n5KnhaXoG/ADgw1m+xVSOr6eWeBvNOyDMrFGt8g==}
+
+  pnpm@11.24.0:
+    resolution: {integrity: sha512-JyA4eOFFqPldYYhu66sDFKJYunZpY15rLxc1kkAExkjRcetyIKVNauYzzRq0ZOCo4D0lDb7/MC8nroa2sdi60A==}
+
+snapshots:
+
+  '@pnpm/exe@11.24.0': {}
+
+  pnpm@11.24.0: {}
+
+---
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: sha512-LLdgMdeWXrkS9bWV5TXFT3qHVckwPDynvl8Sp5sGFqEXYh1i9pvWchedRL80kxU800vE1jeGgi2JsLMAaB/EuQ==}
+
+snapshots:
+
+  a@1.0.0: {}

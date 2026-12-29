@@ -115,7 +115,7 @@ class PythonDependencyParserTest {
               "requests>=2.28.0",
               "click>=8.0",
           ]
-          
+
           [build-system]
           requires = ["hatchling"]
           build-backend = "hatchling.build"
@@ -145,7 +145,7 @@ class PythonDependencyParserTest {
           name = "my-project"
           version = "1.0.0"
           dependencies = ["requests>=2.28.0"]
-          
+
           [project.optional-dependencies]
           dev = ["pytest>=7.0", "black>=22.0"]
           docs = ["sphinx>=5.0"]
@@ -226,7 +226,7 @@ class PythonDependencyParserTest {
           [project]
           name = "my-project"
           version = "1.0.0"
-          
+
           [dependency-groups]
           dev = ["pytest>=7.0", "mypy>=1.0"]
           test = ["coverage>=7.0"]

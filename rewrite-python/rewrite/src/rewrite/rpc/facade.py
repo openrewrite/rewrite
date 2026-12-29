@@ -8,6 +8,8 @@ hosted bundle.
 ``Print``/``GetObject`` are not routed: the working source file is owned outside the children, so
 a child's edit has to be pulled back into it (``hub_pull``) or it is never seen. That store and the
 per-child ref tables it needs live in ``rewrite.rpc.server`` as the ``_hub_*`` functions.
+A file a child generates is pulled the same way when Java first fetches it, and its Evict goes to
+that child.
 """
 from pathlib import Path
 
@@ -31,6 +33,7 @@ class Facade:
         self._local_generate = local_generate
         self._bundle_by_visitor = {}    # visitor name (edit:/scan:) -> bundle
         self._bundle_by_recipe_id = {}  # prepared recipe id -> bundle
+        self._bundle_by_generated_id = {}  # id of a file a child generated -> that child's bundle
 
     def routes_to_children(self):
         """False when the only bundle runs in this process and the server's own handlers serve it."""
@@ -152,11 +155,17 @@ class Facade:
                 self._hub_pull(self._children, owner, tree_id, source_file_type)
         return {"results": results}
 
-    def evict(self, params: dict) -> bool:
-        self._children.broadcast_evict(params)
+    def evict(self, bundles, params: dict) -> bool:
+        """Pass the file's Evict to the ``bundles`` whose children were served it, and to the one
+        that generated it."""
+        generator = self._bundle_by_generated_id.pop(params.get("id"), None)
+        if generator is not None:
+            bundles = {*bundles, generator}
+        self._children.evict(bundles, params)
         return True
 
     def reset(self, params: dict) -> bool:
+        self._bundle_by_generated_id.clear()
         self._children.broadcast_reset(params)
         return True
 
@@ -171,4 +180,13 @@ class Facade:
             if self._local_generate is not None:
                 return self._local_generate(params)  # prepared in this process, or nowhere
             raise ValueError(f"No child owns prepared recipe '{recipe_id}'")
-        return self._children.request(bundle, "Generate", params)
+        response = self._children.request(bundle, "Generate", params)
+        for generated_id in response.get("ids") or []:
+            self._bundle_by_generated_id[generated_id] = bundle
+        return response
+
+    def pull_generated(self, obj_id: str, source_file_type) -> None:
+        """Pull a file a child generated into the hub, so it can be served to Java from there."""
+        bundle = self._bundle_by_generated_id.get(obj_id)
+        if bundle is not None and self._hub_pull is not None:
+            self._hub_pull(self._children, bundle, obj_id, source_file_type, checkpoint=False)

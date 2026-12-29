@@ -25,6 +25,7 @@ import org.openrewrite.java.cleanup.RenameJavaDocParamNameVisitor;
 import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
 
+import javax.lang.model.SourceVersion;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -46,11 +47,16 @@ public class RenameVariable<P> extends JavaIsoVisitor<P> {
 
     @Override
     public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, P p) {
-        if (!JavaKeywordUtils.isReservedKeyword(toName) && !JavaKeywordUtils.isReservedLiteral(toName) && !StringUtils.isBlank(toName) && variable.equals(this.variable)) {
+        if (isAllowedName(toName) && variable.equals(this.variable)) {
             doAfterVisit(new RenameVariableVisitor(variable, toName));
             return variable;
         }
         return super.visitVariable(variable, p);
+    }
+
+    private static boolean isAllowedName(String name) {
+        // `_` is a keyword since Java 9, but names an unnamed variable since Java 22
+        return "_".equals(name) || !StringUtils.isBlank(name) && !SourceVersion.isKeyword(name);
     }
 
     @RequiredArgsConstructor

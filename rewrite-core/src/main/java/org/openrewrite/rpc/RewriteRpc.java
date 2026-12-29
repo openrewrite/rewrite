@@ -421,6 +421,28 @@ public class RewriteRpc {
         remoteRefs.keySet().removeIf(ref -> ref > remoteRefsCheckpoint);
     }
 
+    /**
+     * Drop an object the remote handed over, such as a file it parsed, from both peers once it is received. The
+     * refs it introduced stay, since the objects received after it may use them.
+     */
+    public void evict(String id) {
+        // Why a remote went says more than the closed stream a notification to it would meet
+        checkLiveness();
+        jsonRpc.notify(new JsonRpcRequest(null, "Evict", RawJson.of(new Evict(id))));
+        getObject.cancelInProgress(() -> {
+            remoteObjects.remove(id);
+            localObjects.remove(id);
+        });
+    }
+
+    /**
+     * Forget the refs the remote issued after {@code remoteRefsCheckpoint}, a {@link #refCheckpoint()}, once the
+     * remote has forgotten them too.
+     */
+    protected void forgetRemoteRefs(int remoteRefsCheckpoint) {
+        remoteRefs.keySet().removeIf(ref -> ref > remoteRefsCheckpoint);
+    }
+
     public <P> @Nullable Tree visit(SourceFile sourceFile, String visitorName, P p) {
         return visit(sourceFile, visitorName, p, null);
     }

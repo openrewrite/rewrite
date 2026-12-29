@@ -1,0 +1,4 @@
+tasks:
+  build:
+    concurrency: 2
+    dependsOn: [lint]

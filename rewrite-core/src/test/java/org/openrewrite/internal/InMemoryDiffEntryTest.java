@@ -286,11 +286,11 @@ class InMemoryDiffEntryTest {
               GIT binary patch
               literal 11
               ScmeZB&B@8vQOL^AQv?7O<O8Vy
-              
+
               literal 0
               HcmV?d00001
-              
-              
+
+
               """);
         }
     }
@@ -309,11 +309,11 @@ class InMemoryDiffEntryTest {
               GIT binary patch
               literal 0
               HcmV?d00001
-              
+
               literal 11
               ScmeZB&B@8vQOL^AQv?7O<O8Vy
-              
-              
+
+
               """);
         }
     }
@@ -349,11 +349,11 @@ class InMemoryDiffEntryTest {
               GIT binary patch
               literal 16
               XcmeZB&B@8vQOL^A(@RRsR^$QzE_wwI
-              
+
               literal 12
               TcmeZB&B@8vQOL^AQ{(~w8kYmJ
-              
-              
+
+
               """);
         }
     }
@@ -376,11 +376,11 @@ class InMemoryDiffEntryTest {
               GIT binary patch
               literal 16
               XcmeZB&B@8vQOL^A(@RRsR^$QzE_wwI
-              
+
               literal 12
               TcmeZB&B@8vQOL^AQ{(~w8kYmJ
-              
-              
+
+
               """);
         }
     }
@@ -399,11 +399,11 @@ class InMemoryDiffEntryTest {
               GIT binary patch
               literal 12
               TcmeZB&B@8vQOL^AQ{(~w8kYmJ
-              
+
               literal 0
               HcmV?d00001
-              
-              
+
+
               """);
         }
     }

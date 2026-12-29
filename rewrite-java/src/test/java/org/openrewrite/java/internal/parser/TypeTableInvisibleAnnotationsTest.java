@@ -66,9 +66,9 @@ class TypeTableInvisibleAnnotationsTest {
         @Language("java")
         String annotationSource = """
           package test.annotations;
-          
+
           import java.lang.annotation.*;
-          
+
           @Retention(RetentionPolicy.RUNTIME)
           @Target({ElementType.TYPE, ElementType.FIELD, ElementType.METHOD})
           public @interface RuntimeAnnotation {
@@ -79,15 +79,15 @@ class TypeTableInvisibleAnnotationsTest {
         @Language("java")
         String classSource = """
           package test;
-          
+
           import test.annotations.RuntimeAnnotation;
-          
+
           @RuntimeAnnotation("class-level")
           public class TestClass {
-          
+
               @RuntimeAnnotation("field-level")
               public String field;
-          
+
               @RuntimeAnnotation("method-level")
               public void method() {}
           }
@@ -111,9 +111,9 @@ class TypeTableInvisibleAnnotationsTest {
         @Language("java")
         String annotationSource = """
           package test.annotations;
-          
+
           import java.lang.annotation.*;
-          
+
           @Retention(RetentionPolicy.CLASS)
           @Target({ElementType.TYPE, ElementType.FIELD, ElementType.METHOD})
           public @interface ClassAnnotation {
@@ -124,15 +124,15 @@ class TypeTableInvisibleAnnotationsTest {
         @Language("java")
         String classSource = """
           package test;
-          
+
           import test.annotations.ClassAnnotation;
-          
+
           @ClassAnnotation("class-level")
           public class TestClass {
-          
+
               @ClassAnnotation("field-level")
               public String field;
-          
+
               @ClassAnnotation("method-level")
               public void method() {}
           }
@@ -156,9 +156,9 @@ class TypeTableInvisibleAnnotationsTest {
         @Language("java")
         String runtimeAnnotation = """
           package test.annotations;
-          
+
           import java.lang.annotation.*;
-          
+
           @Retention(RetentionPolicy.RUNTIME)
           @Target({ElementType.TYPE, ElementType.FIELD, ElementType.METHOD})
           public @interface RuntimeAnnotation {
@@ -169,9 +169,9 @@ class TypeTableInvisibleAnnotationsTest {
         @Language("java")
         String classAnnotation = """
           package test.annotations;
-          
+
           import java.lang.annotation.*;
-          
+
           @Retention(RetentionPolicy.CLASS)
           @Target({ElementType.TYPE, ElementType.FIELD, ElementType.METHOD})
           public @interface ClassAnnotation {
@@ -182,17 +182,17 @@ class TypeTableInvisibleAnnotationsTest {
         @Language("java")
         String testClass = """
           package test;
-          
+
           import test.annotations.*;
-          
+
           @RuntimeAnnotation("runtime-class")
           @ClassAnnotation("class-class")
           public class TestClass {
-          
+
               @RuntimeAnnotation("runtime-field")
               @ClassAnnotation("class-field")
               public String field;
-          
+
               @RuntimeAnnotation("runtime-method")
               @ClassAnnotation("class-method")
               public void method() {}
@@ -227,7 +227,7 @@ class TypeTableInvisibleAnnotationsTest {
         String ann1 = """
           package test.annotations;
           import java.lang.annotation.*;
-          
+
           @Retention(RetentionPolicy.CLASS)
           @Target(ElementType.TYPE)
           public @interface First {
@@ -239,7 +239,7 @@ class TypeTableInvisibleAnnotationsTest {
         String ann2 = """
           package test.annotations;
           import java.lang.annotation.*;
-          
+
           @Retention(RetentionPolicy.RUNTIME)
           @Target(ElementType.TYPE)
           public @interface Second {
@@ -251,7 +251,7 @@ class TypeTableInvisibleAnnotationsTest {
         String ann3 = """
           package test.annotations;
           import java.lang.annotation.*;
-          
+
           @Retention(RetentionPolicy.CLASS)
           @Target(ElementType.TYPE)
           public @interface Third {
@@ -262,9 +262,9 @@ class TypeTableInvisibleAnnotationsTest {
         @Language("java")
         String testClass = """
           package test;
-          
+
           import test.annotations.*;
-          
+
           @First("first")
           @Second(42)
           @Third(true)

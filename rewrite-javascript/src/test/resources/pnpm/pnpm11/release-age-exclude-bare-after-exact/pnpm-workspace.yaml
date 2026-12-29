@@ -1,0 +1,4 @@
+minimumReleaseAge: 43200
+minimumReleaseAgeExclude:
+  - x@1.0.0
+  - x

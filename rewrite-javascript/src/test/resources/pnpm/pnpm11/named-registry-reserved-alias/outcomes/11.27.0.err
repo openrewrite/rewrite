@@ -1,0 +1,3 @@
+[ERR_PNPM_RESERVED_NAMED_REGISTRY_NAME] 'file' cannot be used as a named registry alias: it is a reserved dependency specifier prefix.
+
+Change the prefix on the corresponding registries entry.

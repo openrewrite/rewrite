@@ -24,7 +24,7 @@ public class CSharpLanguageVersionTests
     [Theory]
     [InlineData(LanguageVersion.CSharp10, "10.0")]
     [InlineData(LanguageVersion.CSharp12, "12.0")]
-    [InlineData(LanguageVersion.Latest, "14.0")]
+    [InlineData(LanguageVersion.Latest, "15.0")]
     [InlineData(LanguageVersion.Preview, "preview")]
     public void EffectiveLanguageVersion(LanguageVersion version, string expected)
     {

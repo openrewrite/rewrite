@@ -1,0 +1,4 @@
+namedRegistries:
+  work: http://127.0.0.1:5458/
+registries:
+  "@acme": http://127.0.0.1:5458/
