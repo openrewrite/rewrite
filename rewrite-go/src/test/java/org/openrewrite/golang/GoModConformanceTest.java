@@ -91,7 +91,8 @@ class GoModConformanceTest {
         Path sumPath = goModPath.resolveSibling(caseName + ".gosum");
         if (Files.isRegularFile(sumPath)) {
             String sumContent = new String(Files.readAllBytes(sumPath), StandardCharsets.UTF_8);
-            marker = marker.withResolvedDependencies(GoModParser.parseSumContent(sumContent));
+            marker = marker.withResolvedDependencies(GoModParser.attachSumHashes(
+                    marker.getResolvedDependencies(), GoModParser.parseSumContent(sumContent)));
         }
 
         ObjectNode actual = toConformance(marker);
@@ -181,6 +182,8 @@ class GoModConformanceTest {
             n.put("version", d.getVersion());
             putNullable(n, "moduleHash", d.getModuleHash());
             putNullable(n, "goModHash", d.getGoModHash());
+            putNullable(n, "replacePath", d.getReplacePath());
+            putNullable(n, "replaceVersion", d.getReplaceVersion());
             out.add(n);
         }
         return out;

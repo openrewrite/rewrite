@@ -101,7 +101,7 @@ tasks.named("licenseFormatMain") { dependsOn(licenseFormatGo) }
 // ============================================
 // Go RPC Source Packaging
 // ============================================
-// Ships the Go RPC server source (cmd/rpc + the complete pkg/ tree +
+// Ships the Go RPC server source (cmd/rpc + internal/gosum + the complete pkg/ tree +
 // vendored dependencies) inside the rewrite-go JAR under
 // META-INF/rewrite-go/src/. The Moderne CLI extracts these via
 // GoRpcSourceExtractor and runs `go build` against them to launch the RPC
@@ -140,6 +140,7 @@ val prepareGoRpcSources = tasks.register<Sync>("prepareGoRpcSources") {
         include("go.mod", "go.sum")
         include("cmd/rpc/**/*.go")
         include("pkg/**/*.go")
+        include("internal/gosum/**/*.go")
         include("vendor/**")
         exclude("**/*_test.go")
         exclude("**/testdata/**")

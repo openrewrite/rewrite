@@ -1,0 +1,26 @@
+{
+  "modulePath": "example.com/requireonce",
+  "goVersion": "1.21",
+  "toolchain": "",
+  "requires": [
+    {"modulePath": "example.com/a", "version": "v1.2.0", "indirect": false},
+    {"modulePath": "example.com/a", "version": "v1.10.0", "indirect": false},
+    {"modulePath": "example.com/b", "version": "v1.0.0", "indirect": true},
+    {"modulePath": "example.com/c", "version": "v1.0.0", "indirect": false},
+    {"modulePath": "example.com/excluded", "version": "v1.0.0", "indirect": false}
+  ],
+  "replaces": [
+    {"oldPath": "example.com/b", "oldVersion": null, "newPath": "example.com/b", "newVersion": "v1.1.0"},
+    {"oldPath": "example.com/b", "oldVersion": "v1.0.0", "newPath": "example.com/fork", "newVersion": "v1.0.1"},
+    {"oldPath": "example.com/c", "oldVersion": "v0.9.0", "newPath": "example.com/fork", "newVersion": "v1.0.1"}
+  ],
+  "excludes": [
+    {"modulePath": "example.com/excluded", "version": "v1.0.0"}
+  ],
+  "retracts": [],
+  "resolvedDependencies": [
+    {"modulePath": "example.com/a", "version": "v1.10.0", "moduleHash": "h1:a=", "goModHash": "h1:amod=", "replacePath": null, "replaceVersion": null},
+    {"modulePath": "example.com/b", "version": "v1.0.0", "moduleHash": null, "goModHash": null, "replacePath": "example.com/fork", "replaceVersion": "v1.0.1"},
+    {"modulePath": "example.com/c", "version": "v1.0.0", "moduleHash": null, "goModHash": "h1:cmod=", "replacePath": null, "replaceVersion": null}
+  ]
+}

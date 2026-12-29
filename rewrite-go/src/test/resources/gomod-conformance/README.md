@@ -12,8 +12,7 @@ Each case has:
   language test harnesses).
 - (optional) `<case>.gosum` — sibling go.sum content. When present, the
   test suite parses it via `parseSumContent` (Java) / `ParseGoSum` (Go) and
-  attaches the resulting `resolvedDependencies` to the marker before
-  comparison.
+  adds the hashes to the marker's `resolvedDependencies` before comparison.
 
 Both languages run the same test corpus:
 
@@ -31,7 +30,7 @@ The canonical JSON shape is:
   "replaces": [{"oldPath": "...", "oldVersion": null, "newPath": "...", "newVersion": null}],
   "excludes": [{"modulePath": "...", "version": "..."}],
   "retracts": [{"versionRange": "v1.0.0", "rationale": "..."}],
-  "resolvedDependencies": [{"modulePath": "...", "version": "...", "moduleHash": "h1:...", "goModHash": "h1:..."}]
+  "resolvedDependencies": [{"modulePath": "...", "version": "...", "moduleHash": "h1:...", "goModHash": "h1:...", "replacePath": null, "replaceVersion": null}]
 }
 ```
 
