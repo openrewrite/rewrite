@@ -123,8 +123,14 @@ val goModVendor = tasks.register<Exec>("goModVendor") {
     workingDir = projectDir
     commandLine("go", "mod", "vendor")
 
-    inputs.file("go.mod").withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.file("go.sum").withPathSensitivity(PathSensitivity.RELATIVE)
+    // vendor/ holds only the packages our Go files import, tests included.
+    inputs.files(fileTree(projectDir) {
+        include("**/*.go")
+        include("go.mod")
+        include("go.sum")
+        exclude("build/**")
+        exclude("vendor/**")
+    }).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(projectDir.resolve("vendor"))
 }
 
@@ -163,6 +169,8 @@ listOf("processResources", "sourcesJar", "licenseMain", "assemble").forEach {
 }
 
 val goBuild = tasks.register<Exec>("goBuild") {
+    dependsOn(goModVendor)
+
     workingDir = projectDir
     // Use relative path to avoid absolute paths in cache key (Exec args are cache inputs)
     commandLine("go", "build", "-tags", "rpctest", "-o", layout.buildDirectory.file("rewrite-go-rpc").get().asFile.relativeTo(projectDir).path, "./cmd/rpc")
@@ -172,9 +180,7 @@ val goBuild = tasks.register<Exec>("goBuild") {
         include("go.mod")
         include("go.sum")
         exclude("build/**")
-        // vendor/ is reproducible from go.mod/go.sum (already inputs) and is
-        // declared as goModVendor's output; excluding it avoids a spurious
-        // implicit-dependency validation error from Gradle.
+        // vendor/ is reproducible from the files above.
         exclude("vendor/**")
     }).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.file(layout.buildDirectory.file("rewrite-go-rpc"))
@@ -215,6 +221,8 @@ val junitXmlFile = file("build/test-results/gotest/junit.xml")
 val goTest = tasks.register<Exec>("goTest") {
     group = "verification"
     description = "Run Go tests"
+
+    dependsOn(goModVendor)
 
     workingDir = projectDir
     // -PverboseTests restores the per-test `standard-verbose` output
