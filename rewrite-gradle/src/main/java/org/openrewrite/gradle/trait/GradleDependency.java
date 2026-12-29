@@ -527,6 +527,17 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             return null;
         }
 
+        // Interpolated notation with the version written out: "group:artifact:version:$classifier"
+        if (arg instanceof G.GString || arg instanceof K.StringTemplate) {
+            List<J> parts = arg instanceof G.GString ? ((G.GString) arg).getStrings() : ((K.StringTemplate) arg).getStrings();
+            Object start = !parts.isEmpty() && parts.get(0) instanceof J.Literal ? ((J.Literal) parts.get(0)).getValue() : null;
+            if (start instanceof String && endsAfterVersion((String) start)) {
+                Dependency dep = DependencyNotation.parse((String) start);
+                return dep == null || StringUtils.isBlank(dep.getVersion()) ? null : dep.getVersion();
+            }
+            return null;
+        }
+
         // Map notation - look for "version" entry
         if (depArgs.size() >= 3) {
             for (Expression e : depArgs) {
@@ -758,7 +769,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         // Handle "group:artifact:$version" patterns with GString
         if (arg instanceof G.GString) {
             List<J> strings = ((G.GString) arg).getStrings();
-            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof G.GString.Value) {
+            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof G.GString.Value &&
+                    !endsAfterVersion(String.valueOf(((J.Literal) strings.get(0)).getValue()))) {
                 Object versionTree = ((G.GString.Value) strings.get(1)).getTree();
                 if (versionTree instanceof J.Identifier) {
                     return ((J.Identifier) versionTree).getSimpleName();
@@ -785,7 +797,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         // Handle "group:artifact:$version" patterns with Kotlin StringTemplate
         if (arg instanceof K.StringTemplate) {
             List<J> strings = ((K.StringTemplate) arg).getStrings();
-            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof K.StringTemplate.Expression) {
+            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof K.StringTemplate.Expression &&
+                    !endsAfterVersion(String.valueOf(((J.Literal) strings.get(0)).getValue()))) {
                 Object versionTree = ((K.StringTemplate.Expression) strings.get(1)).getTree();
                 if (versionTree instanceof J.Identifier) {
                     return ((J.Identifier) versionTree).getSimpleName();
@@ -1336,18 +1349,10 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         } else if (firstArg instanceof G.GString) {
             // For GString, collapse to a single-element GString to preserve Groovy command expression formatting
             G.GString gstring = (G.GString) firstArg;
-            List<J> strings = gstring.getStrings();
-            if (strings.size() >= 2 && strings.get(0) instanceof J.Literal) {
-                J.Literal literal = (J.Literal) strings.get(0);
-                Dependency dep = DependencyNotation.parse((String) literal.getValue());
-                if (dep != null) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withVersion(newVersion));
-                    String replacement = DependencyNotation.toStringNotation(updatedDep);
-                    J.Literal newLiteral = literal.withValue(replacement)
-                            .withValueSource(replacement);
-                    G.GString collapsed = gstring.withStrings(singletonList(newLiteral));
-                    updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> collapsed));
-                }
+            List<J> strings = withVersion(gstring.getStrings(), newVersion);
+            if (strings != null) {
+                G.GString collapsed = gstring.withStrings(strings);
+                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> collapsed));
             }
         } else if (firstArg instanceof G.MapEntry || firstArg instanceof G.MapLiteral) {
             List<G.MapEntry> entries = firstArg instanceof G.MapLiteral ?
@@ -1420,20 +1425,17 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 updated = m.withArguments(insertBeforeTrailingClosure(m.getArguments(), versionAssignment));
             }
         } else if (firstArg instanceof K.StringTemplate) {
-            // For StringTemplate, we convert to a simple string literal with the new version
+            // For StringTemplate, we convert to a simple string literal unless an expression follows the version
             K.StringTemplate template = (K.StringTemplate) firstArg;
-            List<J> strings = template.getStrings();
-            if (!strings.isEmpty() && strings.get(0) instanceof J.Literal) {
+            List<J> strings = withVersion(template.getStrings(), newVersion);
+            if (strings != null && strings.size() > 1) {
+                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> template.withStrings(strings)));
+            } else if (strings != null) {
                 J.Literal literal = (J.Literal) strings.get(0);
-                Dependency dep = DependencyNotation.parse((String) literal.getValue());
-                if (dep != null) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withVersion(newVersion));
-                    String replacement = DependencyNotation.toStringNotation(updatedDep);
-                    J.Literal newLiteral = literal.withValue(replacement)
-                            .withValueSource(template.getDelimiter() + replacement + template.getDelimiter())
-                            .withPrefix(template.getPrefix());
-                    updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> newLiteral));
-                }
+                J.Literal newLiteral = literal
+                        .withValueSource(template.getDelimiter() + literal.getValueSource() + template.getDelimiter())
+                        .withPrefix(template.getPrefix());
+                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> newLiteral));
             }
         }
 
@@ -1458,6 +1460,63 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         }
 
         return updated == m ? this : new GradleDependency(new Cursor(cursor.getParent(), updated), resolvedDependency);
+    }
+
+    /**
+     * @return the parts of an interpolated {@code "group:artifact:version:classifier@extension"} with the new version,
+     * or null when the group and artifact aren't written out.
+     */
+    private static @Nullable List<J> withVersion(List<J> parts, String newVersion) {
+        if (parts.isEmpty() || !(parts.get(0) instanceof J.Literal) ||
+                !(((J.Literal) parts.get(0)).getValue() instanceof String)) {
+            return null;
+        }
+        J.Literal first = (J.Literal) parts.get(0);
+        String coordinates = (String) first.getValue();
+        int versionStart = versionStart(coordinates);
+        if (versionStart < 0) {
+            return null;
+        }
+
+        String afterVersion = "";
+        String afterVersionSource = "";
+        List<J> remaining = emptyList();
+        for (int i = 0; i < parts.size(); i++) {
+            Object value = parts.get(i) instanceof J.Literal ? ((J.Literal) parts.get(i)).getValue() : null;
+            if (value instanceof String) {
+                String text = i == 0 ? coordinates.substring(versionStart) : (String) value;
+                int versionEnd = versionEnd(text);
+                if (versionEnd >= 0) {
+                    afterVersion = text.substring(versionEnd);
+                    String source = ((J.Literal) parts.get(i)).getValueSource();
+                    // The source keeps escapes, such as the one in "\$"
+                    afterVersionSource = source == null ? afterVersion :
+                            source.substring((i == 0 ? versionStart : 0) + versionEnd);
+                    remaining = parts.subList(i + 1, parts.size());
+                    break;
+                }
+            }
+        }
+        String upToVersion = coordinates.substring(0, versionStart) + newVersion;
+        return ListUtils.concat(first.withValue(upToVersion + afterVersion)
+                .withValueSource(upToVersion + afterVersionSource), remaining);
+    }
+
+    private static int versionStart(String notation) {
+        int artifactEnd = notation.indexOf(':', notation.indexOf(':') + 1);
+        return artifactEnd < 0 ? -1 : artifactEnd + 1;
+    }
+
+    private static int versionEnd(String fromVersion) {
+        return StringUtils.indexOf(fromVersion, c -> c == ':' || c == '@');
+    }
+
+    /**
+     * @return true when an expression after this start of a string notation belongs to the classifier or extension.
+     */
+    private static boolean endsAfterVersion(String notationStart) {
+        int versionStart = versionStart(notationStart);
+        return versionStart >= 0 && versionEnd(notationStart.substring(versionStart)) >= 0;
     }
 
     private static J.@Nullable Literal versionReplacement(Expression declaredVersion, String newVersion,
