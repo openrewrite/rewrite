@@ -33,26 +33,26 @@ public class LambdaAttributionTests
         """;
 
     [Theory]
-    [InlineData("void M(List<X> l) { l.Where(x => x.A > 0); }", "System.Func<X, boolean>")]
+    [InlineData("void M(List<X> l) { l.Where(x => x.A > 0); }", "System.Func`2<X, boolean>")]
     [InlineData("void M(IQueryable<X> q) { q.Where(x => x.A > 0); }",
-        "System.Linq.Expressions.Expression<System.Func<X, boolean>>")]
-    [InlineData("void M(List<X> l) { l.ForEach(delegate (X x) { }); }", "System.Action<X>")]
-    [InlineData("void M() { Func<int, bool> f = x => x > 0; }", "System.Func<int, boolean>")]
-    [InlineData("void M() { Func<int, int, int> f = (a, b) => a + b; }", "System.Func<int, int, int>")]
-    [InlineData("void M() { Func<Task> f = async () => await Task.Yield(); }", "System.Func<System.Threading.Tasks.Task>")]
+        "System.Linq.Expressions.Expression`1<System.Func`2<X, boolean>>")]
+    [InlineData("void M(List<X> l) { l.ForEach(delegate (X x) { }); }", "System.Action`1<X>")]
+    [InlineData("void M() { Func<int, bool> f = x => x > 0; }", "System.Func`2<int, boolean>")]
+    [InlineData("void M() { Func<int, int, int> f = (a, b) => a + b; }", "System.Func`3<int, int, int>")]
+    [InlineData("void M() { Func<Task> f = async () => await Task.Yield(); }", "System.Func`1<System.Threading.Tasks.Task>")]
     [InlineData("void M() { Action a = delegate { }; }", "System.Action")]
     [InlineData("Expression<Func<X, bool>> F => x => x.A == 1;",
-        "System.Linq.Expressions.Expression<System.Func<X, boolean>>")]
-    [InlineData("void M() { var f = (int x) => x; }", "System.Func<int, int>")]
-    [InlineData("void M() { Delegate d = (int x) => x; }", "System.Func<int, int>")]
+        "System.Linq.Expressions.Expression`1<System.Func`2<X, boolean>>")]
+    [InlineData("void M() { var f = (int x) => x; }", "System.Func`2<int, int>")]
+    [InlineData("void M() { Delegate d = (int x) => x; }", "System.Func`2<int, int>")]
     [InlineData("void M() { var e = (Expression<Func<X, int>>)(x => x.A); }",
-        "System.Linq.Expressions.Expression<System.Func<X, int>>")]
-    [InlineData("void M() { var e = (Func<X, int>)((x => x.A)); }", "System.Func<X, int>")]
-    [InlineData("void M() { var l = new List<Func<int>> { () => 1 }; }", "System.Func<int>")]
-    [InlineData("void M() { var d = new Dictionary<int, Func<int>> { { 1, () => 1 } }; }", "System.Func<int>")]
-    [InlineData("void M() { One(f: x => x.A); } void One(Func<X, int> f) { }", "System.Func<X, int>")]
+        "System.Linq.Expressions.Expression`1<System.Func`2<X, int>>")]
+    [InlineData("void M() { var e = (Func<X, int>)((x => x.A)); }", "System.Func`2<X, int>")]
+    [InlineData("void M() { var l = new List<Func<int>> { () => 1 }; }", "System.Func`1<int>")]
+    [InlineData("void M() { var d = new Dictionary<int, Func<int>> { { 1, () => 1 } }; }", "System.Func`1<int>")]
+    [InlineData("void M() { One(f: x => x.A); } void One(Func<X, int> f) { }", "System.Func`2<X, int>")]
     [InlineData("void M() { Many(() => 1, () => 2); } void Many(params Func<int>[] f) { }",
-        "System.Func<int>", "System.Func<int>")]
+        "System.Func`1<int>", "System.Func`1<int>")]
     public async Task BoundLambdaHasItsTargetType(string members, params string[] expected)
     {
         Assert.Equal(expected, await LambdaTypes(members, expectErrors: false));
@@ -66,13 +66,13 @@ public class LambdaAttributionTests
     [InlineData("void M() { new Missing(() => 1); }", null)]
     [InlineData("void M() { var f = x => x; }", null)]
     [InlineData("void M() { var f = (Missing)(x => x); }", null)]
-    [InlineData("void M() { One(x => x.Unresolved); } void One(Func<X, int> f) { }", "System.Func<X, int>")]
-    [InlineData("void M(List<X> l) { l.ForEach(x => x.Unresolved()); }", "System.Action<X>")]
+    [InlineData("void M() { One(x => x.Unresolved); } void One(Func<X, int> f) { }", "System.Func`2<X, int>")]
+    [InlineData("void M(List<X> l) { l.ForEach(x => x.Unresolved()); }", "System.Action`1<X>")]
     [InlineData("Expression<Func<X, bool>> F => x => x.Unresolved == 1;",
-        "System.Linq.Expressions.Expression<System.Func<X, boolean>>")]
+        "System.Linq.Expressions.Expression`1<System.Func`2<X, boolean>>")]
     [InlineData("void M() { var e = (Expression<Func<X, bool>>)(x => x.Unresolved); }",
-        "System.Linq.Expressions.Expression<System.Func<X, boolean>>")]
-    [InlineData("void M() { Func<int> f = () => \"s\"; }", "System.Func<int>")]
+        "System.Linq.Expressions.Expression`1<System.Func`2<X, boolean>>")]
+    [InlineData("void M() { Func<int> f = () => \"s\"; }", "System.Func`1<int>")]
     public async Task LambdaInErroneousCodeHasTypeOnlyWhenTargetIsEstablished(string members, string? expected)
     {
         Assert.Equal([expected], await LambdaTypes(members, expectErrors: true));
