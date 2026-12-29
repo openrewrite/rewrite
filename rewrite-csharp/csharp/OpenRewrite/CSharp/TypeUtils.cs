@@ -209,6 +209,28 @@ public static partial class TypeUtils
     }
 
     /// <summary>
+    /// Whether the <c>==</c> or <c>!=</c> of <paramref name="expression"/> calls a user-defined operator
+    /// (its <see cref="CalledMethod"/>) that can answer a null check differently than the null pattern
+    /// (<c>is null</c>, <c>is not null</c>), which tests the reference only. The operators the compiler
+    /// synthesizes for records and those declared by <c>System</c> types are null-safe, and a struct's
+    /// operator is lifted, which answers without calling it when an operand is null, so they do not.
+    /// </summary>
+    public static bool OverridesNullCheck(J expression)
+    {
+        foreach (var marker in expression.Markers.MarkerList)
+        {
+            if (marker is not CalledMethod { MethodType: { Name: "op_Equality" or "op_Inequality" } method })
+                continue;
+            if (AsClass(method.DeclaringType) is not { } declaringType)
+                return true;
+            return declaringType.ClassKind is not (JavaType.FullyQualified.FullyQualifiedKind.Record
+                       or JavaType.FullyQualified.FullyQualifiedKind.Value) &&
+                   !declaringType.FullyQualifiedName.StartsWith("System.", StringComparison.Ordinal);
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Get the type of an expression, handling common node types.
     /// </summary>
     public static JavaType? GetType(Expression expr)
