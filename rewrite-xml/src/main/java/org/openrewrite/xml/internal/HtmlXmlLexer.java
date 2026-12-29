@@ -18,6 +18,7 @@ package org.openrewrite.xml.internal;
 import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.CommonToken;
 import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.WritableToken;
 import org.antlr.v4.runtime.misc.Interval;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.xml.internal.grammar.XMLLexer;
@@ -36,11 +37,17 @@ import java.util.regex.Pattern;
 /// - reads a page's content in the grammar's `HTML` mode, which reads `<` and `&` that begin no markup as text;
 ///   this class answers which those are;
 /// - reads `<` in a quoted attribute value, and unquoted attribute values;
+/// - reads a JSP element, an EL expression or a JSP custom tag inside a start tag as a unit, whatever quotes and
+///   whitespace it holds: as part of the attribute value it is in, as in `value="<%= get("id") %>"`, and otherwise
+///   as an attribute without a value, as each tag in `<option <c:if test="${x}">selected</c:if>>` is;
 /// - reads any name that does not contain whitespace or one of `"'>/=` as an attribute name, which covers
 ///   `*ngIf`, `[title]`, `(click)`, `@click` and `#ref`;
 /// - supplies the end tags HTML lets an author leave off, as zero-width tokens that [XmlParserVisitor]
 ///   recognizes: an `<li>` ended by the next `<li>` or by the enclosing `</ul>`, a `<p>` ended by a block
-///   element, and so on, including `</body></html>` at the end of the file.
+///   element, and so on, including `</body></html>` at the end of the file;
+/// - supplies them for any other element that is still open where an element around it ends, such as the `<div>` in
+///   `<c:if test="${x}"><div></c:if>`, or at the end of a file such as a page header that a footer completes;
+/// - reads an end tag that ends no open element, such as the `</div>` of that footer, as text.
 ///
 /// Attributes without a value are admitted by the parser grammar itself.
 public class HtmlXmlLexer extends XMLLexer {
@@ -107,7 +114,8 @@ public class HtmlXmlLexer extends XMLLexer {
     private final Deque<Token> pending = new ArrayDeque<>();
     private @Nullable String startTagName;
     private boolean endOfFile;
-    private boolean misnested;
+    /// The void element whose start tag is the last token, which its own end tag may follow, as in `<br></br>`.
+    private @Nullable String voidElement;
 
     public HtmlXmlLexer(CharStream input) {
         super(input);
@@ -124,6 +132,8 @@ public class HtmlXmlLexer extends XMLLexer {
         virtualLine = lastStopLine;
         virtualColumn = lastStopColumn;
         Token token = scan();
+        String precedingVoidElement = voidElement;
+        voidElement = null;
         switch (token.getType()) {
             case OPEN: {
                 Token next = scan();
@@ -133,8 +143,18 @@ public class HtmlXmlLexer extends XMLLexer {
                     pending.add(next);
                 } else if (next.getType() == SLASH) {
                     Token name = scan();
-                    if (name.getType() == Name) {
-                        closeForEndTag(name.getText(), end);
+                    if (name.getType() == Name && !name.getText().equalsIgnoreCase(precedingVoidElement) &&
+                        !closeForEndTag(name.getText(), end)) {
+                        Token close = scan();
+                        if (close.getType() == CLOSE || close.getType() == SLASH_CLOSE) {
+                            pending.add(textFrom(token));
+                            break;
+                        }
+                        pending.add(token);
+                        pending.add(next);
+                        pending.add(name);
+                        pending.add(close);
+                        break;
                     }
                     pending.add(token);
                     pending.add(next);
@@ -146,7 +166,9 @@ public class HtmlXmlLexer extends XMLLexer {
                 break;
             }
             case CLOSE:
-                if (startTagName != null && !XMLParserBase.isHtmlVoidElement(startTagName)) {
+                if (XMLParserBase.isHtmlVoidElement(startTagName)) {
+                    voidElement = startTagName;
+                } else if (startTagName != null) {
                     openElements.push(startTagName);
                 }
                 startTagName = null;
@@ -159,7 +181,7 @@ public class HtmlXmlLexer extends XMLLexer {
             case Token.EOF:
                 if (!endOfFile) {
                     endOfFile = true;
-                    while (!misnested && !openElements.isEmpty() && isOptionalEndTag(openElements.peek())) {
+                    while (!openElements.isEmpty()) {
                         virtualEndTag(openElements.pop(), end);
                     }
                 }
@@ -174,7 +196,7 @@ public class HtmlXmlLexer extends XMLLexer {
     private void closeForStartTag(String name, int end) {
         String lower = name.toLowerCase(Locale.ROOT);
         int closing;
-        while (!misnested && (closing = closedByStartTag(lower)) > 0) {
+        while ((closing = closedByStartTag(lower)) > 0) {
             for (int i = 0; i < closing; i++) {
                 virtualEndTag(openElements.pop(), end);
             }
@@ -200,41 +222,46 @@ public class HtmlXmlLexer extends XMLLexer {
         return 0;
     }
 
-    private void closeForEndTag(String name, int end) {
-        if (misnested) {
-            if (!openElements.isEmpty()) {
-                openElements.pop();
-            }
-            return;
-        }
-        // Only when every element in between may have its end tag left off does the end tag name an outer element
+    /// Ends the nearest open element an end tag names, and those inside it, whose own end tags are missing. That is
+    /// what a browser does with most of them, and the only reading of a JSP whose start and end tags are in separate
+    /// conditional blocks or files, as the page does not say how they pair up.
+    ///
+    /// @return Whether the end tag ends an open element.
+    private boolean closeForEndTag(String name, int end) {
         int skipped = 0;
-        boolean ends = false;
         for (String element : openElements) {
             if (element.equalsIgnoreCase(name)) {
-                ends = true;
-                break;
+                for (int i = 0; i < skipped; i++) {
+                    virtualEndTag(openElements.pop(), end);
+                }
+                openElements.pop();
+                return true;
             }
-            if (!isOptionalEndTag(element)) {
-                break;
+            if (isOutOfReach(element, name)) {
+                return false;
             }
             skipped++;
         }
-        for (int i = 0; ends && i < skipped; i++) {
-            virtualEndTag(openElements.pop(), end);
-        }
-        // Whatever it names, an end tag ends the innermost element, as it does for the parser
-        if (!openElements.isEmpty()) {
-            if (!ends) {
-                // The end tag names no element that is open, or one with elements that need end tags in the way.
-                // Nothing that follows can be told apart from a missing end tag, which is left to be reported.
-                misnested = true;
-            }
-            openElements.pop();
-        }
+        return false;
     }
 
-    private static boolean isOptionalEndTag(String name) {
+    /// Whether an end tag can not end anything around this open element. HTML in a JSP custom tag is text to the JSP
+    /// container, which pairs up the custom tags alone, so `</div>` does not end the `<c:if>` it is in. And as for
+    /// a browser, an end tag in a table does not end an element the table is in, unless it is the page's.
+    private static boolean isOutOfReach(String openElement, String endTag) {
+        if (isCustomTag(endTag)) {
+            return false;
+        }
+        return isCustomTag(openElement) ||
+               "table".equalsIgnoreCase(openElement) && !"body".equalsIgnoreCase(endTag) && !"html".equalsIgnoreCase(endTag);
+    }
+
+    private static boolean isCustomTag(String name) {
+        return name.indexOf(':') > 0;
+    }
+
+    /// @return Whether HTML lets the end tag of an element of this name be left off.
+    public static boolean isOptionalEndTag(String name) {
         return OPTIONAL_END_TAG.contains(name.toLowerCase(Locale.ROOT));
     }
 
@@ -260,10 +287,26 @@ public class HtmlXmlLexer extends XMLLexer {
         return token.getStopIndex() < token.getStartIndex();
     }
 
+    /// Text from the start of a token up to the next markup, as the grammar's own text is.
+    private Token textFrom(Token first) {
+        while (_input.LA(1) != Token.EOF && _input.LA(1) != '<' && _input.LA(1) != '&') {
+            getInterpreter().consume(_input);
+        }
+        Token text = _factory.create(_tokenFactorySourcePair, TEXT, null, Token.DEFAULT_CHANNEL,
+                first.getStartIndex(), _input.index() - 1, first.getLine(), first.getCharPositionInLine());
+        track(text);
+        return text;
+    }
+
     private Token scan() {
         Token token = scanHtml();
         if (token == null) {
             token = super.nextToken();
+        }
+        if (token.getType() == SPECIAL_OPEN_XML && previousType != -1) {
+            // Only what the page starts with is its XML declaration, which a JSP may instead write to the response
+            ((WritableToken) token).setType(SPECIAL_OPEN);
+            mode(INSIDE_PROCESS_INSTRUCTION);
         }
         track(token);
         return token;
@@ -378,41 +421,143 @@ public class HtmlXmlLexer extends XMLLexer {
         return !ENTITY_OR_CHAR_REF.matcher(fromAmpersand()).lookingAt();
     }
 
-    private Token insideStartTag() {
+    private @Nullable Token insideStartTag() {
         skipWhitespace();
         int c = _input.LA(1);
-        if (c == Token.EOF || c == '>' || c == '=' || c == '<') {
+        int unit = unitLength(1);
+        if (unit == 0 && (c == Token.EOF || c == '>' || c == '=' || c == '<')) {
             return null;
         }
-        if (previousType != EQUALS && (c == '/' || c == '%' || c == '?')) {
-            return null;
-        }
-        if (c == '"' || c == '\'') {
-            if (previousType != EQUALS) {
-                return null;
-            }
-            int close = 2;
-            while (_input.LA(close) != c) {
-                if (_input.LA(close) == Token.EOF) {
-                    return null;
-                }
-                close++;
-            }
-            return token(STRING, close);
-        }
-        int length = 1;
         if (previousType == EQUALS) {
-            // An unquoted value ends at whitespace or at the end of the tag
-            while (!isWhitespace(_input.LA(length + 1)) && _input.LA(length + 1) != '>' &&
-                   _input.LA(length + 1) != Token.EOF) {
-                length++;
+            if (c == '"' || c == '\'') {
+                int length = quotedLength(1, isCustomTag(pendingStartName));
+                return length == 0 ? null : token(STRING, length);
             }
+            // An unquoted value ends at whitespace or at the end of the tag
+            int length = 0;
+            do {
+                length += Math.max(1, unitLength(1 + length));
+            } while (!isWhitespace(_input.LA(1 + length)) && _input.LA(1 + length) != '>' &&
+                     _input.LA(1 + length) != Token.EOF);
             return token(STRING, length);
         }
-        while (!isWhitespace(_input.LA(length + 1)) && !isAttributeNameEnd(_input.LA(length + 1))) {
-            length++;
+        if (c == '/' || c == '%' || c == '?' || c == '"' || c == '\'') {
+            return null;
         }
+        if (unit > 0 && c == '<' && !aheadIs("<%=")) {
+            return token(Name, unit);
+        }
+        int length = 0;
+        do {
+            length += Math.max(1, unitLength(1 + length));
+        } while (!isWhitespace(_input.LA(1 + length)) && !isAttributeNameEnd(_input.LA(1 + length)) &&
+                 // An expression may be part of a name, as in `data-<%= x %>`, but `checked</c:if>` is two things
+                 (_input.LA(1 + length) != '<' || isExpression(1 + length) || unitLength(1 + length) == 0));
         return token(Name, length);
+    }
+
+    private boolean isExpression(int offset) {
+        return _input.LA(offset + 1) == '%' && _input.LA(offset + 2) == '=';
+    }
+
+    /// The length of the JSP element, EL expression or custom tag at an offset, none of which end where they hold a
+    /// quote, whitespace or `>`, or 0 if there is none.
+    private int unitLength(int offset) {
+        int c = _input.LA(offset);
+        int next = _input.LA(offset + 1);
+        if (c == '<') {
+            return next == '%' ? jspElementLength(offset) : customTagLength(offset);
+        }
+        return (c == '$' || c == '#') && next == '{' ? expressionLength(offset) : 0;
+    }
+
+    private int jspElementLength(int offset) {
+        boolean comment = _input.LA(offset + 2) == '-' && _input.LA(offset + 3) == '-';
+        for (int i = offset + (comment ? 4 : 2); _input.LA(i) != Token.EOF; i++) {
+            if (comment) {
+                if (_input.LA(i) == '-' && _input.LA(i + 1) == '-' && _input.LA(i + 2) == '%' && _input.LA(i + 3) == '>') {
+                    return i + 4 - offset;
+                }
+            } else if (_input.LA(i) == '%' && _input.LA(i + 1) == '>') {
+                return i + 2 - offset;
+            }
+        }
+        return 0;
+    }
+
+    private int expressionLength(int offset) {
+        int quote = 0;
+        for (int i = offset + 2; _input.LA(i) != Token.EOF; i++) {
+            int c = _input.LA(i);
+            if (c == '\\') {
+                i++;
+            } else if (quote != 0) {
+                quote = c == quote ? 0 : quote;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '}') {
+                return i + 1 - offset;
+            }
+        }
+        return 0;
+    }
+
+    /// The length of a start or end tag with a namespace prefix, which is how JSP tells custom tags from text.
+    private int customTagLength(int offset) {
+        int i = offset + (_input.LA(offset + 1) == '/' ? 2 : 1);
+        if (!isAsciiLetter(_input.LA(i))) {
+            return 0;
+        }
+        boolean prefixed = false;
+        while (!isWhitespace(_input.LA(i)) && _input.LA(i) != '>' && _input.LA(i) != '/') {
+            int c = _input.LA(i);
+            if (c == ':') {
+                prefixed = true;
+            } else if (!isAsciiLetter(c) && !(c >= '0' && c <= '9') && c != '-' && c != '_' && c != '.') {
+                return 0;
+            }
+            i++;
+        }
+        while (prefixed && _input.LA(i) != Token.EOF) {
+            int c = _input.LA(i);
+            int length;
+            if (c == '>') {
+                return i + 1 - offset;
+            } else if (c == '\\') {
+                length = 2;
+            } else if (c == '"' || c == '\'') {
+                length = quotedLength(i, true);
+            } else if (c == '<') {
+                length = unitLength(i);
+            } else {
+                length = Math.max(1, unitLength(i));
+            }
+            if (length == 0) {
+                return 0;
+            }
+            i += length;
+        }
+        return 0;
+    }
+
+    /// The length of a quoted attribute value, quotes included, or 0 if it does not end. JSP lets the value of a
+    /// custom tag's attribute escape a quote with a backslash, which means nothing in HTML.
+    private int quotedLength(int offset, boolean escapes) {
+        int quote = _input.LA(offset);
+        for (int i = offset + 1; _input.LA(i) != Token.EOF; ) {
+            int c = _input.LA(i);
+            if (c == quote) {
+                return i + 1 - offset;
+            }
+            i += escapes && c == '\\' ? 2 : Math.max(1, unitLength(i));
+        }
+        // What looked like JSP may hold the closing quote, as in `title="<%"`
+        for (int i = offset + 1; _input.LA(i) != Token.EOF; i++) {
+            if (_input.LA(i) == quote) {
+                return i + 1 - offset;
+            }
+        }
+        return 0;
     }
 
     private static boolean isAttributeNameEnd(int c) {

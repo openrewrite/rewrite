@@ -690,16 +690,90 @@ describe("HTML parsing", () => {
         expect(unclosed.markers.markers.map(m => m.kind)).toEqual([Xml.MarkersKind.HtmlVoidElement]);
     });
 
-    test("misnested end tags that still balance", async () => {
+    test("a misnested end tag ends the element it names", async () => {
         const document = await parseHtml(`<div><b><i>x</b></i></div>`);
-        expect(getChildren(getRoot(document)!).map(t => [t.name, t.closing!.name])).toEqual([["b", "i"]]);
+        const [b] = getChildren(getRoot(document)!);
+        expect(b.closing!.name).toEqual("b");
+        expect(getChildren(b)).toMatchObject([
+            {name: "i", closing: undefined, markers: {markers: [{kind: Xml.MarkersKind.HtmlImpliedClose}]}}
+        ]);
+        expect(kindsAndText(getRoot(document)!.content)).toEqual(["<b>", "</i>"]);
+    });
+
+    test("an unclosed element ends with the element it is in", async () => {
+        const document = await parseHtml(`<table><tr><td><label><details>x</label></td></tr></table><div><script>y`);
+        const [label] = getChildren(getChildren(getChildren(getRoot(document)!)[0])[0]);
+        expect(label.closing!.name).toEqual("label");
+        expect(getChildren(label)).toMatchObject([{name: "details", closing: undefined}]);
+        expect(kindsAndText(document.roots)).toEqual(["<table>", "<div>"]);
+    });
+
+    test("an end tag in a table does not end an element around the table", async () => {
+        const document = await parseHtml(`<div><table><tr><td>x</div></td></tr></table><p>y</p></div>`);
+        expect(getChildren(getRoot(document)!).map(t => t.name)).toEqual(["table", "p"]);
+    });
+
+    test("an end tag that ends no open element is text", async () => {
+        const document = await parseHtml(`<p>one</p>\n</div>\n\n<p>two</p> </b> three </i>\n`);
+        expect(kindsAndText(document.roots)).toEqual(["<p>", "</div>", "<p>", "</b> three", "</i>"]);
+    });
+
+    test("renaming an unclosed element leaves it unclosed", async () => {
+        const document = await parseHtml(`<body><div>x</body>`);
+        expect(withName(getChildren(getRoot(document)!)[0], "main").closing).toBeUndefined();
+    });
+
+    test("elements paired across conditional blocks", async () => {
+        const document = await parseHtml(
+            `<div><c:if test="\${x}"><div></c:if><p>y</p><c:if test="\${x}"></div></c:if></div>`);
+        expect(getChildren(getRoot(document)!).map(t => [t.name, t.closing!.name]))
+            .toEqual([["c:if", "c:if"], ["p", "p"], ["c:if", "c:if"]]);
     });
 
     test.each([
-        `<p>one</p>\n</div>\n<p>two</p>`,
-        `<html><body><a href=x /></a></body></html>`,
-        `<p>a</p><!-- unterminated`
-    ])("markup that closes no open element makes %j plain text", async source => {
+        [`value="1" <c:if test="\${a > 'b'}">selected="selected"</c:if>`,
+            ["value", `<c:if test="\${a > 'b'}">`, "selected", "</c:if>"]],
+        [`<% if (a > b) { %>selected<% } %>`, ["<% if (a > b) { %>", "selected", "<% } %>"]],
+        [`<%= a > b ? "selected" : "" %> class="c"`, [`<%= a > b ? "selected" : "" %>`, "class"]],
+        [`\${a eq "b" ? 'selected="selected"' : ''}`, [`\${a eq "b" ? 'selected="selected"' : ''}`]],
+        [`<%-- a > b --%> data-<%= name %>="x" \${attributes}`,
+            ["<%-- a > b --%>", "data-<%= name %>", "\${attributes}"]]
+    ])("JSP between attributes in <option %s>", async (attributes, names) => {
+        const document = await parseHtml(`<option ${attributes}>x</option>`);
+        expect(getRoot(document)!.attributes.map(a => a.key.name)).toEqual(names);
+    });
+
+    test.each([
+        `"<%= request.getAttribute("id") %>"`,
+        `"\${fn:replace(id, "a", '}')}"`,
+        `"<c:url value="/x"/>"`,
+        `"<c:if test="\${x > "1"}">y</c:if>"`,
+        `'<c:out value='\${x}'/>'`,
+        `<%= request.getAttribute("id") %>`,
+        `\${x eq "y z"}`,
+        `"a \${ b"`,
+        `"a <% b"`,
+        `"a <c:d b"`,
+        `"C:\\"`
+    ])("quotes of JSP in the attribute value %s", async value => {
+        const document = await parseHtml(`<a href=${value} class="b">x</a>`);
+        expect(getRoot(document)!.attributes.map(a => [a.key.name, a.value.value]))
+            .toEqual([["href", value.replace(/^(["'])(.*)\1$/, "$2")], ["class", "b"]]);
+    });
+
+    test("escaped quotes in a custom tag attribute", async () => {
+        const document = await parseHtml(`<c:set var="x" value="selected=\\"selected\\""/>`);
+        expect(getAttributeValue(getRoot(document)!, "value")).toEqual(`selected=\\"selected\\"`);
+    });
+
+    test("an XML declaration after a directive", async () => {
+        const document = await parseHtml(`<%@ page session="false" %>\n<?xml version="1.0"?>\n<html></html>`);
+        expect(document.roots.map(r => r.kind))
+            .toEqual([Xml.Kind.JspDirective, Xml.Kind.ProcessingInstruction, Xml.Kind.Tag]);
+    });
+
+    test("markup that does not end makes the page plain text", async () => {
+        const source = `<p>a</p><!-- unterminated`;
         const sourceFile = await parse(source, "a.html");
         expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
         expect(await TreePrinters.print(sourceFile)).toEqual(source);
@@ -709,9 +783,6 @@ describe("HTML parsing", () => {
     });
 
     test.each([
-        [`<div>`, "Unclosed element <div> at line 1, column 1"],
-        [`<table><tr><td><label><details>x</label></td></tr></table>`, "Mismatched closing tag </label> for <details>"],
-        [`<script>x`, "Unclosed element <script>"],
         [`<a b= >x</a>`, "Expected a value for attribute b"],
         [`<a "b">x</a>`, "Expected '>'"],
         [`<a b="c>x</a>`, "Malformed value of attribute b"]

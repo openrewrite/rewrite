@@ -103,19 +103,20 @@ const htmlSamples: { [name: string]: string } = {
     "misnested tags": `<div><b><i>x</b></i></div>`,
     "supplementary characters": `<p 👋=👋>👋 <b>👋</b>\n<p>👋\n`,
     "JSP elements": `<%@ page session %>\n<% if (x) { %><a href="<%= y %>"><% } %>z</a>\n<%-- c --%>`,
+    "an unclosed element": `<div>`,
+    "unclosed elements in a closed one": `<div><span></div>\n<div><b>a<i>b</div> c`,
+    "an end tag without a start tag": `<p>a</p></div>`,
+    "an end tag after a self-closing tag": `<html><body><a href=x /></a></body></html>`,
+    "elements opened and closed in different blocks": `<c:if test="\${w}"><div class="wide"></c:if>\n<table><tr><td>a</div></table>\n<c:if test="\${w}"></div></c:if>`,
+    "JSP inside a start tag": `<a <% x %>>y</a>\n<input value="<%= p("q") %>" <c:if test="\${r}">readonly</c:if> \${attrs}>`,
 };
 
 /**
  * HTML neither parser reads as an `Xml.Document`, by what they give for it instead.
  */
 const unparseableHtml: [string, string][] = [
-    ["org.openrewrite.text.PlainText", `<p>a</p></div>`],
-    ["org.openrewrite.text.PlainText", `<html><body><a href=x /></a></body></html>`],
     ["org.openrewrite.text.PlainText", `<p>a</p><!-- unterminated`],
-    [ParseErrorKind, `<div>`],
-    [ParseErrorKind, `<div><span></div>`],
     [ParseErrorKind, `<a b= >x</a>`],
-    [ParseErrorKind, `<a <% x %>>y</a>`],
 ];
 
 /**

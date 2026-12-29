@@ -17,6 +17,7 @@ import {emptyMarkers, markers, Markers, MarkersKind, ParseExceptionResult} from 
 import {Parser, ParserInput, parserInputRead, Parsers} from "../parser";
 import {SourceFile} from "../tree";
 import {randomId} from "../uuid";
+import {HTML_OPTIONAL_END_TAGS} from "./html";
 import {Xml} from "./tree";
 import {PlainText} from "../text/tree";
 
@@ -49,32 +50,6 @@ const HTML_RAW_TEXT_ELEMENTS = new Set(["script", "style"]);
  * Elements whose content is text like that of {@link HTML_RAW_TEXT_ELEMENTS}, except for character references.
  */
 const HTML_ESCAPABLE_RAW_TEXT_ELEMENTS = new Set(["textarea", "title"]);
-
-/**
- * The elements whose end tag HTML lets an author leave off, each with the start tags that imply it. The end tag of
- * an enclosing element and the end of the file imply it too.
- */
-const HTML_OPTIONAL_END_TAGS = new Map<string, Set<string>>(Object.entries({
-    html: [],
-    head: ["body"],
-    body: [],
-    p: ["address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figcaption", "figure",
-        "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main", "menu", "nav", "ol",
-        "p", "pre", "section", "table", "ul"],
-    li: ["li"],
-    dt: ["dt", "dd"],
-    dd: ["dt", "dd"],
-    tr: ["tr", "tbody", "thead", "tfoot"],
-    td: ["td", "th", "tr", "tbody", "thead", "tfoot"],
-    th: ["td", "th", "tr", "tbody", "thead", "tfoot"],
-    thead: ["tbody", "tfoot"],
-    tbody: ["tbody", "tfoot"],
-    tfoot: ["tbody"],
-    option: ["option", "optgroup"],
-    optgroup: ["optgroup"],
-    colgroup: ["caption", "colgroup", "thead", "tbody", "tfoot", "tr", "td", "th"],
-    caption: ["caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th"]
-}).map(([name, impliedBy]) => [name, new Set(impliedBy)]));
 
 /**
  * Parses XML into an {@link Xml.Document} that prints back byte for byte. The tree has the shape
@@ -179,8 +154,14 @@ const HTML_MARKUP_START = /<(?:[a-zA-Z%]|\/[a-zA-Z]|\?[\p{L}_:]|!--|!\[CDATA\[|!
  */
 const HTML_REFERENCE_START = /&(?:#[0-9]+|#x[0-9a-fA-F]+|[_:a-zA-Z\u00C0-\uFFFD][-_.:a-zA-Z0-9\u00B7\u00C0-\uFFFD]*);/uy;
 const HTML_REFERENCE_MAX_LENGTH = 82;
-const HTML_ATTRIBUTE_NAME = /[^ \t\n\r\f<>/=%?"'][^ \t\n\r\f>/="']*/y;
-const HTML_UNQUOTED_VALUE = /[^ \t\n\r\f<>="'][^ \t\n\r\f>]*/y;
+const HTML_ATTRIBUTE_NAME_START = /[^<>/=%?"']/;
+const HTML_ATTRIBUTE_NAME_END = /[ \t\n\r\f>/="']/;
+const HTML_UNQUOTED_VALUE_START = /[^ \t\n\r\f<>="']/;
+const HTML_UNQUOTED_VALUE_END = /[ \t\n\r\f>]/;
+/**
+ * How a start or end tag with a namespace prefix begins, which is how JSP tells custom tags from text.
+ */
+const CUSTOM_TAG_START = /<\/?[a-zA-Z][-_.a-zA-Z0-9]*:[-_.:a-zA-Z0-9]*(?=[ \t\n\r\f>/])/y;
 const NO_TOKEN = `[^>/=%?"'${NAME_START_CHAR}]*`;
 /**
  * What may follow the name in an end tag: the Java parser recovers from characters that begin no token, and from a
@@ -284,7 +265,7 @@ class XmlParserReader {
         };
     }
 
-    private parseProcessingInstruction(prefix: string): Xml.ProcessingInstruction {
+    protected parseProcessingInstruction(prefix: string): Xml.ProcessingInstruction {
         this.cursor += "<?".length;
         const name = this.name();
         const end = this.indexOf("?>", this.cursor, "<?" + name);
@@ -818,15 +799,6 @@ class HtmlParserReader extends XmlParserReader {
 
     private readonly openElements: string[] = [];
     /**
-     * Whether an end tag named no element it could end, after which no further end tag is taken to be left off.
-     */
-    private misnested = false;
-    /**
-     * Mismatched tags are fine as long as every element gets an end tag, so the first mismatch is reported only as
-     * the likely cause of an element left without one.
-     */
-    private mismatchedTag?: Error;
-    /**
      * Where the whitespace ends that an element whose end tag was left off leaves to what follows it.
      */
     private leftoverWhitespaceEnd = 0;
@@ -853,7 +825,7 @@ class HtmlParserReader extends XmlParserReader {
 
     /**
      * Everything after the XML declaration is a root, up to the whitespace that ends the page or to markup that
-     * closes no open element.
+     * does not end.
      */
     private parseRoots(): Xml.Content[] {
         const roots: Xml.Content[] = [];
@@ -862,10 +834,11 @@ class HtmlParserReader extends XmlParserReader {
             const prefix = this.whitespaceBeforeMarkup();
             if (this.startsWithText()) {
                 roots.push(this.parseText(prefix));
-            } else if (this.cursor === this.source.length || this.startsWith("</") || this.startsWithXmlDecl() ||
-                this.startsWithUnterminated()) {
+            } else if (this.cursor === this.source.length || this.startsWithUnterminated()) {
                 this.cursor = start;
                 return roots;
+            } else if (this.startsWith("</")) {
+                roots.push(this.parseEndTagText(prefix));
             } else {
                 roots.push(this.startsWithDocTypeDecl() ? this.parseDocTypeDecl(prefix) : this.parseContent(prefix));
             }
@@ -873,10 +846,9 @@ class HtmlParserReader extends XmlParserReader {
     }
 
     protected override parseTag(prefix: string): Xml.Tag {
-        const start = this.cursor;
         this.cursor += "<".length;
         const name = this.name();
-        const {attributes, before} = this.parseStartTagAttributes();
+        const {attributes, before} = this.parseStartTagAttributes(isCustomTag(name));
         if (this.startsWith("/>")) {
             this.cursor += "/>".length;
             return this.tag(prefix, emptyMarkers, name, attributes, undefined, undefined, before);
@@ -889,6 +861,9 @@ class HtmlParserReader extends XmlParserReader {
         } else if (!this.isEndTagNext(lowerName)) {
             return this.tag(prefix, markers({kind: Xml.MarkersKind.HtmlVoidElement, id: randomId()}),
                 name, attributes, undefined, undefined, before);
+        } else {
+            const closing = this.parseClosing(this.whitespaceBeforeMarkup());
+            return this.tag(prefix, emptyMarkers, name, attributes, [], closing, before);
         }
 
         const content = this.parseRawText(lowerName);
@@ -903,10 +878,13 @@ class HtmlParserReader extends XmlParserReader {
                 this.cursor = contentEnd - this.removeTrailingWhitespace(content);
                 return this.tag(prefix, markers({kind: Xml.MarkersKind.HtmlImpliedClose, id: randomId()}),
                     name, attributes, content, undefined, before);
-            } else if (this.cursor === this.source.length) {
-                throw this.mismatchedTag ?? this.error(`Unclosed element <${name}>`, start);
             } else if (this.startsWith("</")) {
-                const closing = this.parseClosing(itemPrefix, name);
+                if (!this.isEndTagOfOpenElement()) {
+                    content.push(this.parseEndTagText(itemPrefix));
+                    continue;
+                }
+                this.openElements.pop();
+                const closing = this.parseClosing(itemPrefix);
                 return this.tag(prefix, emptyMarkers, name, attributes, content, closing, before);
             } else {
                 content.push(this.parseContent(itemPrefix));
@@ -914,23 +892,11 @@ class HtmlParserReader extends XmlParserReader {
         }
     }
 
-    /**
-     * An end tag ends the innermost element, whatever it names.
-     */
-    protected override parseClosing(prefix: string, openName: string): Xml.TagClosing {
-        const start = this.cursor;
+    protected override parseClosing(prefix: string): Xml.TagClosing {
         this.cursor += "</".length;
         const name = this.name();
         const beforeTagDelimiterPrefix = this.match(HTML_END_TAG_REST) ?? "";
         this.expect(">");
-
-        const lowerName = name.toLowerCase();
-        if (lowerName !== openName.toLowerCase()) {
-            this.mismatchedTag ??= this.error(`Mismatched closing tag </${name}> for <${openName}>`, start);
-        }
-        if (this.openElements.length > 0 && this.openElements.pop() !== lowerName) {
-            this.misnested = true;
-        }
         return {
             kind: Xml.Kind.TagClosing,
             id: randomId(),
@@ -941,7 +907,28 @@ class HtmlParserReader extends XmlParserReader {
         };
     }
 
+    /**
+     * An end tag that ends no open element, such as those of a page footer whose header is another file, and the text
+     * after it.
+     */
+    private parseEndTagText(prefix: string): Xml.CharData {
+        const start = this.cursor;
+        this.cursor += "</".length;
+        this.name();
+        this.tagWhitespace();
+        if (this.startsWith("/")) {
+            this.cursor++;
+        }
+        this.expect(">");
+        this.cursor = this.textEnd();
+        return this.charData(this.source.substring(start, this.cursor), prefix);
+    }
+
     protected override parseContent(prefix: string): Xml.Content {
+        if (this.startsWithXmlDecl()) {
+            // Only what the page starts with is its XML declaration, which a JSP may instead write to the response
+            return this.parseProcessingInstruction(prefix);
+        }
         return this.startsWith("&") ? this.parseReference(prefix) : super.parseContent(prefix);
     }
 
@@ -950,33 +937,57 @@ class HtmlParserReader extends XmlParserReader {
     }
 
     /**
-     * Whether what comes next implies the end tag of the innermost open element. A start or end tag may end an
-     * element further out, but only when every element inside that one may have its end tag left off too: an `<li>`
-     * ends an `<li>` holding an open `<p>`, but not one holding a `<ul>`.
+     * Whether what comes next implies the end tag of the innermost open element. The end tag of an element further
+     * out does, and so does the end of the file. A start tag may too, but only when every element inside the one it
+     * ends may have its end tag left off: an `<li>` ends an `<li>` holding an open `<p>`, but not one holding a `<ul>`.
      */
     private isEndTagLeftOff(): boolean {
-        const innermost = this.openElements[this.openElements.length - 1];
-        if (this.misnested || !HTML_OPTIONAL_END_TAGS.has(innermost)) {
-            return false;
-        } else if (this.cursor === this.source.length) {
+        if (this.cursor === this.source.length) {
             return true;
+        } else if (this.startsWith("</")) {
+            return this.isEndTagOfOpenElement() &&
+                this.nextTagName("</") !== this.openElements[this.openElements.length - 1];
         }
-        const isEndTag = this.startsWith("</");
-        NAME_PATTERN.lastIndex = this.cursor + (isEndTag ? "</" : "<").length;
-        const name = NAME_PATTERN.exec(this.source)?.[0].toLowerCase();
-        if (!name || isEndTag && name === innermost) {
+        const name = this.nextTagName("<");
+        if (!name) {
+            return false;
+        }
+        for (let i = this.openElements.length - 1; i >= 0; i--) {
+            const impliedBy = HTML_OPTIONAL_END_TAGS.get(this.openElements[i]);
+            if (!impliedBy) {
+                return false;
+            } else if (impliedBy.has(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the end tag that comes next ends an open element. HTML in a JSP custom tag is text to the JSP container,
+     * which pairs up the custom tags alone, so `</div>` does not end the `<c:if>` it is in, nor anything around that.
+     * And as for a browser, an end tag in a table does not end an element the table is in, unless it is the page's.
+     */
+    private isEndTagOfOpenElement(): boolean {
+        const name = this.nextTagName("</");
+        if (!name) {
             return false;
         }
         for (let i = this.openElements.length - 1; i >= 0; i--) {
             const element = this.openElements[i];
-            const impliedBy = HTML_OPTIONAL_END_TAGS.get(element);
-            if (isEndTag ? element === name : impliedBy?.has(name)) {
+            if (element === name) {
                 return true;
-            } else if (!impliedBy) {
+            } else if (!isCustomTag(name) &&
+                (isCustomTag(element) || element === "table" && name !== "body" && name !== "html")) {
                 return false;
             }
         }
         return false;
+    }
+
+    private nextTagName(opener: "<" | "</"): string | undefined {
+        NAME_PATTERN.lastIndex = this.cursor + opener.length;
+        return this.startsWith(opener) ? NAME_PATTERN.exec(this.source)?.[0].toLowerCase() : undefined;
     }
 
     /**
@@ -1111,16 +1122,40 @@ class HtmlParserReader extends XmlParserReader {
         return delimiters !== undefined && this.source.indexOf(delimiters[1], this.cursor + delimiters[0].length) < 0;
     }
 
-    private parseStartTagAttributes(): { attributes: Xml.Attribute[], before: string } {
+    private parseStartTagAttributes(inCustomTag: boolean): { attributes: Xml.Attribute[], before: string } {
         const attributes: Xml.Attribute[] = [];
         while (true) {
             const prefix = this.tagWhitespace();
-            const name = this.match(HTML_ATTRIBUTE_NAME);
+            const name = this.parseStartTagAttributeName();
             if (name === undefined) {
                 return {attributes, before: prefix};
             }
-            attributes.push(this.parseAttributeNamed(name, prefix, () => this.parseStartTagAttributeValue(name)));
+            attributes.push(this.parseAttributeNamed(name, prefix,
+                () => this.parseStartTagAttributeValue(name, inCustomTag)));
         }
+    }
+
+    /**
+     * Any name without whitespace or one of `"'>/=`, or a JSP element, EL expression or custom tag in its place, as
+     * each tag in `<option <c:if test="${x}">selected</c:if>>` is.
+     */
+    private parseStartTagAttributeName(): string | undefined {
+        const start = this.cursor;
+        const unitEnd = this.unitEnd(start);
+        if (unitEnd >= 0 && this.source[start] === "<" && !this.source.startsWith("<%=", start)) {
+            this.cursor = unitEnd;
+            return this.source.substring(start, unitEnd);
+        } else if (unitEnd < 0 && !HTML_ATTRIBUTE_NAME_START.test(this.source.charAt(start))) {
+            return undefined;
+        }
+        let at = start;
+        do {
+            at = Math.max(at + 1, this.unitEnd(at));
+        } while (at < this.source.length && !HTML_ATTRIBUTE_NAME_END.test(this.source[at]) &&
+            // An expression may be part of a name, as in `data-<%= x %>`, but `checked</c:if>` is two things
+            (this.source[at] !== "<" || this.source.startsWith("<%=", at) || this.unitEnd(at) < 0));
+        this.cursor = at;
+        return this.source.substring(start, at);
     }
 
     protected override parseAttribute(prefix: string): Xml.Attribute {
@@ -1141,23 +1176,100 @@ class HtmlParserReader extends XmlParserReader {
             markers({kind: Xml.MarkersKind.ImplicitTrue, id: randomId()}));
     }
 
-    private parseStartTagAttributeValue(name: string): Xml.AttributeValue {
+    private parseStartTagAttributeValue(name: string, inCustomTag: boolean): Xml.AttributeValue {
         const prefix = this.tagWhitespace();
-        const quote = this.source[this.cursor];
+        const start = this.cursor;
+        const quote = this.source[start];
         if (quote === '"' || quote === "'") {
-            const start = this.cursor + 1;
-            const end = this.source.indexOf(quote, start);
+            const end = this.quotedEnd(start, inCustomTag);
             if (end < 0) {
                 throw this.error(`Malformed value of attribute ${name}`);
             }
-            this.cursor = end + 1;
-            return this.attributeValue(prefix, quote === '"' ? "Double" : "Single", this.source.substring(start, end));
+            this.cursor = end;
+            return this.attributeValue(prefix, quote === '"' ? "Double" : "Single",
+                this.source.substring(start + 1, end - 1));
         }
-        const value = this.match(HTML_UNQUOTED_VALUE);
-        if (value === undefined) {
+        if (this.unitEnd(start) < 0 && !HTML_UNQUOTED_VALUE_START.test(this.source.charAt(start))) {
             throw this.error(`Expected a value for attribute ${name}`);
         }
-        return this.attributeValue(prefix, "None", value);
+        let at = start;
+        do {
+            at = Math.max(at + 1, this.unitEnd(at));
+        } while (at < this.source.length && !HTML_UNQUOTED_VALUE_END.test(this.source[at]));
+        this.cursor = at;
+        return this.attributeValue(prefix, "None", this.source.substring(start, at));
+    }
+
+    /**
+     * Where the JSP element, EL expression or custom tag here ends, none of which end where they hold a quote,
+     * whitespace or `>`, or -1 if there is none.
+     */
+    private unitEnd(start: number): number {
+        const c = this.source[start];
+        const next = this.source[start + 1];
+        if (c === "<") {
+            return next === "%" ? this.jspElementEnd(start) : this.customTagEnd(start);
+        }
+        return (c === "$" || c === "#") && next === "{" ? this.expressionEnd(start) : -1;
+    }
+
+    private jspElementEnd(start: number): number {
+        const [open, close] = this.source.startsWith("<%--", start) ? ["<%--", "--%>"] : ["<%", "%>"];
+        const end = this.source.indexOf(close, start + open.length);
+        return end < 0 ? -1 : end + close.length;
+    }
+
+    private expressionEnd(start: number): number {
+        let quote: string | undefined;
+        for (let i = start + "${".length; i < this.source.length; i++) {
+            const c = this.source[i];
+            if (c === "\\") {
+                i++;
+            } else if (quote) {
+                quote = c === quote ? undefined : quote;
+            } else if (c === '"' || c === "'") {
+                quote = c;
+            } else if (c === "}") {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    private customTagEnd(start: number): number {
+        CUSTOM_TAG_START.lastIndex = start;
+        const tagStart = CUSTOM_TAG_START.exec(this.source);
+        for (let i = start + (tagStart?.[0].length ?? 0); tagStart && i >= 0 && i < this.source.length;) {
+            const c = this.source[i];
+            if (c === ">") {
+                return i + 1;
+            } else if (c === "\\") {
+                i += 2;
+            } else if (c === '"' || c === "'") {
+                i = this.quotedEnd(i, true);
+            } else if (c === "<") {
+                i = this.unitEnd(i);
+            } else {
+                i = Math.max(i + 1, this.unitEnd(i));
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Where the quoted attribute value here ends, or -1 if it does not. JSP lets the value of a custom tag's attribute
+     * escape a quote with a backslash, which means nothing in HTML.
+     */
+    private quotedEnd(start: number, escapes: boolean): number {
+        const quote = this.source[start];
+        for (let i = start + 1; i < this.source.length;) {
+            if (this.source[i] === quote) {
+                return i + 1;
+            }
+            i = escapes && this.source[i] === "\\" ? i + 2 : Math.max(i + 1, this.unitEnd(i));
+        }
+        // What looked like JSP may hold the closing quote, as in `title="<%"`
+        return this.source.indexOf(quote, start + 1) + 1 || -1;
     }
 
     /**
@@ -1169,6 +1281,10 @@ class HtmlParserReader extends XmlParserReader {
         this.cursor += match?.length ?? 0;
         return match;
     }
+}
+
+function isCustomTag(name: string): boolean {
+    return name.indexOf(":") > 0;
 }
 
 Parsers.registerParser("xml", XmlParser);
