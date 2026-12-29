@@ -152,9 +152,11 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
 
 
                 DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
+                boolean matches = matchedDependency
+                        .filter(d -> dependencyMatcher.matches(d.getGroupId(), d.getArtifactId()))
+                        .isPresent();
                 if (kotlin && matchedDependency.isPresent()) {
-                    return dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId()) ?
-                            changeConfiguration(m) : m;
+                    return matches ? changeConfiguration(m) : m;
                 }
                 List<Expression> args = m.getArguments();
                 if (args.get(0) instanceof J.Literal) {
@@ -168,8 +170,7 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                         return m;
                     }
                 } else if (args.get(0) instanceof G.GString || args.get(0) instanceof J.Binary) {
-                    if (!matchedDependency.isPresent() ||
-                            !dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId())) {
+                    if (!matches) {
                         return m;
                     }
                 } else if (args.get(0) instanceof G.MapEntry) {
@@ -240,9 +241,7 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                     }
                     List<Expression> innerArgs = inner.getArguments();
                     if (!(innerArgs.get(0) instanceof J.Literal)) {
-                        return matchedDependency.isPresent() &&
-                                dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId()) ?
-                                changeConfiguration(m) : m;
+                        return matches ? changeConfiguration(m) : m;
                     }
                     J.Literal value = (J.Literal) innerArgs.get(0);
                     if (!(value.getValue() instanceof String)) {
