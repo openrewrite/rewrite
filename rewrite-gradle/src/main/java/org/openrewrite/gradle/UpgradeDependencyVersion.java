@@ -1521,8 +1521,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                                   @Nullable List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
         return currentVersion == null ?
                 versions.select(ga, null, new MavenPomDownloader(ctx), repositories, ctx) :
-                versions.upgrade(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
-                        new MavenPomDownloader(ctx), repositories, ctx);
+                upgradeVersion(versions, ga, currentVersion, repositories, ctx);
+    }
+
+    /**
+     * Unlike {@link #selectVersion}, selects nothing relative to a current version that isn't known.
+     */
+    private static @Nullable String upgradeVersion(VersionSelector versions, GroupArtifact ga, @Nullable String currentVersion,
+                                                   @Nullable List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
+        return versions.upgrade(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
+                new MavenPomDownloader(ctx), repositories, ctx);
     }
 
     private static @Nullable List<MavenRepository> repositories(@Nullable GradleProject gradleProject, @Nullable String configuration) {
@@ -1648,7 +1656,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         if (acc.gaToNewVersion.containsKey(ga)) {
             return acc.gaToNewVersion.get(ga);
         }
-        if ((acc.lookups.containsKey(ga) || acc.projectsBlockDependencies.containsKey(ga)) && isSuperseded(acc, ga, ctx)) {
+        if (!acc.lookups.containsKey(ga) && !acc.projectsBlockDependencies.containsKey(ga)) {
+            return null;
+        }
+        if (isSuperseded(acc, ga, ctx)) {
             acc.gaToNewVersion.put(ga, null);
             return null;
         }
@@ -1664,10 +1675,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         // A script without a resolved model, as in `buildSrc`, can still set the variable itself
                         currentVersion = scanned.stream().filter(Objects::nonNull).findFirst().orElse(null);
                     }
-                    String selected = currentVersion == null && lookup.isVersionless() ?
-                            selectVersion(lookup.getVersions(), ga, null, repositories, ctx) :
-                            lookup.getVersions().upgrade(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
-                                    new MavenPomDownloader(ctx), repositories, ctx);
+                    String selected = lookup.isVersionless() ?
+                            selectVersion(lookup.getVersions(), ga, currentVersion, repositories, ctx) :
+                            upgradeVersion(lookup.getVersions(), ga, currentVersion, repositories, ctx);
                     if (selected != null || !lookup.isVersionless()) {
                         acc.gaToNewVersion.put(ga, selected);
                         return selected;
@@ -1720,8 +1730,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
         String selected = null;
         for (String currentVersion : currentVersions) {
-            String upgraded = versions().upgrade(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
-                    new MavenPomDownloader(ctx), repositories, ctx);
+            String upgraded = upgradeVersion(versions(), ga, currentVersion, repositories, ctx);
             if (upgraded == null || selected != null && !selected.equals(upgraded)) {
                 return null;
             }
@@ -2399,8 +2408,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             // Check if we have a new version for this dependency
-            Object scanResult = newVersion(acc, new GroupArtifact(declaredGroupId, declaredArtifactId), ctx);
-            if (scanResult instanceof Exception) {
+            if (newVersion(acc, new GroupArtifact(declaredGroupId, declaredArtifactId), ctx) instanceof Exception) {
                 // Can't mark warning on a synthetic tree, so just return unchanged
                 return dependency.getTree();
             }
