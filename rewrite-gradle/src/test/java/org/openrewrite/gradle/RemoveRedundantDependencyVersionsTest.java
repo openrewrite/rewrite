@@ -1451,4 +1451,53 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepDuplicateThatSelectsAnotherArtifactInItsBlock() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation('io.netty:netty-transport-native-epoll:4.1.100.Final')
+                  implementation('io.netty:netty-transport-native-epoll:4.1.100.Final') {
+                      artifact {
+                          classifier = 'linux-x86_64'
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepVariableVersionsWithDifferentClassifiers() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = "4.1.100.Final"
+              dependencies {
+                  implementation "io.netty:netty-transport-native-epoll:$v"
+                  implementation "io.netty:netty-transport-native-epoll:$v:linux-x86_64"
+              }
+              """
+          )
+        );
+    }
 }
