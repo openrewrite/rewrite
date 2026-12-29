@@ -16,6 +16,8 @@
 package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -722,6 +724,34 @@ class AddExplicitDependencyVersionTest implements RewriteTest {
                   }
               }
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "\"org.apache.commons:commons-lang3:$v\"",
+      "\"org.apache.commons:commons-lang3:${v}:sources\"",
+      "'org.apache.commons:commons-lang3:' + v"
+    })
+    void noChangeWhenVersionVariableAlreadyDeclared(String notation) {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new AddExplicitDependencyVersion("org.apache.commons", "commons-lang3"))),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def v = '3.12.0'
+              dependencies {
+                  implementation %s
+              }
+              """.formatted(notation)
           )
         );
     }

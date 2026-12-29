@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
+import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.internal.StringUtils;
@@ -126,7 +127,8 @@ public class AddExplicitDependencyVersion extends JavaIsoVisitor<ExecutionContex
                 .map(gradleDep -> {
                     // Skip if version is already declared
                     String declaredVersion = gradleDep.getResolvedDependency().getVersion();
-                    if (!StringUtils.isBlank(declaredVersion) && gradleDep.getDeclaredVersion() != null) {
+                    if (!StringUtils.isBlank(declaredVersion) && gradleDep.getDeclaredVersion() != null ||
+                        AffixedVersion.of(m, getCursor()) != null || AffixedVersion.wholeVariable(m, getCursor()) != null) {
                         return m;
                     }
 
