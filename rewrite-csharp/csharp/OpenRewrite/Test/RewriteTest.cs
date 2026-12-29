@@ -842,7 +842,7 @@ public abstract class RewriteTest
         var syntaxTree = CSharpSyntaxTree.ParseText(source, path: "source.cs");
         var compilation = CSharpCompilation.Create("TestCompilation")
             .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
-            .AddReferences(ResolveAssemblies(Assemblies.Net90))
+            .AddReferences(ResolveAssemblies(Assemblies.Net110))
             .AddSyntaxTrees(syntaxTree);
         var semanticModel = compilation.GetSemanticModel(syntaxTree);
         return new CSharpParser().Parse(source, semanticModel: semanticModel);
@@ -1128,7 +1128,7 @@ public record SourceSpec(
 public class RecipeSpec
 {
     public Recipe? Recipe { get; private set; }
-    public ReferenceAssemblies? ReferenceAssemblies { get; private set; } = Assemblies.Net90;
+    public ReferenceAssemblies? ReferenceAssemblies { get; private set; } = Assemblies.Net110;
     public Validations Validations { get; private set; } = Validations.All;
 
     private readonly List<Action<ExecutionContext>> _afterRecipe = [];
@@ -1437,6 +1437,9 @@ public static class Assemblies
     public static ReferenceAssemblies Net90 => Microsoft.CodeAnalysis.Testing.ReferenceAssemblies.Net.Net90;
     public static ReferenceAssemblies Net100 => Microsoft.CodeAnalysis.Testing.ReferenceAssemblies.Net.Net100;
 
+    public static ReferenceAssemblies Net110 { get; } = new("net11.0",
+        new PackageIdentity("Microsoft.NETCore.App.Ref", "11.0.0"), Path.Combine("ref", "net11.0"));
+
     /// <summary>
     /// .NET Framework 4.8 reference assemblies (via the
     /// <c>Microsoft.NETFramework.ReferenceAssemblies.net48</c> package). Use for tests that
@@ -1450,6 +1453,9 @@ public static class Assemblies
 
     public static ReferenceAssemblies AspNet100 =>
         Net100.AddPackage("Microsoft.AspNetCore.App.Ref");
+
+    public static ReferenceAssemblies AspNet110 =>
+        Net110.AddPackage("Microsoft.AspNetCore.App.Ref");
 
     public static ReferenceAssemblies AddPackage(this ReferenceAssemblies referenceAssemblies, string package)
     {
