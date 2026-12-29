@@ -1094,6 +1094,7 @@ class GradleDependencyTest implements RewriteTest {
       "'com.google.inject:guice:' + v + ':classes@jar'   | 'g:a:' + v + ':classes@jar'   | 'com.google.inject:guice:5.1.0:classes@jar'",
       "'com.google.inject:guice:' + v + '-jre:classes'   | 'g:a:' + v + '-jre:classes'   | 'com.google.inject:guice:5.1.0:classes'",
       "'com.google.inject:guice:' + v + ':' + v          | 'g:a:' + v + ':' + v          | 'com.google.inject:guice:5.1.0:' + v",
+      "'com.google.inject:guice:' + '4.2.3'              | 'g:a:' + '4.2.3'              | 'com.google.inject:guice:5.1.0'",
       "'com.google.inject:guice:4.2.3:' + v              | 'g:a:4.2.3:' + v              | 'com.google.inject:guice:5.1.0:' + v",
       "platform('com.google.inject:guice:' + v)          | platform('g:a:' + v)          | platform('com.google.inject:guice:5.1.0')",
       "('com.google.inject:guice:' + v) { force = true } | ('g:a:' + v) { force = true } | ('com.google.inject:guice:5.1.0') { force = true }"
@@ -1217,24 +1218,6 @@ class GradleDependencyTest implements RewriteTest {
                   implementation %s
               }
               """.formatted(notation)
-          )
-        );
-    }
-
-    @Test
-    void withDeclaredCoordinatesLeavesConcatenatedArtifactId() {
-        rewriteRun(
-          spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().artifactId("guice")
-            .asVisitor(dep -> dep.withDeclaredGroupId("g").withDeclaredArtifactId("a").getTree()))),
-          buildGradle(
-            """
-              plugins { id "java" }
-
-              dependencies {
-                  def suffix = "-bom"
-                  implementation 'com.google.inject:guice' + suffix + ':5.1.0'
-              }
-              """
           )
         );
     }

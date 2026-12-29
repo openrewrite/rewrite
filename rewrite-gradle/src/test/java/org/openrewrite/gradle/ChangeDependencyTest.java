@@ -77,6 +77,36 @@ class ChangeDependencyTest implements RewriteTest {
         );
     }
 
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+      "'commons-lang:commons-lang:' + rootProject.langVersion     | 'org.apache.commons:commons-lang3:3.12.0'",
+      "\"commons-lang:commons-lang:${rootProject.langVersion}\" | \"org.apache.commons:commons-lang3:3.12.0\""
+    })
+    @ParameterizedTest
+    void changeVersionThatIsNotDefinedInAnEditableFile(String notation, String expectedNotation) {
+        String build = """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+              implementation %s
+          }
+          """;
+        rewriteRun(
+          spec -> spec.beforeRecipe(sources -> sources.replaceAll(source ->
+              source.getSourcePath().equals(Path.of("build.gradle")) ?
+                source.withMarkers(source.getMarkers().removeByType(GradleProject.class)) : source))
+            .recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
+          settingsGradle("include 'app'"),
+          buildGradle("ext.langVersion = '2.6'"),
+          buildGradle(build.formatted(notation), build.formatted(expectedNotation),
+            spec -> spec.path("app/build.gradle"))
+        );
+    }
+
     @Test
     void changeConcatenatedVersionToManagedDependency() {
         String build = """

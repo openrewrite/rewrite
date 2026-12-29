@@ -512,9 +512,9 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         if (arg instanceof G.GString || arg instanceof K.StringTemplate || arg instanceof J.Binary) {
             List<? extends J> parts = arg instanceof G.GString ? ((G.GString) arg).getStrings() :
                     arg instanceof K.StringTemplate ? ((K.StringTemplate) arg).getStrings() : operands(arg);
-            Object start = !parts.isEmpty() && parts.get(0) instanceof J.Literal ? ((J.Literal) parts.get(0)).getValue() : null;
-            if (start instanceof String && endsAfterVersion((String) start)) {
-                Dependency dep = DependencyNotation.parse((String) start);
+            String start = leadingText(parts);
+            if (endsAfterVersion(start) || parts.stream().allMatch(GradleDependency::isText)) {
+                Dependency dep = DependencyNotation.parse(start);
                 return dep == null || StringUtils.isBlank(dep.getVersion()) ? null : dep.getVersion();
             }
             return null;
@@ -1506,6 +1506,24 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         Expression start = operands(expression).get(0);
         Object value = start instanceof J.Literal ? ((J.Literal) start).getValue() : null;
         return value instanceof String ? (String) value : null;
+    }
+
+    /**
+     * @return the string literals that an interpolated or concatenated notation starts with, as one text.
+     */
+    private static String leadingText(List<? extends J> parts) {
+        StringBuilder text = new StringBuilder();
+        for (J part : parts) {
+            if (!isText(part)) {
+                break;
+            }
+            text.append(((J.Literal) part).getValue());
+        }
+        return text.toString();
+    }
+
+    private static boolean isText(J part) {
+        return part instanceof J.Literal && ((J.Literal) part).getValue() instanceof String;
     }
 
     private static List<Expression> operands(Expression expression) {
