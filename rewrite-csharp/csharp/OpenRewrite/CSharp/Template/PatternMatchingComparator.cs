@@ -529,11 +529,13 @@ internal class PatternMatchingComparator
 
     /// <summary>
     /// Pattern is <c>expr is null</c> (IsPattern), candidate is <c>expr == null</c> (Binary).
-    /// Also handles commuted candidate <c>null == expr</c>.
+    /// Also handles commuted candidate <c>null == expr</c>. A candidate whose <c>==</c> calls a
+    /// user-defined operator is not equivalent (see <see cref="TypeUtils.OverridesNullCheck"/>).
     /// </summary>
     private bool MatchIsNullPatternToBinaryCandidate(IsPattern patternIsPattern, Binary candidateBinary, Cursor cursor)
     {
-        if (candidateBinary.Operator.Element != Binary.OperatorType.Equal)
+        if (candidateBinary.Operator.Element != Binary.OperatorType.Equal ||
+            TypeUtils.OverridesNullCheck(candidateBinary))
             return false;
 
         if (patternIsPattern.Pattern?.Element is not ConstantPattern cp || !IsNullLiteral(cp.Value))
