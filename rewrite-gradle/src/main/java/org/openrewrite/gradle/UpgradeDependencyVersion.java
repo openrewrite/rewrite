@@ -1325,6 +1325,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             String moved = declaration.getVersion() == null ? movedVariable(declaration, version, acc, scope, ctx) :
                     version.equals(declaration.getVersion()) && scope.includes(declaration) ?
                             movedDeclaration(declaration, acc, ctx) : null;
+            if (moved == null && declaration.getProjectsBlock() != null && scope.includes(declaration)) {
+                moved = movedInsteadOfVariable(declaration, version, acc, ctx);
+            }
             if (moved != null) {
                 return moved;
             }
@@ -1395,6 +1398,23 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         VersionComparator versionComparator = getVersionComparator();
         return agreed == null || versionComparator == null ? null :
                 versionComparator.upgrade(version, singletonList(agreed)).orElse(null);
+    }
+
+    private @Nullable String movedInsteadOfVariable(Declaration declaration, String version, DependencyVersionState acc, ExecutionContext ctx) {
+        GroupArtifact ga = declaration.getGa();
+        String variable = declaration.getVersionVariable();
+        DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
+        if (variable == null || declaration.getAffixedVersion() != null || !dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) ||
+            safeUpdatedVersion(variable, dependencyMatcher, acc, null, version, ctx) != null) {
+            return null;
+        }
+        ProjectRepositories repositories = declaringRepositories(declaration, acc);
+        try {
+            return selectInsteadOfVariable(acc, ga, variable, version,
+                    repositories == null ? null : repositories.forConfiguration(declaration.getConfigurationName()), ctx);
+        } catch (MavenDownloadingException e) {
+            return null;
+        }
     }
 
     private @Nullable String movedDeclaration(Declaration declaration, DependencyVersionState acc, ExecutionContext ctx) {
