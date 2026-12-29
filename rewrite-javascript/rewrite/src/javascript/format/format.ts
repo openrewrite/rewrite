@@ -288,15 +288,15 @@ export class SpacesVisitor<P> extends JavaScriptVisitor<P> {
             if (draft.elements.length > 1) {
                 // Apply afterComma rule to elements after the first
                 for (let i = 1; i < draft.elements.length; i++) {
-                    const element = draft.elements[i].element as Draft<J>;
+                    const element = draft.elements[i].element;
                     // A final J.Empty stands for a trailing comma or elision, and its `after` holds the space there
                     if (i === draft.elements.length - 1 && element.kind === J.Kind.Empty) {
                         continue;
                     }
-                    const space = SpacesVisitor.leadingSpaceDraft(element);
+                    const currentWs = element.prefix.whitespace;
                     // Preserve original newlines - only adjust spacing when elements are on same line
-                    if (!space.whitespace.includes("\n")) {
-                        space.whitespace = this.style.other.afterComma ? " " : "";
+                    if (!currentWs.includes("\n")) {
+                        element.prefix.whitespace = this.style.other.afterComma ? " " : "";
                     }
                 }
             }
@@ -466,9 +466,9 @@ export class SpacesVisitor<P> extends JavaScriptVisitor<P> {
                     this.spaceBeforeDraft(param.element, index === 0 ? this.style.within.functionDeclarationParentheses : this.style.other.afterComma);
                     const declaration = param.element as Draft<J.VariableDeclarations>;
                     const variable = declaration.variables[0];
-                    const followsModifier = declaration.modifiers.length > 0 || declaration.leadingAnnotations.length > 0;
-                    variable.element.name.prefix.whitespace =
-                        followsModifier && SpacesVisitor.isEmptySpace(variable.element.prefix) ? " " : "";
+                    this.spaceBeforeDraft(variable.element,
+                        declaration.modifiers.length > 0 || declaration.leadingAnnotations.length > 0);
+                    variable.element.name.prefix.whitespace = "";
                     variable.after.whitespace = "";
                 });
             } else if (draft.parameters.elements.length == 1) {
@@ -776,26 +776,6 @@ export class SpacesVisitor<P> extends JavaScriptVisitor<P> {
         } else if (!spaceSuffix && this.isOnlySpacesAndNotEmpty(draft.suffix)) {
             draft.suffix = "";
         }
-    }
-
-    /**
-     * The space printed first for an element. The parser puts the space before a parameter or named tuple member
-     * on its name, unless modifiers, annotations or `...` come first.
-     */
-    private static leadingSpaceDraft(element: Draft<J>): Draft<J.Space> {
-        if (element.kind === J.Kind.VariableDeclarations && SpacesVisitor.isEmptySpace(element.prefix)) {
-            const declaration = element as Draft<J.VariableDeclarations>;
-            const variable = declaration.variables[0]?.element;
-            if (variable && declaration.modifiers.length === 0 && declaration.leadingAnnotations.length === 0 &&
-                !SpacesVisitor.isEmptySpace(variable.name.prefix)) {
-                return variable.name.prefix;
-            }
-        }
-        return element.prefix;
-    }
-
-    private static isEmptySpace(space: Draft<J.Space>): boolean {
-        return space.whitespace === "" && space.comments.length === 0;
     }
 
     private static isOnlySpaces(str: string): boolean {
