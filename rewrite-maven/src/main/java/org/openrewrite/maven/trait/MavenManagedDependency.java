@@ -76,7 +76,7 @@ public class MavenManagedDependency implements Trait<Xml.Tag> {
      * The property that holds the version, when the version is a single {@code ${name}} reference.
      */
     public @Nullable String getVersionProperty() {
-        return DependencyTags.propertyName(getDeclaredVersion());
+        return MavenProperty.propertyName(getDeclaredVersion());
     }
 
     /**

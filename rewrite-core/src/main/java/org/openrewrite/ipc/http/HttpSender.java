@@ -17,6 +17,7 @@ package org.openrewrite.ipc.http;
 
 import io.micrometer.core.instrument.util.StringUtils;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.internal.ListUtils;
 
 import java.io.*;
 import java.net.MalformedURLException;
@@ -428,7 +429,9 @@ public interface HttpSender {
         public Response(int code, @Nullable InputStream body, Map<String, List<String>> headers, Runnable onClose) {
             this.code = code;
             this.body = body;
-            this.headers = headers;
+            // HttpURLConnection has the status line under a null name
+            this.headers = new TreeMap<>(Comparator.nullsFirst(String.CASE_INSENSITIVE_ORDER));
+            headers.forEach((name, values) -> this.headers.merge(name, values, ListUtils::concatAll));
             this.onClose = onClose;
         }
 
@@ -436,6 +439,9 @@ public interface HttpSender {
             return code;
         }
 
+        /**
+         * @return The values of each header, which can be looked up by its name in any case.
+         */
         public Map<String, List<String>> getHeaders() {
             return headers;
         }

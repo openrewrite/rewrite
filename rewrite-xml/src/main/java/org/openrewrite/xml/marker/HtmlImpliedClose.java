@@ -21,9 +21,12 @@ import org.openrewrite.marker.Marker;
 
 import java.util.UUID;
 
-/// Marks an [org.openrewrite.xml.tree.Xml.Tag] whose end tag HTML allows to be left off, such as the
-/// `<li>` in `<ul><li>one<li>two</ul>`, which the next `<li>` or the enclosing `</ul>`
-/// ends. The tag has content and no closing tag, and is printed that way instead of as self-closing.
+/// Marks an [org.openrewrite.xml.tree.Xml.Tag] in HTML whose end tag was left off, such as the `<li>` in
+/// `<ul><li>one<li>two</ul>`, which the next `<li>` or the enclosing `</ul>` ends. The tag has content and no closing
+/// tag, and is printed that way instead of as self-closing.
+///
+/// HTML allows that of some elements. Of any other, the end tag is missing or somewhere the element does not reach,
+/// such as in another conditional block of a JSP or in the footer that completes a page header.
 ///
 /// Whether HTML lets the end tag be left off depends on what follows the element, so an edit there can make the
 /// printed page mean something else. Renaming the `<div>` in `<div><p>text<div>x</div></div>` to `<span>`, for

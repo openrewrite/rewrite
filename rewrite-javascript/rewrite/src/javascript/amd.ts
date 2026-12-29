@@ -205,42 +205,6 @@ function declaredNameOf(parameter: J): J | undefined {
 }
 
 /**
- * Where an entry's leading whitespace sits. A dependency string carries it directly, while
- * a factory parameter carries it on the name its declaration wraps, even a destructuring one.
- */
-interface Slot<T extends J> {
-    prefixOf(element: T): J.Space;
-
-    withPrefix(element: T, prefix: J.Space): T;
-}
-
-const dependencySlot: Slot<Expression> = {
-    prefixOf: element => element.prefix,
-    withPrefix: (element, prefix) => ({...element, prefix})
-};
-
-const parameterSlot: Slot<J> = {
-    prefixOf: element => declaredNameOf(element)?.prefix ?? element.prefix,
-    withPrefix: (element, prefix) => {
-        if (element.kind !== J.Kind.VariableDeclarations) {
-            return {...element, prefix};
-        }
-        const declaration = element as J.VariableDeclarations;
-        const variable = declaration.variables[0];
-        if (variable === undefined) {
-            return element;
-        }
-        return {
-            ...declaration,
-            variables: [
-                {...variable, element: {...variable.element, name: {...variable.element.name, prefix}}},
-                ...declaration.variables.slice(1)
-            ]
-        };
-    }
-};
-
-/**
  * A trailing comma is a marker on the entry it follows, so it has to travel to whichever
  * entry ends up last. Left where it was, it prints as a second comma and the array gains a
  * hole, which shifts every dependency after it out of step with its parameter.
@@ -264,11 +228,11 @@ function moveTrailingComma<T extends J>(
  * there so that a block listing its dependencies one per line keeps doing so. Comments in an
  * entry's prefix document that entry, so they stay behind.
  */
-function separator<T extends J>(entries: readonly J.RightPadded<T>[], slot: Slot<T>): J.Space {
+function separator<T extends J>(entries: readonly J.RightPadded<T>[]): J.Space {
     if (entries.length >= 2) {
-        return space(layoutOf(slot.prefixOf(entries[1].element)));
+        return space(layoutOf(entries[1].element.prefix));
     }
-    const first = layoutOf(slot.prefixOf(entries[0].element));
+    const first = layoutOf(entries[0].element.prefix);
     return space(first.includes("\n") ? first : " ");
 }
 
@@ -290,14 +254,13 @@ function layoutOf(prefix: J.Space): string {
  */
 function appendEntry<T extends J>(
     entries: readonly J.RightPadded<T>[],
-    element: T,
-    slot: Slot<T>
+    element: T
 ): J.RightPadded<T>[] {
     const last = entries[entries.length - 1];
     if (last === undefined) {
         return [rightPadded<T>(element, emptySpace)];
     }
-    const positioned = slot.withPrefix(element, separator(entries, slot));
+    const positioned = {...element, prefix: separator(entries)};
     const trailing = splitTrailingComments(last.after);
     const moved = moveTrailingComma({...last, after: trailing.comments}, rightPadded<T>(positioned, trailing.whitespace));
     return [...entries.slice(0, -1), moved.from, moved.to];
@@ -333,8 +296,7 @@ function leadingWhitespaceOf(prefix: J.Space): string {
  */
 function removeEntry<T extends J>(
     entries: readonly J.RightPadded<T>[],
-    index: number,
-    slot: Slot<T>
+    index: number
 ): J.RightPadded<T>[] {
     if (index < 0 || index >= entries.length) {
         return [...entries];
@@ -347,11 +309,11 @@ function removeEntry<T extends J>(
     if (index === 0) {
         // Spread the survivor's own prefix rather than replacing it outright, so a comment it
         // already carries survives; only its plain whitespace is replaced.
-        const whitespace = leadingWhitespaceOf(slot.prefixOf(removed.element));
+        const whitespace = leadingWhitespaceOf(removed.element.prefix);
         const survivor = remaining[0];
         remaining[0] = {
             ...survivor,
-            element: slot.withPrefix(survivor.element, {...slot.prefixOf(survivor.element), whitespace})
+            element: {...survivor.element, prefix: {...survivor.element.prefix, whitespace}}
         };
     } else if (index === remaining.length) {
         const last = {...remaining[index - 1], after: removed.after};
@@ -483,10 +445,10 @@ export function withDependency(
     }
     const dependencies = withElements(
         block.dependencies,
-        appendEntry(elementsOf(block), dependencyLiteral(module, quoteOf(block)), dependencySlot));
+        appendEntry(elementsOf(block), dependencyLiteral(module, quoteOf(block))));
     const factory = withParameters(
         block.factory,
-        appendEntry(parametersOf(block), parameterDeclaration(binding), parameterSlot));
+        appendEntry(parametersOf(block), parameterDeclaration(binding)));
     return withParts(call, block, dependencies, factory);
 }
 
@@ -506,7 +468,7 @@ export function withUnboundDependency(
     }
     const dependencies = withElements(
         block.dependencies,
-        appendEntry(elementsOf(block), dependencyLiteral(module, quoteOf(block)), dependencySlot));
+        appendEntry(elementsOf(block), dependencyLiteral(module, quoteOf(block))));
     return withParts(call, block, dependencies, block.factory);
 }
 
@@ -519,10 +481,10 @@ export function withoutDependencyAt(
     if (index < 0 || index >= Math.max(elementsOf(block).length, parameters.length)) {
         return call;
     }
-    const dependencies = withElements(block.dependencies, removeEntry(elementsOf(block), index, dependencySlot));
+    const dependencies = withElements(block.dependencies, removeEntry(elementsOf(block), index));
     const factory = index >= parameters.length ?
         block.factory :
-        withParameters(block.factory, removeEntry(parameters, index, parameterSlot));
+        withParameters(block.factory, removeEntry(parameters, index));
     return withParts(call, block, dependencies, factory);
 }
 

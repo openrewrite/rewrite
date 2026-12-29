@@ -16,6 +16,7 @@
 import {emptyMarkers, Markers} from "../markers";
 import {SourceFile, Tree} from "../tree";
 import {randomId} from "../uuid";
+import {HTML_OPTIONAL_END_TAGS} from "./html";
 
 /**
  * An XML LST element, mirroring `org.openrewrite.xml.tree.Xml`. Every element keeps the
@@ -82,8 +83,8 @@ export namespace Xml {
         /**
          * The top-level content after the prolog, in source order. An XML document has its single root element
          * here, or nothing when it has none, such as an empty file or one holding only a prolog. An HTML or JSP
-         * page, which only the Java parser reads, may have several top-level elements, and the text and JSP
-         * elements between them. {@link getRoot} returns the first element.
+         * page may have several top-level elements, and the text and JSP elements between them. {@link getRoot}
+         * returns the first element.
          */
         readonly roots: Content[]
         readonly eof: string
@@ -358,6 +359,7 @@ export function withName(tag: Xml.Tag, name: string): Xml.Tag {
         return tag;
     }
     if (!tag.closing && tag.content && tag.name.toLowerCase() !== name.toLowerCase() &&
+        HTML_OPTIONAL_END_TAGS.has(tag.name.toLowerCase()) &&
         tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose)) {
         // HTML lets the end tag be left off for the old element, which need not hold for the new one
         return {

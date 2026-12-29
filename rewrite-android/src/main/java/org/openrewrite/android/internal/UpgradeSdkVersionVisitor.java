@@ -142,7 +142,7 @@ public class UpgradeSdkVersionVisitor extends JavaIsoVisitor<ExecutionContext> {
                 }
                 if (mutate && finding != null && finding.source.getKind() == SdkVersionValueSource.Kind.UNRESOLVED) {
                     return Markup.warn(method, new IllegalStateException(
-                            "could not locate value source for " + name + ": " + finding.source.getSourceDescription()));
+                            "Couldn't update `" + name + "` to " + newValue + " because " + finding.source.getSourceDescription() + ". Change it by hand."));
                 }
                 // EXTRA_PROPERTY / VERSION_CATALOG / GRADLE_PROPERTIES: leave call site, sibling visitor rewrites the source.
                 return super.visitMethodInvocation(method, ctx);
@@ -184,7 +184,7 @@ public class UpgradeSdkVersionVisitor extends JavaIsoVisitor<ExecutionContext> {
         }
         if (mutate && finding.source.getKind() == SdkVersionValueSource.Kind.UNRESOLVED) {
             return Markup.warn(a, new IllegalStateException(
-                    "could not locate value source for " + lhsName + ": " + finding.source.getSourceDescription()));
+                    "Couldn't update `" + lhsName + "` to " + newValue + " because " + finding.source.getSourceDescription() + ". Change it by hand."));
         }
         // EXTRA_PROPERTY / VERSION_CATALOG / GRADLE_PROPERTIES: hand off to the relevant secondary visitor via findings.
         return a;

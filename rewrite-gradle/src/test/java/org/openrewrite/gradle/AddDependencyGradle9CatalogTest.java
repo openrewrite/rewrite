@@ -21,6 +21,7 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.toml.Assertions.toml;
 
@@ -29,6 +30,7 @@ class AddDependencyGradle9CatalogTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         // version=null avoids triggering MavenPomDownloader; the bug was about the
         // recipe not making any change at all when libs.versions.toml is present on
         // Gradle 9, so the version itself is incidental.

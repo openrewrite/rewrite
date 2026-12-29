@@ -471,7 +471,8 @@ describe('decorators and modifiers before a declaration', () => {
                 expect(names(object.leadingAnnotations)).toEqual(["c"]);
                 // a pattern prints its annotations after its prefix, so they are followed by the space before the brace
                 expect(object.prefix.whitespace).toEqual("");
-                expect(object.leadingAnnotations[0].prefix.whitespace).toEqual("  ");
+                expect(y.variables[0].element.prefix.whitespace).toEqual("  ");
+                expect(object.leadingAnnotations[0].prefix.whitespace).toEqual("");
                 expect(object.bindings.before.whitespace).toEqual("   ");
 
                 expect(keywords(w.modifiers)).toEqual(["export", J.ModifierType.Public]);

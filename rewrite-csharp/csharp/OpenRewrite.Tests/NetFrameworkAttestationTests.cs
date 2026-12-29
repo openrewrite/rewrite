@@ -352,7 +352,53 @@ public class NetFrameworkAttestationTests : IDisposable
             SolutionParser.DetectNetFrameworkVersions(Path.Combine(_tempDir, "Everything.sln")));
     }
 
-    private async Task AssertFrameworkTypesResolve(string projectFileName)
+    /// <summary>
+    /// A packages.config project's HintPaths and package imports name the solution-level
+    /// <c>packages/</c> folder, which NuGet places beside the solution, not beside the project.
+    /// Loading the project on its own must still materialize the packages there, or neither
+    /// MSBuild nor the project file finds the assemblies the packages bring.
+    /// </summary>
+    [Fact]
+    public async Task PackagesConfigProjectInSubfolderResolvesPackagesFromSolutionLevelFolder()
+    {
+        WriteFile("Tests/packages.config", """
+            <?xml version="1.0" encoding="utf-8"?>
+            <packages>
+              <package id="NUnit" version="3.13.3" targetFramework="net48" />
+            </packages>
+            """);
+        WriteFile("Tests/Tests.csproj", ClassicProject("v4.8", "T.cs", more: """
+            <ItemGroup>
+              <Reference Include="nunit.framework">
+                <HintPath>..\packages\NUnit.3.13.3\lib\net45\nunit.framework.dll</HintPath>
+              </Reference>
+            </ItemGroup>
+            <Import Project="..\packages\NUnit.3.13.3\build\NUnit.props" Condition="Exists('..\packages\NUnit.3.13.3\build\NUnit.props')" />
+            <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
+              <Error Condition="!Exists('..\packages\NUnit.3.13.3\build\NUnit.props')" Text="Missing NUnit.props" />
+            </Target>
+            """));
+        WriteFile("Tests/T.cs", """
+            using NUnit.Framework;
+
+            namespace Tests
+            {
+                public class T
+                {
+                    [Test]
+                    public void Run() { }
+                }
+            }
+            """);
+
+        var compilation = await AssertFrameworkTypesResolve("Tests/Tests.csproj");
+
+        Assert.NotNull(compilation.GetTypeByMetadataName("NUnit.Framework.TestAttribute"));
+        Assert.True(Directory.Exists(Path.Combine(_tempDir, "packages", "NUnit.3.13.3")));
+        Assert.False(Directory.Exists(Path.Combine(_tempDir, "Tests", "packages")));
+    }
+
+    private async Task<Microsoft.CodeAnalysis.Compilation> AssertFrameworkTypesResolve(string projectFileName)
     {
         var parser = new SolutionParser();
         var solution = await parser.LoadAsync(Path.Combine(_tempDir, projectFileName));
@@ -364,6 +410,7 @@ public class NetFrameworkAttestationTests : IDisposable
         Assert.NotNull(compilation.GetTypeByMetadataName("System.String"));
         Assert.NotNull(compilation.GetTypeByMetadataName("System.Xml.XmlDocument"));
         Assert.Empty(await UnresolvedNames(project));
+        return compilation;
     }
 
     private static async Task<IReadOnlyList<string>> UnresolvedNames(Microsoft.CodeAnalysis.Project project) =>

@@ -61,6 +61,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyMap;
 import static java.util.Objects.requireNonNull;
@@ -1425,6 +1426,27 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                     return null;
                 }
             }
+        }
+
+        /**
+         * Whether {@link #scannedDeclarations()} hold, in any scope, a package matching one of {@code globs}; true
+         * when {@code globs} is null.
+         */
+        public boolean declaresAMatch(@Nullable List<String> globs) {
+            if (globs == null) {
+                return true;
+            }
+            for (String glob : globs) {
+                Pattern pattern = PackageJsonHelper.compileGlobPattern(glob);
+                for (Map<String, String> declared : scannedDeclarations().values()) {
+                    for (String name : declared.keySet()) {
+                        if (pattern.matcher(name).matches()) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
         }
 
         /**

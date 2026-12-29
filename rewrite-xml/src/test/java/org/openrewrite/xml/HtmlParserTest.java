@@ -22,13 +22,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
-import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.Parser.Input;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.text.PlainText;
 import org.openrewrite.tree.ParseError;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.marker.HtmlVoidElement;
@@ -36,6 +34,7 @@ import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -87,11 +86,85 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void reportsTheMismatchBehindAnUnclosedElement() {
-        SourceFile parsed = parse("rest.html",
-          "<table><tr><td><label><details><summary>Request</summary></label></td></tr></table>");
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
-          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Mismatched closing tag </label>"));
+    void unclosedElementEndsWithTheElementItIsIn() {
+        rewriteRun(
+          html(
+            """
+              <table><tr><td>
+                <label><details><summary>Request</summary></label>
+              </td></tr></table>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag label = doc.getRoot().getChild("tr").flatMap(tr -> tr.getChild("td"))
+                  .flatMap(td -> td.getChild("label")).orElseThrow();
+                assertThat(label.getClosing()).isNotNull();
+                Xml.Tag details = label.getChild("details").orElseThrow();
+                assertThat(details.getClosing()).isNull();
+                assertThat(details.getMarkers().findFirst(HtmlImpliedClose.class)).isPresent();
+                assertThat(details.getChild("summary")).isPresent();
+            })
+          )
+        );
+    }
+
+    @Test
+    void unclosedElementEndsWithThePage() {
+        rewriteRun(
+          html(
+            """
+              <html><body>
+              <div class="page"><div class="content">
+                <p>text
+              """,
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoot().getChild("body")
+              .flatMap(body -> body.getChild("div")).flatMap(page -> page.getChild("div"))
+              .flatMap(content -> content.getChild("p"))).isPresent())
+          )
+        );
+    }
+
+    @Test
+    void endTagEndsTheElementItNamesWhenMisnested() {
+        rewriteRun(
+          html(
+            "<div><b><i>x</b></i></div>",
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag b = doc.getRoot().getChild("b").orElseThrow();
+                assertThat(b.getClosing().getName()).isEqualTo("b");
+                assertThat(b.getChild("i").orElseThrow().getClosing()).isNull();
+                assertThat(doc.getRoot().getContent()).last()
+                  .isInstanceOfSatisfying(Xml.CharData.class, text -> assertThat(text.getText()).isEqualTo("</i>"));
+            })
+          )
+        );
+    }
+
+    @Test
+    void endTagInATableDoesNotEndAnElementAroundTheTable() {
+        rewriteRun(
+          html(
+            "<div><table><tr><td>x</div></td></tr></table><p>y</p></div>",
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoot().getChildren())
+              .extracting(Xml.Tag::getName).containsExactly("table", "p"))
+          )
+        );
+    }
+
+    @Test
+    void renamingAnUnclosedElementLeavesItUnclosed() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
+              @Override
+              public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+                  Xml.Tag t = super.visitTag(tag, ctx);
+                  return "div".equals(t.getName()) ? t.withName("main") : t;
+              }
+          })),
+          html(
+            "<body><div><p>text</p></body>",
+            "<body><main><p>text</p></body>"
+          )
+        );
     }
 
     @Test
@@ -389,14 +462,23 @@ class HtmlParserTest implements RewriteTest {
         );
     }
 
-    @Test
-    void stillRejectsGenuinelyBrokenMarkup() {
-        assertThat(parse("a.html", "<div><span></div>")).isInstanceOf(ParseError.class);
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<div class=\"a></div>",
+      "<div class=\"a\" \"></div>",
+      "<div <span></div>",
+      "<div",
+    })
+    void stillRejectsGenuinelyBrokenMarkup(String source) {
+        assertThat(parse("a.html", source)).isInstanceOf(ParseError.class);
     }
 
     @Test
     void strictXmlIsUnaffectedByHtmlRules() {
         assertThat(parse("a.xml", "<a><li>x<li>y</a>")).isInstanceOf(ParseError.class);
+        assertThat(parse("a.xml", "<a><b></a>")).isInstanceOf(ParseError.class);
+        assertThat(parse("a.xml", "<a></b></a>")).isInstanceOf(ParseError.class);
+        assertThat(parse("a.xml", "<a><b ${x}/></a>")).isInstanceOf(ParseError.class);
     }
 
     @Test
@@ -610,29 +692,31 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void strayEndTagBetweenTopLevelElementsIsPlainText() {
-        assertThat(parse("a.html", "<p>one</p>\n</div>\n<p>two</p>"))
-          .isInstanceOfSatisfying(PlainText.class, text -> {
-              assertThat(text.getText()).isEqualTo("<p>one</p>\n</div>\n<p>two</p>");
-              assertThat(text.getMarkers().findFirst(ParseExceptionResult.class)).hasValueSatisfying(e -> {
-                  assertThat(e.getParserType()).isEqualTo("XmlParser");
-                  assertThat(e.getMessage()).contains("Markup that closes no open element in a.html at line 2, column 1");
-              });
-          });
+    void endTagThatEndsNoOpenElementIsText() {
+        rewriteRun(
+          html(
+            "<p>one</p>\n</div>\n\n<p>two</p> </b> three </i>\n",
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoots())
+              .filteredOn(Xml.CharData.class::isInstance)
+              .extracting(text -> ((Xml.CharData) text).getText())
+              .containsExactly("</div>", "</b> three", "</i>"))
+          )
+        );
     }
 
-    @Test
-    void jspPageEndingInTheEndTagsOfAnIncludedHeaderIsPlainText() {
-        assertThat(parse("page.jsp", """
-          <%@ include file="header.jsp" %>
-          <div>content</div>
-          </body></html>
-          """)).isInstanceOf(PlainText.class);
-    }
-
-    @Test
-    void endTagLeftOverFromMisnestingIsPlainText() {
-        assertThat(parse("a.html", "<html><body><a href=x /></a></body></html>")).isInstanceOf(PlainText.class);
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<html><body><a href=x /></a></body></html>",
+      "<div>one<br/></br/>two</div>",
+      "<div>one<br></br>two</div>",
+      "<div>one<br>two</br>three</div>",
+      "</div></div>",
+      "</div>&nbsp;</div>",
+    })
+    void endTagLeftOver(String source) {
+        rewriteRun(
+          html(source)
+        );
     }
 
     @Test
@@ -665,6 +749,27 @@ class HtmlParserTest implements RewriteTest {
             "<ul><li>one</li><li>two</li></ul>"
           )
         );
+    }
+
+    @Test
+    void uppercaseTagNamesWithTurkishDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            rewriteRun(
+              html(
+                "<DIV><SCRIPT>go(\"</b>\");</SCRIPT><IMG src=\"a.png\"><UL><LI>one<LI>two</UL></DIV>",
+                spec -> spec.afterRecipe(doc -> {
+                    Xml.Tag div = doc.getRoot();
+                    assertThat(div.getChildren()).extracting(Xml.Tag::getName).containsExactly("SCRIPT", "IMG", "UL");
+                    assertThat(div.getChildren().get(2).getChildren()).extracting(Xml.Tag::getValue)
+                      .containsExactly(Optional.of("one"), Optional.of("two"));
+                })
+              )
+            );
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     private void assertImpliedClose(Xml.Tag tag) {

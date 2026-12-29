@@ -39,7 +39,7 @@ class FindUnpinnedBaseImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(Uses 'latest' tag)~~>FROM ubuntu:latest
+              ~~(`latest` changes over time, so two builds can differ. Pin a version or a digest.)~~>FROM ubuntu:latest
               RUN apt-get update
               """
           )
@@ -55,7 +55,7 @@ class FindUnpinnedBaseImagesTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(Uses implicit 'latest' tag)~~>FROM ubuntu
+              ~~(Without a tag, this uses `latest`, which changes over time. Pin a version or a digest.)~~>FROM ubuntu
               RUN apt-get update
               """
           )
@@ -111,10 +111,10 @@ class FindUnpinnedBaseImagesTest implements RewriteTest {
               COPY --from=builder /app /app
               """,
             """
-              ~~(Uses implicit 'latest' tag)~~>FROM golang AS builder
+              ~~(Without a tag, this uses `latest`, which changes over time. Pin a version or a digest.)~~>FROM golang AS builder
               RUN go build -o app .
 
-              ~~(Uses 'latest' tag)~~>FROM alpine:latest
+              ~~(`latest` changes over time, so two builds can differ. Pin a version or a digest.)~~>FROM alpine:latest
               COPY --from=builder /app /app
               """
           )
@@ -136,7 +136,7 @@ class FindUnpinnedBaseImagesTest implements RewriteTest {
               FROM golang:1.21 AS builder
               RUN go build -o app .
 
-              ~~(Uses implicit 'latest' tag)~~>FROM alpine
+              ~~(Without a tag, this uses `latest`, which changes over time. Pin a version or a digest.)~~>FROM alpine
               COPY --from=builder /app /app
               """
           )

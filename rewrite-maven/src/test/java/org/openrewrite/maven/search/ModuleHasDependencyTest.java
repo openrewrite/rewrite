@@ -51,7 +51,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                 </project>
                 """,
                 """
-               <!--~~(Module has dependency: org.openrewrite:rewrite-maven:8.52.0)~~>--><project>
+               <!--~~(This module depends on `org.openrewrite:rewrite-maven:8.52.0`.)~~>--><project>
                    <groupId>org.openrewrite.example</groupId>
                    <artifactId>my-app</artifactId>
                    <version>1</version>
@@ -70,7 +70,7 @@ class ModuleHasDependencyTest implements RewriteTest {
                     class A {}
                     """,
                   """
-                    /*~~(Module has dependency: org.openrewrite:rewrite-maven:8.52.0)~~>*/class A {}
+                    /*~~(This module depends on `org.openrewrite:rewrite-maven:8.52.0`.)~~>*/class A {}
                     """)
               )
             ),

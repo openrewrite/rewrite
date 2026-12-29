@@ -19,26 +19,27 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Incubating;
-import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
+import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.marker.GradleSettings;
-import org.openrewrite.internal.StringUtils;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.*;
 
 import java.util.List;
-import java.util.Optional;
 
-import static java.util.Collections.singletonList;
-import static java.util.Objects.requireNonNull;
 
 /**
  * Selects versions for new or existing dependencies based on a node-semver selector
  * by inspecting available versions in the Maven metadata from a set of Maven repositories.
+ *
+ * @deprecated Use {@link VersionSelector} with the repositories of the {@link GradleProject} or its buildscript.
  */
+@Deprecated
 @Incubating(since = "8.17.0")
 @Value
 public class DependencyVersionSelector {
@@ -68,37 +69,12 @@ public class DependencyVersionSelector {
                          @Nullable String version,
                          @Nullable String versionPattern,
                          ExecutionContext ctx) throws MavenDownloadingException {
-        String currentVersion = "0";
-        if (configuration != null) {
-            // For "classpath" lookups (plugin markers, buildscript classpath deps), the requested
-            // dependency lives on the buildscript or settings buildscript, not the project's configs.
-            GradleDependencyConfiguration gdc = null;
-            if ("classpath".equals(configuration)) {
-                if (gradleSettings != null) {
-                    gdc = gradleSettings.getBuildscript().getConfiguration(configuration);
-                }
-                if (gdc == null && gradleProject != null) {
-                    gdc = gradleProject.getBuildscript().getConfiguration(configuration);
-                }
-            }
-            if (gdc == null && gradleProject != null) {
-                gdc = gradleProject.getConfiguration(configuration);
-            }
-            if (gdc != null) {
-                Dependency requested = gdc.findRequestedDependency(ga.getGroupId(), ga.getArtifactId());
-                if (requested != null && requested.getVersion() != null) {
-                    currentVersion = requested.getVersion();
-                }
-            }
-        }
-        return select(
-                new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
-                configuration,
-                // we don't want to select the latest patch in the 0.x line...
-                "latest.patch".equalsIgnoreCase(version) && "0".equals(currentVersion) ? "latest.release" : version,
-                versionPattern,
-                ctx
-        );
+        String currentVersion = RequestedVersion.find(ga, configuration, gradleProject, gradleSettings);
+        return currentVersion == null ?
+                VersionSelector.of(version, versionPattern, metadataFailures)
+                        .select(ga, null, new MavenPomDownloader(ctx), repositories(configuration), ctx) :
+                select(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
+                        configuration, version, versionPattern, ctx);
     }
 
     /**
@@ -141,15 +117,7 @@ public class DependencyVersionSelector {
             @Nullable String version,
             @Nullable String versionPattern,
             ExecutionContext ctx) throws MavenDownloadingException {
-        try {
-            VersionComparator versionComparator = StringUtils.isBlank(version) ?
-                    new LatestRelease(versionPattern) :
-                    requireNonNull(Semver.validate(version, versionPattern).getValue());
-            return select(gav, configuration, version, versionComparator, ctx);
-        } catch (IllegalStateException e) {
-            // this can happen when we encounter exotic versions
-            return null;
-        }
+        return upgrade(gav, configuration, VersionSelector.of(version, versionPattern, metadataFailures).withExactAsGiven(true), ctx);
     }
 
     /**
@@ -170,63 +138,21 @@ public class DependencyVersionSelector {
             @Nullable String version,
             VersionComparator versionComparator,
             ExecutionContext ctx) throws MavenDownloadingException {
+        return upgrade(gav, configuration, new VersionSelector(versionComparator, null, false, true, metadataFailures), ctx);
+    }
+
+    private @Nullable String upgrade(GroupArtifactVersion gav, @Nullable String configuration, VersionSelector versions,
+                                     ExecutionContext ctx) throws MavenDownloadingException {
         if (gav.getVersion() == null) {
             throw new IllegalArgumentException("Version must be specified. Call the select method " +
                                                "that accepts a GroupArtifact instead if there is no " +
                                                "current version.");
         }
-        try {
-            if (versionComparator instanceof ExactVersion) {
-                return versionComparator.upgrade(gav.getVersion(), singletonList(version)).orElse(null);
-            } else if (versionComparator instanceof LatestPatch && !Semver.isVersion(gav.getVersion())) {
-                // in the case of "latest.patch", a new version can only be derived if the
-                // current version is a semantic version
-                return null;
-            } else {
-                return findNewerVersion(gav, configuration, versionComparator, ctx).orElse(null);
-            }
-        } catch (IllegalStateException e) {
-            // this can happen when we encounter exotic versions
-            return null;
-        }
+        return versions.upgrade(gav, new MavenPomDownloader(ctx), repositories(configuration), ctx);
     }
 
-    private Optional<String> findNewerVersion(GroupArtifactVersion gav,
-                                              @Nullable String configuration,
-                                              VersionComparator versionComparator,
-                                              ExecutionContext ctx) throws MavenDownloadingException {
-        try {
-            if(gav.getGroupId() == null) {
-                return Optional.empty();
-            }
-            List<MavenRepository> repos = determineRepos(configuration);
-            // There is still at least one place where this is null that remains to be fixed
-            MavenMetadata mavenMetadata = metadataFailures == null ?
-                    downloadMetadata(gav.getGroupId(), gav.getArtifactId(), repos, ctx) :
-                    metadataFailures.insertRows(ctx, () -> downloadMetadata(gav.getGroupId(), gav.getArtifactId(),
-                            repos, ctx));
-            return versionComparator.upgrade(requireNonNull(gav.getVersion()),
-                    mavenMetadata.getVersioning().getVersions());
-        } catch (IllegalStateException e) {
-            // this can happen when we encounter exotic versions
-            return Optional.empty();
-        }
-    }
-
-    private MavenMetadata downloadMetadata(String groupId, String artifactId, List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
-        return new MavenPomDownloader(ctx).downloadMetadata(
-                new GroupArtifact(groupId, artifactId), null, repositories);
-    }
-
-    private List<MavenRepository> determineRepos(@Nullable String configuration) {
-        if (gradleSettings != null) {
-            return gradleSettings.getBuildscript().getMavenRepositories();
-        }
-        if (gradleProject == null) {
-            throw new IllegalStateException("Gradle project must be set to determine repositories."); // Caught by caller
-        }
-        return "classpath".equals(configuration) ?
-                gradleProject.getBuildscript().getMavenRepositories() :
-                gradleProject.getMavenRepositories();
+    private @Nullable List<MavenRepository> repositories(@Nullable String configuration) {
+        ProjectRepositories repositories = ProjectRepositories.of(gradleProject, gradleSettings);
+        return repositories == null ? null : repositories.forConfiguration(configuration);
     }
 }

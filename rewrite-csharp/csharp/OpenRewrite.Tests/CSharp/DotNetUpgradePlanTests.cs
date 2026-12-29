@@ -76,6 +76,22 @@ public class DotNetUpgradePlanTests
             Assert.Empty(results);
     }
 
+    [Theory]
+    [InlineData("System.Numerics.Vectors", null)]
+    [InlineData("Microsoft.Build.Tasks.Git", "10.0.403")]
+    public void ALowerPinOfWhatTheRaisedPackageBringsIsRemovedOrRaised(string id, string? raised)
+    {
+        var results = Run([new Raise("Microsoft.SourceLink.GitHub", "10.0.403")],
+            ("Lib/Lib.csproj", Project("netstandard2.0", ("Microsoft.SourceLink.GitHub", "1.0.0"), (id, "1.0.0"))));
+
+        var lib = results["Lib/Lib.csproj"];
+        Assert.Empty(lib.Warnings);
+        if (raised == null)
+            Assert.DoesNotContain(id, lib.Text);
+        else
+            Assert.Contains($@"Include=""{id}"" Version=""{raised}""", lib.Text);
+    }
+
     [Fact]
     public void AReferenceBelowTheGraphsVersionIsRaised()
     {

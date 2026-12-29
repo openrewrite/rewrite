@@ -16,6 +16,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
@@ -1276,29 +1277,28 @@ public static class NuGetResolver
     #region packages.config folder restore + flat installs (nuget.exe replacement)
 
     /// <summary>
-    /// Materializes the solution-local <c>packages/</c> folder (NuGet v2 side-by-side layout,
-    /// <c>Id.Version/</c>) for legacy packages.config projects, replacing <c>nuget restore</c>.
-    /// The folder location honors <c>repositoryPath</c> from nuget.config, defaulting to
-    /// <c>&lt;solutionDir&gt;/packages</c>.
+    /// Materializes the <c>packages/</c> folder (NuGet v2 side-by-side layout, <c>Id.Version/</c>)
+    /// of each legacy packages.config project, replacing <c>nuget restore</c>. See
+    /// <see cref="PackagesConfigRepositoryPath"/> for where each project's folder is placed.
     /// </summary>
     public static async Task InstallPackagesConfigPackagesAsync(
         string solutionOrProjectDir,
         IEnumerable<string> packagesConfigPaths,
         CancellationToken ct)
     {
-        var settings = LoadSettings(solutionOrProjectDir);
-        var repositoryPath = SettingsUtility.GetRepositoryPath(settings);
-        if (string.IsNullOrEmpty(repositoryPath))
-            repositoryPath = Path.Combine(solutionOrProjectDir, "packages");
-        repositoryPath = Path.GetFullPath(repositoryPath);
-
-        var identities = new HashSet<PackageIdentity>();
+        var byRepository = new Dictionary<string, (ISettings Settings, HashSet<PackageIdentity> Identities)>(
+            StringComparer.OrdinalIgnoreCase);
         foreach (var configPath in packagesConfigPaths)
         {
             try
             {
-                foreach (var entry in ReadPackagesConfig(configPath))
-                    identities.Add(entry.PackageIdentity);
+                var entries = ReadPackagesConfig(configPath);
+                var settings = LoadSettings(Path.GetDirectoryName(Path.GetFullPath(configPath))!);
+                var repositoryPath = PackagesConfigRepositoryPath(configPath, entries, settings, solutionOrProjectDir);
+                if (!byRepository.TryGetValue(repositoryPath, out var group))
+                    byRepository[repositoryPath] = group = (settings, new HashSet<PackageIdentity>());
+                foreach (var entry in entries)
+                    group.Identities.Add(entry.PackageIdentity);
             }
             catch (Exception ex)
             {
@@ -1306,11 +1306,80 @@ public static class NuGetResolver
             }
         }
 
-        if (identities.Count == 0)
-            return;
+        foreach (var (repositoryPath, (settings, identities)) in byRepository)
+        {
+            if (identities.Count > 0)
+                await InstallPackagesAsync(identities, new PackagePathResolver(repositoryPath), settings, ct);
+        }
+    }
 
-        var pathResolver = new PackagePathResolver(repositoryPath);
-        await InstallPackagesAsync(identities, pathResolver, settings, ct);
+    /// <summary>
+    /// The packages folder a packages.config project builds against: <c>repositoryPath</c> from
+    /// nuget.config; otherwise the folder its <c>HintPath</c>s and package imports name (a project
+    /// loaded without its solution still expects the solution's folder, usually
+    /// <c>..\packages</c>); otherwise <c>&lt;solutionOrProjectDir&gt;/packages</c>.
+    /// </summary>
+    private static string PackagesConfigRepositoryPath(
+        string packagesConfigPath,
+        IReadOnlyList<global::NuGet.Packaging.PackageReference> entries,
+        ISettings settings,
+        string solutionOrProjectDir)
+    {
+        var configured = SettingsUtility.GetRepositoryPath(settings);
+        if (!string.IsNullOrEmpty(configured))
+            return Path.GetFullPath(configured);
+
+        var projectDir = Path.GetDirectoryName(Path.GetFullPath(packagesConfigPath))!;
+        foreach (var projectFile in Directory.EnumerateFiles(projectDir, "*.*proj"))
+        {
+            var referenced = ReferencedPackagesFolder(projectFile, entries, solutionOrProjectDir);
+            if (referenced != null)
+                return referenced;
+        }
+        return Path.GetFullPath(Path.Combine(solutionOrProjectDir, "packages"));
+    }
+
+    private static string? ReferencedPackagesFolder(
+        string projectFile,
+        IReadOnlyList<global::NuGet.Packaging.PackageReference> entries,
+        string solutionOrProjectDir)
+    {
+        if (entries.Count == 0)
+            return null;
+        XDocument doc;
+        try
+        {
+            doc = XDocument.Load(projectFile);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("NuGetResolver: failed to read {Project}: {Error}", projectFile, ex.Message);
+            return null;
+        }
+
+        var packageFolders = string.Join("|", entries.Select(e =>
+            Regex.Escape(e.PackageIdentity.Id + "." + e.PackageIdentity.Version.OriginalVersion)));
+        var pattern = new Regex(
+            @"(?<folder>[^'"";|]*?)[\\/](?:" + packageFolders + @")[\\/]",
+            RegexOptions.IgnoreCase);
+        var projectDir = Path.GetDirectoryName(Path.GetFullPath(projectFile))!;
+
+        var values = doc.Descendants().Where(e => !e.HasElements).Select(e => e.Value)
+            .Concat(doc.Descendants().Attributes().Select(a => a.Value));
+        foreach (var value in values)
+        {
+            var match = pattern.Match(value);
+            if (!match.Success)
+                continue;
+            var folder = match.Groups["folder"].Value.Trim()
+                .Replace("$(SolutionDir)", solutionOrProjectDir + "/", StringComparison.OrdinalIgnoreCase)
+                .Replace("$(MSBuildProjectDirectory)", projectDir, StringComparison.OrdinalIgnoreCase)
+                .Replace("$(MSBuildThisFileDirectory)", projectDir + "/", StringComparison.OrdinalIgnoreCase);
+            if (folder.Length == 0 || folder.Contains("$("))
+                continue;
+            return Path.GetFullPath(Path.Combine(projectDir, folder.Replace('\\', '/')));
+        }
+        return null;
     }
 
     /// <summary>

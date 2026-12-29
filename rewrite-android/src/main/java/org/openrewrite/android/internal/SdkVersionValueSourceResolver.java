@@ -72,9 +72,9 @@ public final class SdkVersionValueSourceResolver {
                     String prefix = m.group(1) == null ? "" : m.group(1);
                     return SdkVersionValueSource.literalString(Integer.parseInt(m.group(2)), prefix);
                 }
-                return SdkVersionValueSource.unresolved("string literal `" + literalValue + "` does not match `android-N` or `N`");
+                return SdkVersionValueSource.unresolved("`" + literalValue + "` is not a version number or `android-` followed by one");
             }
-            return SdkVersionValueSource.unresolved("literal of unexpected type " + type);
+            return SdkVersionValueSource.unresolved("it is neither a whole number nor a string");
         }
 
         if (value instanceof J.Identifier) {
@@ -95,10 +95,10 @@ public final class SdkVersionValueSourceResolver {
             if (catalogKey != null) {
                 return SdkVersionValueSource.versionCatalog(catalogKey);
             }
-            return SdkVersionValueSource.unresolved("unrecognized field access `" + access + "`");
+            return SdkVersionValueSource.unresolved("`" + access + "` is not a version catalog entry");
         }
 
-        return SdkVersionValueSource.unresolved(value.getClass().getSimpleName() + " not recognized as an SDK value source");
+        return SdkVersionValueSource.unresolved("it is set by an expression this recipe can't follow");
     }
 
     /**

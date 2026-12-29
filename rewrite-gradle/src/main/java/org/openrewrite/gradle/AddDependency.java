@@ -197,7 +197,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             UsesType<ExecutionContext> usesType = null;
             final TreeVisitor<?, ExecutionContext> hasTestSourceSet = new HasSourceSet("test").getVisitor();
             final @Nullable TreeVisitor<?, ExecutionContext> upgradeScanner = acc.upgradeState == null ?
-                    null : upgradeDependencyVersion().getScanner(acc.upgradeState);
+                    null : upgradeDependencyVersion().getScanner(acc.upgradeState, false);
 
             private boolean usesType(SourceFile sourceFile, ExecutionContext ctx) {
                 if (onlyIfUsing == null) {
@@ -314,18 +314,11 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                                         .visitNonNull(s, ctx);
                             } else {
                                 s = (JavaSourceFile) new AddDependencyVisitor(groupId, artifactId, version, versionPattern, resolvedConfiguration,
-                                        classifier, extension, metadataFailures, this::isTopLevel, null).visitNonNull(s, ctx);
+                                        classifier, extension, metadataFailures, org.openrewrite.gradle.internal.AddDependencyVisitor::isTopLevel, null).visitNonNull(s, ctx);
                             }
                         }
 
                         return s;
-                    }
-
-                    private boolean isTopLevel(Cursor cursor) {
-                        if (cursor.getValue() instanceof J.Block) {
-                            return cursor.getParentOrThrow().getValue() instanceof JavaSourceFile;
-                        }
-                        return cursor.getParentOrThrow().firstEnclosing(J.MethodInvocation.class) == null;
                     }
 
                     private @Nullable JvmTestSuite maybeJvmTestSuite(String configuration, Set<JvmTestSuite> jvmTestSuites) {
@@ -342,7 +335,9 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             return addDependency;
         }
 
-        TreeVisitor<?, ExecutionContext> upgrade = upgradeDependencyVersion().getVisitor(acc.upgradeState, upgradeScope(acc));
+        UpgradeDependencyVersion upgradeDependencyVersion = upgradeDependencyVersion();
+        UpgradeDependencyVersion.UpgradeScope upgradeScope = upgradeScope(acc);
+        TreeVisitor<?, ExecutionContext> upgrade = upgradeDependencyVersion.getVisitor(acc.upgradeState, upgradeScope);
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -357,6 +352,8 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 SourceFile s = (SourceFile) tree;
                 if (upgrade.isAcceptable(s, ctx) && isInUpgradeScope(s, acc)) {
                     s = (SourceFile) upgrade.visitNonNull(s, ctx);
+                } else {
+                    s = upgradeDependencyVersion.followVersionsWrittenElsewhere(s, s, acc.upgradeState, upgradeScope, ctx);
                 }
                 if (addDependency.isAcceptable(s, ctx)) {
                     s = (SourceFile) addDependency.visitNonNull(s, ctx);
@@ -413,15 +410,35 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             }
 
             @Override
+            public boolean includes(UpgradeDependencyVersion.Declaration declaration) {
+                return inScope(declaration.getProjectPath(), declaration.getConfigurationName(),
+                        declaration.getProjectsBlock() != null, acc, cache);
+            }
+
+            @Override
             public boolean includesConfiguration(SourceFile buildFile, GradleDependencyConfiguration configuration) {
                 String projectPath = projectPath(buildFile);
-                if (inScope(projectPath, configuration.getName(), false, acc, cache)) {
+                if (inScope(projectPath, configuration.getName(), false, acc, cache) ||
+                        declaresWithUpgradedVariable(projectPath, configuration.getName())) {
                     return true;
                 }
-                // A classpath also moves when an in-scope configuration it extends from declares the dependency
+                // A classpath also moves when an in-scope configuration it extends from declares the dependency, or
+                // declares it with a version variable that moves
                 for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
                     if (parent.findRequestedDependency(groupId, artifactId) != null &&
-                            inScope(projectPath, parent.getName(), false, acc, cache)) {
+                            (inScope(projectPath, parent.getName(), false, acc, cache) ||
+                             declaresWithUpgradedVariable(projectPath, parent.getName()))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            private boolean declaresWithUpgradedVariable(@Nullable String projectPath, String configuration) {
+                for (Declaration declaration : acc.declarations) {
+                    String variable = ExtraProperty.Matcher.referenceName(declaration.getVersionVariable());
+                    if (variable != null && variables.contains(variable) && configuration.equals(declaration.getConfiguration()) &&
+                            (declaration.isInProjectsBlock() || Objects.equals(projectPath, declaration.getProjectPath()))) {
                         return true;
                     }
                 }
@@ -506,17 +523,11 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 if (!c.isCanBeResolved() && c.findRequestedDependency(groupId, artifactId) != null) {
                     requestingConfigurations.add(c.getName());
                 }
-                Set<String> classpaths = new HashSet<>();
                 if (c.isCanBeResolved()) {
-                    classpaths.add(c.getName());
-                }
-                for (GradleDependencyConfiguration extending : gp.configurationsExtendingFrom(c, true)) {
-                    if (extending.isCanBeResolved()) {
-                        classpaths.add(extending.getName());
+                    classpathsByConfiguration.computeIfAbsent(c.getName(), k -> new HashSet<>()).add(c.getName());
+                    for (GradleDependencyConfiguration parent : c.allExtendsFrom()) {
+                        classpathsByConfiguration.computeIfAbsent(parent.getName(), k -> new HashSet<>()).add(c.getName());
                     }
-                }
-                if (!classpaths.isEmpty()) {
-                    classpathsByConfiguration.put(c.getName(), classpaths);
                 }
             }
             acc.buildProjects.put(gp.getPath(), new BuildProject(

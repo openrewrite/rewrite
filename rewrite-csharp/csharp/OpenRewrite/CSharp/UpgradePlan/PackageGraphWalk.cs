@@ -135,7 +135,7 @@ internal sealed class PackageGraphWalk : IDisposable
         {
             var repository = Repository.Factory.GetCoreV3(source);
             _repositories.Add(repository);
-            context.RemoteLibraryProviders.Add(new MetadataProvider(repository, NuGetResolver.Logger, _failedSources));
+            context.RemoteLibraryProviders.Add(new MetadataProvider(repository, NuGetResolver.Logger, _failedSources, _cache));
         }
         _walker = new RemoteDependencyWalker(context);
     }
@@ -214,9 +214,17 @@ internal sealed class PackageGraphWalk : IDisposable
 
     public void Dispose() => _cache.Dispose();
 
-    /// <summary>Answers the walker's questions from a feed's dependency metadata alone.</summary>
-    private sealed class MetadataProvider(SourceRepository repository, ILogger log, ConcurrentBag<string> failures) : IRemoteDependencyProvider
+    /// <summary>
+    /// Answers the walker's questions from a feed: the versions of a package from its dependency metadata, and the
+    /// dependencies of a version as a restore reads them. The registration metadata ignores a framework's
+    /// AssetTargetFallback: with it, SourceLink 10's .NET Framework dependency group reaches a netstandard2.0 project, as
+    /// it does in a restore.
+    /// </summary>
+    private sealed class MetadataProvider(SourceRepository repository, ILogger log, ConcurrentBag<string> failures, SourceCacheContext walkCache)
+        : IRemoteDependencyProvider
     {
+        private readonly global::NuGet.Commands.SourceRepositoryDependencyProvider _nuspecs = new(repository, log, walkCache,
+            ignoreFailedSources: false, ignoreWarning: true);
         private readonly ConcurrentDictionary<string, Task<List<SourcePackageDependencyInfo>>> _packages = new(StringComparer.OrdinalIgnoreCase);
 
         private Task<List<SourcePackageDependencyInfo>> Packages(string id, NuGetFramework framework, SourceCacheContext cache, CancellationToken ct) =>
@@ -250,19 +258,16 @@ internal sealed class PackageGraphWalk : IDisposable
         public async Task<LibraryDependencyInfo> GetDependenciesAsync(LibraryIdentity identity, NuGetFramework framework,
             SourceCacheContext cache, ILogger logger, CancellationToken ct)
         {
-            var package = (await Packages(identity.Name, framework, cache, ct)).First(p => p.Version == identity.Version);
-            return LibraryDependencyInfo.Create(identity, framework, package.Dependencies.Select(Dependency));
-        }
-
-        private static LibraryDependency Dependency(PackageDependency dependency)
-        {
-            var include = dependency.Include.Count == 0 ? LibraryIncludeFlags.All : LibraryIncludeFlagUtils.GetFlags(dependency.Include);
-            var exclude = dependency.Exclude.Count == 0 ? LibraryIncludeFlags.None : LibraryIncludeFlagUtils.GetFlags(dependency.Exclude);
-            return new LibraryDependency
+            try
             {
-                LibraryRange = new LibraryRange(dependency.Id, dependency.VersionRange, LibraryDependencyTarget.Package),
-                IncludeType = include & ~exclude
-            };
+                return await _nuspecs.GetDependenciesAsync(identity, framework, cache, logger, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogDebug($"PackageGraphWalk: {repository.PackageSource.Source} could not read the dependencies of {identity}: {ex.Message}");
+                failures.Add(repository.PackageSource.Source);
+                return LibraryDependencyInfo.Create(identity, framework, []);
+            }
         }
 
         public Task<IPackageDownloader> GetPackageDownloaderAsync(PackageIdentity identity, SourceCacheContext cache, ILogger logger,

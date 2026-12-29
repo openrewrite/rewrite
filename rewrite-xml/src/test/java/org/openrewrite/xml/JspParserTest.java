@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ParseExceptionResult;
@@ -963,5 +964,138 @@ class JspParserTest implements RewriteTest {
           .parseInputs(List.of(Input.fromString(Path.of("snippet.jsp"), "<%@ include file=\"x.jspf\" %><x/>")),
             null, new InMemoryExecutionContext()).findFirst().orElseThrow())
           .getRoots().get(0);
+    }
+
+    @Test
+    void elementsPairedAcrossConditionalBlocks() {
+        rewriteRun(
+          jsp(
+            """
+              <div id="page">
+                <c:if test="${boxed}"><div class="box"></c:if>
+                <p>text</p>
+                <c:if test="${boxed}"></div></c:if>
+              </div>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag page = doc.getRoot();
+                assertThat(page.getClosing()).isNotNull();
+                assertThat(page.getChildren()).extracting(Xml.Tag::getName).containsExactly("c:if", "p", "c:if");
+                assertThat(page.getChildren()).allSatisfy(tag ->
+                  assertThat(tag.getClosing().getName()).isEqualTo(tag.getName()));
+            })
+          )
+        );
+    }
+
+    @Test
+    void headerAndFooterOfOtherPages() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              <html>
+              <body>
+              <div class="content">
+              """,
+            spec -> spec.path("header.jsp")
+          ),
+          jsp(
+            """
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              </div>
+              <c:out value="${footer}"/>
+              </body>
+              </html>
+              """,
+            spec -> spec.path("footer.jsp").afterRecipe(doc -> {
+                assertThat(doc.getRoots()).first().isInstanceOf(Xml.JspDirective.class);
+                assertThat(doc.getRoot().getName()).isEqualTo("c:out");
+            })
+          )
+        );
+    }
+
+    @Test
+    void jspBetweenAttributes() {
+        rewriteRun(
+          jsp(
+            """
+              <select>
+                <option value="1" <c:if test="${a > 'b'}">selected="selected"</c:if>>One</option>
+                <option value="2" <% if (a > b) { %>selected<% } %>>Two</option>
+                <option value="3" <%= a > b ? "selected" : "" %> class="c">Three</option>
+                <option value="4" ${a eq "b" ? 'selected="selected"' : ''}>Four</option>
+                <option <%-- a > b --%> data-<%= name %>="x" ${attributes}/>
+              </select>
+              """,
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoot().getChildren())
+              .extracting(option -> option.getAttributes().stream().map(Xml.Attribute::getKeyAsString).toList())
+              .containsExactly(
+                List.of("value", "<c:if test=\"${a > 'b'}\">", "selected", "</c:if>"),
+                List.of("value", "<% if (a > b) { %>", "selected", "<% } %>"),
+                List.of("value", "<%= a > b ? \"selected\" : \"\" %>", "class"),
+                List.of("value", "${a eq \"b\" ? 'selected=\"selected\"' : ''}"),
+                List.of("<%-- a > b --%>", "data-<%= name %>", "${attributes}")
+              ))
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "\"<%= request.getAttribute(\"id\") %>\"",
+      "\"${fn:replace(id, \"a\", '}')}\"",
+      "\"<c:url value=\"/x\"/>\"",
+      "\"<c:if test=\"${x > \"1\"}\">y</c:if>\"",
+      "'<c:out value='${x}'/>'",
+      "<%= request.getAttribute(\"id\") %>",
+      "${x eq \"y z\"}",
+      "\"a ${ b\"",
+      "\"a <% b\"",
+      "\"a <c:d b\"",
+      "\"C:\\\"",
+    })
+    void quotesOfJspInAnAttributeValue(String value) {
+        rewriteRun(
+          jsp(
+            "<div><a href=%s class=\"b\">text</a></div>".formatted(value),
+            spec -> spec.afterRecipe(doc -> {
+                List<Xml.Attribute> attributes = doc.getRoot().getChild("a").orElseThrow().getAttributes();
+                assertThat(attributes).extracting(Xml.Attribute::getKeyAsString).containsExactly("href", "class");
+                assertThat(attributes.get(0).getValueAsString()).isEqualTo(
+                  value.startsWith("\"") || value.startsWith("'") ? value.substring(1, value.length() - 1) : value);
+            })
+          )
+        );
+    }
+
+    @Test
+    void escapedQuotesInACustomTagAttribute() {
+        rewriteRun(
+          jsp(
+            """
+              <c:if test="${status == \\"\\"}"><c:set var="selected" value="selected=\\"selected\\""/></c:if>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getRoot().getAttributes().get(0).getValueAsString()).isEqualTo("${status == \\\"\\\"}");
+                assertThat(doc.getRoot().getChildren().get(0).getAttributes()).extracting(Xml.Attribute::getValueAsString)
+                  .containsExactly("selected", "selected=\\\"selected\\\"");
+            })
+          )
+        );
+    }
+
+    @Test
+    void xmlDeclarationAfterADirective() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              <?xml version="1.0" encoding="UTF-8" ?>
+              <html></html>
+              """
+          )
+        );
     }
 }

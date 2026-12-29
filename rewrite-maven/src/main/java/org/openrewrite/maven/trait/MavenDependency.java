@@ -21,28 +21,22 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenExecutionContextView;
-import org.openrewrite.maven.MavenSettings;
+import org.openrewrite.maven.VersionSelector;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.DependencyMatcher;
-import org.openrewrite.semver.ExactVersion;
-import org.openrewrite.semver.LatestPatch;
-import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.trait.Trait;
 import org.openrewrite.xml.XPathMatcher;
 import org.openrewrite.xml.tree.Xml;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 import static java.util.Collections.emptyList;
-import static java.util.Collections.emptyMap;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
 
 /**
@@ -106,7 +100,7 @@ public class MavenDependency implements Trait<Xml.Tag> {
      * Like {@code GradleDependency.getVersionVariable()}.
      */
     public @Nullable String getVersionProperty() {
-        return DependencyTags.propertyName(getDeclaredVersion());
+        return MavenProperty.propertyName(getDeclaredVersion());
     }
 
     /**
@@ -160,6 +154,10 @@ public class MavenDependency implements Trait<Xml.Tag> {
         return tag == getTree() ? this : new MavenDependency(new Cursor(cursor.getParent(), tag), resolvedDependency);
     }
 
+    /**
+     * @deprecated Use {@link VersionSelector#upgrade}.
+     */
+    @Deprecated
     public static @Nullable String findNewerVersion(
             String groupId,
             String artifactId,
@@ -168,85 +166,9 @@ public class MavenDependency implements Trait<Xml.Tag> {
             MavenMetadataFailures metadataFailures,
             VersionComparator versionComparator,
             ExecutionContext ctx) throws MavenDownloadingException {
-        String finalVersion = !Semver.isVersion(currentVersion) ? "0.0.0" : currentVersion;
-
-        // in the case of "latest.patch", a new version can only be derived if the
-        // current version is a semantic version. The metadata pattern is intentionally
-        // omitted here — it filters candidate target versions, not the source version
-        // (e.g. upgrading 1.2.3 to 1.2.3+backpatch.001 is valid even though the source
-        // doesn't carry the metadata suffix).
-        if (versionComparator instanceof LatestPatch && !new LatestPatch(null).isValid(finalVersion, finalVersion)) {
-            return null;
-        }
-
-        // For exact version, check upfront whether the target version is actually an
-        // upgrade from the current version before downloading metadata
-        if (versionComparator instanceof ExactVersion) {
-            String exactVersion = ((ExactVersion) versionComparator).getVersion();
-            if (exactVersion.equals(finalVersion) ||
-                versionComparator.compare(finalVersion, finalVersion, exactVersion) > 0) {
-                return null;
-            }
-        }
-
-        try {
-            MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
-            MavenSettings settings = mctx.effectiveSettings(mrr);
-            MavenMetadata mavenMetadata;
-            try {
-                mavenMetadata = metadataFailures.insertRows(ctx, () -> new MavenPomDownloader(
-                        emptyMap(), ctx,
-                        settings,
-                        Optional.ofNullable(settings)
-                                .map(MavenSettings::getActiveProfiles)
-                                .map(MavenSettings.ActiveProfiles::getActiveProfiles)
-                                .orElse(null)
-                ).downloadMetadata(new GroupArtifact(groupId, artifactId), null, mrr.getPom().getRepositories()));
-            } catch (NumberFormatException e) {
-                // this can happen when we encounter exotic, non-semver version numbers
-                return null;
-            }
-            List<String> versions = new ArrayList<>();
-            for (String v : mavenMetadata.getVersioning().getVersions()) {
-                if (versionComparator.isValid(finalVersion, v)) {
-                    versions.add(v);
-                }
-            }
-
-            // Some repositories will have corrupt or incomplete maven metadata which
-            // prevents an upgrade even to a fixed version. For example this metadata file is missing all versions after 2019:
-            // https://repository.mapr.com/nexus/content/groups/mapr-public/org/apache/hbase/hbase-annotations/maven-metadata.xml
-            if (versionComparator instanceof ExactVersion) {
-                String exactVersion = ((ExactVersion) versionComparator).getVersion();
-                if (!versions.contains(exactVersion)) {
-                    try {
-                        // This is a best effort attempt to see if the pom is there anyway, in spite of the
-                        // fact that it's not in the metadata. Usually it won't be, only in situations like the
-                        // MapR repository mentioned in the comment above will it be.
-                        Pom pom = new MavenPomDownloader(emptyMap(), ctx,
-                                settings, mrr.getActiveProfiles()).download(new GroupArtifactVersion(groupId, artifactId, ((ExactVersion) versionComparator).getVersion()),
-                                null, null, mrr.getPom().getRepositories());
-                        if (pom.getGav().getVersion().equals(exactVersion) &&
-                            !exactVersion.equals(finalVersion) &&
-                            versionComparator.compare(finalVersion, finalVersion, exactVersion) <= 0) {
-                            return exactVersion;
-                        }
-                    } catch (MavenDownloadingException e) {
-                        return null;
-                    }
-                }
-            }
-
-            // handle upgrades from non semver versions like "org.springframework.cloud:spring-cloud-dependencies:Camden.SR5"
-            if (!Semver.isVersion(finalVersion) && !versions.isEmpty()) {
-                versions.sort(versionComparator);
-                return versions.get(versions.size() - 1);
-            }
-            return versionComparator.upgrade(finalVersion, versions).orElse(null);
-        } catch (IllegalStateException e) {
-            // this can happen when we encounter exotic versions
-            return null;
-        }
+        return new VersionSelector(versionComparator, null, false, false, metadataFailures).upgrade(
+                new GroupArtifactVersion(groupId, artifactId, currentVersion),
+                MavenPomDownloader.of(mrr, ctx), mrr.getPom().getRepositories(), ctx);
     }
 
     public static class Matcher extends MavenTraitMatcher<MavenDependency> {
@@ -339,7 +261,7 @@ public class MavenDependency implements Trait<Xml.Tag> {
                     String reqGroup = pom.getValue(req.getGroupId());
                     if ((reqGroup == null || reqGroup.equals(declaredGroupId)) &&
                         Objects.equals(pom.getValue(req.getArtifactId()), declaredArtifactId) &&
-                        scope == effectiveScope(tag, resolvedDependency, pom)) {
+                        (scope == effectiveScope(tag, resolvedDependency, pom) || declaresNoScope(tag, resolvedDependency))) {
                         known = true;
                         String reqVersion = pom.getValue(req.getVersion());
                         if ((reqVersion == null || reqVersion.equals(declaredVersion)) &&
@@ -350,7 +272,21 @@ public class MavenDependency implements Trait<Xml.Tag> {
                     }
                 }
             }
-            return known ? new MavenDependency(cursor, synthetic(tag, pom)) : null;
+            return known || isRequested(pom, declaredGroupId, declaredArtifactId) ?
+                    new MavenDependency(cursor, synthetic(tag, pom)) : null;
+        }
+
+        /**
+         * Whether the model has read this declaration. It resolves no dependencies while any of them has no version.
+         */
+        private static boolean isRequested(ResolvedPom pom, @Nullable String groupId, @Nullable String artifactId) {
+            for (Dependency requested : pom.getRequested().getDependencies()) {
+                if (Objects.equals(pom.getValue(requested.getGroupId()), groupId) &&
+                    Objects.equals(pom.getValue(requested.getArtifactId()), artifactId)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private @Nullable MavenDependency declared(Cursor cursor) {
@@ -386,6 +322,15 @@ public class MavenDependency implements Trait<Xml.Tag> {
                             .scope(tag.getChildValue("scope").orElse(null))
                             .build())
                     .build();
+        }
+
+        /**
+         * A model keeps a dependency in the scope it last resolved in, also after a parent stopped managing that
+         * scope. When neither declares a scope, the entry is for this declaration in whichever scope it is.
+         */
+        private static boolean declaresNoScope(Xml.Tag tag, ResolvedDependency resolvedDependency) {
+            return resolvedDependency.isDirect() && resolvedDependency.getRequested().getScope() == null &&
+                   !tag.getChild("scope").isPresent();
         }
 
         private static Scope effectiveScope(Xml.Tag tag, ResolvedDependency resolvedDependency, ResolvedPom pom) {

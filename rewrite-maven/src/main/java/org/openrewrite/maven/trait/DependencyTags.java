@@ -17,14 +17,16 @@ package org.openrewrite.maven.trait;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.MavenTagInsertionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.RemoveContentVisitor;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -35,16 +37,6 @@ import java.util.Optional;
 final class DependencyTags {
 
     /**
-     * The name of the property when the value is exactly one {@code ${name}} reference.
-     */
-    static @Nullable String propertyName(@Nullable String value) {
-        if (value == null || !value.startsWith("${") || !value.endsWith("}") || value.indexOf("${", 2) >= 0) {
-            return null;
-        }
-        return value.substring(2, value.length() - 1);
-    }
-
-    /**
      * Sets a child tag's value, adding the child in Maven's tag order when it is missing.
      */
     static Xml.Tag withChildValue(Cursor cursor, String childName, String value) {
@@ -53,7 +45,20 @@ final class DependencyTags {
         if (child.isPresent()) {
             return (Xml.Tag) new ChangeTagValueVisitor<Integer>(child.get(), value).visitNonNull(tag, 0);
         }
-        Xml.Tag added = Xml.Tag.build("<" + childName + ">" + value + "</" + childName + ">");
+        return withChild(cursor, Xml.Tag.build("<" + childName + ">" + value + "</" + childName + ">"));
+    }
+
+    /**
+     * Replaces the child tag of the same name, or adds the child in Maven's tag order when it is missing.
+     */
+    static Xml.Tag withChild(Cursor cursor, Xml.Tag added) {
+        Xml.Tag tag = cursor.getValue();
+        Xml.Tag existing = tag.getChild(added.getName()).orElse(null);
+        if (existing != null) {
+            //noinspection unchecked
+            return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), content ->
+                    content == existing ? added.withPrefix(existing.getPrefix()) : content));
+        }
         return (Xml.Tag) new AddToTagVisitor<Integer>(tag, added, new MavenTagInsertionComparator(tag.getChildren()))
                 .visitNonNull(tag, 0, cursor.getParentOrThrow());
     }

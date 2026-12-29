@@ -241,11 +241,9 @@ export class TabsAndIndentsVisitor<P> extends JavaScriptVisitor<P> {
     }
 
     private prefixContainsNewline(tree: J): boolean {
-        // Check if the element starts on a new line (only the last whitespace matters)
-        if (tree.prefix && lastWhitespace(tree.prefix).includes("\n")) {
-            return true;
-        }
-        return false;
+        // The element or a comment before it starts a line
+        return tree.prefix !== undefined &&
+            (tree.prefix.whitespace.includes("\n") || tree.prefix.comments.some(c => c.suffix.includes("\n")));
     }
 
     private isJsxChildElement(tree: J): boolean {
@@ -608,11 +606,11 @@ export class TabsAndIndentsVisitor<P> extends JavaScriptVisitor<P> {
         const isParenthesesWrappingBinary = rightPaddedParentKind === J.Kind.Parentheses &&
             elementKind === J.Kind.Binary;
 
-        // Check if this is a NamedVariable inside a VariableDeclarations with decorators
-        // In this case, the newline between decorator and variable name should NOT cause continuation indent
+        // A variable on the line after its decorator aligns with the decorator if that starts a line itself
         const isVariableAfterDecorator = elementKind === J.Kind.NamedVariable &&
             rightPaddedParentKind === J.Kind.VariableDeclarations &&
-            ((this.cursor.parent?.value as J.VariableDeclarations)?.leadingAnnotations?.length ?? 0) > 0;
+            ((this.cursor.parent?.value as J.VariableDeclarations)?.leadingAnnotations?.length ?? 0) > 0 &&
+            this.prefixContainsNewline(this.cursor.parent!.value as J);
 
         let myIndent = parentIndent;
         if (!isParenthesesWrappingBinary && !isVariableAfterDecorator && parentIndentKind !== 'align' && isJava(right.element) && this.prefixContainsNewline(right.element as J)) {

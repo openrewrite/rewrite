@@ -60,7 +60,7 @@ public class ChangeValue extends Recipe {
                 Json.Member m = super.visitMember(member, ctx);
                 if (matcher.matches(getCursor())) {
                     if (!jsonValue.isPresent()) {
-                        return SearchResult.found(m, "Could not parse value: " + value);
+                        return SearchResult.found(m, "This value was not changed, because the new one isn't valid JSON.");
                     }
                     JsonValue parsedValue = jsonValue.get().withPrefix(m.getValue().getPrefix());
                     if (!parsedValue.print(getCursor()).equals(m.getValue().print(getCursor()))) {

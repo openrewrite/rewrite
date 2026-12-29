@@ -23,6 +23,7 @@ import com.fasterxml.jackson.module.paramnames.ParameterNamesModule;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.GradleWrapperScriptLoader;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.ipc.http.HttpSender;
@@ -47,6 +48,7 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 import static org.openrewrite.internal.StringUtils.formatUriForPropertiesFile;
 
@@ -77,6 +79,18 @@ public class GradleWrapper {
     }
 
     public static GradleWrapper create(@Nullable String currentDistributionUrl, @Nullable String distributionTypeName, @Nullable String version, ExecutionContext ctx) {
+        try {
+            GradleVersion gradleVersion = select(currentDistributionUrl, distributionTypeName, version, ctx);
+            return new GradleWrapper(gradleVersion.version, DistributionInfos.fetch(gradleVersion, ctx));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Pick the version of Gradle that a wrapper would use, without fetching its checksums.
+     */
+    public static GradleVersion select(@Nullable String currentDistributionUrl, @Nullable String distributionTypeName, @Nullable String version, ExecutionContext ctx) {
         String normalizedCurrentDistributionUrl = currentDistributionUrl == null ? null : currentDistributionUrl.replace("\\", "");
         DistributionType distributionType;
         if (distributionTypeName != null) {
@@ -93,13 +107,7 @@ public class GradleWrapper {
                 new LatestRelease(null) :
                 requireNonNull(Semver.validate(version, null).getValue());
 
-        try {
-            GradleVersion gradleVersion = determineGradleVersion(normalizedCurrentDistributionUrl, version, versionComparator, distributionType, ctx);
-            DistributionInfos infos = DistributionInfos.fetch(gradleVersion, ctx);
-            return new GradleWrapper(gradleVersion.version, infos);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return determineGradleVersion(normalizedCurrentDistributionUrl, version, versionComparator, distributionType, ctx);
     }
 
     private static GradleVersion determineGradleVersion(@Nullable String currentDistributionUrl, @Nullable String version, VersionComparator versionComparator,
@@ -107,7 +115,7 @@ public class GradleWrapper {
         if (currentDistributionUrl == null || currentDistributionUrl.startsWith(GRADLE_DOWNLOADS_URL) || currentDistributionUrl.startsWith(GRADLE_SERVICES_URL)) {
             // Only list all versions via services endpoint if a wildcard notation was requested or null, e.g. 8.x
             if (!(versionComparator instanceof ExactVersion)) {
-                List<GradleVersion> allVersions = listAllPublicVersions(ctx);
+                List<GradleVersion> allVersions = DependencyPlan.askOnce(GRADLE_VERSIONS_ALL_URL, () -> listAllPublicVersions(ctx), ctx);
                 GradleVersion selected = allVersions.stream()
                         .filter(v -> versionComparator.isValid(null, v.version))
                         .filter(v -> v.distributionType == distributionType)
@@ -152,15 +160,18 @@ public class GradleWrapper {
         if (!currentDistributionUri.getScheme().startsWith("http") || !currentDistributionUri.getPath().startsWith("/artifactory")) {
             return Optional.empty();
         }
-        try {
-            String artifactoryUrl = currentDistributionUrl.substring(0, currentDistributionUrl.lastIndexOf("/"));
-            return listAllPrivateArtifactoryVersions(artifactoryUrl, ctx).stream()
-                    .filter(v -> versionComparator.isValid(null, v.version))
-                    .filter(v -> v.distributionType == distributionType)
-                    .max((v1, v2) -> versionComparator.compare(null, v1.version, v2.version));
-        } catch (Exception ignored) {
-            return Optional.empty();
-        }
+        String artifactoryUrl = currentDistributionUrl.substring(0, currentDistributionUrl.lastIndexOf("/"));
+        List<GradleVersion> hosted = DependencyPlan.askOnce(artifactoryUrl, () -> {
+            try {
+                return listAllPrivateArtifactoryVersions(artifactoryUrl, ctx);
+            } catch (Exception ignored) {
+                return emptyList();
+            }
+        }, ctx);
+        return hosted.stream()
+                .filter(v -> versionComparator.isValid(null, v.version))
+                .filter(v -> v.distributionType == distributionType)
+                .max((v1, v2) -> versionComparator.compare(null, v1.version, v2.version));
     }
 
     /**

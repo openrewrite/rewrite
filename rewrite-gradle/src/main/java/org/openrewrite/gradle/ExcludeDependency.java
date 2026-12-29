@@ -28,6 +28,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.Validated;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependency;
@@ -196,13 +197,14 @@ public class ExcludeDependency extends Recipe {
                     }
 
                     GroupArtifact declared = new GroupArtifact(dep.getGroupId(), dep.getArtifactId());
-                    if (!StringUtils.isBlank(configuration) && !configuration.equals(dep.getConfigurationName())) {
-                        unexcluded.computeIfAbsent(declared, k -> new HashSet<>()).add(dep.getConfigurationName());
+                    String declaring = DependencyDeclarations.configuration(dep.getCursor(), dep.getConfigurationName());
+                    if (!StringUtils.isBlank(configuration) && !configuration.equals(declaring)) {
+                        unexcluded.computeIfAbsent(declared, k -> new HashSet<>()).add(declaring);
                         return m;
                     }
 
                     excluded.add(new ExcludedDeclaration(
-                            dep.getConfigurationName(),
+                            declaring,
                             declared,
                             ListUtils.concat(existingExclusions(m, kotlinDsl), toGroupArtifact(effG, effA))));
                     return attachExclude(m, dep.getCursor(), kotlinDsl, effG, effA, ctx);

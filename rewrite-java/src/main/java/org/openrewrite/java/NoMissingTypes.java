@@ -35,7 +35,7 @@ public class NoMissingTypes extends JavaVisitor<ExecutionContext> {
         if (tree instanceof JavaSourceFile) {
             JavaSourceFile cu = (JavaSourceFile) new FindMissingTypes(false).getVisitor().visitNonNull(tree, ctx);
             if (tree == cu) {
-                return SearchResult.found(cu, "All AST elements have type information");
+                return SearchResult.found(cu, "Everything in this file has type information.");
             }
         }
         return super.visit(tree, ctx);

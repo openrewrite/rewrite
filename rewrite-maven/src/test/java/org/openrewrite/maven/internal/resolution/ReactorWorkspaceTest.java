@@ -166,17 +166,15 @@ class ReactorWorkspaceTest {
     }
 
     @Test
-    void releaseModelsDeletesMaterializedPoms() {
+    void modelHasAPomFileThatIsNeverWritten() {
         Path path = Paths.get("pom.xml");
         Pom app = pom("pom.xml", "com.example", "app", "1.0", emptyMap(), null);
         ReactorWorkspace workspace = new ReactorWorkspace(singletonMap(path, app), p -> xml("com.example", "app", "1.0"));
+
         Model model = workspace.resolveRawModel("com.example", "app", "1.0");
-        assertTrue(model.getPomFile().isFile());
 
-        workspace.releaseModels();
-
+        assertNotNull(model.getPomFile(), "Maven's model builder requires one");
         assertFalse(model.getPomFile().exists());
-        assertTrue(workspace.resolveRawModel("com.example", "app", "1.0").getPomFile().isFile());
     }
 
     @Test
