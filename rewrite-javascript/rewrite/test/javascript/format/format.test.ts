@@ -844,6 +844,80 @@ const x = 1;`
             // @formatter:on
         );
     });
+
+    test('keeps the line breaks between the parameters of functions and methods', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                function f(
+                    a: string,
+                    b: string
+                ) {
+                }
+
+                function commented(
+                    /* one */ a: string,
+                    // two
+                    b: string
+                ) {
+                }
+
+                type Commented = (
+                    /* one */ a: string,
+                    /* two */ b: string
+                ) => void;
+
+                class A {
+                    m(
+                        @Inject()
+                        a: string,
+                        b: string
+                    ) {
+                    }
+                }
+                `)
+            // @formatter:on
+        );
+    });
+
+    test('indents a parameter on the line after its decorator', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                class A {
+                    constructor(@Inject()
+                    a: string) {
+                    }
+                }
+                `,
+                `
+                class A {
+                    constructor(@Inject()
+                        a: string) {
+                    }
+                }
+                `)
+            // @formatter:on
+        );
+    });
+
+    test('removes the space before a comment on the first parameter', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                function f(   /*a*/ a: string,   /*b*/ b: string) {
+                }
+                `,
+                `
+                function f(/*a*/ a: string, /*b*/ b: string) {
+                }
+                `)
+            // @formatter:on
+        );
+    });
 });
 
 /** The edit `eslint-plugin-import-x`'s `consistent-type-specifier-style` makes, plus a layout pass. */

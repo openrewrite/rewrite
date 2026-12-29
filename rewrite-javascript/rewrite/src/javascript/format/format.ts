@@ -463,7 +463,11 @@ export class SpacesVisitor<P> extends JavaScriptVisitor<P> {
             if (draft.parameters.elements.length > 0 && draft.parameters.elements[0].element.kind != J.Kind.Empty) {
                 draft.parameters.elements.forEach((param, index) => {
                     this.spaceAfterRightPaddedDraft(param, index === draft.parameters.elements.length - 1 ? this.style.within.functionDeclarationParentheses : this.style.other.beforeComma);
-                    this.spaceBeforeDraft(param.element, index === 0 ? this.style.within.functionDeclarationParentheses : this.style.other.afterComma);
+                    // The rule covers the space before a comment that leads the parameter, which spaceBeforeDraft leaves alone
+                    if (SpacesVisitor.isOnlySpaces(param.element.prefix.whitespace)) {
+                        const spaceBefore = index === 0 ? this.style.within.functionDeclarationParentheses : this.style.other.afterComma;
+                        param.element.prefix.whitespace = spaceBefore ? " " : "";
+                    }
                     const declaration = param.element as Draft<J.VariableDeclarations>;
                     const variable = declaration.variables[0];
                     this.spaceBeforeDraft(variable.element,
