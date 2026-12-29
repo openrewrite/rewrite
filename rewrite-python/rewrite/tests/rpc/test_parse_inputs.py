@@ -22,7 +22,7 @@ import pytest
 from rewrite.parser import ParseError
 from rewrite.python.printer import PythonPrinter
 from rewrite.rpc import server
-from rewrite.rpc.server import handle_parse, handle_parse_project, local_objects
+from rewrite.rpc.server import handle_parse, handle_parse_project, local_objects, resolve_local_object
 
 CRLF_SOURCE = "import sys\r\n\r\n\r\ndef greet(name):\r\n    # a comment\r\n    print(name)\r\n"
 
@@ -140,24 +140,23 @@ def test_a_project_parse_reports_a_file_it_cannot_read(crlf_file):
     # Latin-1 bytes the UTF-8 read rejects.
     (crlf_file.parent / "bad.py").write_bytes(b"x = '\xe9'\n")
 
-    parsed = {item["sourcePath"]: item["sourceFileType"].rsplit(".", 1)[-1]
+    parsed = {item["sourcePath"]: type(resolve_local_object(item["id"])).__name__
               for item in handle_parse_project({"projectPath": str(crlf_file.parent)})}
 
-    assert parsed == {"crlf.py": "Py$CompilationUnit", "bad.py": "ParseError"}
+    assert parsed == {"crlf.py": "CompilationUnit", "bad.py": "ParseError"}
 
 
 def test_a_project_parse_honours_the_print_check_option(crlf_file, monkeypatch):
     monkeypatch.setattr(server, "PythonPrinter", _LosingPrinter)
 
     def types(options):
-        return [item["sourceFileType"]
+        return [type(resolve_local_object(item["id"])).__name__
                 for item in handle_parse_project({"projectPath": str(crlf_file.parent),
                                                   "options": options})]
 
-    assert types({}) == ["org.openrewrite.tree.ParseError"]
+    assert types({}) == ["ParseError"]
 
-    assert types({"org.openrewrite.requirePrintEqualsInput": "false"}) == [
-        "org.openrewrite.python.tree.Py$CompilationUnit"]
+    assert types({"org.openrewrite.requirePrintEqualsInput": "false"}) == ["CompilationUnit"]
 
 
 class _LosingPrinter:

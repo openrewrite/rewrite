@@ -108,7 +108,7 @@ class XmlSender extends XmlRpcVisitor<RpcSendQueue> {
         q.getAndSend(document, d => d.checksum);
         q.getAndSend(document, d => d.fileAttributes);
         q.getAndSend(document, d => d.prolog, p => this.visit(p, q));
-        q.getAndSend(document, d => d.root, t => this.visit(t, q));
+        q.getAndSendList(document, d => d.roots, r => r.id, r => this.visit(r, q));
         q.getAndSend(document, d => d.eof);
         return document;
     }
@@ -233,7 +233,7 @@ class XmlReceiver extends XmlRpcVisitor<RpcReceiveQueue> {
             checksum: q.receive(document.checksum),
             fileAttributes: q.receive(document.fileAttributes),
             prolog: q.receive(document.prolog, p => this.visit<Xml.Prolog>(p, q)!),
-            root: q.receive(document.root, t => this.visit<Xml.Tag>(t, q)!),
+            roots: q.receiveListDefined(document.roots, r => this.visit<Xml.Content>(r, q)),
             eof: q.receive(document.eof),
         });
     }

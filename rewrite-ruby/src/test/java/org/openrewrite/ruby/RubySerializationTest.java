@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.introspect.AnnotatedClass;
 import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
 import com.fasterxml.jackson.databind.introspect.PotentialCreator;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.SourceFile;
@@ -44,11 +45,15 @@ class RubySerializationTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "class Box < Base\n  def initialize(x, y = 1, *rest, k:, **opts)\n    @x = x.call(y)\n  end\nend\n",
+      "box[1] { |item| item }\n",
+      "box[1, &block]\n",
       "def each(&block)\n  @items.each(&block)\nend\n",
       "def strict(&nil)\nend\n",
       "def visit(node)\n  yield node\nend\n",
       "def pairs\n  yield [1, 2], :a, \"#{x}\", *rest, k: 1\nend\n",
-      "def chained\n  yield(a + b)\nend\n"
+      "def chained\n  yield(a + b)\nend\n",
+      "a = 1; {a:, session:}\n",
+      "value => {\"a\":}\n"
     })
     void survivesSerialization(String source) throws Exception {
         SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
@@ -57,6 +62,16 @@ class RubySerializationTest {
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
 
         assertThat(read.printAll()).isEqualTo(source);
+    }
+
+    @Test
+    void ignoredSourceSurvivesSerialization() throws Exception {
+        survivesSerialization(
+          """
+            puts :before
+            \0ignored = [
+            """
+        );
     }
 
     /**

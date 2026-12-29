@@ -19,7 +19,6 @@ import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Timer;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.AbstractRecipe;
-import org.openrewrite.Contributor;
 import org.openrewrite.Recipe;
 import org.openrewrite.internal.MetricsHelper;
 import org.openrewrite.internal.RecipeIntrospectionUtils;
@@ -233,13 +232,6 @@ public class ClasspathScanningLoader implements ResourceLoader {
             return paths;
         }
         return emptyList();
-    }
-
-    /**
-     * Builds a map of className -> superClassName from a JAR file or directory.
-     */
-    private static void buildSuperclassMapFromPath(Path path, Map<String, String> superclassMap) {
-        buildSuperclassMapFromPath(path, superclassMap, null);
     }
 
     private static void buildSuperclassMapFromPath(Path path, Map<String, String> superclassMap, @Nullable Set<String> scannedPaths) {
@@ -724,10 +716,4 @@ public class ClasspathScanningLoader implements ResourceLoader {
     @Override
     public Map<String, List<RecipeExample>> listRecipeExamples() {
         return emptyMap();
-    }
-
-    @Override
-    public Map<String, List<Contributor>> listContributors() {
-        return emptyMap();
-    }
-}
+    }}

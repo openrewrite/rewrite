@@ -19,6 +19,8 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
+import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.kotlin.tree.K;
@@ -32,6 +34,7 @@ import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.semver.DependencyMatcher;
 
 import java.time.Duration;
@@ -41,7 +44,7 @@ import java.util.Iterator;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class ChangeDependencyConfiguration extends Recipe {
+public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarations> {
     @Option(displayName = "Group",
             description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
             example = "com.fasterxml.jackson*")
@@ -82,8 +85,51 @@ public class ChangeDependencyConfiguration extends Recipe {
     Duration estimatedEffortPerOccurrence = Duration.ofMinutes(5);
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
+    public SharedDeclarations getInitialValue(ExecutionContext ctx) {
+        return new SharedDeclarations();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(SharedDeclarations acc) {
+        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit) {
+                    JavaSourceFile sourceFile = (JavaSourceFile) tree;
+                    acc.record(sourceFile, (JavaSourceFile) changeDeclarations().visitNonNull(sourceFile, ctx));
+                }
+                return tree;
+            }
+        });
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(SharedDeclarations acc) {
+        return Preconditions.check(new IsBuildGradle<>(), new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (!(tree instanceof G.CompilationUnit || tree instanceof K.CompilationUnit)) {
+                    return tree;
+                }
+                JavaSourceFile before = (JavaSourceFile) tree;
+                JavaSourceFile after = (JavaSourceFile) changeDeclarations().visitNonNull(before, ctx);
+                Optional<GradleProject> project = after.getMarkers().findFirst(GradleProject.class);
+                if (project.isPresent()) {
+                    GradleProject updated = acc.update(project.get(), before, after, ctx);
+                    if (updated != project.get()) {
+                        after = after.withMarkers(after.getMarkers().setByType(updated));
+                    }
+                }
+                if (after != before) {
+                    JavaSourceSet.markDirty(ctx, after);
+                }
+                return after;
+            }
+        });
+    }
+
+    private JavaIsoVisitor<ExecutionContext> changeDeclarations() {
+        return new JavaIsoVisitor<ExecutionContext>() {
             // Still need to be able to change the configuration for project dependencies which are not yet supported by the `GradleDependency.Matcher`
             final MethodMatcher dependencyDsl = new MethodMatcher("DependencyHandlerSpec *(..)");
 
@@ -108,7 +154,7 @@ public class ChangeDependencyConfiguration extends Recipe {
                 DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
                 if (kotlin && matchedDependency.isPresent()) {
                     return dependencyMatcher.matches(matchedDependency.get().getGroupId(), matchedDependency.get().getArtifactId()) ?
-                            changeConfiguration(m, ctx) : m;
+                            changeConfiguration(m) : m;
                 }
                 List<Expression> args = m.getArguments();
                 if (args.get(0) instanceof J.Literal) {
@@ -227,19 +273,25 @@ public class ChangeDependencyConfiguration extends Recipe {
                     return m;
                 }
 
-                return changeConfiguration(m, ctx);
+                return changeConfiguration(m);
             }
 
-            private J.MethodInvocation changeConfiguration(J.MethodInvocation m, ExecutionContext ctx) {
-                if (newConfiguration.equals(m.getSimpleName())) {
-                    return m;
+            private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {
+                String name = m.getSimpleName();
+                String changed = newConfiguration;
+                String declared = DependencyDeclarations.configuration(getCursor(), name);
+                if (!declared.equals(name)) {
+                    // A JVM test suite's own `dependencies` block leaves out the name of the suite
+                    int suite = declared.length() - name.length();
+                    String withinSuite = newConfiguration.length() <= suite ? "" :
+                            Character.toLowerCase(newConfiguration.charAt(suite)) + newConfiguration.substring(suite + 1);
+                    if (newConfiguration.equals(DependencyDeclarations.configuration(getCursor(), withinSuite))) {
+                        changed = withinSuite;
+                    } else if (!StringUtils.isBlank(configuration)) {
+                        return m;
+                    }
                 }
-
-                SourceFile sf = getCursor().firstEnclosing(SourceFile.class);
-                if (sf != null) {
-                    JavaSourceSet.markDirty(ctx, sf);
-                }
-                return m.withName(m.getName().withSimpleName(newConfiguration));
+                return changed.equals(name) ? m : m.withName(m.getName().withSimpleName(changed));
             }
 
             private boolean isKotlinDependencyDsl(J.MethodInvocation method) {
@@ -291,8 +343,8 @@ public class ChangeDependencyConfiguration extends Recipe {
                     return false;
                 }
 
-                return StringUtils.isBlank(configuration) || configuration.equals(m.getSimpleName());
+                return StringUtils.isBlank(configuration) || configuration.equals(DependencyDeclarations.configuration(getCursor(), m.getSimpleName()));
             }
-        });
+        };
     }
 }

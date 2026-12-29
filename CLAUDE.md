@@ -99,9 +99,6 @@ OpenRewrite is an automated refactoring ecosystem for source code that eliminate
 
 # Apply license headers to files
 ./gradlew licenseFormat
-
-# Run security vulnerability check
-./gradlew dependencyCheck
 ```
 
 ### Running Single Tests
@@ -192,7 +189,7 @@ New language support for grammars that don't have type attribution require:
 The project supports selective module loading via `IDE.properties` to improve IDE performance. This allows developers to work on specific modules without loading the entire multi-project build.
 
 ### Quality Checks
-The build enforces license headers on all source files and runs OWASP dependency vulnerability scanning. Always run `./gradlew licenseFormat` before committing code changes.
+The build enforces license headers on all source files. Always run `./gradlew licenseFormat` before committing code changes.
 
 ## Java Guidelines
 

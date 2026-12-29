@@ -1,0 +1,4 @@
+packages:
+  - packages/*
+overrides:
+  local-dep: ./local-dep

@@ -1,0 +1,29 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      local:
+        specifier: file:./local
+        version: file:local
+
+packages:
+
+  '@acme/b@work:1.0.0':
+    resolution: {integrity: sha512-OLPY40HDrR/8OCyLZQgtW0MDJLv96q+zrBkH72PalOtZ7L5MCwNqg2dSisaSesQpmMz4IuztkHK7wSjxYUl3Yg==}
+
+  local@file:local:
+    resolution: {directory: local, type: directory}
+
+snapshots:
+
+  '@acme/b@work:1.0.0': {}
+
+  local@file:local:
+    dependencies:
+      '@acme/b': work:1.0.0

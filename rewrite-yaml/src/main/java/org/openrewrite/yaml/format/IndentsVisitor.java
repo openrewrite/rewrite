@@ -85,6 +85,7 @@ public class IndentsVisitor<P> extends YamlIsoVisitor<P> {
                 y = y.withPrefix(indentTo(y.getPrefix(), dashColumn));
 
                 getCursor().getParentOrThrow().putMessage("sequenceEntryIndent", indent);
+                getCursor().putMessage("dashColumn", dashColumn);
                 // the +1 is for the '-' character
                 String fi = firstIndent(((Yaml.Sequence.Entry) y).getBlock());
                 int contentIndent;
@@ -132,7 +133,11 @@ public class IndentsVisitor<P> extends YamlIsoVisitor<P> {
             return scalar;
         }
         int indentValue = indent;
-        if (!multilineIndent.isAdded() && indent != 0) {
+        Cursor parent = getCursor().getParentOrThrow();
+        if (parent.getValue() instanceof Yaml.Sequence.Entry) {
+            // A scalar that is a sequence item has no key, so its indent is relative to the dash
+            indentValue = parent.getMessage("dashColumn", findIndent(((Yaml.Sequence.Entry) parent.getValue()).getPrefix()));
+        } else if (!multilineIndent.isAdded() && indent != 0) {
             indentValue += style.getIndentSize();
         }
         indentValue += multilineIndent.getIndent();

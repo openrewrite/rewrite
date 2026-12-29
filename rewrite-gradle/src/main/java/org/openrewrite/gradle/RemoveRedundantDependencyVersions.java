@@ -19,23 +19,27 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.attributes.Category;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
+import org.openrewrite.gradle.internal.RemoveResolutionRules;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleDependencyConstraint;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
 import org.openrewrite.gradle.trait.GradleDependencies;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
-import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.ExactVersion;
@@ -45,9 +49,10 @@ import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.trait.Trait;
 
 import java.util.*;
-import java.util.stream.Stream;
+import java.util.function.UnaryOperator;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
 import static org.openrewrite.gradle.RemoveRedundantDependencyVersions.Comparator.*;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
@@ -82,11 +87,13 @@ public class RemoveRedundantDependencyVersions extends Recipe {
 
     public enum Comparator {ANY, EQ, LT, LTE, GT, GTE}
 
-    String displayName = "Remove redundant explicit dependencies and versions";
+    String displayName = "Remove redundant explicit dependency versions";
 
-    String description = "Remove explicitly-specified dependency versions that are managed by a Gradle `platform`, `enforcedPlatform` " +
-               "or the `io.spring.dependency-management` plugin. Also removes redundant " +
-               "direct dependencies and dependency constraints that are already satisfied by transitive dependencies.";
+    String description = "Remove explicitly-specified dependency versions, including those pinned by " +
+               "`resolutionStrategy.eachDependency` rules without a `because`, that are managed by a Gradle `platform`, " +
+               "`enforcedPlatform` or the `io.spring.dependency-management` plugin. Also removes repeated declarations of the " +
+               "same dependency, and dependency constraints older than the version that is resolved anyway, unless they " +
+               "configure more than a `because`. Direct dependencies that also arrive transitively are kept.";
 
     private static final List<String> DEPENDENCY_MANAGEMENT_METHODS = Arrays.asList(
             "api",
@@ -111,17 +118,24 @@ public class RemoveRedundantDependencyVersions extends Recipe {
     private static final VersionComparator VERSION_COMPARATOR = requireNonNull(Semver.validate("latest.release", null).getValue());
 
     @Override
+    public List<Recipe> getRecipeList() {
+        return singletonList(new RemoveRedundantSharedPins(groupPattern, artifactPattern, onlyIfManagedVersionIs));
+    }
+
+    @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         return Preconditions.check(new IsBuildGradle<>(), new JavaIsoVisitor<ExecutionContext>() {
                     @SuppressWarnings("NotNullFieldNotInitialized")
                     GradleProject gp;
                     final Map<String, List<ResolvedPom>> platforms = new HashMap<>();
-                    final Map<String, List<ResolvedDependency>> directDependencies = new HashMap<>();
                     final Map<GroupArtifact, @Nullable String> springPluginManagedDependencies = new HashMap<>();
+                    final Map<String, Set<GroupArtifactVersion>> removedVersions = new HashMap<>();
+                    final Map<String, Set<GroupArtifactVersion>> removedDeclarations = new HashMap<>();
 
                     @Override
                     public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
                         if (tree instanceof JavaSourceFile) {
+                            JavaSourceFile original = (JavaSourceFile) tree;
                             Optional<GradleProject> maybeGp = tree.getMarkers().findFirst(GradleProject.class);
                             if (!maybeGp.isPresent()) {
                                 return (J) tree;
@@ -168,7 +182,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                             .forEach(managedVersion -> springPluginManagedDependencies.put(managedVersion.getGav().asGroupArtifact(), managedVersion.getVersion()));
                                                 } catch (MavenDownloadingException ignored) {
                                                 }
-                                            } else {
+                                            } else if (entry.getVersionVariable() == null) {
                                                 springPluginManagedDependencies.put(new GroupArtifact(entry.getGroup(), artifact), entry.getVersion());
                                             }
                                         }));
@@ -180,7 +194,6 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                             MavenPomDownloader mpd = new MavenPomDownloader(ctx);
                             GradleMultiDependency.matcher()
                                     .asVisitor(gmd -> gmd.map(gradleDependency -> {
-                                        directDependencies.computeIfAbsent(gradleDependency.getConfigurationName(), k -> new ArrayList<>()).add(gradleDependency.getResolvedDependency());
                                         if (!gradleDependency.isPlatform()) {
                                             return gradleDependency.getTree();
                                         }
@@ -189,8 +202,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                             ResolvedPom platformPom = mpd.download(gav, null, null, gp.getMavenRepositories())
                                                     .resolve(emptyList(), mpd, ctx);
                                             platforms.computeIfAbsent(gradleDependency.getConfigurationName(), k -> new ArrayList<>()).add(platformPom);
-                                        } catch (MavenDownloadingException e) {
-                                            throw new RuntimeException(e);
+                                        } catch (MavenDownloadingException ignored) {
+                                            // The platform may be for subprojects, whose repositories this project can lack
                                         }
                                         return gradleDependency.getTree();
                                     }))
@@ -227,6 +240,10 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                             for (int j = 0; j < declared.size(); j++) {
                                                 if (i != j && isRedundant(candidate, declared.get(j), j < i)) {
                                                     statementsToRemove.add(candidate.getDeclaration());
+                                                    if (!Objects.equals(candidate.getVersion(), declared.get(j).getVersion())) {
+                                                        removedDeclarations.computeIfAbsent(candidate.getConfiguration(), k -> new HashSet<>())
+                                                                .add(new GroupArtifactVersion(candidate.getGa().getGroupId(), candidate.getGa().getArtifactId(), candidate.getVersion()));
+                                                    }
                                                     break;
                                                 }
                                             }
@@ -243,13 +260,24 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         }
                                         return m;
                                     } else {
+                                        // A second argument is another constraint, or a block that can do more than give a reason
                                         if (!isDependencyManagementMethod(m.getSimpleName()) ||
-                                            m.getArguments().isEmpty() ||
+                                            !(m.getArguments().size() == 1 ||
+                                              m.getArguments().size() == 2 && !canLowerVersions() && onlyGivesReason(m.getArguments().get(1))) ||
+                                            !(m.getArguments().get(0) instanceof J.Literal) ||
                                             m.getArguments().get(0).getType() != JavaType.Primitive.String) {
                                             return m;
                                         }
                                         String value = (String) ((J.Literal) m.getArguments().get(0)).getValue();
                                         Dependency dependency = DependencyNotation.parse(value);
+                                        if (dependency == null || dependency.getClassifier() != null || dependency.getType() != null ||
+                                            isStrictOrDynamic(dependency.getVersion())) {
+                                            return m;
+                                        }
+                                        if (DependencyDeclarations.block(getCursor()) != null) {
+                                            // A constraint for other projects can still have an effect there
+                                            return m;
+                                        }
                                         try {
                                             getCursor().dropParentUntil(obj -> obj instanceof J.MethodInvocation && "constraints".equals(((J.MethodInvocation) obj).getSimpleName())).getValue();
                                             if (shouldRemoveRedundantConstraint(dependency, gp.getConfiguration(m.getSimpleName()))) {
@@ -258,15 +286,6 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                             }
                                             return m;
                                         } catch (Exception ignore) {
-                                        }
-
-                                        try {
-                                            if (shouldRemoveRedundantDependency(dependency, m.getSimpleName(), gp.getMavenRepositories(), ctx)) {
-                                                statementsToRemove.add(m);
-                                                return m;
-                                            }
-                                        } catch (MavenDownloadingException e) {
-                                            return Markup.error(m, e);
                                         }
                                     }
                                     return m;
@@ -305,73 +324,20 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                     return DEPENDENCY_MANAGEMENT_METHODS.contains(methodName);
                                 }
 
-                                private boolean shouldRemoveRedundantDependency(@Nullable Dependency dependency, String configurationName, List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
-                                    if (dependency == null || !matchesGlob(dependency.getGroupId(), groupPattern) || !matchesGlob(dependency.getArtifactId(), artifactPattern)) {
+                                private boolean onlyGivesReason(Expression block) {
+                                    if (!(block instanceof J.Lambda) || !(((J.Lambda) block).getBody() instanceof J.Block)) {
                                         return false;
                                     }
-
-                                    for (Map.Entry<String, List<ResolvedDependency>> entry : directDependencies.entrySet()) {
-                                        for (ResolvedDependency d : entry.getValue()) {
-                                            // ignore self
-                                            if (d.getGroupId().equals(dependency.getGroupId()) && d.getArtifactId().equals(dependency.getArtifactId())) {
-                                                continue;
-                                            }
-
-                                            // noinspection ConstantConditions
-                                            if (d.getDependencies() == null) {
-                                                continue;
-                                            }
-                                            if (matchesConfiguration(configurationName, entry.getKey()) &&
-                                                d.findDependency(dependency.getGroupId(), dependency.getArtifactId()) != null &&
-                                                dependsOnNewerVersion(dependency.getGav(), d.getGav().asGroupArtifactVersion(), repositories, ctx)) {
-                                                return true;
-                                            }
-                                        }
-                                    }
-                                    return false;
-                                }
-
-                                private boolean dependsOnNewerVersion(GroupArtifactVersion searchGav, GroupArtifactVersion toSearch, List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
-                                    if (toSearch.getVersion() == null) {
+                                    List<Statement> statements = ((J.Block) ((J.Lambda) block).getBody()).getStatements();
+                                    if (statements.size() != 1) {
                                         return false;
                                     }
-                                    if (searchGav.asGroupArtifact().equals(toSearch.asGroupArtifact())) {
-                                        return searchGav.getVersion() == null || matchesComparator(toSearch.getVersion(), searchGav.getVersion());
-                                    }
-                                    MavenPomDownloader mpd = new MavenPomDownloader(ctx);
-                                    try {
-                                        List<ResolvedDependency> resolved = mpd.download(toSearch, null, null, repositories)
-                                                .resolve(emptyList(), mpd, repositories, ctx)
-                                                .resolveDependencies(Scope.Runtime, mpd, ctx);
-                                        for (ResolvedDependency r : resolved) {
-                                            if (Objects.equals(searchGav.getGroupId(), r.getGroupId()) && Objects.equals(searchGav.getArtifactId(), r.getArtifactId())) {
-                                                return searchGav.getVersion() == null || matchesComparator(r.getVersion(), searchGav.getVersion());
-                                            }
-                                        }
-                                    } catch (MavenDownloadingExceptions e) {
-                                        throw e.getExceptions().get(0);
-                                    }
-                                    return false;
+                                    J statement = statements.get(0) instanceof J.Return ? ((J.Return) statements.get(0)).getExpression() : statements.get(0);
+                                    return statement instanceof J.MethodInvocation && "because".equals(((J.MethodInvocation) statement).getSimpleName());
                                 }
 
-                                boolean matchesConfiguration(String configA, String configB) {
-                                    if ("runtimeOnly".equals(configA) && "implementation".equals(configB)) {
-                                        return true;
-                                    }
-                                    if ("testRuntimeOnly".equals(configA)) {
-                                        if ("testImplementation".equals(configB) || "implementation".equals(configB)) {
-                                            return true;
-                                        }
-                                    }
-                                    return configA.equals(configB);
-                                }
-
-                                boolean shouldRemoveRedundantConstraint(@Nullable Dependency constraint, @Nullable GradleDependencyConfiguration c) {
-                                    if (c == null || constraint == null || constraint.getVersion() == null) {
-                                        return false;
-                                    }
-                                    if (constraint.getVersion().contains("[") || constraint.getVersion().contains("!!")) {
-                                        // https://docs.gradle.org/current/userguide/dependency_versions.html#sec:strict-version
+                                boolean shouldRemoveRedundantConstraint(Dependency constraint, @Nullable GradleDependencyConfiguration c) {
+                                    if (c == null || constraint.getVersion() == null) {
                                         return false;
                                     }
                                     if (!matchesGlob(constraint.getGroupId(), groupPattern) ||
@@ -379,16 +345,22 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         return false;
                                     }
 
-                                    return Stream.concat(
-                                                    Stream.of(c),
-                                                    gp.configurationsExtendingFrom(c, true).stream()
-                                            )
-                                            .filter(Objects::nonNull)
-                                            .filter(GradleDependencyConfiguration::isCanBeResolved)
-                                            .distinct()
-                                            .map(conf -> conf.findResolvedDependency(requireNonNull(constraint.getGroupId()), constraint.getArtifactId()))
-                                            .filter(Objects::nonNull)
-                                            .anyMatch(resolvedDependency -> VERSION_COMPARATOR.compare(null, resolvedDependency.getVersion(), constraint.getVersion()) > 0);
+                                    // Where nothing newer is resolved, the constraint still has an effect
+                                    boolean newerResolved = false;
+                                    for (GradleDependencyConfiguration conf : ListUtils.concat(c, gp.configurationsExtendingFrom(c, true))) {
+                                        ResolvedDependency resolved = conf.isCanBeResolved() ?
+                                                conf.findResolvedDependency(requireNonNull(constraint.getGroupId()), constraint.getArtifactId()) : null;
+                                        if (resolved != null) {
+                                            if (VERSION_COMPARATOR.compare(null, resolved.getVersion(), constraint.getVersion()) <= 0) {
+                                                return false;
+                                            }
+                                            newerResolved = true;
+                                        } else if ("runtimeClasspath".equals(conf.getName())) {
+                                            // Consumers of this project get the constraint, but not what only its tests resolve
+                                            return false;
+                                        }
+                                    }
+                                    return newerResolved;
                                 }
                             }.visitNonNull(tree, ctx);
 
@@ -402,6 +374,11 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                             .orElse(m);
                                 }
                             }.visitNonNull(tree, ctx);
+
+                            tree = removeRedundantPins().visitNonNull(tree, ctx);
+                            J after = super.visit(tree, ctx);
+                            return after == original || !(after instanceof JavaSourceFile) ? after :
+                                    updateMarker(original, (JavaSourceFile) after, ctx);
                         }
                         return super.visit(tree, ctx);
                     }
@@ -415,13 +392,13 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                 .get(getCursor())
                                 .map(gmd -> gmd.map(gradleDependency -> {
                                     ResolvedDependency dep = gradleDependency.getResolvedDependency();
-                                    if (StringUtils.isBlank(dep.getVersion())) {
+                                    if (StringUtils.isBlank(dep.getVersion()) || isStrictOrDynamic(dep.getRequested().getVersion())) {
                                         return gradleDependency.getTree();
                                     }
 
                                     if (springPluginManagedDependencies.containsKey(dep.getGav().asGroupArtifact())) {
                                         if (matchesComparator(springPluginManagedDependencies.get(dep.getGav().asGroupArtifact()), dep.getVersion())) {
-                                            return gradleDependency.withDeclaredVersion(null).getTree();
+                                            return withoutVersion(gradleDependency);
                                         }
                                     }
 
@@ -429,7 +406,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         for (ResolvedPom platform : platforms.get(gradleDependency.getConfigurationName())) {
                                             String managedVersion = platform.getManagedVersion(dep.getGroupId(), dep.getArtifactId(), null, dep.getRequested().getClassifier());
                                             if (matchesComparator(managedVersion, dep.getVersion())) {
-                                                return gradleDependency.withDeclaredVersion(null).getTree();
+                                                return withoutVersion(gradleDependency);
                                             }
                                         }
                                     }
@@ -440,7 +417,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                 for (ResolvedPom platform : platforms.get(configuration.getName())) {
                                                     String managedVersion = platform.getManagedVersion(dep.getGroupId(), dep.getArtifactId(), null, dep.getRequested().getClassifier());
                                                     if (matchesComparator(managedVersion, dep.getVersion())) {
-                                                        return gradleDependency.withDeclaredVersion(null).getTree();
+                                                        return withoutVersion(gradleDependency);
                                                     }
                                                 }
                                             }
@@ -450,10 +427,105 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                 })).orElse(m);
                     }
 
+                    private J.MethodInvocation withoutVersion(GradleDependency dependency) {
+                        removedVersions.computeIfAbsent(dependency.getConfigurationName(), k -> new HashSet<>())
+                                .add(dependency.getResolvedDependency().getRequested().getGav());
+                        return dependency.withDeclaredVersion(null).getTree();
+                    }
+
+                    private JavaSourceFile updateMarker(JavaSourceFile before, JavaSourceFile after, ExecutionContext ctx) {
+                        GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElse(gp);
+                        List<MavenRepository> repositories = project.getMavenRepositories();
+                        GradleProject updated = DependencyDeclarations.update(project, before, after, ctx);
+                        for (Map.Entry<String, Set<GroupArtifactVersion>> removed : removedDeclarations.entrySet()) {
+                            updated = mapConfiguration(updated, removed.getKey(), conf -> conf.mapDependencies(d ->
+                                    removed.getValue().contains(d.getGav()) ? null : d, repositories, ctx), ctx);
+                        }
+                        for (Map.Entry<String, Set<GroupArtifactVersion>> removed : removedVersions.entrySet()) {
+                            updated = mapConfiguration(updated, removed.getKey(), conf -> conf.mapDependencies(d ->
+                                    d.getVersion() != null && removed.getValue().contains(d.getGav()) ?
+                                            d.withGav(d.getGav().withVersion(null)) : d, repositories, ctx), ctx);
+                        }
+                        if (updated.getSpringDependencyManagementPlugin() != null) {
+                            updated = updated.mapConfigurations(conf -> conf.mapConstraints(c ->
+                                    isDeclaredVersion(c, project.getConfiguration(conf.getName())) && !isDeclaredVersion(c, conf) ? null : c,
+                                    repositories, ctx), ctx);
+                        }
+                        return updated == project ? after : after.withMarkers(after.getMarkers().setByType(updated));
+                    }
+
+                    private GradleProject mapConfiguration(GradleProject project, String name,
+                                                           UnaryOperator<GradleDependencyConfiguration> mapping, ExecutionContext ctx) {
+                        return project.getConfiguration(name) == null ? project : project.mapConfiguration(name, mapping::apply, ctx);
+                    }
+
+                    /**
+                     * The Spring plugin gives transitive dependencies the version a configuration declares, which the marker
+                     * records as a strict constraint.
+                     */
+                    private boolean isDeclaredVersion(GradleDependencyConstraint constraint, @Nullable GradleDependencyConfiguration conf) {
+                        if (conf == null || constraint.getStrictVersion() == null) {
+                            return false;
+                        }
+                        for (Dependency d : conf.getRequested()) {
+                            if (constraint.getStrictVersion().equals(d.getVersion()) &&
+                                constraint.getArtifactId().equals(d.getArtifactId()) && constraint.getGroupId().equals(d.getGroupId())) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+
+                    private RemoveResolutionRules removeRedundantPins() {
+                        return new RemoveResolutionRules() {
+                            final Map<Boolean, Collection<ResolvedPom>> boms = new HashMap<>();
+
+                            @Override
+                            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                                // RemoveRedundantSharedPins judges these, since they depend on projects other than this one
+                                return "allprojects".equals(method.getSimpleName()) || "subprojects".equals(method.getSimpleName()) ||
+                                       method.getSelect() == null && "project".equals(method.getSimpleName()) ?
+                                        method : super.visitMethodInvocation(method, ctx);
+                            }
+
+                            @Override
+                            protected boolean isCandidate(GroupArtifactVersion pin, @Nullable String because, boolean inBuildscript, ExecutionContext ctx) {
+                                // A stated reason is one this recipe can't judge
+                                return because == null &&
+                                       matchesGlob(pin.getGroupId(), groupPattern) && matchesGlob(pin.getArtifactId(), artifactPattern) &&
+                                       matchesComparator(managedVersion(pin.asGroupArtifact(), boms.computeIfAbsent(inBuildscript, b -> requestedPlatforms(b, ctx)), inBuildscript), requireNonNull(pin.getVersion()));
+                            }
+
+                            @Override
+                            protected boolean isRedundant(GroupArtifactVersion pin, List<String> versionsWithoutPin) {
+                                return versionsWithoutPin.stream()
+                                        .allMatch(v -> !v.isEmpty() && matchesComparator(v, requireNonNull(pin.getVersion())));
+                            }
+                        };
+                    }
+
+                    private @Nullable String managedVersion(GroupArtifact ga, Collection<ResolvedPom> boms, boolean inBuildscript) {
+                        if (!inBuildscript) {
+                            SpringDependencyManagementPlugin plugin = gp.getSpringDependencyManagementPlugin();
+                            String managed = plugin == null ? null : plugin.getManagedVersions().get(ga.getGroupId() + ":" + ga.getArtifactId());
+                            managed = managed == null ? springPluginManagedDependencies.get(ga) : managed;
+                            if (managed != null) {
+                                return managed;
+                            }
+                        }
+                        return RemoveRedundantDependencyVersions.managedVersion(ga, boms);
+                    }
+
+                    private Collection<ResolvedPom> requestedPlatforms(boolean inBuildscript, ExecutionContext ctx) {
+                        return inBuildscript ?
+                                RemoveRedundantDependencyVersions.requestedPlatforms(gp.getBuildscript().getConfigurations(), gp.getBuildscript().getMavenRepositories(), ctx) :
+                                RemoveRedundantDependencyVersions.requestedPlatforms(gp.getConfigurations(), gp.getMavenRepositories(), ctx);
+                    }
+
                     private @Nullable String getSpringBootVersionFromPlugin() {
                         GradleDependencyConfiguration gdc = gp.getBuildscript().getConfiguration("classpath");
                         if (gdc != null) {
-                            for (ResolvedDependency dependency : gdc.getDirectResolvedShallow()) {
+                            for (ResolvedDependency dependency : gdc.getDirectResolved()) {
                                 if ("org.springframework.boot.gradle.plugin".equals(dependency.getArtifactId())) {
                                     return dependency.getVersion();
                                 }
@@ -500,6 +572,40 @@ public class RemoveRedundantDependencyVersions extends Recipe {
         J.MethodInvocation declaration;
     }
 
+    static @Nullable String managedVersion(GroupArtifact ga, Collection<ResolvedPom> boms) {
+        for (ResolvedPom bom : boms) {
+            String managed = bom.getManagedVersion(ga.getGroupId(), ga.getArtifactId(), null, null);
+            if (managed != null) {
+                return managed;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The platforms the marker lists, which includes those declared outside this build file.
+     */
+    static Collection<ResolvedPom> requestedPlatforms(List<GradleDependencyConfiguration> configurations,
+                                                      List<MavenRepository> repositories, ExecutionContext ctx) {
+        Map<GroupArtifactVersion, ResolvedPom> boms = new LinkedHashMap<>();
+        MavenPomDownloader mpd = new MavenPomDownloader(ctx);
+        for (GradleDependencyConfiguration configuration : configurations) {
+            for (Dependency requested : configuration.getRequested()) {
+                if (boms.containsKey(requested.getGav()) ||
+                    !requested.findAttribute(Category.class).filter(Category::isBom).isPresent()) {
+                    continue;
+                }
+                try {
+                    boms.put(requested.getGav(), mpd.download(requested.getGav(), null, null, repositories)
+                            .resolve(emptyList(), mpd, ctx));
+                } catch (MavenDownloadingException ignored) {
+                    // A platform that can't be downloaded can't be shown to manage a pinned version
+                }
+            }
+        }
+        return boms.values();
+    }
+
     private Comparator determineComparator() {
         if (onlyIfManagedVersionIs != null) {
             return onlyIfManagedVersionIs;
@@ -507,7 +613,15 @@ public class RemoveRedundantDependencyVersions extends Recipe {
         return EQ;
     }
 
-    private boolean matchesComparator(@Nullable String managedVersion, String requestedVersion) {
+    /**
+     * Whether removing a version can lower what is resolved, such that an older constraint takes effect after all.
+     */
+    private boolean canLowerVersions() {
+        Comparator comparator = determineComparator();
+        return comparator == ANY || comparator == LT || comparator == LTE;
+    }
+
+    boolean matchesComparator(@Nullable String managedVersion, String requestedVersion) {
         Comparator comparator = determineComparator();
         if (managedVersion == null) {
             return false;
@@ -526,6 +640,15 @@ public class RemoveRedundantDependencyVersions extends Recipe {
         } else {
             return comparator == EQ || comparator == LTE || comparator == GTE;
         }
+    }
+
+    /**
+     * See the <a href="https://docs.gradle.org/current/userguide/dependency_versions.html">Gradle version notations</a>.
+     */
+    private static boolean isStrictOrDynamic(@Nullable String version) {
+        return version != null &&
+               (version.contains("!!") || version.contains("[") || version.contains("(") || version.startsWith("]") ||
+                version.endsWith("+") || version.startsWith("latest."));
     }
 
     private boolean isExact(String managedVersion) {

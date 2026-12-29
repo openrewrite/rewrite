@@ -52,14 +52,11 @@ public final class ImportComments {
         Space following = following(cu);
         for (int i = 0; i < imports.size(); i++) {
             Space next = i + 1 < imports.size() ? imports.get(i + 1).getPrefix() : following;
-            int count = 0;
-            String whitespace = next.getWhitespace();
-            while (count < next.getComments().size() && !hasLineBreak(whitespace)) {
-                whitespace = next.getComments().get(count++).getSuffix();
-            }
+            int count = endOfLineCommentCount(next);
             if (count == 0) {
                 continue;
             }
+            String whitespace = next.getComments().get(count - 1).getSuffix();
             J.Import anImport = imports.get(i);
             Space trailing = Space.build(next.getWhitespace(), next.getComments().subList(0, count));
             trailingComments.put(anImport.getId(), trailing);
@@ -130,6 +127,17 @@ public final class ImportComments {
                 comments.trailingComments.put(unfolded.get(unfolded.size() - 1).getElement().getId(), trailing);
             }
         }
+    }
+
+    /// Counts the leading comments of an import's prefix that still sit on the previous import's line,
+    /// such as a `// NOPMD` trailing it.
+    public static int endOfLineCommentCount(Space prefix) {
+        int count = 0;
+        String whitespace = prefix.getWhitespace();
+        while (count < prefix.getComments().size() && !hasLineBreak(whitespace)) {
+            whitespace = prefix.getComments().get(count++).getSuffix();
+        }
+        return count;
     }
 
     public boolean hasTrailingComments(J.Import anImport) {

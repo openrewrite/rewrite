@@ -21,6 +21,7 @@ import lombok.With;
 import org.jspecify.annotations.Nullable;
 
 import java.io.Serializable;
+import java.util.Objects;
 
 @Value
 @With
@@ -28,8 +29,17 @@ public class GroupArtifact implements Serializable {
     String groupId;
     String artifactId;
 
-    public GroupArtifact(@Nullable String groupId, String artifactId) {
+    public GroupArtifact(@Nullable String groupId, @Nullable String artifactId) {
         this.groupId = groupId == null ? "" : groupId;
-        this.artifactId = artifactId;
+        this.artifactId = artifactId == null ? "" : artifactId;
+    }
+
+    /**
+     * Whether this, declared as an exclusion, excludes the given dependency. As in Maven and Gradle, each part matches
+     * by exact name or a bare {@code *}; a partial wildcard like {@code foo*} excludes nothing.
+     */
+    public boolean excludes(String groupId, String artifactId) {
+        return ("*".equals(this.groupId) || Objects.equals(this.groupId, groupId)) &&
+               ("*".equals(this.artifactId) || Objects.equals(this.artifactId, artifactId));
     }
 }

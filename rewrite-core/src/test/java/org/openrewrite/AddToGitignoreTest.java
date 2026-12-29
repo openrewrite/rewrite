@@ -56,7 +56,7 @@ class AddToGitignoreTest implements RewriteTest {
             """
               *.tmp
               .DS_Store
-              
+
               *.log
               build/
               """,
@@ -115,7 +115,7 @@ class AddToGitignoreTest implements RewriteTest {
               # Build artifacts
               target/
               build/
-              
+
               # IDE files
               .idea/
               *.iml
@@ -131,7 +131,7 @@ class AddToGitignoreTest implements RewriteTest {
           spec -> spec.recipe(new AddToGitignore("""
             *.log
             *.tmp
-            
+
             # OS files
             .DS_Store
             Thumbs.db""", null)),
@@ -141,7 +141,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               target/
-              
+
               *.log
               *.tmp
               # OS files
@@ -198,7 +198,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               *.class
-              
+
               local.properties
               """,
             spec -> spec.path("src/.gitignore")
@@ -219,7 +219,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               target/
-              
+
               /build/
               """,
             spec -> spec.path(".gitignore")
@@ -239,7 +239,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               *.tmp
-              
+
               *.log
               !important.log
               """,
@@ -266,12 +266,12 @@ class AddToGitignoreTest implements RewriteTest {
     void emptyLinesInInput() {
         rewriteRun(
           spec -> spec.recipe(new AddToGitignore("""
-            
-            
+
+
             *.log
-            
+
             *.tmp
-            
+
             """, null)),
           text(
             """
@@ -279,7 +279,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               target/
-              
+
               *.log
               *.tmp
               """,
@@ -301,10 +301,10 @@ class AddToGitignoreTest implements RewriteTest {
               # Build directories
               build/
               target/
-              
+
               # Logs
               *.log
-              
+
               # OS files
               .DS_Store
               """,
@@ -324,7 +324,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               *.tmp
-              
+
               *.log
               """,
             spec -> spec.path(".gitignore")
@@ -355,7 +355,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               *.class
-              
+
               *.log
               """,
             spec -> spec.path("src/.gitignore")
@@ -374,7 +374,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               *.tmp
-              
+
               *.log
               """,
             spec -> spec.path(".gitignore")
@@ -385,7 +385,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               *.class
-              
+
               *.log
               """,
             spec -> spec.path("src/.gitignore")
@@ -396,7 +396,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               node_modules/
-              
+
               *.log
               """,
             spec -> spec.path("docs/.gitignore")
@@ -501,7 +501,7 @@ class AddToGitignoreTest implements RewriteTest {
               """,
             """
               *.log
-              
+
               foo.txt
               *.tmp
               """,

@@ -28,7 +28,7 @@ describe('type literal mapping', () => {
                      /*7*/[/*8*/key/*9*/:/*10*/ string/*11*/]/*12*/:/*13*/ boolean/*14*/ |/*15*/ Horse/*16*/; /*17*/
                      /*18*/
                  }/*19*/; /*20*/
- 
+
                  const conforms: OnlyBoolsAndHorses = {
                      del: true,
                      rodney: false,

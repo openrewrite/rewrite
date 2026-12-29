@@ -23,6 +23,8 @@ import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
 import static org.openrewrite.gradle.Assertions.settingsGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 
 class RemoveBuildPluginTest implements RewriteTest {
     @DocumentExample
@@ -37,6 +39,28 @@ class RemoveBuildPluginTest implements RewriteTest {
               }
               """,
             ""
+          )
+        );
+    }
+
+    @Test
+    void buildscriptClasspathNoLongerRequestsRemovedPlugin() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("org.gradle.test-retry"))
+            .beforeRecipe(withToolingApi())
+            .afterRecipe(matchesRealGradle()),
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+                  id "org.gradle.test-retry" version "1.6.2"
+              }
+              """,
+            """
+              plugins {
+                  id "java"
+              }
+              """
           )
         );
     }
@@ -196,7 +220,7 @@ class RemoveBuildPluginTest implements RewriteTest {
                       id("com.jfrog.bintray") version "1.0"
                   }
               }
-              
+
               rootProject.name = "example"
               """
           )
@@ -219,7 +243,7 @@ class RemoveBuildPluginTest implements RewriteTest {
                       classpath("org.openrewrite:plugin:6.1.6")
                   }
               }
-              
+
               apply(plugin = "org.openrewrite.rewrite")
               """,
             """
@@ -270,14 +294,14 @@ class RemoveBuildPluginTest implements RewriteTest {
                   id("com.gradle.develocity") version "3.17"
                   id("org.springframework.boot") version "3.2.0"
               }
-              
+
               apply(plugin = "java")
               """,
             """
               plugins {
                   id("org.springframework.boot") version "3.2.0"
               }
-              
+
               apply(plugin = "java")
               """
           )
@@ -381,6 +405,106 @@ class RemoveBuildPluginTest implements RewriteTest {
                   // Plugins we publish with
 
                   id "java"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeEmptiedPluginsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradle(
+            """
+              plugins {
+                  id "com.jfrog.bintray" version "1.0"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              """,
+            """
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeEmptiedPluginsBlockKts() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradleKts(
+            """
+              plugins {
+                  id("com.jfrog.bintray") version "1.0"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              """,
+            """
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepPluginsBlockHoldingOnlyComments() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradle(
+            """
+              plugins {
+                  id "com.jfrog.bintray" version "1.0"
+                  // id "maven-publish"
+              }
+              """,
+            """
+              plugins {
+                  // id "maven-publish"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepAlreadyEmptyPluginsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradle(
+            """
+              plugins {
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepAlreadyEmptyPluginsBlockKts() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradleKts(
+            """
+              plugins {
+              }
+
+              repositories {
+                  mavenCentral()
               }
               """
           )

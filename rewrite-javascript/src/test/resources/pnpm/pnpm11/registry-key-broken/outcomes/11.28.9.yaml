@@ -1,0 +1,22 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@acme/b':
+        specifier: ^2.0.0
+        version: work:2.0.0
+
+packages:
+
+  '@acme/b@work:2.0.0':
+    resolution: {integrity: sha512-WGL0WSMmjzWQj7VRLmc1m5Lnmh8Dh+JFsPhyrDahhURogC9YGRhOjiA7Sw9Keg2lY47aLBNj/efLEdK3RiLtlQ==}
+
+snapshots:
+
+  '@acme/b@work:2.0.0': {}

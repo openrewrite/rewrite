@@ -1,0 +1,27 @@
+packages:
+  - 'packages/*'
+sharedWorkspaceLockfile: false
+minimumReleaseAgeExcludePrune: true
+trustPolicyExcludePrune: true
+
+# left alone for now
+minimumReleaseAgeExclude:
+  # no longer used
+  - '@scope/*'
+  - '@s/p'
+  - wrappy@1.0.2
+  - wrappy
+  - is-number@7.0.0
+  - ms@2.1.2
+trustPolicyExclude:
+  - ms@2.1.2
+  - wrappy@1.0.2
+  - '@s/*'
+
+allowBuilds:
+  gone: false
+  is-number: set this to true or false # still here
+  wrappy: set this to true or false # w
+  '@s/p@1.0.0': set this to true or false
+  'git+https://example.com/r.git': set this to true or false
+  'q@git+https://example.com/q.git': set this to true or false

@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 // Writes the releases PnpmReleases reads, pnpm-releases.txt beside it in the main resources: every stable release of
-// pnpm 9 to 12 the registry publishes as the package `pnpm`, one a line in ascending order. pnpm 9.0.0 is the first
-// that writes lockfileVersion 9.0, the format the port reads. They come from the registry's packument of pnpm, read
-// from the file given or fetched.
+// pnpm 8 to 12 the registry publishes as the package `pnpm`, one a line in ascending order. pnpm 8.0.0 is the first
+// that writes only the lockfile v6, the oldest format the port reads and writes (pnpm 9.0.0 writes lockfileVersion
+// 9.0). They come from the registry's packument of pnpm, read from the file given or fetched.
 // Usage: node pnpm-releases.js [packument.json] \
 //          > <main resources>/org/openrewrite/javascript/internal/lock/pnpm/pnpm-releases.txt
 const fs = require('fs')
@@ -30,7 +30,7 @@ const packument = async file => file
 
 packument(process.argv[2]).then(doc => {
   const releases = Object.keys(doc.versions)
-    .filter(version => /^(9|1[0-2])\.\d+\.\d+$/.test(version))
+    .filter(version => /^([89]|1[0-2])\.\d+\.\d+$/.test(version))
     .map(parse)
     .sort(compare)
   process.stdout.write(releases.map(release => release.join('.')).join('\n') + '\n')

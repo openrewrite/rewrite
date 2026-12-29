@@ -1,0 +1,4 @@
+packages:
+  - x
+linkWorkspacePackages: deep
+trustLockfile: true

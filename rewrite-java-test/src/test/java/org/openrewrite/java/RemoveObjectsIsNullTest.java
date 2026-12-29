@@ -236,7 +236,7 @@ class RemoveObjectsIsNullTest implements RewriteTest {
     void unwrapReturnedBinary() {
         rewriteRun(
           java(
-            """            
+            """
             import java.util.Objects;
 
             class Foo {
@@ -245,7 +245,7 @@ class RemoveObjectsIsNullTest implements RewriteTest {
               }
             }
             """,
-            """            
+            """
             class Foo {
               boolean foo(Object o) {
                 return o == null;

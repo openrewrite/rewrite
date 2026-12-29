@@ -76,7 +76,7 @@ class ThrowTest implements RewriteTest {
             """
             object Test {
               def createError(): Exception = new Exception("error")
-              
+
               def fail(): Nothing = {
                 throw createError()
               }

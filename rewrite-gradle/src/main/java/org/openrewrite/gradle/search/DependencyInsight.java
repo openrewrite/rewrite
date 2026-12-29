@@ -16,16 +16,20 @@
 package org.openrewrite.gradle.search;
 
 import lombok.EqualsAndHashCode;
+import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.attributes.ProjectAttribute;
+import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependency;
+import org.openrewrite.groovy.tree.G;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.MethodMatcher;
-import org.openrewrite.java.marker.JavaProject;
 import org.openrewrite.java.marker.JavaSourceSet;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.maven.graph.DependencyGraph;
@@ -33,6 +37,7 @@ import org.openrewrite.maven.graph.DependencyTreeWalker;
 import org.openrewrite.maven.table.DependenciesInUse;
 import org.openrewrite.maven.table.ExplainDependenciesInUse;
 import org.openrewrite.maven.tree.Dependency;
+import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
@@ -44,7 +49,6 @@ import java.util.*;
 import java.util.function.Function;
 
 import static java.util.Objects.requireNonNull;
-import static java.util.stream.Collectors.joining;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -117,10 +121,7 @@ public class DependencyInsight extends Recipe {
                     return sourceFile;
                 }
                 GradleProject gp = maybeGradleProject.get();
-                String projectName = sourceFile.getMarkers()
-                        .findFirst(JavaProject.class)
-                        .map(JavaProject::getProjectName)
-                        .orElse("");
+                String projectName = ProjectName.of(sourceFile);
                 String sourceSetName = sourceFile.getMarkers()
                         .findFirst(JavaSourceSet.class)
                         .map(JavaSourceSet::getName)
@@ -179,7 +180,7 @@ public class DependencyInsight extends Recipe {
                                 configurationToDirectDependency.computeIfAbsent(c.getName(), EMPTY).add(v));
                     }
                 }
-                return new MarkIndividualDependency(configurationToDirectDependency, directDependencyToTargetDependency).attachMarkers(sourceFile, ctx);
+                return new MarkIndividualDependency(gp, configurationToDirectDependency, matches).attachMarkers(sourceFile, ctx);
             }
 
             private boolean matchesConfiguration(GradleDependencyConfiguration c) {
@@ -217,72 +218,127 @@ public class DependencyInsight extends Recipe {
         };
     }
 
-    @EqualsAndHashCode(callSuper = false)
-    @Value
+    /**
+     * Marks each declaration that brings in a match. Matches that no declaration accounts for, because it is written in
+     * a way we don't recognize or is somewhere else entirely, go on the project's {@code dependencies} block, or on the
+     * whole build file if it has none.
+     */
+    @RequiredArgsConstructor
     private static class MarkIndividualDependency extends JavaIsoVisitor<ExecutionContext> {
-        Map<String, Set<GroupArtifactVersion>> configurationToDirectDependency;
-        Map<GroupArtifactVersion, Set<GroupArtifactVersion>> directDependencyToTargetDependency;
-        Set<GroupArtifactVersion> individuallyMarkedDependencies = new HashSet<>();
+        private final GradleProject gradleProject;
+        private final Map<String, Set<GroupArtifactVersion>> configurationToDirectDependency;
+        private final DependencyTreeWalker.Matches<String> matches;
+        private final Set<GroupArtifactVersion> individuallyMarkedDependencies = new HashSet<>();
 
         public Tree attachMarkers(Tree before, ExecutionContext ctx) {
-            Tree after = super.visitNonNull(before, ctx);
-            if (after == before) {
-                String resultText = directDependencyToTargetDependency.entrySet().stream()
-                        .filter(target -> !individuallyMarkedDependencies.contains(target.getKey()))
-                        .map(Map.Entry::getValue)
-                        .flatMap(Set::stream)
-                        .distinct()
-                        .map(target -> target.getGroupId() + ":" + target.getArtifactId() + ":" + target.getVersion())
-                        .collect(joining(","));
-                if (!resultText.isEmpty()) {
-                    return SearchResult.found(after, resultText);
-                }
+            Tree after = visitNonNull(before, ctx);
+            Set<GroupArtifactVersion> unmarked = new HashSet<>(matches.byDirectDependency().keySet());
+            unmarked.removeAll(individuallyMarkedDependencies);
+            if (unmarked.isEmpty()) {
+                return after;
             }
-            return after;
+            // Only now is it known which matches are left over, whatever order the blocks are written in
+            String description = matches.describe(unmarked);
+            UUID dependenciesBlock = findDependenciesBlock(after);
+            if (dependenciesBlock == null) {
+                return SearchResult.found(after, description);
+            }
+            return new JavaIsoVisitor<ExecutionContext>() {
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                    return method.getId().equals(dependenciesBlock) ?
+                            SearchResult.found(method, description) :
+                            super.visitMethodInvocation(method, ctx);
+                }
+            }.visitNonNull(after, ctx);
+        }
+
+        /**
+         * The block that declares dependencies for this file's own project, preferring one at the top level to one nested
+         * in the configuration of something else, such as a task.
+         */
+        private static @Nullable UUID findDependenciesBlock(Tree buildFile) {
+            List<UUID> topLevel = new ArrayList<>();
+            List<UUID> nested = new ArrayList<>();
+            new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                    boolean isNested = getCursor().getParentTreeCursor().firstEnclosing(J.MethodInvocation.class) != null;
+                    if (!isNested) {
+                        // By name, because Kotlin build scripts may not have type attribution
+                        if ("dependencies".equals(method.getSimpleName()) && method.getSelect() == null) {
+                            topLevel.add(method.getId());
+                        }
+                    } else if (DEPENDENCY_CLOSURE_MATCHER.matches(method)) {
+                        String configured = DependencyDeclarations.block(getCursor());
+                        if (configured == null || "allprojects".equals(configured)) {
+                            nested.add(method.getId());
+                        }
+                    }
+                    return super.visitMethodInvocation(method, p);
+                }
+            }.visit(buildFile, 0);
+            return !topLevel.isEmpty() ? topLevel.get(0) : nested.isEmpty() ? null : nested.get(0);
         }
 
         @Override
         public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
             J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-            if (DEPENDENCY_CLOSURE_MATCHER.matches(m)) {
-                String resultText = directDependencyToTargetDependency.entrySet().stream()
-                        .filter(target -> !individuallyMarkedDependencies.contains(target.getKey()))
-                        .map(Map.Entry::getValue)
-                        .flatMap(Set::stream)
-                        .distinct()
-                        .map(target -> target.getGroupId() + ":" + target.getArtifactId() + ":" + target.getVersion())
-                        .sorted()
-                        .collect(joining(","));
-                if (!resultText.isEmpty()) {
-                    directDependencyToTargetDependency.clear();
-                    return SearchResult.found(m, resultText);
+            Set<GroupArtifactVersion> candidates = configurationToDirectDependency.get(m.getSimpleName());
+            if (candidates == null || !GradleDependency.isDependencyDeclaration(getCursor())) {
+                return m;
+            }
+            Set<GroupArtifact> declared = projectDependencies(m);
+            new GradleDependency.Matcher().get(getCursor()).ifPresent(dependency ->
+                    declared.add(dependency.getResolvedDependency().getGav().asGroupArtifact()));
+
+            Set<GroupArtifactVersion> marked = new HashSet<>();
+            for (GroupArtifact ga : declared) {
+                candidates.stream()
+                        .filter(dep -> dep.asGroupArtifact().equals(ga))
+                        .findAny()
+                        .ifPresent(marked::add);
+            }
+            if (marked.isEmpty()) {
+                return m;
+            }
+            individuallyMarkedDependencies.addAll(marked);
+            return SearchResult.found(m, matches.describe(marked));
+        }
+
+        /**
+         * The coordinates of the projects that a declaration such as {@code implementation(project(":core"))} depends on.
+         */
+        private Set<GroupArtifact> projectDependencies(J.MethodInvocation declaration) {
+            Set<GroupArtifact> projects = new HashSet<>();
+            GradleDependencyConfiguration configuration = gradleProject.getConfiguration(declaration.getSimpleName());
+            if (configuration != null) {
+                Set<String> paths = new HashSet<>();
+                addProjectPaths(declaration, paths);
+                for (Dependency requested : configuration.getRequested()) {
+                    if (paths.contains(requested.getAttributes().get(ProjectAttribute.key()))) {
+                        projects.add(requested.getGav().asGroupArtifact());
+                    }
                 }
             }
+            return projects;
+        }
 
-            if (configurationToDirectDependency.containsKey(m.getSimpleName())) {
-                return new GradleDependency.Matcher().get(getCursor()).map(dependency -> {
-                    ResolvedGroupArtifactVersion gav = dependency.getResolvedDependency().getGav();
-                    Optional<GroupArtifactVersion> configurationGav = configurationToDirectDependency.get(m.getSimpleName()).stream()
-                            .filter(dep -> dep.asGroupArtifact().equals(gav.asGroupArtifact()))
-                            .findAny();
-                    if (configurationGav.isPresent()) {
-                        Set<GroupArtifactVersion> mark = directDependencyToTargetDependency.get(configurationGav.get());
-                        if (mark == null) {
-                            return null;
-                        }
-                        individuallyMarkedDependencies.add(configurationGav.get());
-                        String resultText = mark.stream()
-                                .map(target -> target.getGroupId() + ":" + target.getArtifactId() + ":" + target.getVersion())
-                                .sorted()
-                                .collect(joining(","));
-                        if (!resultText.isEmpty()) {
-                            return SearchResult.found(m, resultText);
-                        }
+        private static void addProjectPaths(J.MethodInvocation call, Set<String> paths) {
+            for (Expression argument : call.getArguments()) {
+                if (argument instanceof J.MethodInvocation) {
+                    // project(..) itself, or a wrapper around it such as platform(..) or testFixtures(..)
+                    addProjectPaths((J.MethodInvocation) argument, paths);
+                } else if ("project".equals(call.getSimpleName())) {
+                    Expression value = argument instanceof G.MapEntry ? ((G.MapEntry) argument).getValue() :
+                            argument instanceof J.Assignment ? ((J.Assignment) argument).getAssignment() : argument;
+                    // A path starts with a colon, unlike the name of a configuration
+                    if (value instanceof J.Literal && ((J.Literal) value).getValue() instanceof String &&
+                        ((String) ((J.Literal) value).getValue()).startsWith(":")) {
+                        paths.add((String) ((J.Literal) value).getValue());
                     }
-                    return null;
-                }).orElse(m);
+                }
             }
-            return m;
         }
     }
 }

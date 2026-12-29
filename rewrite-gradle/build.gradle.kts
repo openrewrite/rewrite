@@ -81,12 +81,17 @@ val gradle6UtilApi = listOf(
     "GUtil", "GradleVersion", "NameMatcher", "NameValidator", "Path", "RelativePathUtil", "SingleMessageLogger",
     "TextUtil", "VersionNumber", "WrapUtil"
 ).map { "org/gradle/util/$it" }.toSet()
+// Kotlin DSL functions outside the public API that build scripts import anyway, such as serviceOf, or zipTo and
+// unzipTo, which Gradle 9.9 deprecates. Each is a file facade, which extends only Object, so it brings no other classes.
+val kotlinDslSupportApi = listOf(
+    "GradleExtensionsKt", "IOKt", "KotlinDslPluginsKt", "ProjectExtensionsKt", "SettingsExtensionsKt", "ZipKt"
+).map { "org/gradle/kotlin/dsl/support/$it" }.toSet()
 // The Groovy runtime the Groovy parser runs on, as rewrite-groovy declares it. Gradle 6 ships Groovy as groovy-all, which
 // also holds modules such as groovy-ant, so a distribution's own Groovy jars cannot tell which classes the parser has.
 val parserGroovy = configurations.detachedConfiguration(dependencies.create("org.apache.groovy:groovy:4.+"))
     .apply { isTransitive = false }
 // The Kotlin compiler rewrite-kotlin parses with, so that it reads the metadata of the accessors compiled with this one
-val kotlinCompiler = configurations.detachedConfiguration(dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.20"))
+val kotlinCompiler = configurations.detachedConfiguration(dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0"))
 
 // Gradle has published no API modules since 6.1.1, so the API of each major is taken from its distribution
 val addGradleApiToTypeTable = tasks.register("addGradleApiToTypeTable") {
@@ -282,7 +287,7 @@ fun writeKotlinDslAccessors(gradleApi: File, jar: File, workDir: File) {
  *
  * The declaration leaves out the `org.gradle.kotlin.dsl` package, which Kotlin build scripts import by default, so it is
  * added with the module files of its jars. The Kotlin compiler reads the members of these classes from their
- * `kotlin.Metadata` annotation, which is kept.
+ * `kotlin.Metadata` annotation, which is kept. Of its subpackages, only the functions in [kotlinDslSupportApi] are added.
  *
  * The classes in [undeclaredApi] are added as if declared, for API an older declaration leaves out.
  */
@@ -318,7 +323,7 @@ fun writePublicApi(distribution: File, jar: File, groovyCore: Set<String>, undec
     val kotlinDsl = Regex("org/gradle/kotlin/dsl/[^/]+")
     val pending = ArrayDeque(classes.keys.filter { name ->
         "$name.class".let { path -> includes.any { it.matches(path) } && excludes.none { it.matches(path) } } ||
-                kotlinDsl.matches(name) || name.substringBefore('$') in undeclaredApi
+                kotlinDsl.matches(name) || name in kotlinDslSupportApi || name.substringBefore('$') in undeclaredApi
     })
     val kept = sortedSetOf<String>()
     while (pending.isNotEmpty()) {
@@ -447,7 +452,7 @@ dependencies {
 
     // Align kotlin-stdlib-jdk7/-jdk8/-common with kotlin-stdlib
     // (mockwebserver 4.x would otherwise pin them to 1.9.10 transitively).
-    testImplementation(platform("org.jetbrains.kotlin:kotlin-bom:2.4.20"))
+    testImplementation(platform("org.jetbrains.kotlin:kotlin-bom:2.5.0"))
 
     testImplementation(project(":rewrite-test")) {
         // because gradle-api fatjars this implementation already
@@ -466,6 +471,146 @@ dependencies {
     testRuntimeOnly("org.projectlombok:lombok:latest.release")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
+}
+
+
+// Gradle's own dependency resolver, which re-resolves markers after recipes edit a build. rewrite-gradle bundles the
+// classes the resolver loads and the packages it may need in full, relocated so that a host's Gradle classes never meet
+// them, and downgraded to run on Java 8. Its own classes, in src/resolver, compile against the distribution.
+val gradleResolverVersion = "9.9.4"
+val gradleResolverPrefix = "org/openrewrite/gradle/internal/gradle99/"
+// Packages bundled in full beside the classes the checks and tests loaded. Which of their classes load depends on what a
+// build declares and what repositories return, so a build these runs didn't cover may need any of them.
+val gradleResolverWhole = listOf(
+    // The dependency graph: declarations, notations, resolution strategies, the graph builder, conflict resolution,
+    // excludes, version selection, metadata parsing and caching, repositories and results
+    "org/gradle/api/internal/artifacts/",
+    "org/gradle/api/internal/notations/",
+    "org/gradle/internal/typeconversion/",
+    "org/gradle/internal/component/",
+    "org/gradle/internal/resolve/",
+    "org/gradle/api/internal/attributes/",
+    "org/gradle/api/attributes/",
+    "org/gradle/api/internal/capabilities/",
+    "org/gradle/api/internal/project/",
+    "org/gradle/internal/model/",
+    "org/gradle/internal/serialize/",
+    "org/gradle/internal/hash/",
+    "org/gradle/util/",
+    // Requests and their failures
+    "org/gradle/internal/resource/",
+    "org/gradle/internal/verifier/",
+    "org/gradle/internal/exceptions/",
+    "org/gradle/internal/logging/",
+    "org/gradle/internal/operations/",
+    "org/gradle/internal/deprecation/",
+    "org/gradle/api/problems/",
+    "org/gradle/internal/problems/",
+    // What the graph's data passes through: collections, results, providers, the containers of configurations and
+    // dependencies, and the snapshots that isolate attribute values by type
+    "org/gradle/internal/collect/",
+    "org/gradle/internal/Try",
+    "org/gradle/internal/Describables",
+    "org/gradle/api/internal/provider/",
+    "org/gradle/api/internal/collections/",
+    "org/gradle/api/internal/AbstractNamedDomainObjectContainer",
+    "org/gradle/api/internal/AbstractPolymorphicDomainObjectContainer",
+    "org/gradle/api/internal/CompositeDomainObjectSet",
+    "org/gradle/api/internal/DefaultDomainObjectCollection",
+    "org/gradle/api/internal/DefaultDomainObjectSet",
+    "org/gradle/api/internal/DefaultNamedDomainObject",
+    "org/gradle/api/internal/DelegatingDomainObjectSet",
+    "org/gradle/internal/snapshot/impl/",
+    // The libraries those packages call, some only to describe a failure
+    "com/google/common/base/",
+    "com/google/common/collect/",
+    "org/apache/commons/lang3/",
+    // What only Windows loads, which a recording on another system misses
+    "org/apache/tools/ant/util/DeweyDecimal",
+    "org/apache/tools/ant/util/JavaEnvUtils",
+    "org/gradle/internal/nativeintegration/filesystem/",
+    "org/gradle/internal/time/",
+)
+// The configuration cache's codecs, which resolution doesn't use
+val gradleResolverWholeExcept = listOf(
+    "org/gradle/internal/serialize/codecs/",
+    "org/gradle/internal/serialize/graph/",
+    "org/gradle/internal/serialize/beans/",
+)
+val gradleResolverDistribution = configurations.detachedConfiguration(
+    dependencies.create("gradle-distribution:gradle:$gradleResolverVersion@zip")
+)
+val gradleResolverJars = tasks.register<Sync>("gradleResolverJars") {
+    from({ zipTree(gradleResolverDistribution.singleFile) }) {
+        // lib/api holds stubs of the public API, which only compilation against it needs
+        include("gradle-$gradleResolverVersion/lib/*.jar", "gradle-$gradleResolverVersion/lib/plugins/*.jar",
+            "gradle-$gradleResolverVersion/LICENSE", "gradle-$gradleResolverVersion/NOTICE")
+        eachFile { path = name }
+    }
+    into(layout.buildDirectory.dir("gradle-resolver/distribution"))
+    includeEmptyDirs = false
+}
+val gradleResolverDistributionJars = files(gradleResolverJars.map { fileTree(it.destinationDir) { include("*.jar") } })
+val resolver: SourceSet = sourceSets.create("resolver")
+val gradleResolverToolingModel = configurations.create("gradleResolverToolingModel") { isTransitive = false }
+dependencies {
+    "resolverCompileOnly"(gradleResolverDistributionJars)
+    "resolverCompileOnly"(sourceSets.main.get().output)
+    "resolverCompileOnly"(project(":rewrite-core"))
+    "resolverCompileOnly"(project(":rewrite-maven"))
+    "resolverCompileOnly"(project(":rewrite-java"))
+    "resolverCompileOnly"(project(":rewrite-gradle-tooling-model:model"))
+    "gradleResolverToolingModel"(project(":rewrite-gradle-tooling-model:model"))
+}
+tasks.named<JavaCompile>(resolver.compileJavaTaskName) {
+    options.release.set(8)
+}
+val gradleResolverBundle = tasks.register<org.openrewrite.gradle.resolver.GradleResolverBundle>("gradleResolverBundle") {
+    gradleJars.from(gradleResolverDistributionJars)
+    keepList.set(layout.projectDirectory.file("src/resolver/gradle-classes.txt"))
+    wholeJars.set(providers.gradleProperty("gradleResolverWholeJars").map { it.toBoolean() }.orElse(false))
+    // Gradle's http transport, which RewriteResourceConnectorFactory replaces. Apache's HTTP client stays, since
+    // Gradle's retry logic checks errors against its exception types.
+    excluded.add("org/gradle/internal/resource/transport/http/")
+    whole.addAll(gradleResolverWhole)
+    wholeExcept.addAll(gradleResolverWholeExcept)
+    leftOutJars.addAll("kotlin-compiler-embeddable", "kotlin-build-tools")
+    // ResolutionBuild turns Gradle's native integration off
+    leftOutResources.addAll(".so", ".dll", ".dylib", ".jnilib", ".a")
+    ownClasses.from(resolver.output)
+    renamedClasses.from(gradleResolverToolingModel)
+    // The tooling model's marker builders, so that a refreshed marker is built by the same code as a parsed one
+    renamed.put("org/openrewrite/gradle/marker/GradleProjectBuilder", "${gradleResolverPrefix}GradleProjectBuilder")
+    renamed.put("org/openrewrite/gradle/marker/GradleSettingsBuilder", "${gradleResolverPrefix}GradleSettingsBuilder")
+    prefix.set(gradleResolverPrefix)
+    replaced.set("org/gradle/")
+    backports.set("${gradleResolverPrefix}Java8Backports")
+    notices.from(gradleResolverJars.map { fileTree(it.destinationDir) { include("LICENSE", "NOTICE") } })
+    bundle.set(layout.buildDirectory.file("gradle-resolver/gradle-resolver-$gradleResolverVersion.jar"))
+}
+tasks.named<Jar>("jar") {
+    from(gradleResolverBundle.flatMap { it.bundle }.map { zipTree(it) })
+}
+dependencies {
+    testRuntimeOnly(files(gradleResolverBundle.flatMap { it.bundle }))
+}
+providers.gradleProperty("gradleResolverTrace").orNull?.let { trace ->
+    // One trace file per test JVM
+    tasks.named<Test>("test") { jvmArgs("-Xlog:class+load=info:file=$trace-tests-%p.log") }
+}
+
+// Rewrites src/resolver/gradle-classes.txt from traces of the tests, run on a bundle of whole jars:
+//   ./gradlew :rewrite-gradle:test -PgradleResolverWholeJars=true -PgradleResolverTrace=/tmp/resolver/trace
+//   ./gradlew :rewrite-gradle:recordGradleResolverClasses -PgradleResolverTrace=/tmp/resolver/trace
+tasks.register<org.openrewrite.gradle.resolver.GradleResolverKeepList>("recordGradleResolverClasses") {
+    description = "Writes the keep list of the bundled Gradle resolver from traces of the tests."
+    traces.from(providers.gradleProperty("gradleResolverTrace").map { trace ->
+        File(trace).parentFile.listFiles { f -> f.name.startsWith(File(trace).name) }?.toList() ?: emptyList()
+    })
+    prefix.set(gradleResolverPrefix)
+    replaced.set("org/gradle/")
+    gradleJars.from(gradleResolverDistributionJars)
+    keepList.set(layout.projectDirectory.file("src/resolver/gradle-classes.txt"))
 }
 
 java {

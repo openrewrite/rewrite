@@ -91,6 +91,10 @@ public class JavaImportValidationService implements ImportValidationService {
     }
 
     private static boolean stillImported(String name, Set<String> keptNames) {
+        // as when it unfolds a star import into an import the file already has, and drops that one
+        if (keptNames.contains(name)) {
+            return true;
+        }
         String owner = name.substring(0, name.lastIndexOf('.'));
         if (name.endsWith(".*")) {
             for (String kept : keptNames) {

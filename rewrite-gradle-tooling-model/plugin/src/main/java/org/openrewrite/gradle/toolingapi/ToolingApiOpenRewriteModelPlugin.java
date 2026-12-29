@@ -19,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.internal.project.ProjectInternal;
 import org.gradle.invocation.DefaultGradle;
 import org.gradle.tooling.provider.model.ToolingModelBuilder;
 import org.gradle.tooling.provider.model.ToolingModelBuilderRegistry;
@@ -66,7 +67,7 @@ public class ToolingApiOpenRewriteModelPlugin implements Plugin<Project> {
                 gradleProjectsByPath.put(project.getPath(), gradleProjectBytes);
                 for (Project p : project.getRootProject().getAllprojects()) {
                     if (!p.getPath().equals(project.getPath())) {
-                        gradleProjectsByPath.put(p.getPath(), mapper.writeValueAsBytes(GradleProjectBuilder.gradleProject(p)));
+                        gradleProjectsByPath.put(p.getPath(), mapper.writeValueAsBytes(otherProject(p)));
                     }
                 }
 
@@ -82,6 +83,17 @@ public class ToolingApiOpenRewriteModelPlugin implements Plugin<Project> {
                 throw new RuntimeException("Failed to serialize Gradle model to JSON", e);
             }
         }
+    }
+
+    /**
+     * In a parallel build, Gradle 9 resolves a project's configurations only for a thread that holds the project's lock,
+     * and a model builder holds just that of the project it was asked about.
+     */
+    private static org.openrewrite.gradle.marker.GradleProject otherProject(Project project) {
+        if (GradleVersion.current().getBaseVersion().compareTo(GradleVersion.version("9.0")) < 0) {
+            return GradleProjectBuilder.gradleProject(project);
+        }
+        return ((ProjectInternal) project).getOwner().fromMutableState(GradleProjectBuilder::gradleProject);
     }
 
     interface MavenRepositoryMixin {

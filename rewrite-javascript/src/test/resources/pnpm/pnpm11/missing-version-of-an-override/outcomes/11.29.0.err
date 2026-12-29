@@ -1,0 +1,5 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 16ms)
+[ERR_PNPM_NO_MATCHING_VERSION] Override "foo@^1": "1.9.9" targets a version of foo that does not exist on the registry.
+
+The latest release of foo matching "^1" is "1.2.0".

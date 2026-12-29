@@ -1,0 +1,1 @@
+{"name":"p","version":"1.0.0","dependencies":{"a":"1.0.0","z":"1.0.0"},"pnpm":{"packageExtensions":{"z@1":{"dependencies":{"c":"1.0.0"}},"a@1":{"dependencies":{"c":"1.0.0"}}}}}

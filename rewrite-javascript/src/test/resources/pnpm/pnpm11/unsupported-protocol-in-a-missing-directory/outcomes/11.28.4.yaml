@@ -1,0 +1,32 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      foo:
+        specifier: 1.0.0
+        version: 1.0.0
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  foo@1.0.0:
+    resolution: {integrity: sha512-fu3Mw0p0w/hNJp7Bqx1WO7+HaKoklCc6qOZG5CyMF3/337hdWSmL0sEjewQkMCWfc4m/rdX4OW9HvAwILsMEbw==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  foo@1.0.0:
+    dependencies:
+      got: link:patch:got@npm%3A11.8.2#~/.yarn/patches/got.patch
+
+  z@1.0.0: {}

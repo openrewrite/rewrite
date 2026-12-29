@@ -1,0 +1,5 @@
+packages:
+  - .
+trustLockfile: true
+overrides:
+  b: http://127.0.0.1:5445/b/-/b-1.0.0.tgz

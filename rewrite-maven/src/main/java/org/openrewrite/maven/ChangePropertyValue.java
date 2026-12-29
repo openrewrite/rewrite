@@ -20,7 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.marker.SearchResult;
-import org.openrewrite.xml.ChangeTagValueVisitor;
+import org.openrewrite.maven.trait.MavenProperty;
 import org.openrewrite.xml.tree.Xml;
 
 @Value
@@ -77,7 +77,8 @@ public class ChangePropertyValue extends Recipe {
                 return document;
             }
         }, new MavenIsoVisitor<ExecutionContext>() {
-            final String propertyName = key.replace("${", "").replace("}", "");
+            final MavenProperty.Matcher property = new MavenProperty.Matcher()
+                    .propertyName(key.replace("${", "").replace("}", ""));
 
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -90,10 +91,12 @@ public class ChangePropertyValue extends Recipe {
 
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if ((isPropertyTag() || isProfilePropertyTag()) && propertyName.equals(tag.getName()) &&
-                    !newValue.equals(tag.getValue().orElse(null))) {
-                    doAfterVisit(new ChangeTagValueVisitor<>(tag, newValue));
+                Xml.Tag t = property.get(getCursor())
+                        .map(p -> p.withValue(newValue).getTree())
+                        .orElse(tag);
+                if (t != tag) {
                     maybeUpdateModel();
+                    return t;
                 }
                 return super.visitTag(tag, ctx);
             }

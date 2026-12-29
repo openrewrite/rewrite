@@ -64,7 +64,7 @@ public class FindMissingHealthcheck extends Recipe {
                 if (!hasHealthcheck) {
                     // Mark the FROM instruction of the final stage
                     return f.withStages(ListUtils.mapLast(f.getStages(), stage ->
-                            stage.withFrom(SearchResult.found(stage.getFrom(), "Missing HEALTHCHECK instruction"))));
+                            stage.withFrom(SearchResult.found(stage.getFrom(), "This stage has no `HEALTHCHECK`. Without one, Docker can't tell whether the container still works."))));
                 }
 
                 return f;

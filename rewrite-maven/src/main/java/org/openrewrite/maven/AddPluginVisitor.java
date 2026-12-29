@@ -66,7 +66,7 @@ public class AddPluginVisitor extends MavenIsoVisitor<ExecutionContext> {
             return PathUtils.matchesGlob(sourceFile.getSourcePath(), filePattern) && super.isAcceptable(sourceFile, ctx);
         }
 
-        MavenResolutionResult mrr = sourceFile.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
+        MavenResolutionResult mrr = MavenExecutionContextView.view(ctx).getResolutionResult(sourceFile).orElse(null);
         if (mrr == null || mrr.parentPomIsProjectPom()) {
             return false;
         }

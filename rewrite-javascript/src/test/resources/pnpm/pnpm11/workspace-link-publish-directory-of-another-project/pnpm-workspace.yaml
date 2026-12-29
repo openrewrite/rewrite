@@ -1,0 +1,2 @@
+packages: [a, aa, b]
+linkWorkspacePackages: true

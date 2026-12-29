@@ -26,13 +26,17 @@ namespace OpenRewrite.CSharp;
 ///
 /// Used automatically by <see cref="Recipes.CsProjRecipe"/> in its scan phase.
 /// Can also be composed into custom scanners for recipes that extend
-/// <see cref="ScanningRecipe{T}"/> directly.
+/// <see cref="ScanningRecipe{T}"/> directly. Also captures the plain-text files of the LST, which a project can read
+/// while it is evaluated.
 /// </summary>
-public class BuildContextScanner : XmlVisitor<ExecutionContext>
+public class BuildContextScanner : XmlVisitor<ExecutionContext>, IPlainTextScanner
 {
     public override Xml.Xml VisitDocument(Document document, ExecutionContext ctx)
     {
         DotNetBuildContext.GetOrCreate(ctx).CaptureIfBuildFile(document);
         return document;
     }
+
+    void IPlainTextScanner.Scan(PlainText text, ExecutionContext ctx) =>
+        DotNetBuildContext.GetOrCreate(ctx).Capture(text);
 }

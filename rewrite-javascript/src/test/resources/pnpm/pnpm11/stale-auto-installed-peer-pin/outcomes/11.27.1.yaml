@@ -1,0 +1,35 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  app:
+    dependencies:
+      react:
+        specifier: ^18.0.0 || ^19.0.0
+        version: 18.0.0
+
+  web:
+    dependencies:
+      react:
+        specifier: ^19.0.0
+        version: 19.0.0
+
+packages:
+
+  react@18.0.0:
+    resolution: {integrity: sha512-kY5Ovad5ZpspV5pM6o0xRMEshQOsL9LYnrAAGjrONy5v9ToH7gjv2YMFjKg+v3LSaAd2Itbu4dycGAMNQtuJxw==}
+
+  react@19.0.0:
+    resolution: {integrity: sha512-+xW0O6M6kH9peebHVBXknjCddY9kSHLta3Iq8ru56w+lISI5s9bq7N8Cq3uOzlxFNm16MxDuHaS9XxKvxCmdqQ==}
+
+snapshots:
+
+  react@18.0.0: {}
+
+  react@19.0.0: {}

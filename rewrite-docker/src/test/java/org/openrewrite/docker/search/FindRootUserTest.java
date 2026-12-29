@@ -39,7 +39,7 @@ class FindRootUserTest implements RewriteTest {
               RUN apt-get update
               """,
             """
-              ~~(No USER instruction, runs as root)~~>FROM ubuntu:22.04
+              ~~(This stage has no `USER`, so it runs as root unless its base image sets another user.)~~>FROM ubuntu:22.04
               RUN apt-get update
               """
           )
@@ -57,7 +57,7 @@ class FindRootUserTest implements RewriteTest {
               """,
             """
               FROM ubuntu:22.04
-              ~~(Explicitly runs as root)~~>USER root
+              ~~(Everything after this runs as root, until the next `USER`.)~~>USER root
               RUN apt-get update
               """
           )
@@ -75,7 +75,7 @@ class FindRootUserTest implements RewriteTest {
               """,
             """
               FROM ubuntu:22.04
-              ~~(Explicitly runs as root)~~>USER 0
+              ~~(Everything after this runs as root, until the next `USER`.)~~>USER 0
               RUN apt-get update
               """
           )
@@ -128,7 +128,7 @@ class FindRootUserTest implements RewriteTest {
               USER builder
               RUN go build -o app .
 
-              ~~(No USER instruction, runs as root)~~>FROM alpine:3.18
+              ~~(This stage has no `USER`, so it runs as root unless its base image sets another user.)~~>FROM alpine:3.18
               COPY --from=builder /app /app
               """
           )
@@ -160,7 +160,7 @@ class FindRootUserTest implements RewriteTest {
               """,
             """
               FROM ubuntu:22.04
-              ~~(Explicitly runs as root)~~>USER root
+              ~~(Everything after this runs as root, until the next `USER`.)~~>USER root
               RUN apt-get update
               """
           )

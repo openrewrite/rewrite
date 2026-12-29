@@ -105,7 +105,7 @@ public class AddProperty extends ScanningRecipe<AddProperty.NeedsProperty> {
         if (acc.isGradleProject && !acc.hasGradleProperties) {
             return PropertiesParser.builder().build()
                     .parseInputs(singletonList(Parser.Input.fromString(Paths.get("gradle.properties"),
-                            key + "=" + value)), null, ctx)
+                            key + "=" + value + "\n")), null, ctx)
                     .collect(toList());
         }
         return emptyList();

@@ -753,6 +753,171 @@ const x = 1;`
         await prettier.rewriteRun(typescript(before, after));
     });
 
+
+    test('keeps formatted parameters of types and computed-name methods', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                type Handler = (req: string, url?: string, {a}: X, ...rest: string[]) => void;
+                type Commented = (req: string, /* the url */ url: string) => void;
+                type Constructor = new (req: string, url: string) => Handler;
+                type Pair = [first: number, second?: string];
+                type MultiLine = (
+                    provider: string,
+                    now: Date
+                ) => void;
+                type MultiLineConstructor = new (
+                    provider: string,
+                    now: Date,
+                ) => Handler;
+                type MultiLinePair = [
+                    first: number,
+                    second: string
+                ];
+
+                interface Computed {
+                    [key](a: string, b: string): void;
+                }
+                `)
+            // @formatter:on
+        );
+    });
+
+    test('puts one space after the comma between parameters of types', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                type Handler = (a: string,b: string,  c: string) => void;
+                type Constructor = new (a: string,b: string,  c: string) => Handler;
+                type Tuple = [a: string,b: string,  c: string];
+                `,
+                `
+                type Handler = (a: string, b: string, c: string) => void;
+                type Constructor = new (a: string, b: string, c: string) => Handler;
+                type Tuple = [a: string, b: string, c: string];
+                `)
+            // @formatter:on
+        );
+    });
+
+    // TypeScript reports the modifier and the decorator in a function type as errors, but parses both
+    test('puts one space before parameters with modifiers or annotations', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                type Handler = (a: string,readonly b: string, @dec() c: string) => void;
+
+                class A {
+                    constructor(private a: string,readonly  b: string, @dec() c: string) {
+                    }
+                }
+                `,
+                `
+                type Handler = (a: string, readonly b: string, @dec() c: string) => void;
+
+                class A {
+                    constructor(private a: string, readonly b: string, @dec() c: string) {
+                    }
+                }
+                `)
+            // @formatter:on
+        );
+    });
+
+    test('keeps the space before the closing delimiter of mapped types and trailing elisions', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                type M = { [K in "a"]: number };
+                type Terminated = { [K in "a"]: number; };
+                type Tight = {[K in "a"]: number};
+                type MultiLine = {
+                    [K in "a"]: number
+                };
+                const elided = [1, ,];
+                const [first, ,] = elided;
+                `)
+            // @formatter:on
+        );
+    });
+
+    test('keeps the line breaks between the parameters of functions and methods', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                function f(
+                    a: string,
+                    b: string
+                ) {
+                }
+
+                function commented(
+                    /* one */ a: string,
+                    // two
+                    b: string
+                ) {
+                }
+
+                type Commented = (
+                    /* one */ a: string,
+                    /* two */ b: string
+                ) => void;
+
+                class A {
+                    m(
+                        @Inject()
+                        a: string,
+                        b: string
+                    ) {
+                    }
+                }
+                `)
+            // @formatter:on
+        );
+    });
+
+    test('indents a parameter on the line after its decorator', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                class A {
+                    constructor(@Inject()
+                    a: string) {
+                    }
+                }
+                `,
+                `
+                class A {
+                    constructor(@Inject()
+                        a: string) {
+                    }
+                }
+                `)
+            // @formatter:on
+        );
+    });
+
+    test('removes the space before a comment on the first parameter', () => {
+        return spec.rewriteRun(
+            // @formatter:off
+            //language=typescript
+            typescript(`
+                function f(   /*a*/ a: string,   /*b*/ b: string) {
+                }
+                `,
+                `
+                function f(/*a*/ a: string, /*b*/ b: string) {
+                }
+                `)
+            // @formatter:on
+        );
+    });
 });
 
 /** The edit `eslint-plugin-import-x`'s `consistent-type-specifier-style` makes, plus a layout pass. */

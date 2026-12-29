@@ -1,0 +1,62 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  project-1:
+    dependencies:
+      hoppwp:
+        specifier: 1.0.0
+        version: 1.0.0(hyp@1.0.0(yy@2.0.0))
+      other:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  project-2:
+    dependencies:
+      hyp:
+        specifier: 1.0.0
+        version: 1.0.0(yy@2.0.0)
+      other:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  hoppwp@1.0.0:
+    resolution: {integrity: sha512-CUbms19lZIVIxdEJFdtly7uw9W+8hDgaQDULjtCwai+pRblkfHXp+yJxKDjdhFo12+d06unjOVO9j7gM+27E0A==}
+    peerDependencies:
+      hyp: '*'
+    peerDependenciesMeta:
+      hyp:
+        optional: true
+
+  hyp@1.0.0:
+    resolution: {integrity: sha512-QcVFCD6XSqWITeRXGyILvNzM28IuMLlZJId0bgWHtBAkU0NR1ImR6DXNnb/r2lMOVjTIhlbDlsohFE2XsVhQRg==}
+    peerDependencies:
+      yy: '>=1.0.0'
+
+  other@1.0.0:
+    resolution: {integrity: sha512-wOX2brBZd1sUhZ4oD7pMJG63yJhG2A0D+5lfooJf+Cv5OIsEiPBiFdkuSfAqqCDC/kATZr0GL5p7Wihea7Hr9w==}
+
+  yy@2.0.0:
+    resolution: {integrity: sha512-YCK8RzIRdPkFcMoyJG+CuzGaZ3k0by8DRz3+sxYxxpnXFrKIWigKt0qTwT8wc7d5SIHDN0H6TQo9PamPvBCYTw==}
+
+snapshots:
+
+  hoppwp@1.0.0(hyp@1.0.0(yy@2.0.0)):
+    optionalDependencies:
+      hyp: 1.0.0(yy@2.0.0)
+
+  hyp@1.0.0(yy@2.0.0):
+    dependencies:
+      yy: 2.0.0
+
+  other@1.0.0: {}
+
+  yy@2.0.0: {}

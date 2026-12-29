@@ -50,7 +50,7 @@ public class SpaceTest implements RewriteTest {
             """
               #!/usr/bin/ruby -w
               # This is a single line comment.
-                            
+
               puts "Hello, Ruby!"
               """
           )
@@ -114,9 +114,9 @@ public class SpaceTest implements RewriteTest {
           ruby(
             """
               #!/usr/bin/ruby -w
-                                  
+
               puts("Hello, Ruby!")
-                                 
+
               =begin
               This is a multiline comment and can span as many lines as you
               like. But =begin and =end should come in the first line only.\s

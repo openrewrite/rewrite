@@ -31,7 +31,8 @@ public class RemoveBuildPlugin extends Recipe {
 
     String displayName = "Remove Gradle plugin";
 
-    String description = "Remove plugin from Gradle `plugins` block by its id. Does not remove plugins from the `buildscript` block.";
+    String description = "Remove plugin from Gradle `plugins` block by its id, along with the `plugins` block it leaves empty. " +
+            "Does not remove plugins from the `buildscript` block.";
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {

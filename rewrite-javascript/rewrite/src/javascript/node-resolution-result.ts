@@ -43,6 +43,9 @@ export interface PackageJsonContent {
     readonly bundledDependencies?: string[];
     readonly bundleDependencies?: string[];  // Legacy alias
     readonly engines?: Record<string, string>;
+    readonly overrides?: unknown;
+    readonly resolutions?: unknown;
+    readonly pnpm?: unknown;
 }
 
 /**
@@ -260,6 +263,10 @@ export interface NodeResolutionResult extends Marker {
 
     // npm configuration from various scopes (global, user, project, env)
     readonly npmrcConfigs?: Npmrc[];
+
+    // Overrides of transitive dependencies by the package.json field declaring them (`overrides`, `resolutions`, and
+    // `pnpm.overrides` as `{pnpm: {overrides: ...}}`), as written there; empty when it declares none
+    readonly overrides?: Record<string, unknown>;
 }
 
 registerHeavyweight(NodeResolutionResultKind);
@@ -704,7 +711,22 @@ export function createNodeResolutionResultMarker(
         packageManager,
         engines: normalizeEngines(packageJsonContent.engines),
         npmrcConfigs: npmrcConfigs?.length ? npmrcConfigs : undefined,
+        overrides: declaredOverrides(packageJsonContent),
     } as NodeResolutionResult;
+}
+
+function declaredOverrides(packageJsonContent: PackageJsonContent): Record<string, unknown> {
+    const overrides: Record<string, unknown> = {};
+    for (const field of ["overrides", "resolutions"] as const) {
+        if (packageJsonContent[field] !== undefined) {
+            overrides[field] = packageJsonContent[field];
+        }
+    }
+    const pnpm = packageJsonContent.pnpm;
+    if (pnpm !== null && typeof pnpm === "object" && (pnpm as {overrides?: unknown}).overrides !== undefined) {
+        overrides.pnpm = {overrides: (pnpm as {overrides?: unknown}).overrides};
+    }
+    return overrides;
 }
 
 /**
@@ -1069,6 +1091,7 @@ RpcCodecs.registerCodec(NodeResolutionResultKind, {
             engines: q.receive(before.engines),
             // an empty list is how having none is sent
             npmrcConfigs: (npmrcConfigs = q.receiveList(before.npmrcConfigs))?.length ? npmrcConfigs : undefined,
+            overrides: q.receive(before.overrides),
         });
     },
 
@@ -1097,5 +1120,6 @@ RpcCodecs.registerCodec(NodeResolutionResultKind, {
         q.getAndSend(after, a => a.engines);
         q.getAndSendList(after, a => a.npmrcConfigs || [],
             npmrc => npmrc.scope);
+        q.getAndSend(after, a => a.overrides);
     }
 });

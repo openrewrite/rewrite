@@ -18,13 +18,18 @@ package org.openrewrite.java.tree;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.ChangeType;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.MinimumJava11;
+import org.openrewrite.java.MinimumJava21;
 import org.openrewrite.java.MinimumJava25;
+import org.openrewrite.java.OrderImports;
+import org.openrewrite.java.format.AutoFormat;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
@@ -277,6 +282,21 @@ class JavadocTest implements RewriteTest {
                * <a href="
                * https://...html">
                * label</a>.
+               */
+              class Test {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void valuelessAndEmptyUnquotedAttributes() {
+        rewriteRun(
+          java(
+            """
+              /**
+               * See <a href>here</a> and <a href=>there</a>.
                */
               class Test {
               }
@@ -2801,6 +2821,172 @@ class JavadocTest implements RewriteTest {
         );
     }
 
+    @Test
+    void tabAfterMarginOnLaterLine() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Text.
+                   * \tmore
+                   */
+                  void m() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void tabsAfterMarginBeforeHtml() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Text.
+                   * \t\t<b>bold</b>
+                   */
+                  void m() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void tabAfterMarginOnPreCodeLine() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Text.
+                   * <pre><code>
+                   * \tcode
+                   * </code></pre>
+                   */
+                  void m() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unicodeEscapeAfterMarginOnPreCodeLine() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Text.
+                   * <pre><code>
+                   * \\u0041bc
+                   * </code></pre>
+                   */
+                  void m() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void tabAfterMarginInMultiLineInlineCode() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Text {@code a
+                   * \tb}
+                   */
+                  void m() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void tabAfterMarginInParamContinuation() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Text.
+                   * @param x desc
+                   * \tmore
+                   */
+                  void m(int x) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void tabAfterMarginBelowWhitespaceOnlyLine() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * Text.
+                   * \t
+                   * \tmore
+                   */
+                  void m() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void tabAfterMarginOnLaterLineWithoutLeadingAsterisk() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                     Text.
+                     \tmore
+                   */
+                  void m() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void tabAfterMarginOnLaterLineWithCrlf() {
+        rewriteRun(
+          java("" +
+               "class Test {\r\n" +
+               "    /**\r\n" +
+               "     * Text.\r\n" +
+               "     * \tmore\r\n" +
+               "     */\r\n" +
+               "    void m() {\r\n" +
+               "    }\r\n" +
+               "}\r\n"
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/5855")
     @Nested
     class GenericWildcard {
@@ -2810,7 +2996,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<?>}
@@ -2828,7 +3014,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<? extends Number>}
@@ -2846,7 +3032,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List<? super Integer>}
@@ -2865,7 +3051,7 @@ class JavadocTest implements RewriteTest {
                 """
                   import java.util.Map;
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link Map<String, List<? extends Number>>}
@@ -2883,13 +3069,13 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link #process(List)}
                        */
                       void method() {}
-                      
+
                       void process(List<?> items) {}
                   }
                   """
@@ -2903,7 +3089,7 @@ class JavadocTest implements RewriteTest {
               java(
                 """
                   import java.util.List;
-    
+
                   class Test {
                       /**
                        * {@link List< ? >}
@@ -3198,6 +3384,40 @@ class JavadocTest implements RewriteTest {
     @MinimumJava25
     class MarkdownDocComment {
         @Test
+        void tripleSlashTabAfterMarginOnLaterLine() {
+            rewriteRun(
+              java(
+                """
+                  class Test {
+                      /// Text.
+                      /// \tmore
+                      void m() {
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void tripleSlashTabInFencedCodeBlock() {
+            rewriteRun(
+              java(
+                """
+                  class Test {
+                      /// Text.
+                      /// ```
+                      /// \tcode
+                      /// ```
+                      void m() {
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
         void tripleSlashDoubledCarriageReturnBeforeLineFeed() {
             rewriteRun(
               java("" +
@@ -3323,6 +3543,64 @@ class JavadocTest implements RewriteTest {
         }
 
         @Test
+        void orderImportsKeepsTripleSlashMarginOnFirstClass() {
+            rewriteRun(
+              spec -> spec.recipe(new OrderImports(false, null)),
+              java(
+                """
+                  import java.util.Set;
+                  import java.util.List;
+
+                  /// Holds a list and a set,
+                  /// for comparison.
+                  class Test {
+                      List<String> list;
+                      Set<String> set;
+                  }
+                  """,
+                """
+                  import java.util.List;
+                  import java.util.Set;
+
+                  /// Holds a list and a set,
+                  /// for comparison.
+                  class Test {
+                      List<String> list;
+                      Set<String> set;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void autoFormatIndentsTripleSlashLinesWithTheFirst() {
+            rewriteRun(
+              spec -> spec.recipe(new AutoFormat(null)),
+              java(
+                """
+                  class Test {
+                    /// Does something,
+                    ///
+                    /// and returns.
+                    void m() {
+                    }
+                  }
+                  """,
+                """
+                  class Test {
+                      /// Does something,
+                      ///
+                      /// and returns.
+                      void m() {
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
         void changeTypeInTripleSlashLink() {
             rewriteRun(
               spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
@@ -3437,6 +3715,20 @@ class JavadocTest implements RewriteTest {
               )
             );
         }
+
+        @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+        @Test
+        void tripleSlashWithAnchorReferences() {
+            rewriteRun(
+              java(
+                """
+                  /// See {@link String##anchor} and {@link ##local anchor}.
+                  /// See {@linkplain java.util.Formatter##syntax format specifiers}.
+                  class Test {}
+                  """
+              )
+            );
+        }
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/9877")
@@ -3544,6 +3836,100 @@ class JavadocTest implements RewriteTest {
                 /** a * b
                  */
                 int x() { return 1; }
+              }
+              """
+          )
+        );
+    }
+
+    // Intentionally not gated by @MinimumJava21 so JDK 8/11/17 round-trip behavior is also covered.
+    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "See {@link String##anchor}.",
+      "See {@link ##local anchor}.",
+      "See {@linkplain java.util.Formatter##syntax format specifiers}.",
+      "See {@link String#length()}, {@link String##anchor}, and {@link Integer#MAX_VALUE}.",
+      "{@link ##my-anchor}",
+      "{@link String##a(b)}",
+      "See {@link ##x(y) label} and more.",
+      "@see String##anchor",
+      "@see ##local",
+      "{@link String##my-anchor\n *   a multiline label} and {@link String}",
+      "{@link String##a(int,\n *     int) label}"
+    })
+    void anchorReferences(String reference) {
+        rewriteRun(java(String.format("/**\n * %s\n */\nclass Test {}", reference)));
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+    @MinimumJava21
+    @Test
+    void seeAnchorReference() {
+        rewriteRun(
+          java(
+            "/** @see String##anchor */ class Test {}",
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                Javadoc.See see = doc.getBody().stream().filter(Javadoc.See.class::isInstance)
+                  .map(Javadoc.See.class::cast).findFirst().orElseThrow(AssertionError::new);
+                J.MemberReference ref = (J.MemberReference) see.getTreeReference().getTree();
+                assertThat(ref.getReference().getSimpleName()).isEqualTo("#anchor");
+                assertThat(TypeUtils.isOfClassType(ref.getContaining().getType(), "java.lang.String")).isTrue();
+                assertThat(ref.getMethodType()).isNull();
+                assertThat(ref.getVariableType()).isNull();
+            })
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+    @MinimumJava21
+    @Test
+    void localAnchorReference() {
+        rewriteRun(
+          java(
+            "/** See {@link ##local anchor}. */ class Test {}",
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                Javadoc.Link link = doc.getBody().stream().filter(Javadoc.Link.class::isInstance)
+                  .map(Javadoc.Link.class::cast).findFirst().orElseThrow(AssertionError::new);
+                J.MemberReference ref = (J.MemberReference) link.getTreeReference().getTree();
+                assertThat(((J.Identifier) ref.getContaining()).getSimpleName()).isEmpty();
+                assertThat(TypeUtils.isOfClassType(ref.getContaining().getType(), "Test")).isTrue();
+                assertThat(ref.getReference().getSimpleName()).isEqualTo("#local");
+                assertThat(ref.getMethodType()).isNull();
+                assertThat(ref.getVariableType()).isNull();
+            })
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+    @MinimumJava21
+    @Test
+    void changeTypeInAnchorReference() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /**
+               * See {@link List##anchor} and {@link java.util.List##anchor}.
+               */
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /**
+               * See {@link Collection##anchor} and {@link java.util.Collection##anchor}.
+               */
+              class Test {
+                  Collection<String> field;
               }
               """
           )

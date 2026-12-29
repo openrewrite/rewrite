@@ -1,0 +1,60 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  a:
+    dependencies:
+      consumer:
+        specifier: 1.0.0
+        version: 1.0.0
+      react:
+        specifier: 18.0.0
+        version: 18.0.0
+
+  b:
+    dependencies:
+      opt:
+        specifier: 1.0.0
+        version: 1.0.0(react@17.0.0)
+      react:
+        specifier: 17.0.0
+        version: 17.0.0
+
+packages:
+
+  consumer@1.0.0:
+    resolution: {integrity: sha512-Qxj8L+++4lRz3FP2aRRaky+LjAJBzIkhjlYFFd8LO91B9ibQsjP1Ydu7t0qikSCdJVTSmC9swjdxngytTOSHtQ==}
+    peerDependencies:
+      opt: '*'
+    peerDependenciesMeta:
+      opt:
+        optional: true
+
+  opt@1.0.0:
+    resolution: {integrity: sha512-Oi71UvEOzu5NsHsT6XNC2AatNXRdbQHA8CVPBJG7rWZsr7QsEtfs+l3zbc+ouuep3NaZQB2w0LKFW9qg0y/vBg==}
+    peerDependencies:
+      react: ^17.0.0
+
+  react@17.0.0:
+    resolution: {integrity: sha512-gJ6/f/gWsUGWhzmrxzF7Ea3L8KZ3vm6FC5RCLl1dJRzOHGUb0vZjhrsU9VWty23rBj0dp1LQUB9muPo7/ZtRww==}
+
+  react@18.0.0:
+    resolution: {integrity: sha512-kY5Ovad5ZpspV5pM6o0xRMEshQOsL9LYnrAAGjrONy5v9ToH7gjv2YMFjKg+v3LSaAd2Itbu4dycGAMNQtuJxw==}
+
+snapshots:
+
+  consumer@1.0.0: {}
+
+  opt@1.0.0(react@17.0.0):
+    dependencies:
+      react: 17.0.0
+
+  react@17.0.0: {}
+
+  react@18.0.0: {}

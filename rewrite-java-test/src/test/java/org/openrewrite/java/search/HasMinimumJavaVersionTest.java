@@ -36,7 +36,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
               }
               """,
             """
-              /*~~(Java version 8)~~>*/class Test {
+              /*~~(The oldest Java version in this repository is 8.)~~>*/class Test {
               }
               """,
             spec -> spec.markers(javaVersion(8))
@@ -82,7 +82,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
               }
               """,
             """
-              /*~~(Java version 17)~~>*/class Test {
+              /*~~(The oldest Java version in this repository is 17.)~~>*/class Test {
               }
               """,
             spec -> spec.markers(javaVersion(17))
@@ -100,7 +100,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
               }
               """,
             """
-              /*~~(Java version 21)~~>*/class Test {
+              /*~~(The oldest Java version in this repository is 21.)~~>*/class Test {
               }
               """,
             spec -> spec.markers(javaVersion(21))
@@ -132,7 +132,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
               }
               """,
             """
-              /*~~(Java version 17)~~>*/class Test {
+              /*~~(The oldest Java version in this repository is 17.)~~>*/class Test {
               }
               """,
             spec -> spec.markers(javaVersion(17))
@@ -164,7 +164,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
               }
               """,
             """
-              /*~~(Java version 17)~~>*/class Seventeen {
+              /*~~(The oldest Java version in this repository is 17.)~~>*/class Seventeen {
               }
               """,
             spec -> spec.markers(javaVersion(17))
@@ -189,7 +189,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
               }
               """,
             """
-              /*~~(Java version 21)~~>*/class Test {
+              /*~~(The oldest Java version in this repository is 21.)~~>*/class Test {
               }
               """,
             spec -> spec.markers(javaVersion(21))
@@ -242,7 +242,7 @@ class HasMinimumJavaVersionTest implements RewriteTest {
               }
               """,
             """
-              /*~~(Java version 17)~~>*/class A {
+              /*~~(The oldest Java version in this repository is 17.)~~>*/class A {
               }
               """,
             spec -> spec.markers(javaVersion(21, 8, 17))
@@ -267,12 +267,12 @@ class HasMinimumJavaVersionTest implements RewriteTest {
               }
               """,
             """
-              /*~~(Java version 17)~~>*/class Test {
+              /*~~(The oldest Java version in this repository is 17.)~~>*/class Test {
               }
               """,
             spec -> spec.markers(javaVersion(17))
           ),
-          text("1", "~~(Java version 17)~~>1")
+          text("1", "~~(The oldest Java version in this repository is 17.)~~>1")
         );
     }
 

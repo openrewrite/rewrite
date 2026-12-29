@@ -63,11 +63,7 @@ public interface Javadoc extends Tree {
 
         Markers markers;
         String name;
-
-        @Nullable
         List<Javadoc> spaceBeforeEqual;
-
-        @Nullable
         List<Javadoc> value;
 
         @Override

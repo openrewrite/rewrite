@@ -16,11 +16,15 @@
 package org.openrewrite.groovy.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.Issue;
+import org.openrewrite.java.marker.OmitParentheses;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.ArrayList;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.groovy.Assertions.groovy;
 
 class MethodInvocationTest implements RewriteTest {
@@ -915,6 +919,190 @@ class MethodInvocationTest implements RewriteTest {
               }
               """
           )
+        );
+    }
+
+    @Test
+    void commandExpressionAsParenthesizedArgument() {
+        rewriteRun(
+          groovy("foo(bar 1)")
+        );
+    }
+
+    @Test
+    void commandExpressionAsParenthesizedArgumentAfterSpace() {
+        rewriteRun(
+          groovy("api (platform \"g:p:1\")")
+        );
+    }
+
+    @Test
+    void commandExpressionWithTwoArgumentsAsParenthesizedArgument() {
+        rewriteRun(
+          groovy("foo(bar 1, 2)")
+        );
+    }
+
+    @Test
+    void commandExpressionAsParenthesizedArgumentInsideClosure() {
+        rewriteRun(
+          groovy(
+            """
+              dependencies {
+                  api (platform "org.springframework.boot:spring-boot-dependencies:$springBootVersion")
+                  api(platform "g:p:1")
+                  api( platform "g:p:1" )
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void commandExpressionAsParenthesizedArgumentVariants() {
+        rewriteRun(
+          groovy(
+            """
+              foo(a.bar 1)
+              foo(bar baz 1)
+              foo(bar 1 baz 2)
+              foo(bar(baz 1))
+              foo(bar x: 1)
+              foo(bar "${x}")
+              foo(new A().bar 1)
+              def x = foo(bar 1)
+              if (foo(bar 1)) { }
+              foo( /* a */ bar 1 /* b */ )
+              foo(
+                  bar 1,
+                  2
+              )
+              """
+          )
+        );
+    }
+
+    @Test
+    void commandExpressionAsParenthesizedArgumentIsNotWrappedInParentheses() {
+        rewriteRun(
+          groovy(
+            "foo(bar 1)",
+            spec -> spec.afterRecipe(cu -> {
+                J.MethodInvocation foo = (J.MethodInvocation) cu.getStatements().getFirst();
+                assertThat(foo.getArguments()).singleElement().isInstanceOfSatisfying(J.MethodInvocation.class, bar -> {
+                    assertThat(bar.getMarkers().findFirst(OmitParentheses.class)).isEmpty();
+                    assertThat(bar.getArguments()).singleElement().satisfies(one ->
+                      assertThat(one.getMarkers().findFirst(OmitParentheses.class)).isPresent());
+                });
+            })
+          )
+        );
+    }
+
+    @Test
+    void parenthesesAroundTheCommandExpressionArgument() {
+        rewriteRun(
+          groovy(
+            """
+              foo((bar 1))
+              foo ((bar 1))
+              foo((bar 1), 2)
+              """
+          )
+        );
+    }
+
+    @Test
+    void parenthesesOfTheFirstArgumentAreNotThoseOfTheArgumentList() {
+        rewriteRun(
+          groovy(
+            "foo (bar 1), 2",
+            spec -> spec.afterRecipe(cu -> {
+                J.MethodInvocation foo = (J.MethodInvocation) cu.getStatements().getFirst();
+                assertThat(foo.getArguments()).hasSize(2).allSatisfy(arg ->
+                  assertThat(arg.getMarkers().findFirst(OmitParentheses.class)).isPresent());
+                assertThat(foo.getArguments().getFirst()).isInstanceOfSatisfying(J.Parentheses.class, parens ->
+                  assertThat(parens.getTree()).isInstanceOf(J.MethodInvocation.class));
+            })
+          ),
+          groovy(
+            "foo(bar 1).baz",
+            spec -> spec.afterRecipe(cu -> {
+                J.MethodInvocation foo = (J.MethodInvocation) cu.getStatements().getFirst();
+                assertThat(foo.getSimpleName()).isEqualTo("foo");
+                assertThat(foo.getArguments()).singleElement().isInstanceOfSatisfying(J.FieldAccess.class, baz ->
+                  assertThat(baz.getTarget()).isInstanceOf(J.Parentheses.class));
+            })
+          )
+        );
+    }
+
+    @Test
+    void commandExpressionWhoseFirstArgumentStartsWithParentheses() {
+        rewriteRun(
+          groovy(
+            """
+              foo (1), 2
+              foo (bar 1), 2
+              foo (bar 1) + 2
+              foo(bar 1).baz
+              a.foo(bar 1).baz()
+              foo(bar 1) ? a : b
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedCallAfterSupplementaryCharacter() {
+        rewriteRun(
+          groovy("foo('🎉', bar('ok'))")
+        );
+    }
+
+    @Test
+    void argumentsAfterSupplementaryCharacterAreNotWhitespace() {
+        rewriteRun(
+          groovy(
+            "/*🎉*/foo(1)",
+            spec -> spec.afterRecipe(cu -> {
+                J.MethodInvocation foo = (J.MethodInvocation) cu.getStatements().getFirst();
+                assertThat(foo.getArguments()).singleElement().satisfies(one ->
+                  assertThat(one.getMarkers().findFirst(OmitParentheses.class)).isEmpty());
+                assertThat(cu.getEof().getWhitespace()).isEmpty();
+            })
+          )
+        );
+    }
+
+    @Test
+    void commandExpressionAsParenthesizedArgumentAfterSupplementaryCharacter() {
+        rewriteRun(
+          groovy("/*🎉*/foo(bar 1)"),
+          groovy("/*🎉*/foo (bar 1), 2"),
+          groovy("/*🎉*/foo(a -> a)")
+        );
+    }
+
+    @ExpectedToFail("Groovy passes the closure to the inner call, whose other arguments are inside the parentheses the closure follows")
+    @Test
+    void closureAfterCommandExpressionAsParenthesizedArgument() {
+        rewriteRun(
+          groovy(
+            """
+              dependencies {
+                  api(platform "g:a:1") { because 'x' }
+              }
+              """
+          )
+        );
+    }
+
+    @ExpectedToFail("A command expression on a unary operator is a call() on its operand, with or without parentheses around it")
+    @Test
+    void commandExpressionStartingWithUnaryOperator() {
+        rewriteRun(
+          groovy("-bar 1")
         );
     }
 }

@@ -25,6 +25,7 @@ import org.openrewrite.javascript.internal.lock.bun.BunReleases;
 import org.openrewrite.javascript.internal.lock.bun.DotEnv;
 import org.openrewrite.javascript.internal.lock.bun.Lockfile;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
 import java.util.LinkedHashMap;
@@ -65,9 +66,15 @@ final class BunInputs implements Port {
         } catch (CannotKnow e) {
             return Result.failure(LockOnlyInstall.cannotKnow(e));
         }
-        return new BunLockRegenerator(inputs, new BunRegistryManifests(host.transport(), client,
-                NetworkPolicy.environment(host.getSystem(),
-                        "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"))).regenerate();
+        Map<String, String> networkEnvironment = RegistryTransport.environment(host.getSystem(),
+                "http_proxy", "https_proxy", "no_proxy");
+        // Bun reads this one by its upper-case name alone.
+        String rejectUnauthorized = host.getSystem().getenv("NODE_TLS_REJECT_UNAUTHORIZED");
+        if (rejectUnauthorized != null) {
+            networkEnvironment.put("NODE_TLS_REJECT_UNAUTHORIZED", rejectUnauthorized);
+        }
+        return new BunLockRegenerator(inputs, new BunRegistryManifests(host.transport(), client, networkEnvironment))
+                .regenerate();
     }
 
     /**

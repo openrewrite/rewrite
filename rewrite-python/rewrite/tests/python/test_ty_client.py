@@ -15,7 +15,8 @@
 
 The fake server answers per the requested file's name: "slow-<seconds>" delays
 the response and "big" pads it to ~64KB. It rejects a project root containing
-"reject" and reports the VIRTUAL_ENV it was started with. Every request also writes to stderr,
+"reject" or a relative one, which the real binary panics on, and reports the
+VIRTUAL_ENV it was started with. Every request also writes to stderr,
 so an undrained stderr pipe would wedge it just like the real binary can.
 """
 import os
@@ -41,7 +42,8 @@ FAKE_SERVER = textwrap.dedent('''\
         if req["method"] == "shutdown":
             break
         if req["method"] == "initialize":
-            result = {"ok": "reject" not in params.get("projectRoot", "")}
+            root = params.get("projectRoot", "")
+            result = {"ok": "reject" not in root and os.path.isabs(root)}
         else:
             name = params.get("file", "")
             slow = re.search(r"slow-(\\d+(?:\\.\\d+)?)", name)
@@ -53,6 +55,8 @@ FAKE_SERVER = textwrap.dedent('''\
                 types = {"7": {"kind": "classLiteral", "className": "Widget", "moduleName": "pkg.widgets"},
                          "8": {"kind": "classLiteral", "className": "Widget", "moduleName": "pkg.other"}}
             result = {"types": types, "pad": padding, "virtualEnv": os.environ.get("VIRTUAL_ENV")}
+            if "symbols" in name:
+                result["symbols"] = {"3": {"definedIn": "m", "name": "x", "qualifiedName": "m.x"}}
         sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}) + "\\n")
         sys.stdout.flush()
 ''')
@@ -103,6 +107,14 @@ def test_round_trip(client):
     assert result["types"]["1"]["name"] == "str"
 
 
+def test_a_relative_root_is_resolved_against_the_working_directory(client, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "project").mkdir()
+
+    assert client.initialize("project")
+    assert client.get_types(str(tmp_path / "project" / "app.py")) is not None
+
+
 def test_failed_initialize_restarts_for_another_roots_venv(client, tmp_path, monkeypatch):
     monkeypatch.setenv("VIRTUAL_ENV", "/inherited/.venv")
     venv = tmp_path / "project" / ".venv"
@@ -141,6 +153,14 @@ def test_timeout_returns_none_then_recovers(client):
     result = client.get_types("/some/project/ok.py", timeout=10)
     assert result is not None
     assert result["types"]["1"]["name"] == "str"
+
+
+def test_an_abandoned_responses_symbols_join_the_session(client):
+    assert client.initialize("/some/project")
+    assert client.get_types("/some/project/symbols-slow-0.5.py", timeout=0.05) is None
+    assert client.get_types("/some/project/ok.py", timeout=10) is not None
+    # ty describes a symbol only in the first response naming it.
+    assert client.session_symbols[3]["qualifiedName"] == "m.x"
 
 
 def test_unread_big_responses_do_not_deadlock(client):

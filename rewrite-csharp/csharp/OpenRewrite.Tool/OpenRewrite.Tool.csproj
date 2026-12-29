@@ -3,6 +3,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- The newest SDK's MSBuild, which evaluates projects in this process, needs the .NET it came with. -->
+    <RollForward>LatestMajor</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 
@@ -18,6 +20,7 @@
     <RepositoryUrl>https://github.com/openrewrite/rewrite</RepositoryUrl>
     <PackageTags>openrewrite;refactoring;csharp;dotnet</PackageTags>
     <NoPackageAnalysis>true</NoPackageAnalysis>
+    <DesktopBuildHostJsonVersion>10.0.16</DesktopBuildHostJsonVersion>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -29,6 +32,39 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Roslyn's Microsoft.CodeAnalysis.Workspaces.MSBuild package embeds these DLLs as
+         content for its .NET Framework build host. Updating the tool's package references
+         would leave those content files on the affected versions. -->
+    <DesktopBuildHostPackage Include="System.Text.Json;System.Text.Encodings.Web;System.IO.Pipelines;Microsoft.Bcl.AsyncInterfaces" />
+    <PackageDownload Include="@(DesktopBuildHostPackage)" Version="[$(DesktopBuildHostJsonVersion)]" />
   </ItemGroup>
+
+  <Target Name="ServiceDesktopBuildHost" AfterTargets="ComputeResolvedFilesToPublishList">
+    <PropertyGroup>
+      <DesktopBuildHostConfigName>Microsoft.CodeAnalysis.Workspaces.MSBuild.BuildHost.exe.config</DesktopBuildHostConfigName>
+      <DesktopBuildHostConfig>$(IntermediateOutputPath)$(DesktopBuildHostConfigName)</DesktopBuildHostConfig>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DesktopBuildHostConfig Include="@(ResolvedFileToPublish)"
+                               Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == '$(DesktopBuildHostConfigName)'" />
+      <_DesktopBuildHostDll Include="@(DesktopBuildHostPackage)">
+        <AssemblyFile>$(NuGetPackageRoot)$([System.String]::Copy('%(Identity)').ToLowerInvariant())/$(DesktopBuildHostJsonVersion)/lib/net462/%(Identity).dll</AssemblyFile>
+        <RelativePath>BuildHost-net472/%(Identity).dll</RelativePath>
+      </_DesktopBuildHostDll>
+    </ItemGroup>
+    <!-- Both the tool project and its library reference can contribute the same content. -->
+    <RemoveDuplicates Inputs="@(_DesktopBuildHostConfig)">
+      <Output TaskParameter="Filtered" ItemName="_UniqueDesktopBuildHostConfig" />
+    </RemoveDuplicates>
+    <XslTransformation XmlInputPaths="@(_UniqueDesktopBuildHostConfig)"
+                       XslInputPath="$(MSBuildProjectDirectory)/DesktopBuildHostBindings.xslt"
+                       OutputPaths="$(DesktopBuildHostConfig)" />
+    <ItemGroup>
+      <_ServicedDesktopFile Include="@(_DesktopBuildHostDll->'%(AssemblyFile)')" />
+      <_ServicedDesktopFile Include="$(DesktopBuildHostConfig)" RelativePath="BuildHost-net472/$(DesktopBuildHostConfigName)" />
+      <ResolvedFileToPublish Remove="@(_ServicedDesktopFile)" MatchOnMetadata="RelativePath" MatchOnMetadataOptions="PathLike" />
+      <ResolvedFileToPublish Include="@(_ServicedDesktopFile)" CopyToPublishDirectory="Always" />
+    </ItemGroup>
+  </Target>
 
 </Project>

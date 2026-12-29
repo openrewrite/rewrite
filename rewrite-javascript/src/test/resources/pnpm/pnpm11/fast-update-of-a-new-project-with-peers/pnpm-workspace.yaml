@@ -1,0 +1,7 @@
+packages:
+  - p
+  - p2
+  - q
+  - n
+autoInstallPeers: false
+resolvePeersFromWorkspaceRoot: false

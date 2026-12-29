@@ -1,0 +1,6 @@
+packages:
+  - .
+packageExtensions:
+  a:
+    dependencies:
+      b: link:./b

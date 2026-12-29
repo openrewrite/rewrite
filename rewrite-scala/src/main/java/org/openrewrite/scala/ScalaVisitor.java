@@ -163,7 +163,50 @@ public class ScalaVisitor<P> extends JavaVisitor<P> {
             return temp;
         }
         t = (S.TypeAlias) temp;
-        return t;
+        t = t.withLeadingAnnotations(ListUtils.map(t.getLeadingAnnotations(), a -> visitAndCast(a, p)));
+        t = t.withModifiers(ListUtils.map(t.getModifiers(), m -> visitAndCast(m, p)));
+        t = t.withName(visitAndCast(t.getName(), p));
+        if (t.getPadding().getTypeParameters() != null) {
+            t = t.getPadding().withTypeParameters(visitContainer(t.getPadding().getTypeParameters(), JContainer.Location.TYPE_PARAMETERS, p));
+        }
+        if (t.getPadding().getLowerBound() != null) {
+            t = t.getPadding().withLowerBound(visitLeftPadded(t.getPadding().getLowerBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        }
+        if (t.getPadding().getUpperBound() != null) {
+            t = t.getPadding().withUpperBound(visitLeftPadded(t.getPadding().getUpperBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        }
+        if (t.getPadding().getInitializer() != null) {
+            t = t.getPadding().withInitializer(visitLeftPadded(t.getPadding().getInitializer(), JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        }
+        return t.withType(visitType(t.getType(), p));
+    }
+
+    public J visitTypeLambda(S.TypeLambda typeLambda, P p) {
+        S.TypeLambda t = typeLambda;
+        t = t.withPrefix(visitSpace(t.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        t = t.withMarkers(visitMarkers(t.getMarkers(), p));
+        Expression temp = (Expression) visitExpression(t, p);
+        if (!(temp instanceof S.TypeLambda)) {
+            return temp;
+        }
+        t = (S.TypeLambda) temp;
+        t = t.getPadding().withTypeParameters(visitContainer(t.getPadding().getTypeParameters(), JContainer.Location.TYPE_PARAMETERS, p));
+        t = t.getPadding().withBody(visitLeftPadded(t.getPadding().getBody(), JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        return t.withType(visitType(t.getType(), p));
+    }
+
+    public J visitMatchType(S.MatchType matchType, P p) {
+        S.MatchType m = matchType;
+        m = m.withPrefix(visitSpace(m.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        m = m.withMarkers(visitMarkers(m.getMarkers(), p));
+        Expression temp = (Expression) visitExpression(m, p);
+        if (!(temp instanceof S.MatchType)) {
+            return temp;
+        }
+        m = (S.MatchType) temp;
+        m = m.getPadding().withSelector(visitRightPadded(m.getPadding().getSelector(), JRightPadded.Location.LANGUAGE_EXTENSION, p));
+        m = m.withCases(visitAndCast(m.getCases(), p));
+        return m.withType(visitType(m.getType(), p));
     }
 
     public J visitExport(S.Export export, P p) {
@@ -491,6 +534,20 @@ public class ScalaVisitor<P> extends JavaVisitor<P> {
         u = (S.UnionType) temp;
         u = u.getPadding().withTypes(visitContainer(u.getPadding().getTypes(), JContainer.Location.LANGUAGE_EXTENSION, p));
         return u;
+    }
+
+    public J visitDoubleBoundedWildcard(S.DoubleBoundedWildcard wildcard, P p) {
+        S.DoubleBoundedWildcard w = wildcard;
+        w = w.withPrefix(visitSpace(w.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        w = w.withMarkers(visitMarkers(w.getMarkers(), p));
+        Expression temp = (Expression) visitExpression(w, p);
+        if (!(temp instanceof S.DoubleBoundedWildcard)) {
+            return temp;
+        }
+        w = (S.DoubleBoundedWildcard) temp;
+        w = w.getPadding().withLowerBound(visitLeftPadded(w.getPadding().getLowerBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        w = w.getPadding().withUpperBound(visitLeftPadded(w.getPadding().getUpperBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        return w;
     }
 
     public J visitRefinedType(S.RefinedType refinedType, P p) {

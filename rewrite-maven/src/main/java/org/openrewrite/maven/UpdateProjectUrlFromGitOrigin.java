@@ -22,6 +22,7 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.marker.GitProvenance;
 import org.openrewrite.maven.UpdateScmFromGitOrigin.GitOrigin;
+import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.regex.Pattern;
@@ -59,7 +60,8 @@ public class UpdateProjectUrlFromGitOrigin extends Recipe {
                     gitOrigin = new GitOrigin(PORT.matcher(gitOrigin.getHost()).replaceFirst(""), gitOrigin.getPath());
                 }
                 String updatedUrl = gitOrigin.replaceHostAndPath(originalUrl);
-                return originalUrl.equals(updatedUrl) ? document : document.withRoot(project.withChildValue("url", updatedUrl));
+                return originalUrl.equals(updatedUrl) ? document : (Xml.Document) ChangeTagValueVisitor
+                        .<ExecutionContext>escaping(project.getChild("url").get(), updatedUrl).visitNonNull(document, ctx);
             }
         };
     }

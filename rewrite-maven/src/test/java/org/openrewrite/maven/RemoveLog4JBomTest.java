@@ -54,15 +54,15 @@ class RemoveLog4JBomTest implements RewriteTest {
                   <artifactId>parentArtifactId</artifactId>
                   <version>1.0.0-SNAPSHOT</version>
                   <packaging>pom</packaging>
-              
+
                   <properties>
                       <log4j2.version>2.17.1</log4j2.version>
                   </properties>
-              
+
                   <modules>
                       <module>child-module</module>
                   </modules>
-              
+
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
@@ -82,7 +82,7 @@ class RemoveLog4JBomTest implements RewriteTest {
                   <artifactId>parentArtifactId</artifactId>
                   <version>1.0.0-SNAPSHOT</version>
                   <packaging>pom</packaging>
-              
+
                   <modules>
                       <module>child-module</module>
                   </modules>
@@ -99,11 +99,11 @@ class RemoveLog4JBomTest implements RewriteTest {
                     <version>1.0.0-SNAPSHOT</version>
                     <relativePath>../pom.xml</relativePath>
                   </parent>
-              
+
                   <artifactId>child-artifact</artifactId>
                   <packaging>jar</packaging>
                   <name>child-module</name>
-              
+
               </project>
               """,
             s -> s.path("child-module/pom.xml")

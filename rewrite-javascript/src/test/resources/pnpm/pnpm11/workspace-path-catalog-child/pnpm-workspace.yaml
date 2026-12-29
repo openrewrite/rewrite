@@ -1,0 +1,4 @@
+packages: [app, lib]
+dedupeInjectedDeps: false
+catalog:
+  is-odd: ^3.0.0

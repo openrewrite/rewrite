@@ -1,0 +1,2 @@
+[ERROR] The "update.githubActionsServer" setting should be a string, but got number
+For help, run: pnpm help install

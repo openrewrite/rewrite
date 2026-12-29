@@ -28,6 +28,11 @@ import org.openrewrite.trait.Comments;
 public class AddCommentToMethodInvocations extends Recipe {
     String displayName = "Add comment to method invocations";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("matching `%s`", methodPattern);
+    }
+
     String description = "Add a comment to method invocations in a Java source file.";
 
     @Option(displayName = "Comment",

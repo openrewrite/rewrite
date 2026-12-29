@@ -26,6 +26,7 @@ import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.test.RewriteTest;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -413,6 +414,23 @@ class LiteralTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void bigIntegerLiteral() {
+        rewriteRun(
+          groovy("def a = 1G", spec -> spec.beforeRecipe(cu ->
+            assertValueAndType(cu, 1L, JavaType.Primitive.Long))),
+          groovy("def a = 123456789012345678901234567890", spec -> spec.beforeRecipe(cu ->
+            assertValueAndType(cu, new BigInteger("123456789012345678901234567890"), JavaType.Primitive.None)))
+        );
+    }
+
+    private static void assertValueAndType(G.CompilationUnit cu, Object value, JavaType.Primitive type) {
+        J.Literal initializer = requireNonNull((J.Literal) ((J.VariableDeclarations) cu.getStatements().getFirst())
+          .getVariables().getFirst().getInitializer());
+        assertThat(initializer.getValue()).isEqualTo(value);
+        assertThat(initializer.getType()).isEqualTo(type);
     }
 
     @Test

@@ -504,6 +504,24 @@ public class CsprojParserTests
     }
 
     [Fact]
+    public void IsPackableSetByTheProjectIsRecorded()
+    {
+        var doc = new CsprojParser().Parse(
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+                <IsPackable>false</IsPackable>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        var property = Assert.Single(doc.Markers.FindFirst<MSBuildProject>()!.Properties);
+        Assert.Equal("IsPackable", property.Key);
+        Assert.Equal("false", property.Value.Value);
+    }
+
+    [Fact]
     public void MarkerFromRestoredLockFileRecordsVersionPropertiesRelativeToRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), "openrewrite-version-" + Guid.NewGuid().ToString("N")[..8]);

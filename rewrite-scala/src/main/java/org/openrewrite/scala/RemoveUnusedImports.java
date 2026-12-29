@@ -317,7 +317,7 @@ public class RemoveUnusedImports extends Recipe {
         } else if (e instanceof J.Identifier) {
             path = ((J.Identifier) e).getSimpleName();
         } else {
-            path = e.printTrimmed();
+            path = e.printTrimmed(new ScalaPrinter<>());
         }
         return path.startsWith("_root_.") ? path.substring("_root_.".length()) : path;
     }

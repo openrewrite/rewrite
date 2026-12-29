@@ -127,20 +127,6 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
     @Nullable
     String because;
 
-    @Deprecated
-    public UpgradeTransitiveDependencyVersion(String groupId,
-                                              String artifactId,
-                                              String version,
-                                              @Nullable String scope,
-                                              @Nullable String type,
-                                              @Nullable String classifier,
-                                              @Nullable String versionPattern,
-                                              @Nullable Boolean releasesOnly,
-                                              @Nullable String onlyIfUsing,
-                                              @Nullable Boolean addToRootPom) {
-        this(groupId, artifactId, version, scope, type, classifier, versionPattern, releasesOnly, onlyIfUsing, addToRootPom, null);
-    }
-
     @JsonCreator
     public UpgradeTransitiveDependencyVersion(String groupId,
                                               String artifactId,
@@ -199,7 +185,7 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
         TreeVisitor<?, ExecutionContext> addScanner = addManagedDependency().getScanner(acc.addScanned);
-        TreeVisitor<?, ExecutionContext> upgradeScanner = upgradeDependencyVersion().getScanner(acc.upgradeAccumulator);
+        TreeVisitor<?, ExecutionContext> upgradeScanner = upgradeDependencyVersion().getScanner(acc.upgradeAccumulator, false);
         return new MavenIsoVisitor<ExecutionContext>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {

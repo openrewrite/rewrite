@@ -21,6 +21,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class ChangeMethodTargetToStaticTest implements RewriteTest {
@@ -603,7 +604,7 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
             """
               import a.A;
               import b.B;
-              
+
               class C {
                  public void test() {
                      A a = new A();
@@ -668,5 +669,12 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ChangeMethodTargetToStatic(
+          "org.easymock.IMocksControl createMock(..)", "org.mockito.Mockito", null, null).getInstanceName())
+          .isEqualTo("Change method target to static `org.easymock.IMocksControl createMock(..)` to `Mockito`");
     }
 }

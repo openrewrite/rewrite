@@ -1,0 +1,6 @@
+packages:
+  - 'packages/*'
+configDependencies:
+  cfg: 1.0.0
+minimumReleaseAgeExcludePrune: true
+trustPolicyExcludePrune: true

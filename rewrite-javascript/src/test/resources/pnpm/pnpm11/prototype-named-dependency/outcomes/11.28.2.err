@@ -1,0 +1,13 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 13ms)
+[ERROR] depPath.endsWith is not a function
+
+pnpm: depPath.endsWith is not a function
+    at indexOfDepPathSuffix (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.2/lib/node_modules/pnpm/dist/pnpm.mjs:127215:16)
+    at removeSuffix (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.2/lib/node_modules/pnpm/dist/pnpm.mjs:127252:42)
+    at tryFastUpdateImporters (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.2/lib/node_modules/pnpm/dist/pnpm.mjs:221966:26)
+    at tryComposeFastUpdates (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.2/lib/node_modules/pnpm/dist/pnpm.mjs:223003:33)
+    at Object.update (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.2/lib/node_modules/pnpm/dist/pnpm.mjs:224370:38)
+    at tryFastUpdateLockfile (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.2/lib/node_modules/pnpm/dist/pnpm.mjs:223079:20)
+    at _install (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.2/lib/node_modules/pnpm/dist/pnpm.mjs:224369:17)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)

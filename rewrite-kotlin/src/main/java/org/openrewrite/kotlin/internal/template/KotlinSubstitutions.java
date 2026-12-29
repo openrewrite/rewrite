@@ -40,7 +40,11 @@ public class KotlinSubstitutions extends Substitutions {
 
     @Override
     protected String newObjectParameter(String fqn, int index) {
-        return "__P__./*__p" + index + "__*/p<" + toKotlinTypeSyntax(fqn, index, true) + ">()";
+        return placeholder(toKotlinTypeSyntax(fqn, index, true), index);
+    }
+
+    private static String placeholder(String kotlinType, int index) {
+        return "__P__./*__p" + index + "__*/p<" + kotlinType + ">()";
     }
 
     // Kotlin has no `T[]` syntax and no raw types: a bare generic name resolves to an error type, which
@@ -106,7 +110,38 @@ public class KotlinSubstitutions extends Substitutions {
 
     @Override
     protected String newPrimitiveParameter(String fqn, int index) {
-        return newObjectParameter(fqn, index);
+        JavaType.Primitive primitive = JavaType.Primitive.fromKeyword(fqn);
+        return primitive == null ? newObjectParameter(fqn, index) : placeholder(toKotlinType(primitive), index);
+    }
+
+    private static String toKotlinType(JavaType.Primitive primitive) {
+        switch (primitive) {
+            case Boolean:
+                return "kotlin.Boolean";
+            case Byte:
+                return "kotlin.Byte";
+            case Char:
+                return "kotlin.Char";
+            case Double:
+                return "kotlin.Double";
+            case Float:
+                return "kotlin.Float";
+            case Int:
+                return "kotlin.Int";
+            case Long:
+                return "kotlin.Long";
+            case Short:
+                return "kotlin.Short";
+            case String:
+                return "kotlin.String";
+            case Void:
+                return "kotlin.Unit";
+            case Null:
+                return "kotlin.Nothing?";
+            case None:
+            default:
+                return "kotlin.Any";
+        }
     }
 
     @Override

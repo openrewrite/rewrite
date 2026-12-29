@@ -45,8 +45,13 @@ class PackageIsInstallableTest {
 
     private static PackageIsInstallable.@Nullable UnsupportedPlatformError checkPlatform(
             String wanted, @Nullable String supportedArchitectures, Host host) {
+        return checkPlatform(wanted, supportedArchitectures, host, PnpmRelease.PORTED);
+    }
+
+    private static PackageIsInstallable.@Nullable UnsupportedPlatformError checkPlatform(
+            String wanted, @Nullable String supportedArchitectures, Host host, PnpmRelease release) {
         Map<String, @Nullable Object> supported = supportedArchitectures == null ? null : obj(supportedArchitectures);
-        return PackageIsInstallable.checkPlatform(PACKAGE_ID, obj(wanted), supported, host);
+        return PackageIsInstallable.checkPlatform(PACKAGE_ID, obj(wanted), supported, host, release);
     }
 
     @Test
@@ -218,6 +223,39 @@ class PackageIsInstallableTest {
           "{'os':['win32','current'],'cpu':['current'],'libc':['current']}", darwin);
         assertThat(err).isNotNull();
         assertThat(err.getCode()).isEqualTo("ERR_PNPM_UNSUPPORTED_PLATFORM");
+    }
+
+    /**
+     * Before 11.0.2 (pnpm/pnpm#11375) checkList counts the negations once for every supported value and accepts the
+     * list where they are as many as its entries.
+     */
+    @Test
+    void countsTheNegationsOfEverySupportedValueBefore1102() {
+        String several = "{'os':['darwin','linux']}";
+        String halfNegated = "{'os':['!win32','!aix','freebsd','sunos']}";
+        for (String version : new String[]{"8.15.9", "9.15.9", "10.34.9", "11.0.1"}) {
+            PnpmRelease release = PnpmRelease.of(version);
+            assertThat(checkPlatform("{'os':['!win32']}", several, HOST, release)).isNotNull();
+            assertThat(checkPlatform("{'os':['!win32']}", "{'os':[]}", HOST, release)).isNotNull();
+            assertThat(checkPlatform("{'os':['!win32']}", null, HOST, release)).isNull();
+            assertThat(checkPlatform(halfNegated, several, HOST, release)).isNull();
+            assertThat(checkPlatform(halfNegated, null, HOST, release)).isNotNull();
+        }
+        PnpmRelease release = PnpmRelease.of("11.0.2");
+        assertThat(checkPlatform("{'os':['!win32']}", several, HOST, release)).isNull();
+        assertThat(checkPlatform("{'os':['!win32']}", "{'os':[]}", HOST, release)).isNull();
+        assertThat(checkPlatform(halfNegated, several, HOST, release)).isNotNull();
+    }
+
+    @Test
+    void negationsOnAHostThatDoesNotReportItsOs() {
+        Host unreported = HOST.toBuilder().os(null).build();
+        String several = "{'os':['current','linux']}";
+        PnpmRelease release = PnpmRelease.of("11.0.1");
+        assertThat(checkPlatform("{'os':['!win32']}", several, unreported, release)).isNotNull();
+        assertThat(checkPlatform("{'os':['!win32']}", null, unreported, release)).isNull();
+        assertThat(checkPlatform("{'os':['!win32','aix']}", several, unreported, release)).isNull();
+        assertThat(checkPlatform("{'os':['!win32']}", several, unreported, PnpmRelease.of("11.0.2"))).isNull();
     }
 
     @Test
