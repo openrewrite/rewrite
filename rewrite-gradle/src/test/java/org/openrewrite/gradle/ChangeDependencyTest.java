@@ -2450,4 +2450,41 @@ class ChangeDependencyTest implements RewriteTest {
             );
         }
     }
+
+    @Test
+    void changeInterpolatedVersionToManagedDependency() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.14.0", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def v = '2.6'
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation "commons-lang:commons-lang:${v}@jar"
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def v = '2.6'
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+                  implementation "org.apache.commons:commons-lang3:3.14.0@jar"
+              }
+              """
+          )
+        );
+    }
 }
