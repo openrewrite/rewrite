@@ -1336,12 +1336,13 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                 }
             }
         } else if (firstArg instanceof G.GString) {
-            // For GString, collapse to a single-element GString to preserve Groovy command expression formatting
+            // For GString, we convert to a simple string literal unless an expression follows the version
             G.GString gstring = (G.GString) firstArg;
             List<J> strings = withVersion(gstring.getStrings(), newVersion);
             if (strings != null) {
-                G.GString collapsed = gstring.withStrings(strings);
-                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> collapsed));
+                Expression replacement = strings.size() > 1 ? gstring.withStrings(strings) :
+                        ChangeStringLiteral.withoutInterpolation(gstring, (J.Literal) strings.get(0));
+                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> replacement));
             }
         } else if (firstArg instanceof G.MapEntry || firstArg instanceof G.MapLiteral) {
             List<G.MapEntry> entries = firstArg instanceof G.MapLiteral ?
