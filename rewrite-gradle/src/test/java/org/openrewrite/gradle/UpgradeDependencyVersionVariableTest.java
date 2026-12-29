@@ -2123,4 +2123,52 @@ class UpgradeDependencyVersionVariableTest implements RewriteTest {
           buildGradle(build.formatted("4.2.3"), build.formatted("5.1.0"))
         );
     }
+
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+      "'com.google.guava:guava:' + rootProject.guavaVersion  | 29.0-jre | 30.1.1-jre",
+      "platform('com.google.guava:guava:' + guavaVersion)    | 29.0-jre | 30.1.1-jre"
+    })
+    @ParameterizedTest
+    void updateVariableOfConcatenation(String notation, String before, String after) {
+        String build = """
+          plugins {
+              id 'java-library'
+          }
+
+          ext.guavaVersion = '%s'
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+              implementation %s
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.1.1-jre", null)),
+          buildGradle(build.formatted(before, notation), build.formatted(after, notation))
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"'com.google.guava:guava:' + guavaVersion + '-jre'", "\"com.google.guava:guava:${guavaVersion}-jre\""})
+    void leaveVariableWithTextAroundIt(String notation) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.1.1-jre", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              ext.guavaVersion = '29.0'
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation %s
+              }
+              """.formatted(notation)
+          )
+        );
+    }
 }

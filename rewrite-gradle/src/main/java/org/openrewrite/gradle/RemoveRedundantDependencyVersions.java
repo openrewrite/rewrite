@@ -264,6 +264,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                     } else {
                                         if (!isDependencyManagementMethod(m.getSimpleName()) ||
                                             m.getArguments().isEmpty() ||
+                                            !(m.getArguments().get(0) instanceof J.Literal) ||
                                             m.getArguments().get(0).getType() != JavaType.Primitive.String) {
                                             return m;
                                         }

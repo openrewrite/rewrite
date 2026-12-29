@@ -25,6 +25,7 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.tree.GroupArtifact;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -78,7 +79,7 @@ public class AffixedVersion {
         }
         String version = null;
         GroupArtifact groupArtifact = null;
-        if (first instanceof G.GString || first instanceof K.StringTemplate) {
+        if (first instanceof G.GString || first instanceof K.StringTemplate || first instanceof J.Binary) {
             String notation = text(first, cursor);
             String[] parts = notation == null ? new String[0] : notation.split(":");
             if (parts.length > 2) {
@@ -139,6 +140,11 @@ public class AffixedVersion {
         }
         if (tree instanceof K.StringTemplate) {
             return text(((K.StringTemplate) tree).getStrings(), cursor);
+        }
+        if (tree instanceof J.Binary) {
+            J.Binary binary = (J.Binary) tree;
+            return binary.getOperator() == J.Binary.Type.Addition ?
+                    text(Arrays.asList(binary.getLeft(), binary.getRight()), cursor) : null;
         }
         String name = VersionSource.nameOf(tree, cursor);
         if (name != null) {

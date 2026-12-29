@@ -17,6 +17,7 @@ package org.openrewrite.gradle.trait;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
@@ -1054,6 +1055,98 @@ class GradleDependencyTest implements RewriteTest {
                   implementation "org.typelevel:cats-core_${scalaVersion}:${catsVersion}"
               }
               """
+          )
+        );
+    }
+
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+      "'com.google.inject:guice:' + v                    | 'g:a:' + v                    | 'com.google.inject:guice:5.1.0'",
+      "'com.google.inject:guice:' + v + ':classes@jar'   | 'g:a:' + v + ':classes@jar'   | 'com.google.inject:guice:5.1.0:classes@jar'",
+      "'com.google.inject:guice:' + v + '-jre:classes'   | 'g:a:' + v + '-jre:classes'   | 'com.google.inject:guice:5.1.0:classes'",
+      "'com.google.inject:guice:' + v + ':' + v          | 'g:a:' + v + ':' + v          | 'com.google.inject:guice:5.1.0:' + v",
+      "'com.google.inject:guice:4.2.3:' + v              | 'g:a:4.2.3:' + v              | 'com.google.inject:guice:5.1.0:' + v",
+      "platform('com.google.inject:guice:' + v)          | platform('g:a:' + v)          | platform('com.google.inject:guice:5.1.0')",
+      "('com.google.inject:guice:' + v) { force = true } | ('g:a:' + v) { force = true } | ('com.google.inject:guice:5.1.0') { force = true }"
+    })
+    @ParameterizedTest
+    void withDeclaredCoordinatesOfConcatenation(String notation, String withGroupAndArtifact, String withVersion) {
+        String build = """
+          plugins { id "java" }
+
+          dependencies {
+              def v = "4.2.3"
+              implementation %s
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().artifactId("guice")
+            .asVisitor(dep -> dep.withDeclaredGroupId("g").withDeclaredArtifactId("a").getTree()))),
+          buildGradle(build.formatted(notation), build.formatted(withGroupAndArtifact))
+        );
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().artifactId("guice")
+            .asVisitor(dep -> dep.withDeclaredVersion("5.1.0").getTree()))),
+          buildGradle(build.formatted(notation), build.formatted(withVersion))
+        );
+    }
+
+    @Test
+    void withDeclaredCoordinatesOfKotlinConcatenation() {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().artifactId("guice")
+            .asVisitor(dep -> dep.withDeclaredGroupId("g").withDeclaredVersion("5.1.0").getTree()))),
+          buildGradleKts(
+            """
+              plugins { `java-library` }
+
+              dependencies {
+                  val v = "4.2.3"
+                  implementation("com.google.inject:guice:" + v + ":classes")
+                  implementation(platform("com.google.inject:guice:" + v))
+              }
+              """,
+            """
+              plugins { `java-library` }
+
+              dependencies {
+                  val v = "4.2.3"
+                  implementation("g:guice:5.1.0:classes")
+                  implementation(platform("g:guice:5.1.0"))
+              }
+              """
+          )
+        );
+    }
+
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+      "'com.google.inject:guice:' + v                  | v",
+      "'com.google.inject:guice:' + rootProject.ext.v  | rootProject.ext.v",
+      "'com.google.inject:guice:' + property('v')      | v",
+      "'com.google.inject:guice:' + properties['v']    | v",
+      "'com.google.inject:guice' + v                   | null",
+      "'com.google.inject:guice:4.2.3:' + v            | null",
+      "'com.google.inject:guice:' + v + ':classes'     | null"
+    })
+    @ParameterizedTest
+    void versionVariableOfConcatenation(String notation, String variable) {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().artifactId("guice").asVisitor(dep ->
+            SearchResult.found(dep.getTree(), String.valueOf(dep.getVersionVariable()))))),
+          buildGradle(
+            """
+              plugins { id "java" }
+
+              dependencies {
+                  implementation %s
+              }
+              """.formatted(notation),
+            """
+              plugins { id "java" }
+
+              dependencies {
+                  /*~~(%s)~~>*/implementation %s
+              }
+              """.formatted(variable, notation)
           )
         );
     }

@@ -16,6 +16,7 @@
 package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.DocumentExample;
@@ -600,6 +601,32 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
               }
               """
           )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "'org.openrewrite:rewrite-core:' + v",
+      "'org.openrewrite:rewrite-core:' + v + ':sources'",
+      "platform('org.openrewrite:rewrite-core:' + v)",
+      "\"org.openrewrite:rewrite-core:${v}:sources\"",
+      "platform(\"org.openrewrite:rewrite-core:$v\")"
+    })
+    void changeNotationWithVersionVariable(String notation) {
+        String build = """
+          plugins {
+              id 'java-library'
+          }
+
+          def v = "latest.release"
+          dependencies {
+              %s %s
+              api 'com.google.guava:guava:' + v
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "rewrite-core", "implementation", null)),
+          buildGradle(build.formatted("api", notation), build.formatted("implementation", notation))
         );
     }
 }
