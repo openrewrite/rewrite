@@ -45,6 +45,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 import static java.util.Collections.emptyList;
@@ -733,7 +734,7 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         // Handle concatenation: "group:artifact:" + version
         String concatenationStart = concatenationStart(arg);
         if (concatenationStart != null && ((J.Binary) arg).getLeft() instanceof J.Literal &&
-                versionStart(concatenationStart) >= 0 && !endsAfterVersion(concatenationStart)) {
+                versionStart(concatenationStart) == concatenationStart.length()) {
             Expression version = ((J.Binary) arg).getRight();
             if (version instanceof J.Identifier) {
                 return ((J.Identifier) version).getSimpleName();
@@ -1534,11 +1535,28 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         List<J> updated = withVersion(new ArrayList<>(operands), newVersion);
         String start = updated == null ? null : (String) ((J.Literal) updated.get(0)).getValue();
         // Text that was in single quotes could start to interpolate in the double quotes it is moved into
-        if (start == null || start.contains("$")) {
+        if (start == null || start.contains("$") ||
+                operands.subList(1, operands.size() - updated.size() + 1).stream().anyMatch(GradleDependency::nestsVersionEnd)) {
             return concatenation;
         }
         return withStart(concatenation, updated.size() - 1,
                 ChangeStringLiteral.withStringValue((J.Literal) operands.get(0), start));
+    }
+
+    /**
+     * @return true when an operand like {@code "$version:$classifier"} holds more than (part of) the version.
+     */
+    private static boolean nestsVersionEnd(Expression operand) {
+        return (operand instanceof G.GString || operand instanceof K.StringTemplate || operand instanceof J.Parentheses) &&
+                new JavaVisitor<AtomicBoolean>() {
+                    @Override
+                    public J visitLiteral(J.Literal literal, AtomicBoolean found) {
+                        if (literal.getValue() instanceof String && versionEnd((String) literal.getValue()) >= 0) {
+                            found.set(true);
+                        }
+                        return literal;
+                    }
+                }.reduce(operand, new AtomicBoolean()).get();
     }
 
     /**
@@ -1889,7 +1907,10 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                     return DependencyNotation.parse((String) ((J.Literal) strings.get(0)).getValue());
                 }
             } else if (argument instanceof J.Binary) {
-                return DependencyNotation.parse(concatenationStart(argument));
+                String start = concatenationStart(argument);
+                // The artifact's name could continue in the next operand
+                return start != null && versionStart(start) < 0 && ((J.Binary) argument).getLeft() instanceof J.Binary ?
+                        null : DependencyNotation.parse(start);
             }
 
             return null;

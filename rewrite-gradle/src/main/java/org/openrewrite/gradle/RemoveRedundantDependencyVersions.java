@@ -33,6 +33,7 @@ import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
+import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
@@ -230,6 +231,11 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                         .artifactId(artifactPattern)
                                                         .get(getCursor())
                                                         .ifPresent(it -> {
+                                                            Expression notation = m1.getArguments().get(0);
+                                                            if (notation instanceof J.Binary && ((J.Binary) notation).getLeft() instanceof J.Binary) {
+                                                                // What is concatenated after the version can be a classifier, which `requested` lacks
+                                                                return;
+                                                            }
                                                             Dependency requested = it.getResolvedDependency().getRequested();
                                                             declared.add(new DeclaredDependency(it.getConfigurationName(), requested.getGav().asGroupArtifact(),
                                                                     requested.getVersion(), requested.getClassifier(), requested.getType(), it.isPlatform(), m1));

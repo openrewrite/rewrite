@@ -1198,4 +1198,44 @@ class GradleDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "'com.google.inject:guice:' + \"${v}:classes\"",
+      "'com.google.inject:guice:' + (v + ':classes')"
+    })
+    void withDeclaredVersionKeepsClassifierWithinOperand(String notation) {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().artifactId("guice")
+            .asVisitor(dep -> dep.withDeclaredVersion("5.1.0").getTree()))),
+          buildGradle(
+            """
+              plugins { id "java" }
+
+              dependencies {
+                  def v = "4.2.3"
+                  implementation %s
+              }
+              """.formatted(notation)
+          )
+        );
+    }
+
+    @Test
+    void withDeclaredCoordinatesLeavesConcatenatedArtifactId() {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().artifactId("guice")
+            .asVisitor(dep -> dep.withDeclaredGroupId("g").withDeclaredArtifactId("a").getTree()))),
+          buildGradle(
+            """
+              plugins { id "java" }
+
+              dependencies {
+                  def suffix = "-bom"
+                  implementation 'com.google.inject:guice' + suffix + ':5.1.0'
+              }
+              """
+          )
+        );
+    }
 }

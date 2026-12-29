@@ -22,6 +22,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyDeclarations;
 import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.trait.GradleDependency;
+import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.maven.tree.Dependency;
@@ -41,6 +42,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Iterator;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -158,6 +160,9 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                 if (kotlin && matchedDependency.isPresent()) {
                     return matches ? changeConfiguration(m) : m;
                 }
+                if (declaresOther(dependencyMatcher)) {
+                    return m;
+                }
                 List<Expression> args = m.getArguments();
                 if (args.get(0) instanceof J.Literal) {
                     J.Literal arg = (J.Literal) args.get(0);
@@ -265,6 +270,16 @@ public class ChangeDependencyConfiguration extends ScanningRecipe<SharedDeclarat
                 }
 
                 return changeConfiguration(m);
+            }
+
+            private boolean declaresOther(DependencyMatcher dependencyMatcher) {
+                AtomicBoolean other = new AtomicBoolean();
+                GradleMultiDependency.matcher().get(getCursor()).ifPresent(multi -> multi.forEach(d -> {
+                    if (!dependencyMatcher.matches(d.getGroupId(), d.getArtifactId())) {
+                        other.set(true);
+                    }
+                }));
+                return other.get();
             }
 
             private J.MethodInvocation changeConfiguration(J.MethodInvocation m) {

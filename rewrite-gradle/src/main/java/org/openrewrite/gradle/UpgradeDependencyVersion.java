@@ -822,7 +822,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             private void recordBomCandidate(GradleDependency gradleDependency, GroupArtifact ga, String configName) {
                 GradleProject project = gradleProject;
                 if (project != null && SpringBomProperty.isPluginApplied(project) &&
-                        gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform()) {
+                        gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform() &&
+                        versionVariable(gradleDependency) == null &&
+                        AffixedVersion.of(gradleDependency.getTree(), gradleDependency.getCursor()) == null) {
                     String projectKey = getGradleProjectKey(project);
                     acc.bomCandidates.add(new BomCandidate(projectKey, ga, configName, gradleDependency.getVersion()));
                     acc.bomCandidateProjects.computeIfAbsent(projectKey, k -> SpringBomProperty.Project.of(project));
@@ -2260,7 +2262,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         return dep.getTree();
                     }
                     if (dep.getDeclaredVersion() == null && versionVariable(dep) == null && !dep.isPlatform() &&
-                            platformManagedVersion(ga, dep.getConfigurationName(), ctx) == null) {
+                            (AffixedVersion.of(dep.getTree(), dep.getCursor()) != null ||
+                             platformManagedVersion(ga, dep.getConfigurationName(), ctx) == null)) {
                         // Nothing here to upgrade, so don't look for a newer version
                         return dep.getTree();
                     }

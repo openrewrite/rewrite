@@ -17,6 +17,8 @@ package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
@@ -48,6 +50,76 @@ class ChangeDependencyTest implements RewriteTest {
     public void defaults(RecipeSpec spec) {
         spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi());
+    }
+
+    @CsvSource(quoteCharacter = '`', delimiter = '|', value = {
+      "'commons-lang:commons-lang:' + rootProject.langVersion      | 2.6 | 'org.apache.commons:commons-lang3:' + rootProject.langVersion | 3.12.0",
+      "'commons-lang:commons-lang:2.' + property('langVersion')    | 6   | 'org.apache.commons:commons-lang3:3.12.0'                     | 6"
+    })
+    @ParameterizedTest
+    void changeConcatenatedVersion(String notation, String version, String expectedNotation, String expectedVersion) {
+        String build = """
+          plugins {
+              id 'java-library'
+          }
+
+          ext.langVersion = '%s'
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+              implementation %s
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
+          buildGradle(build.formatted(version, notation), build.formatted(expectedVersion, expectedNotation))
+        );
+    }
+
+    @Test
+    void changeConcatenatedVersionToManagedDependency() {
+        String build = """
+          plugins {
+              id 'java-library'
+          }
+
+          def v = '2.6'
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.3')
+              implementation %s
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.14.0", null, null, null)),
+          buildGradle(
+            build.formatted("'commons-lang:commons-lang:' + v + '@jar'"),
+            build.formatted("'org.apache.commons:commons-lang3:3.14.0@jar'"))
+        );
+    }
+
+    @Test
+    void changeConcatenatedVersionFromMap() {
+        String build = """
+          plugins {
+              id 'java-library'
+          }
+
+          ext.versions = [lang: '%s']
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+              implementation '%s:' + versions.lang
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.12.0", null, null, null)),
+          buildGradle(build.formatted("2.6", "commons-lang:commons-lang"), build.formatted("3.12.0", "org.apache.commons:commons-lang3"))
+        );
     }
 
     @Test

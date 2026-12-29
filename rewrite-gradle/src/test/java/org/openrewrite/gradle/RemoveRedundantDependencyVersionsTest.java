@@ -1472,4 +1472,27 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepConcatenationsWithDifferentClassifiers() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def nettyVersion = "4.1.100.Final"
+              dependencies {
+                  implementation "io.netty:netty-transport-native-epoll:" + nettyVersion + ":linux-x86_64"
+                  implementation "io.netty:netty-transport-native-epoll:" + nettyVersion + ":linux-aarch_64"
+              }
+              """
+          )
+        );
+    }
 }

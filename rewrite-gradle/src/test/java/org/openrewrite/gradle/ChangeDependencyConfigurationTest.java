@@ -629,4 +629,27 @@ class ChangeDependencyConfigurationTest implements RewriteTest {
           buildGradle(build.formatted("api", notation), build.formatted("implementation", notation))
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "'org.openrewrite:rewrite-core:' + v, 'com.google.guava:guava:29.0-jre'",
+      "'org.openrewrite:rewrite-core:latest.release', 'com.google.guava:guava:29.0-jre'"
+    })
+    void leaveCallThatAlsoDeclaresAnotherDependency(String notations) {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyConfiguration("org.openrewrite", "rewrite-core", "implementation", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              def v = "latest.release"
+              dependencies {
+                  api %s
+              }
+              """.formatted(notations)
+          )
+        );
+    }
 }

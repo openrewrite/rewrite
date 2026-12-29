@@ -1089,4 +1089,27 @@ class RemoveDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepConcatenationThatContinuesArtifactId() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("com.google.guava", "guava", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def suffix = '-testlib'
+              dependencies {
+                  implementation 'com.google.guava:guava' + suffix + ':31.1-jre'
+              }
+              """
+          )
+        );
+    }
 }

@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.internal.AffixedVersion;
 import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.RequestedVersion;
@@ -305,7 +306,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
 
                 GradleMultiDependency.matcher().get(getCursor()).ifPresent(multi -> multi.forEach(dep -> {
-                    String varName = dep.getVersionVariable();
+                    String varName = ExtraProperty.Matcher.referenceName(dep.getVersionVariable());
                     if (varName == null) {
                         return;
                     }
@@ -366,7 +367,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         TreeVisitor<?, ExecutionContext> gradleVisitor = Preconditions.check(new FindGradleProject(FindGradleProject.SearchCriteria.Marker).getVisitor(), new JavaIsoVisitor<ExecutionContext>() {
             final DependencyMatcher depMatcher = oldDependencyMatcher();
             final DependencyMatcher existingMatcher = newDependencyMatcher();
-            final ExtraProperty.Matcher extraPropertyMatcher = new ExtraProperty.Matcher();
+            final ExtraProperty.Matcher extraPropertyMatcher = new ExtraProperty.Matcher().qualifiedNames(true);
 
             @SuppressWarnings("NotNullFieldNotInitialized")
             GradleProject gradleProject;
@@ -496,7 +497,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
             private J.MethodInvocation upgradeSurvivorVersion(J.MethodInvocation m, GradleDependency dep, ExecutionContext ctx) {
                 String declaredVersion = dep.getDeclaredVersion();
-                String varName = dep.getVersionVariable();
+                String varName = ExtraProperty.Matcher.referenceName(dep.getVersionVariable());
                 if (varName != null) {
                     // Variable-backed: if the variable is safe to update (used only by OLD or NEW/survivor coords),
                     // let postVisit rewrite its definition, whether a local variable or an extra property. Otherwise
@@ -611,7 +612,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     updated = updated.withDeclaredArtifactId(newArtifactId);
                 }
 
-                String varName = dep.getVersionVariable();
+                String varName = ExtraProperty.Matcher.referenceName(dep.getVersionVariable());
                 if (varName != null && !canSafelyUpdateVariable(varName, depMatcher, survivorAlsoAllowed(varName), acc)) {
                     Object scanResult = acc.versionVariableUpdates.get(varName);
                     if (scanResult instanceof MavenDownloadingException) {
@@ -622,10 +623,13 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     }
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
-                    boolean unmanaged = !StringUtils.isBlank(newVersion) && StringUtils.isBlank(declaredVersion) &&
+                    boolean versionless = StringUtils.isBlank(declaredVersion) &&
+                                          AffixedVersion.of(dep.getTree(), dep.getCursor()) == null &&
+                                          AffixedVersion.wholeVariable(dep.getTree(), dep.getCursor()) == null;
+                    boolean unmanaged = !StringUtils.isBlank(newVersion) && versionless &&
                                         !Boolean.TRUE.equals(overrideManagedVersion) && !resolvesWithoutVersion(dep.getConfigurationName(),
                                                 newCoordinates(dep.getGroupId(), dep.getArtifactId()), ctx);
-                    if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) ||
+                    if (!StringUtils.isBlank(newVersion) && (!versionless ||
                             Boolean.TRUE.equals(overrideManagedVersion) || unmanaged)) {
                         String resolvedVersion;
                         try {
