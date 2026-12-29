@@ -229,9 +229,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                                         .artifactId(artifactPattern)
                                                         .get(getCursor())
                                                         .ifPresent(it -> {
-                                                            List<Expression> arguments = m1.getArguments();
-                                                            if (continuesAfterVariable(arguments.get(0)) ||
-                                                                arguments.size() > 1 && !onlyGivesReason(arguments.get(1))) {
+                                                            if (canSelectAnotherArtifact(m1.getArguments())) {
                                                                 // What follows can select another artifact, which `requested` lacks
                                                                 return;
                                                             }
@@ -307,6 +305,29 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         return null;
                                     }
                                     return r;
+                                }
+
+                                private boolean canSelectAnotherArtifact(List<? extends Expression> arguments) {
+                                    Expression notation = arguments.get(0);
+                                    if (continuesAfterVariable(notation) ||
+                                        notation instanceof G.MapLiteral && canSelectAnotherArtifact(((G.MapLiteral) notation).getElements())) {
+                                        return true;
+                                    }
+                                    for (Expression argument : arguments) {
+                                        String name = argumentName(argument);
+                                        if (name == null ? argument != notation && !onlyGivesReason(argument) :
+                                                !"group".equals(name) && !"name".equals(name) && !"version".equals(name)) {
+                                            return true;
+                                        }
+                                    }
+                                    return false;
+                                }
+
+                                private @Nullable String argumentName(Expression argument) {
+                                    if (argument instanceof G.MapEntry) {
+                                        return ((G.MapEntry) argument).getKey().printTrimmed(getCursor());
+                                    }
+                                    return argument instanceof J.Assignment ? ((J.Assignment) argument).getVariable().printTrimmed(getCursor()) : null;
                                 }
 
                                 private boolean continuesAfterVariable(Expression notation) {

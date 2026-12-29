@@ -1500,4 +1500,89 @@ class RemoveRedundantDependencyVersionsTest implements RewriteTest {
           )
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "group: 'org.apache.commons', name: 'commons-lang3', version: '3.14.0'",
+      "[group: 'org.apache.commons', name: 'commons-lang3', version: '3.14.0']"
+    })
+    void removeDuplicateInMapNotation(String notation) {
+        String build = """
+          plugins {
+              id "java"
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+          %s}
+          """;
+        String declaration = "    implementation(" + notation + ")\n";
+        rewriteRun(
+          buildGradle(build.formatted(declaration + declaration), build.formatted(declaration))
+        );
+    }
+
+    @Test
+    void removeDuplicateWithNamedArguments() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  id("java")
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation(group = "org.apache.commons", name = "commons-lang3", version = "3.14.0")
+                  implementation(group = "org.apache.commons", name = "commons-lang3", version = "3.14.0")
+              }
+              """,
+            """
+              plugins {
+                  id("java")
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation(group = "org.apache.commons", name = "commons-lang3", version = "3.14.0")
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "group: 'io.netty', name: 'netty-transport-native-epoll', version: '4.1.100.Final'%s",
+      "[group: 'io.netty', name: 'netty-transport-native-epoll', version: '4.1.100.Final'%s]"
+    })
+    void keepMapNotationWithAnotherClassifier(String notation) {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation(%s)
+                  implementation(%s)
+              }
+              """.formatted(notation.formatted(""), notation.formatted(", classifier: 'linux-x86_64'"))
+          )
+        );
+    }
 }
