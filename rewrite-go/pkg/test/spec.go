@@ -28,6 +28,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/openrewrite/rewrite/rewrite-go/internal/gosum"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/format"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/parser"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/printer"
@@ -142,7 +143,7 @@ func mergeGoSumIntoGoMod(specs []SourceSpec) {
 		return
 	}
 	mrr := specs[modIdx].Markers[markerIdx].(golang.GoResolutionResult)
-	mrr.ResolvedDependencies = parser.AttachGoSumHashes(mrr.ResolvedDependencies, parser.ParseGoSum(specs[sumIdx].Before))
+	mrr.ResolvedDependencies = gosum.AttachHashes(mrr.ResolvedDependencies, parser.ParseGoSum(specs[sumIdx].Before))
 	specs[modIdx].Markers[markerIdx] = mrr
 }
 

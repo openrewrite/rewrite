@@ -29,25 +29,6 @@ import (
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
 
-func TestAttachGoSumHashes(t *testing.T) {
-	deps := []golang.GoResolvedDependency{
-		{ModulePath: "github.com/a/b", Version: "v1.0.0", Indirect: true, ModuleGoVersion: "1.20",
-			Deps: []golang.GoModuleRef{{ModulePath: "github.com/c/d", Version: "v2.0.0"}}},
-		{ModulePath: "github.com/c/d", Version: "v2.0.0", ReplacePath: "github.com/c/d", ReplaceVersion: "v2.1.0"},
-	}
-	fromSum := []golang.GoResolvedDependency{
-		{ModulePath: "github.com/a/b", Version: "v0.9.0", ModuleHash: "h1:stale="},
-		{ModulePath: "github.com/a/b", Version: "v1.0.0", ModuleHash: "h1:mod=", GoModHash: "h1:gomod="},
-		{ModulePath: "github.com/c/d", Version: "v2.1.0", ModuleHash: "h1:replacement="},
-	}
-
-	withHashes := deps[0]
-	withHashes.ModuleHash = "h1:mod="
-	withHashes.GoModHash = "h1:gomod="
-	assert.Equal(t, []golang.GoResolvedDependency{withHashes, deps[1]}, AttachGoSumHashes(deps, fromSum))
-	assert.Equal(t, []golang.GoResolvedDependency{}, AttachGoSumHashes(nil, fromSum))
-}
-
 func TestParseGoModListsEachRequiredModuleOnce(t *testing.T) {
 	mrr, err := ParseGoMod("go.mod", `module example.com/app
 
@@ -149,6 +130,31 @@ func TestResolveModuleGraphStdlibOnly(t *testing.T) {
 	}
 	assert.Truef(t, sawStdlib, "expected stdlib package fmt with Standard=true in %+v", pkgs)
 	assert.Truef(t, sawMain, "expected the main package mapped to its module in %+v", pkgs)
+}
+
+// TestResolveModuleGraphAttachesGoSumHashes resolves a module this package's own tests
+// depend on, so it is already in the module cache.
+func TestResolveModuleGraphAttachesGoSumHashes(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	writeFile(t, dir, "go.mod", "module example.com/app\n\ngo 1.21\n\nrequire github.com/davecgh/go-spew v1.1.1\n")
+	writeFile(t, dir, "go.sum", `github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
+github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
+`)
+	writeFile(t, dir, "app.go", "package app\n\nimport _ \"github.com/davecgh/go-spew/spew\"\n")
+
+	mods, _, err := ResolveModuleGraph(dir)
+
+	require.NoError(t, err)
+	assert.Contains(t, mods, golang.GoResolvedDependency{
+		ModulePath: "github.com/davecgh/go-spew",
+		Version:    "v1.1.1",
+		ModuleHash: "h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=",
+		GoModHash:  "h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=",
+	})
 }
 
 // TestResolveModuleGraphOutsideWorkspace: a module below a go.work that doesn't

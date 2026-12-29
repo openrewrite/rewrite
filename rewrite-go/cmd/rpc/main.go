@@ -42,6 +42,7 @@ import (
 	"github.com/grafana/pyroscope-go"
 	"golang.org/x/mod/module"
 
+	"github.com/openrewrite/rewrite/rewrite-go/internal/gosum"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/diff"
 	goparser "github.com/openrewrite/rewrite/rewrite-go/pkg/parser"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/preconditions"
@@ -2745,6 +2746,9 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 		if resolved, pkgs, rerr := goparser.ResolveModuleGraph(moduleDir); rerr != nil {
 			mrr.ResolutionStatus = golang.GoResolutionGoSumOnly
 			mrr.ResolutionError = rerr.Error()
+			if sumData, err := os.ReadFile(filepath.Join(moduleDir, "go.sum")); err == nil {
+				mrr.ResolvedDependencies = gosum.AttachHashes(mrr.ResolvedDependencies, goparser.ParseGoSum(string(sumData)))
+			}
 			s.logger.Printf("ParseProject: module resolution failed for %s (falling back to go.mod): %v", moduleDir, rerr)
 		} else {
 			mrr.ResolvedDependencies = resolved
@@ -2760,9 +2764,6 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 				mrr.ResolutionStatus = golang.GoResolutionResolved
 				mrr.PackageModules = pkgs.Packages
 			}
-		}
-		if sumData, err := os.ReadFile(filepath.Join(moduleDir, "go.sum")); err == nil {
-			mrr.ResolvedDependencies = goparser.AttachGoSumHashes(mrr.ResolvedDependencies, goparser.ParseGoSum(string(sumData)))
 		}
 		mods[filepath.Dir(modPath)] = &modCtx{
 			dir:        filepath.Dir(modPath),

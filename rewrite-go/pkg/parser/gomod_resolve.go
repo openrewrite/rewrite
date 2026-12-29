@@ -31,6 +31,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/openrewrite/rewrite/rewrite-go/internal/gosum"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
 
@@ -40,8 +41,8 @@ import (
 const resolveTimeout = 120 * time.Second
 
 // ResolveModuleGraph runs the Go toolchain in moduleDir to produce the resolved
-// build list (with graph edges) and the imported-package -> module map that
-// go.mod and go.sum cannot provide. It is a pure function of the on-disk module: no
+// build list (with graph edges and go.sum hashes) and the imported-package -> module map that
+// go.mod and go.sum alone cannot provide. It is a pure function of the on-disk module: no
 // marker coupling, no mutation of go.mod/go.sum (readonly + -e).
 //
 // It degrades gracefully: any hard toolchain/network failure — including a
@@ -71,6 +72,9 @@ func ResolveModuleGraph(moduleDir string) (mods []golang.GoResolvedDependency, p
 	// still useful, so sub-failures are swallowed rather than discarding mods.
 	if edges, gerr := goModGraph(r); gerr == nil {
 		attachEdges(mods, edges)
+	}
+	if sumData, serr := os.ReadFile(filepath.Join(moduleDir, "go.sum")); serr == nil {
+		mods = gosum.AttachHashes(mods, ParseGoSum(string(sumData)))
 	}
 	pkgs = goListPackages(r)
 	return mods, pkgs, nil
@@ -337,22 +341,4 @@ func (r goRunner) run(args ...string) ([]byte, error) {
 		return stdout.Bytes(), fmt.Errorf("go %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil
-}
-
-// AttachGoSumHashes returns deps with the hashes fromSum records for each
-// module@version. go.sum records a replaced module's hashes under its replacement,
-// so they are not attached.
-func AttachGoSumHashes(deps, fromSum []golang.GoResolvedDependency) []golang.GoResolvedDependency {
-	byRef := make(map[golang.GoModuleRef]golang.GoResolvedDependency, len(fromSum))
-	for _, s := range fromSum {
-		byRef[golang.GoModuleRef{ModulePath: s.ModulePath, Version: s.Version}] = s
-	}
-	out := make([]golang.GoResolvedDependency, 0, len(deps))
-	for _, d := range deps {
-		s := byRef[golang.GoModuleRef{ModulePath: d.ModulePath, Version: d.Version}]
-		d.ModuleHash = s.ModuleHash
-		d.GoModHash = s.GoModHash
-		out = append(out, d)
-	}
-	return out
 }
