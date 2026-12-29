@@ -1519,7 +1519,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
     private static Expression mapCoordinates(Expression concatenation, UnaryOperator<Dependency> change) {
         String coordinates = requireNonNull(concatenationStart(concatenation));
         Dependency dep = DependencyNotation.parse(coordinates);
-        if (dep == null) {
+        // Without a colon after it, the artifact can continue in the next operand, like "group:artifact_" + scalaVersion
+        if (dep == null || versionStart(coordinates) < 0) {
             return concatenation;
         }
         List<Expression> operands = operands(concatenation);

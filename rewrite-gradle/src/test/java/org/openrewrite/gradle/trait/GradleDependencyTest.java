@@ -17,8 +17,8 @@ package org.openrewrite.gradle.trait;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.gradle.ExcludeDependency;
@@ -1117,6 +1117,24 @@ class GradleDependencyTest implements RewriteTest {
           spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().artifactId("guice")
             .asVisitor(dep -> dep.withDeclaredVersion("5.1.0").getTree()))),
           buildGradle(build.formatted(notation), build.formatted(withVersion))
+        );
+    }
+
+    @Test
+    void withDeclaredCoordinatesLeavesConcatenatedArtifactId() {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradleDependency.Matcher().groupId("org.typelevel")
+            .asVisitor(dep -> dep.withDeclaredGroupId("g").withDeclaredArtifactId("a").withDeclaredVersion("2.10.0").getTree()))),
+          buildGradle(
+            """
+              plugins { id "java" }
+
+              dependencies {
+                  def scalaVersion = "2.13"
+                  implementation 'org.typelevel:cats-core_' + scalaVersion + ':2.9.0'
+              }
+              """
+          )
         );
     }
 
