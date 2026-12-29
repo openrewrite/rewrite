@@ -5828,7 +5828,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             parameters,
             arrowSpace,
             bodyJ,
-            _typeMapping?.Type(node)
+            _typeMapping?.LambdaType(node)
         );
 
         // Wrap in CsLambda if we have modifiers
@@ -5944,7 +5944,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             parameters,
             arrowSpace,
             bodyJ,
-            _typeMapping?.Type(node)
+            _typeMapping?.LambdaType(node)
         );
 
         // Wrap in CsLambda if we have attributes, modifiers, or return type
@@ -10171,7 +10171,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             parameters,
             Space.Empty, // No arrow in anonymous methods
             bodyJ,
-            _typeMapping?.Type(node)
+            _typeMapping?.LambdaType(node)
         );
 
         if (modifiers.Count > 0)

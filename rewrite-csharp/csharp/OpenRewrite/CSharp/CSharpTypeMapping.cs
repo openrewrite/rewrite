@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using OpenRewrite.Java;
 
@@ -157,6 +158,105 @@ internal class CSharpTypeMapping
         var fieldType = VariableFromSymbol(symbolInfo.Symbol);
         return (type, fieldType);
     }
+
+    /// <summary>
+    /// Gets the delegate or <c>Expression&lt;TDelegate&gt;</c> type a lambda or anonymous method converts to,
+    /// falling back to its natural delegate type. Null when the target cannot be established, such as an
+    /// argument of a call that did not bind to a single overload.
+    /// </summary>
+    public JavaType? LambdaType(AnonymousFunctionExpressionSyntax node)
+    {
+        var target = LambdaTargetType(node);
+        return target != null ? MapType(target) : null;
+    }
+
+    private ITypeSymbol? LambdaTargetType(AnonymousFunctionExpressionSyntax node)
+    {
+        var typeInfo = _model.GetTypeInfo(node);
+        var natural = typeInfo.Type is { TypeKind: TypeKind.Delegate } type ? type : null;
+
+        ExpressionSyntax outer = node;
+        while (outer.Parent is ParenthesizedExpressionSyntax parenthesized)
+        {
+            outer = parenthesized;
+        }
+
+        if (outer.Parent is CastExpressionSyntax cast)
+        {
+            var castType = _model.GetTypeInfo(cast.Type).Type;
+            return IsFunctionType(castType) ? castType : natural;
+        }
+
+        if (!IsFunctionType(typeInfo.ConvertedType))
+        {
+            return natural;
+        }
+
+        return IsTargetEstablished(outer, typeInfo.ConvertedType!) ? typeInfo.ConvertedType : null;
+    }
+
+    private bool IsTargetEstablished(ExpressionSyntax expression, ITypeSymbol target)
+    {
+        SymbolInfo symbolInfo;
+        int position;
+        string? name = null;
+        switch (expression.Parent)
+        {
+            case ArgumentSyntax { Parent: BaseArgumentListSyntax { Parent: { } invoker } list } argument:
+                symbolInfo = _model.GetSymbolInfo(invoker);
+                position = list.Arguments.IndexOf(argument);
+                name = argument.NameColon?.Name.Identifier.ValueText;
+                break;
+            case InitializerExpressionSyntax initializer
+                when initializer.IsKind(SyntaxKind.CollectionInitializerExpression):
+                symbolInfo = _model.GetCollectionInitializerSymbolInfo(expression);
+                position = 0;
+                break;
+            case InitializerExpressionSyntax initializer
+                when initializer.IsKind(SyntaxKind.ComplexElementInitializerExpression):
+                symbolInfo = _model.GetCollectionInitializerSymbolInfo(initializer);
+                position = initializer.Expressions.IndexOf(expression);
+                break;
+            default:
+                return true;
+        }
+
+        if (symbolInfo.Symbol != null)
+        {
+            return true;
+        }
+
+        return symbolInfo.CandidateSymbols is [IMethodSymbol candidate] &&
+               SymbolEqualityComparer.Default.Equals(ParameterType(candidate, position, name), target);
+    }
+
+    private static ITypeSymbol? ParameterType(IMethodSymbol method, int position, string? name)
+    {
+        var parameters = method.Parameters;
+        var parameter = name != null
+            ? parameters.FirstOrDefault(p => p.Name == name)
+            : position < parameters.Length ? parameters[position]
+            : parameters.Length > 0 && parameters[^1].IsParams ? parameters[^1]
+            : null;
+        if (parameter == null)
+        {
+            return null;
+        }
+
+        if (parameter.IsParams && name == null && position >= parameters.Length - 1 &&
+            parameter.Type is IArrayTypeSymbol array && IsFunctionType(array.ElementType))
+        {
+            return array.ElementType;
+        }
+
+        return parameter.Type;
+    }
+
+    private static bool IsFunctionType(ITypeSymbol? type) =>
+        type is INamedTypeSymbol named &&
+        (named.TypeKind == TypeKind.Delegate ||
+         named is { IsGenericType: true, Name: "Expression", Arity: 1 } &&
+         named.ContainingNamespace.ToDisplayString() == "System.Linq.Expressions");
 
     private JavaType.Variable? VariableFromSymbol(ISymbol? symbol)
     {
