@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.DependencyDeclarations;
+import org.openrewrite.gradle.internal.RequestedVersion;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.trait.GradleDependencies;
@@ -33,6 +34,7 @@ import org.openrewrite.java.tree.Statement;
 import org.openrewrite.trait.Trait;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
@@ -183,13 +185,14 @@ public class RemoveBomManagedDirectDependencies extends Recipe {
                     }
 
                     // Get declared version - use the version as declared in the build file
-                    String declaredVersion = gradleDependency.getDeclaredVersion();
+                    String configName = gradleDependency.getConfigurationName();
+                    String declaredVersion = gradleDependency.getVersionVariable() == null ? gradleDependency.getDeclaredVersion() :
+                            RequestedVersion.find(new GroupArtifact(dep.getGroupId(), dep.getArtifactId()), configName, gp, null);
                     if (declaredVersion == null || declaredVersion.isEmpty()) {
                         return m;
                     }
 
                     // Find managed version from platforms
-                    String configName = gradleDependency.getConfigurationName();
                     String managedVersion = findManagedVersion(dep.getGroupId(), dep.getArtifactId(),
                             dep.getRequested().getClassifier(), configName);
 

@@ -302,4 +302,67 @@ class RemoveBomManagedDirectDependenciesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepVariableWithSameMajorVersion() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              ext.tomcatVersion = "10.1.0"
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
+                  implementation("org.springframework.boot:spring-boot-starter-web")
+                  implementation("org.apache.tomcat.embed:tomcat-embed-core:$tomcatVersion")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeVariableWithDifferentMajorVersion() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id "java"
+              }
+
+              ext.tomcatVersion = "9.0.50"
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
+                  implementation("org.springframework.boot:spring-boot-starter-web")
+                  implementation("org.apache.tomcat.embed:tomcat-embed-core:$tomcatVersion")
+              }
+              """,
+            """
+              plugins {
+                  id "java"
+              }
+
+              ext.tomcatVersion = "9.0.50"
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.3.3"))
+                  implementation("org.springframework.boot:spring-boot-starter-web")
+              }
+              """
+          )
+        );
+    }
 }
