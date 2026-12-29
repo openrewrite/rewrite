@@ -16,6 +16,7 @@
 import {emptyMarkers, Markers} from "../markers";
 import {SourceFile, Tree} from "../tree";
 import {randomId} from "../uuid";
+import {HTML_OPTIONAL_END_TAGS} from "./html";
 
 /**
  * An XML LST element, mirroring `org.openrewrite.xml.tree.Xml`. Every element keeps the
@@ -358,6 +359,7 @@ export function withName(tag: Xml.Tag, name: string): Xml.Tag {
         return tag;
     }
     if (!tag.closing && tag.content && tag.name.toLowerCase() !== name.toLowerCase() &&
+        HTML_OPTIONAL_END_TAGS.has(tag.name.toLowerCase()) &&
         tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose)) {
         // HTML lets the end tag be left off for the old element, which need not hold for the new one
         return {
