@@ -1181,4 +1181,66 @@ class DeletePropertyKeyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void deletesAConditionalSequenceLeftEmptyWithItsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("list.name", null, null, null)),
+          yaml(
+            """
+              keep: 1
+              list:
+                {{- if .Values.x }}
+                - name: a
+                {{- end }}
+              other: 1
+              """,
+            """
+              keep: 1
+              other: 1
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheKeyLineCommentWhenTheFirstPropertyOfABlockIsDeleted() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("parent.a", null, null, null)),
+          yaml(
+            """
+              parent: # key comment
+                {{- if .Values.x }}
+                a: 1
+                b: 2
+                {{- end }}
+              """,
+            """
+              parent: # key comment
+                {{- if .Values.x }}
+                b: 2
+                {{- end }}
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalKeyWhoseValueEndsTheBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("b", null, null, null)),
+          yaml(
+            """
+              a: 1
+              {{- if .Values.b }}
+              b: {{ .Values.b }}{{- end }}
+              c: 3
+              """,
+            """
+              a: 1
+              c: 3
+              """
+          )
+        );
+    }
 }

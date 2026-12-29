@@ -194,13 +194,13 @@ public class DeleteProperty extends Recipe {
                     }
                 }
 
-                return entries.isEmpty() ? toBeRemoved(s) : s.withEntries(entries);
+                return entries.isEmpty() ? toBeRemoved(s.withEntries(entries)) : s.withEntries(entries);
             }
 
             @Override
             public Yaml.Sequence.Entry visitSequenceEntry(Yaml.Sequence.Entry entry, ExecutionContext ctx) {
                 Yaml.Sequence.Entry e = super.visitSequenceEntry(entry, ctx);
-                if (e.getBlock() instanceof Yaml.Mapping && isToBeRemoved(e.getBlock())) {
+                if ((e.getBlock() instanceof Yaml.Mapping || e.getBlock() instanceof Yaml.Sequence) && isToBeRemoved(e.getBlock())) {
                     return toBeRemoved(e);
                 }
                 trailingComment(e, trailingComment(e.getBlock()));
@@ -243,7 +243,9 @@ public class DeleteProperty extends Recipe {
                         entries.add(entry);
                         previousWasDeleted = false;
                     } else {
-                        if (previousWasDeleted) {
+                        boolean takesFirstDeletedPrefix = entries.isEmpty() && firstDeletedPrefix != null &&
+                                containsOnlyWhitespace(TrailingComments.withoutInlineComment(entry.getPrefix()));
+                        if (previousWasDeleted && !takesFirstDeletedPrefix) {
                             String inline = extractInlineComment(entry.getPrefix());
                             String own = inline == null ? entry.getPrefix() : entry.getPrefix().substring(inline.length());
                             own = TemplateDirectives.insert(own, atLineStart, moved);
@@ -254,14 +256,15 @@ public class DeleteProperty extends Recipe {
                             entry = entry.withPrefix((inline == null ? "" : inline) + own);
                             moved.clear();
                         }
-                        if (entries.isEmpty() && firstDeletedPrefix != null &&
-                            containsOnlyWhitespace(TrailingComments.withoutInlineComment(entry.getPrefix()))) {
+                        if (takesFirstDeletedPrefix) {
                             // the first entry now, without the comment of the deleted line before it, and without
                             // the comments above the deleted first entry, as DeleteKey does; the comment ending the
                             // key line stays
                             String keyLineComment = TrailingComments.inlineComment(firstDeletedPrefix);
                             entry = entry.withPrefix((keyLineComment == null ? "" : keyLineComment) +
-                                    TrailingComments.withoutCommentLines(TrailingComments.withoutInlineComment(firstDeletedPrefix)));
+                                    TemplateDirectives.insert(TrailingComments.withoutCommentLines(
+                                            TrailingComments.withoutInlineComment(firstDeletedPrefix)), false, moved));
+                            moved.clear();
                         } else if (previousWasDeleted && !entries.isEmpty() && !containsNewline(entry.getPrefix())) {
                             entry = entry.withPrefix("\n" + entry.getPrefix());
                         } else if (previousWasDeleted && !entries.isEmpty()

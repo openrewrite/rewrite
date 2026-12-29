@@ -53,7 +53,8 @@ final class TemplateDirectives {
         }
     }
 
-    /// A line holding only template actions, without its line break.
+    /// A line holding only template actions, with `text` ending before the line break and `lineBreak` holding it, so
+    /// that a line moved elsewhere keeps its own `\n` or `\r\n`.
     static final class Line {
         final String text;
         final String indent;
@@ -385,6 +386,15 @@ final class TemplateDirectives {
             }
 
             @Override
+            public Yaml.Scalar visitScalar(Yaml.Scalar scalar, List<Piece> p) {
+                Line line = actionsOf(scalar.getValue());
+                if (line != null) {
+                    p.add(new Piece(line.text + line.lineBreak, false, line));
+                }
+                return super.visitScalar(scalar, p);
+            }
+
+            @Override
             public Yaml.Mapping visitMapping(Yaml.Mapping mapping, List<Piece> p) {
                 lineStarts.addAll(afterBlockScalars(mapping.getEntries()));
                 if (mapping.getOpeningBracePrefix() != null) {
@@ -411,6 +421,19 @@ final class TemplateDirectives {
             }
         }.visit(removed, pieces);
         return pieces;
+    }
+
+    /// The template actions inside a scalar, such as the `{{- end }}` in `b: {{ .Values.b }}{{- end }}`, as a line of
+    /// their own, so the blocks they open or close are matched with those around the scalar.
+    private static @Nullable Line actionsOf(String value) {
+        List<Action> actions = new ArrayList<>();
+        StringBuilder text = new StringBuilder();
+        for (HelmTemplateScanner.Span span : HelmTemplateScanner.scan(value)) {
+            String action = value.substring(span.getStart(), span.getEnd());
+            actions.add(new Action(action, false));
+            text.append(action);
+        }
+        return actions.isEmpty() ? null : new Line(text.toString(), "\n", actions);
     }
 
     /// The indentation `prefix` ends with, or `null` when it ends with more than whitespace.
