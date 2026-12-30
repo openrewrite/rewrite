@@ -62,6 +62,9 @@ internal static class TemplateEngine
 
     private const string CanonicalPrefix = "__k";
 
+    /// <summary>The class every scaffold wraps the template code in.</summary>
+    internal const string ScaffoldClassName = "__T__";
+
     internal static IEnumerable<string> CacheKeys => GlobalCache.Keys;
 
     /// <summary>
@@ -406,7 +409,7 @@ internal static class TemplateEngine
         }
 
         // Emit class declaration with type parameters if any captures declare them
-        sb.Append("class __T__");
+        sb.Append("class ").Append(ScaffoldClassName);
         if (preamble.TypeParameterNames.Count > 0)
         {
             sb.Append('<');

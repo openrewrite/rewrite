@@ -216,6 +216,39 @@ public class PatternSymbolMatchTests : RewriteTest
         AssertFinds(CSharpPattern.Expression($"typeof({Raw.Code(className)})"), source);
     }
 
+    [Fact]
+    public void DynamicMemberDoesNotMatchAnotherDynamicMember() =>
+        AssertFinds(CSharpPattern.Expression($"{Capture.Expression("d", type: "dynamic")}.Name"),
+            """
+            class T { object A(dynamic d) => /*~~>*/d.Name; object B(dynamic d) => d.Other; }
+            """);
+
+    [Fact]
+    public void KeywordAloneMatchesQualifiedClassNameOnce() =>
+        AssertFinds(CSharpPattern.Expression("string"),
+            """
+            class T { object M() => typeof(/*~~>*/System.String); }
+            """);
+
+    [Theory]
+    [InlineData("static int Twice(int i) => i * 2;")]
+    [InlineData("static int Count;")]
+    [InlineData("static int Size { get; set; }")]
+    [InlineData("class Nested { }")]
+    [InlineData("enum Color { Red }")]
+    public void DeclarationMatchesInAnyClass(string member) =>
+        AssertFinds(CSharpPattern.ClassMember(member),
+            $$"""
+            class T { /*~~>*/{{member}} }
+            """);
+
+    [Fact]
+    public void StaticLocalFunctionMatchesInAnyClass() =>
+        AssertFinds(CSharpPattern.Statement("static int Twice(int i) => i * 2;"),
+            """
+            class T { void M() { /*~~>*/static int Twice(int i) => i * 2; } }
+            """);
+
     private void AssertFinds(CSharpPattern pattern, string marked) =>
         RewriteRun(
             spec => spec.SetRecipe(new VisitorRecipe(CSharpPattern.Find(pattern))),

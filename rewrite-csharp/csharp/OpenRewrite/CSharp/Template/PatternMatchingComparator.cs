@@ -64,6 +64,7 @@ internal class PatternMatchingComparator
         {
             FieldAccess => true,
             Identifier id => NameSameStaticMemberOrType(access, id),
+            Primitive keyword => IsKeywordAndClassName(keyword, access),
             _ => false
         };
     }
@@ -505,35 +506,43 @@ internal class PatternMatchingComparator
                 && aOwner.FullyQualifiedName == bOwner.FullyQualifiedName;
 
         return VariableOf(a) == null && VariableOf(b) == null
+            && MayNameType(a) && MayNameType(b)
             && a.Type is JavaType.Class or JavaType.Primitive
             && b.Type is JavaType.Class or JavaType.Primitive
             && TypeFqn(a.Type) is { } fqn && fqn == TypeFqn(b.Type);
     }
 
+    // a member of a dynamic value has the type System.Object and no variable, but doesn't name the type
+    private static bool MayNameType(Expression name) =>
+        name is not FieldAccess access || IsTypeName(access.Name.Element);
+
     private static JavaType.Variable? VariableOf(Expression name) =>
         (name is FieldAccess access ? access.Name.Element : name as Identifier)?.FieldType as JavaType.Variable;
 
     /// <summary>
-    /// Whether two identifiers of the same simple name are known to name different symbols. An identifier that
-    /// did not resolve may name any symbol, so it never differs. Two instance members are not told apart,
-    /// because an override or an implementation has another declaring type than the member it stands for.
+    /// Whether a pattern's identifier and a candidate's of the same simple name are known to name different
+    /// symbols. An identifier that did not resolve may name any symbol, so it never differs. Two instance
+    /// members are not told apart, because an override or an implementation has another declaring type than the
+    /// member it stands for.
     /// </summary>
-    private static bool NameDifferentSymbols(Identifier a, Identifier b) =>
-        (a.FieldType ?? a.Type, b.FieldType ?? b.Type) switch
+    private static bool NameDifferentSymbols(Identifier pattern, Identifier candidate) =>
+        (pattern.FieldType ?? pattern.Type, candidate.FieldType ?? candidate.Type) switch
         {
             (JavaType.Variable x, JavaType.Variable y) =>
                 (IsStatic(x) || IsStatic(y)) && FqnsDiffer(x.Owner, y.Owner),
             (JavaType.Method x, JavaType.Method y) =>
                 (IsStatic(x) || IsStatic(y)) && FqnsDiffer(x.DeclaringType, y.DeclaringType),
             (JavaType.Variable, JavaType.Method) or (JavaType.Method, JavaType.Variable) => true,
-            (JavaType.Variable, _) => IsTypeName(b),
-            (_, JavaType.Variable) => IsTypeName(a),
+            (JavaType.Variable, _) => IsTypeName(candidate),
+            (_, JavaType.Variable) => IsTypeName(pattern),
             // this, base and a query's range variable also have a type and no variable, but don't name the type
-            var (x, y) => (IsTypeName(a) || IsTypeName(b)) && FqnsDiffer(x, y)
+            var (x, y) => (IsTypeName(pattern) || IsTypeName(candidate)) && FqnsDiffer(x, y)
         };
 
-    private static bool FqnsDiffer(JavaType? a, JavaType? b) =>
-        TypeFqn(a) is { } x && TypeFqn(b) is { } y && x != y;
+    // what the pattern itself declares is owned by its scaffold, which stands for any type
+    private static bool FqnsDiffer(JavaType? pattern, JavaType? candidate) =>
+        TypeFqn(pattern) is { } x && TypeFqn(candidate) is { } y && x != y
+        && !x.StartsWith(TemplateEngine.ScaffoldClassName, StringComparison.Ordinal);
 
     /// <summary>Whether the identifier is spelled like the type it resolves to.</summary>
     private static bool IsTypeName(Identifier id)
