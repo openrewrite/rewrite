@@ -42,7 +42,6 @@ import (
 	"github.com/grafana/pyroscope-go"
 	"golang.org/x/mod/module"
 
-	"github.com/openrewrite/rewrite/rewrite-go/internal/gosum"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/diff"
 	goparser "github.com/openrewrite/rewrite/rewrite-go/pkg/parser"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/preconditions"
@@ -2756,7 +2755,7 @@ func (s *server) handleParseProject(params json.RawMessage) (any, *rpcError) {
 			mrr.ResolutionStatus = golang.GoResolutionGoSumOnly
 			mrr.ResolutionError = rerr.Error()
 			if sumData, err := os.ReadFile(filepath.Join(moduleDir, "go.sum")); err == nil {
-				mrr.ResolvedDependencies = gosum.AttachHashes(mrr.ResolvedDependencies, goparser.ParseGoSum(string(sumData)))
+				mrr.ResolvedDependencies = goparser.AttachGoSumHashes(mrr.ResolvedDependencies, goparser.ParseGoSum(string(sumData)))
 			}
 			s.logger.Printf("ParseProject: module resolution failed for %s (falling back to go.mod): %v", moduleDir, rerr)
 		} else {

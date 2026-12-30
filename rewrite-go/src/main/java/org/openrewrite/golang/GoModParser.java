@@ -295,7 +295,7 @@ public class GoModParser implements Parser {
 
     /**
      * Adds the hashes go.sum records for each {@code module@version}. go.sum records a replaced module's hashes under
-     * its replacement, so they are not attached. Mirrors the Go-side {@code gosum.AttachHashes}.
+     * its replacement, so they are not attached. Mirrors the Go-side {@code parser.AttachGoSumHashes}.
      */
     static List<ResolvedDependency> attachSumHashes(List<ResolvedDependency> modules, List<ResolvedDependency> hashes) {
         Map<ModuleRef, ResolvedDependency> byRef = new HashMap<>();

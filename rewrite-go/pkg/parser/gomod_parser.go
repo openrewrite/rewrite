@@ -195,3 +195,21 @@ func ParseGoSum(content string) []golang.GoResolvedDependency {
 	}
 	return out
 }
+
+// AttachGoSumHashes returns deps with the hashes fromSum records for each
+// module@version. go.sum records a replaced module's hashes under its replacement,
+// so they are not attached.
+func AttachGoSumHashes(deps, fromSum []golang.GoResolvedDependency) []golang.GoResolvedDependency {
+	byRef := make(map[golang.GoModuleRef]golang.GoResolvedDependency, len(fromSum))
+	for _, s := range fromSum {
+		byRef[golang.GoModuleRef{ModulePath: s.ModulePath, Version: s.Version}] = s
+	}
+	out := make([]golang.GoResolvedDependency, 0, len(deps))
+	for _, d := range deps {
+		s := byRef[golang.GoModuleRef{ModulePath: d.ModulePath, Version: d.Version}]
+		d.ModuleHash = s.ModuleHash
+		d.GoModHash = s.GoModHash
+		out = append(out, d)
+	}
+	return out
+}

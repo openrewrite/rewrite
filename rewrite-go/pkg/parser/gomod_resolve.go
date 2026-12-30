@@ -31,7 +31,6 @@ import (
 
 	"golang.org/x/mod/modfile"
 
-	"github.com/openrewrite/rewrite/rewrite-go/internal/gosum"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
 
@@ -74,7 +73,7 @@ func ResolveModuleGraph(moduleDir string) (mods []golang.GoResolvedDependency, p
 		attachEdges(mods, edges)
 	}
 	if sumData, serr := os.ReadFile(filepath.Join(moduleDir, "go.sum")); serr == nil {
-		mods = gosum.AttachHashes(mods, ParseGoSum(string(sumData)))
+		mods = AttachGoSumHashes(mods, ParseGoSum(string(sumData)))
 	}
 	pkgs = goListPackages(r)
 	return mods, pkgs, nil

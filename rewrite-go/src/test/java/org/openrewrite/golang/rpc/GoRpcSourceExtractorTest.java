@@ -17,10 +17,12 @@ package org.openrewrite.golang.rpc;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.openrewrite.golang.internal.GoExecutor;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -73,5 +75,35 @@ class GoRpcSourceExtractorTest {
         try (Stream<Path> walk = Files.walk(target)) {
             assertThat(walk.filter(Files::isRegularFile).count()).isEqualTo(firstCount);
         }
+    }
+
+    /**
+     * Moderne CLI bakes recipes into the engine by building a copy of main.go in a module of its own, where Go
+     * rejects an import of any {@code internal} package of rewrite-go.
+     */
+    @Test
+    void mainBuildsFromAnotherModule(@TempDir Path workspace) throws Exception {
+        // given
+        Path bundled = workspace.resolve("rewrite-go-src");
+        GoRpcSourceExtractor.extractTo(bundled);
+        Path main = workspace.resolve("cmd/rpc/main.go");
+        Files.createDirectories(main.getParent());
+        Files.copy(bundled.resolve("cmd/rpc/main.go"), main);
+
+        // Starting from the bundled requirements and checksums needs no `go mod tidy`, and so no extra downloads
+        String rewriteGo = "github.com/openrewrite/rewrite/rewrite-go";
+        String goMod = Files.readString(bundled.resolve("go.mod"))
+                .replace("module " + rewriteGo, "module rewrite-recipe-workspace");
+        Files.writeString(workspace.resolve("go.mod"), goMod +
+                "\nrequire " + rewriteGo + " v0.0.0\n" +
+                "\nreplace " + rewriteGo + " => ./rewrite-go-src\n");
+        Files.copy(bundled.resolve("go.sum"), workspace.resolve("go.sum"));
+
+        // when
+        GoExecutor.RunResult build = GoExecutor.GO.run(workspace, "go", Map.of(),
+                "build", "-mod=mod", "-o", "rewrite-go-rpc", "./cmd/rpc");
+
+        // then
+        assertThat(build.isSuccess()).as(build.getStderr()).isTrue();
     }
 }
