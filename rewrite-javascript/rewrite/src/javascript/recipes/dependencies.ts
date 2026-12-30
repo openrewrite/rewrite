@@ -118,9 +118,10 @@ export interface EditDependenciesTogetherOptions {
 
 /**
  * Apply several dependency recipes as one edit of each `package.json`: when the package manager rejects the result, or
- * one of them cannot make its edit, none of the edits are made. Takes what `addDependency`, `changeDependency`,
- * `removeDependency` (without `unlessImporting`), `upgradeDependencyVersion` and `upgradeDependencyVersions` return, no
- * two for the same package:
+ * one of them cannot make its edit, none of the edits are made. A catalog entry shared by several `package.json` files
+ * can still change for one whose own edits were not made, when the edits of another are. Takes what `addDependency`,
+ * `changeDependency`, `removeDependency` (without `unlessImporting`), `upgradeDependencyVersion` and
+ * `upgradeDependencyVersions` return, no two for the same package:
  *
  * ```ts
  * await editDependenciesTogether([

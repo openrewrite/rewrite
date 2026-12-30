@@ -91,10 +91,11 @@ public class EditDependenciesTogether extends ScanningRecipe<EditDependenciesTog
     public String getDescription() {
         return "Applies several npm dependency recipes as one edit of each `package.json` and regenerates the lock " +
                 "file once, natively, without executing the package manager. When the package manager rejects the " +
-                "result, or one of the recipes cannot make its edit, none of the edits are made. A recipe with " +
-                "nothing to edit in a `package.json` does not keep the others from editing it. Not safe to use as a " +
-                "precondition: consults the package registry over the network and publishes per-project state " +
-                "shared with other dependency recipes.";
+                "result, or one of the recipes cannot make its edit, none of the edits are made. A catalog entry " +
+                "shared by several `package.json` files can still change for one whose own edits were not made, " +
+                "when the edits of another are. A recipe with nothing to edit in a `package.json` does not keep " +
+                "the others from editing it. Not safe to use as a precondition: consults the package registry over " +
+                "the network and publishes per-project state shared with other dependency recipes.";
     }
 
     public static final class Accumulator {
