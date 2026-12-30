@@ -37,6 +37,11 @@ public class TemplateUsingsTests : RewriteTest
         CSharpPattern.Expression($"new TimeSpan(0)"), CSharpTemplate.Expression($"TimeSpan.Zero"), sources);
 
     [Fact]
+    public void ResolvesNamesAtTheCompilationUnit() => RewriteRun(
+        spec => spec.SetRecipe(new Rewriting(new CompilationUnitVisitor())),
+        CSharp("class C { object t = new object(); }", "using System;\n\nclass C { object t = TimeSpan.Zero; }"));
+
+    [Fact]
     public void AddsAUsing() => RewritesToZero(CSharp(
         "class C { object t = new System.TimeSpan(0); }",
         "using System;\n\nclass C { object t = TimeSpan.Zero; }"));
@@ -281,5 +286,18 @@ public class TemplateUsingsTests : RewriteTest
         public override string DisplayName => "Rewrite";
         public override string Description => "Rewrites with the visitor of the test.";
         public override ITreeVisitor<ExecutionContext> GetVisitor() => visitor;
+    }
+
+    private sealed class CompilationUnitVisitor : CSharpVisitor<ExecutionContext>
+    {
+        private J? _zero;
+
+        public override J VisitCompilationUnit(CompilationUnit unit, ExecutionContext ctx)
+        {
+            _zero = CSharpTemplate.Expression($"TimeSpan.Zero").Apply(this);
+            return base.VisitCompilationUnit(unit, ctx);
+        }
+
+        public override J VisitNewClass(NewClass creation, ExecutionContext ctx) => J.SetPrefix(_zero!, creation.Prefix);
     }
 }

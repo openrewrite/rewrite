@@ -204,7 +204,7 @@ internal static class TemplateUsings
             var enclosing = cursor.PathToRoot().Select(c => c.Value).OfType<NamespaceDeclaration>().Reverse().ToList();
             _enclosingNamespace = string.Join(".", enclosing.Select(ns => AddUsing.QualifiedNameOf(ns.Name.Element)));
             // The file itself carries the marker, and a branch of an #if around the cursor doesn't
-            var file = cursor.PathToRoot().Select(c => c.Value).OfType<CompilationUnit>().Last();
+            var file = cursor.PathToRoot().Prepend(cursor).Select(c => c.Value).OfType<CompilationUnit>().Last();
             var globalUsings = file.Markers.FindFirst<DotNetProject>()?.GlobalUsings ?? [];
             // The result is compiled in every branch, so a name has to mean the same in all of them
             _names = FileNames.Of(file);
