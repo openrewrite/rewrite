@@ -431,4 +431,12 @@ public class MethodMatcherTests
         var md = (MethodDeclaration)((ClassDeclaration)cu.Members[0].Element).Body.Statements[0].Element;
         Assert.True(mm.Matches(md.WithMethodType(null)));
     }
+
+    [Fact]
+    public void MatchesDeclaringTypeNamedByKeyword()
+    {
+        var mm = new MethodMatcher("string Contains(..)");
+        Assert.True(mm.Matches(MakeMethod("System.String", "Contains")));
+        Assert.False(mm.Matches(MakeMethod("System.Text.StringBuilder", "Contains")));
+    }
 }
