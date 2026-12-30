@@ -22,11 +22,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.Parser.Input;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.text.PlainText;
 import org.openrewrite.tree.ParseError;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.marker.HtmlVoidElement;
@@ -475,6 +477,7 @@ class HtmlParserTest implements RewriteTest {
 
     @Test
     void strictXmlIsUnaffectedByHtmlRules() {
+        assertThat(parse("a.xml", "<a b=\"{{ \"x\" }}\"/>")).isInstanceOf(ParseError.class);
         assertThat(parse("a.xml", "<a><li>x<li>y</a>")).isInstanceOf(ParseError.class);
         assertThat(parse("a.xml", "<a><b></a>")).isInstanceOf(ParseError.class);
         assertThat(parse("a.xml", "<a></b></a>")).isInstanceOf(ParseError.class);
@@ -691,6 +694,41 @@ class HtmlParserTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<option{% if a == b %} selected=\"selected\"{% endif %}>x</option>",
+      "<option{% if a == b\n   or c == d %}\n selected=\"selected\"{% endif %}>x</option>",
+      "<p>\uD83D\uDE00</p><a href=\"{{ \"/feed.xml\" | prepend: site.url }}\">x</a>",
+      "<option {{ if eq .Sex \"x\" }}selected{{ end }}>x</option>",
+      "<option <?php if ($a == \"b\") { ?>selected<?php } ?>>x</option>",
+      "<option <#if a == \"b\">selected</#if>>x</option>",
+      "<option #if ($a == \"b\") selected #end>x</option>",
+      "<a title=\"a > b\" href=\"{{ \"x\" }}\">x</a>",
+    })
+    void templateSyntaxInAMalformedStartTagMakesThePagePlainText(String source) {
+        assertPlainText(parse("a.html", source), source);
+    }
+
+    @Test
+    void twirlExpressionInAMalformedStartTagMakesThePagePlainText() {
+        String source = "<link href=\"@routes.Assets.at(\"main.css\")\">";
+        assertPlainText(parse("a.scala.html", source), source);
+        assertThat(parse("a.html", source)).isInstanceOf(ParseError.class);
+        assertThat(parse("a.scala.html", "<a @@click=\"go(\"x\")\">@y</a>")).isInstanceOf(ParseError.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<p>{{ x }} <http://www.example.com/~a/> {{ y }}</p>",
+      "<p title=\"say \"hi\" there\">{{ x }}</p>",
+      "<p title=\"a>x</p><a href=\"{{ y }}\">z</a>",
+      "<div \"x\"><a href=\"{{ \"y\" }}\">z</a></div>",
+      "<p>x</p><div {{ \"x\" }}",
+    })
+    void templateSyntaxOutsideTheMalformedStartTagKeepsTheParseError(String source) {
+        assertThat(parse("a.html", source)).isInstanceOf(ParseError.class);
+    }
+
     @Test
     void endTagThatEndsNoOpenElementIsText() {
         rewriteRun(
@@ -770,6 +808,13 @@ class HtmlParserTest implements RewriteTest {
         } finally {
             Locale.setDefault(defaultLocale);
         }
+    }
+
+    private static void assertPlainText(SourceFile parsed, String source) {
+        assertThat(parsed).isInstanceOf(PlainText.class);
+        assertThat(parsed.printAll()).isEqualTo(source);
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+          .contains("Malformed attribute in");
     }
 
     private void assertImpliedClose(Xml.Tag tag) {

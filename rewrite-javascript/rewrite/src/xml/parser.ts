@@ -29,6 +29,13 @@ class ContentOutsideRootError extends Error {
     override name = "ContentOutsideRootException";
 }
 
+/**
+ * A malformed start tag in HTML that holds template syntax, mirroring `XmlParserVisitor.TemplatedStartTagException`.
+ */
+class TemplatedStartTagError extends Error {
+    override name = "TemplatedStartTagException";
+}
+
 const ACCEPTED_FILE_EXTENSIONS = new Set([
     "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jspx", "tagx",
     "mapxmi", "tblxmi", "dbxmi", "schxmi",
@@ -86,16 +93,18 @@ export class XmlParser extends Parser {
                 const bom = text.startsWith("\uFEFF");
                 const source = bom ? text.substring(1) : text;
                 const document: Xml.Document = {
-                    ...(isHtml(sourcePath) ? new HtmlParserReader(source) : new XmlParserReader(source)).parse(),
+                    ...(isHtml(sourcePath) ?
+                        new HtmlParserReader(source, sourcePath.endsWith(".scala.html")) :
+                        new XmlParserReader(source)).parse(),
                     sourcePath,
                     charsetName: "UTF-8",
                     charsetBomMarked: bom
                 };
                 yield await this.requirePrintEqualsInput(document, input, text);
             } catch (e: any) {
-                if (e instanceof ContentOutsideRootError && isHtml(sourcePath)) {
-                    // An HTML page with markup that closes no open element stays editable as text, marked so that it
-                    // is still reported as not parsed as markup
+                if ((e instanceof ContentOutsideRootError || e instanceof TemplatedStartTagError) && isHtml(sourcePath)) {
+                    // An HTML page with markup that closes no open element, or with template syntax that breaks a
+                    // start tag, stays editable as text, marked so that it is still reported as not parsed as markup
                     const plainText: PlainText = {
                         kind: PlainText.Kind.PlainText,
                         id: randomId(),
@@ -172,6 +181,20 @@ const HTML_END_TAG_REST = new RegExp(`${NO_TOKEN}(?:(?:${NAME}|[/=](?!>))${NO_TO
  * Top-level markup that, without its end, closes no open element.
  */
 const HTML_DELIMITED = [["<!--", "-->"], ["<![CDATA[", "]]>"], ["<%--", "--%>"], ["<%", "%>"]];
+/**
+ * A start tag before its `>`, skipping any `>` in a quoted value. A value that would end in `=` is not skipped,
+ * because its closing quote is missing and the quote found is the opening one of a later attribute.
+ */
+const HTML_START_TAG = /<(?:[^>=]+|=\s*(?:"[^"]*(?<!=)"|'[^']*(?<!=)')|=)*/y;
+/**
+ * How Jinja, Go, Liquid, Twig, PHP, FreeMarker and Velocity begin a directive or an expression. JSP elements and
+ * `${...}` are absent because {@link HtmlParserReader} reads them in a start tag.
+ */
+const TEMPLATE_SYNTAX = /\{\{|\{%|<\?|<#|#if\s*\(/;
+/**
+ * A Twirl expression. `@@` is an escaped `@`, and in any other page `@click` is a Vue attribute.
+ */
+const TWIRL_SYNTAX = /(?<!@)@[\p{L}_({]/u;
 
 /**
  * `java.lang.Character.isWhitespace(char)`, by which the Java parser splits the whitespace off character data.
@@ -803,6 +826,10 @@ class HtmlParserReader extends XmlParserReader {
      */
     private leftoverWhitespaceEnd = 0;
 
+    constructor(source: string, private readonly twirl: boolean) {
+        super(source);
+    }
+
     override parse(): Omit<Xml.Document, "sourcePath"> {
         const prefix = this.whitespaceBeforeMarkup();
         const prolog = this.parseProlog();
@@ -846,14 +873,10 @@ class HtmlParserReader extends XmlParserReader {
     }
 
     protected override parseTag(prefix: string): Xml.Tag {
-        this.cursor += "<".length;
-        const name = this.name();
-        const {attributes, before} = this.parseStartTagAttributes(isCustomTag(name));
-        if (this.startsWith("/>")) {
-            this.cursor += "/>".length;
+        const {name, attributes, before, selfClosing} = this.parseStartTag();
+        if (selfClosing) {
             return this.tag(prefix, emptyMarkers, name, attributes, undefined, undefined, before);
         }
-        this.expect(">");
 
         const lowerName = name.toLowerCase();
         if (!HTML_VOID_ELEMENTS.has(lowerName)) {
@@ -890,6 +913,27 @@ class HtmlParserReader extends XmlParserReader {
                 content.push(this.parseContent(itemPrefix));
             }
         }
+    }
+
+    private parseStartTag(): { name: string, attributes: Xml.Attribute[], before: string, selfClosing: boolean } {
+        const start = this.cursor;
+        try {
+            this.cursor += "<".length;
+            const name = this.name();
+            const {attributes, before} = this.parseStartTagAttributes(isCustomTag(name));
+            const selfClosing = this.startsWith("/>");
+            this.expect(selfClosing ? "/>" : ">");
+            return {name, attributes, before, selfClosing};
+        } catch (e: any) {
+            throw this.isTemplated(start) ? new TemplatedStartTagError(e.message) : e;
+        }
+    }
+
+    private isTemplated(start: number): boolean {
+        HTML_START_TAG.lastIndex = start;
+        const tag = HTML_START_TAG.exec(this.source)?.[0] ?? "";
+        return this.source[start + tag.length] === ">" &&
+            (TEMPLATE_SYNTAX.test(tag) || this.twirl && TWIRL_SYNTAX.test(tag));
     }
 
     protected override parseClosing(prefix: string): Xml.TagClosing {

@@ -39,6 +39,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -200,6 +202,14 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     /// [org.openrewrite.xml.XmlParser] reads as plain text in HTML.
     public static class ContentOutsideRootException extends IllegalStateException {
         ContentOutsideRootException(String message) {
+            super(message);
+        }
+    }
+
+    /// A malformed start tag in HTML that holds template syntax, which [org.openrewrite.xml.XmlParser] reads as
+    /// plain text.
+    public static class TemplatedStartTagException extends IllegalStateException {
+        TemplatedStartTagException(String message) {
             super(message);
         }
     }
@@ -463,27 +473,22 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                     List<Xml.Attribute> attributes = ctx.attribute().stream().map(this::visitAttribute).collect(toList());
 
                     List<Content> content = null;
-                    String beforeTagDelimiterPrefix;
                     Xml.Tag.Closing closeTag = null;
                     Markers markers = Markers.EMPTY;
 
-                    if (ctx.SLASH_CLOSE() != null) {
-                        beforeTagDelimiterPrefix = prefix(ctx.SLASH_CLOSE());
-                        advanceCursor(ctx.SLASH_CLOSE().getSymbol().getStopIndex() + 1);
-                    } else if (ctx.voidClose() != null) {
+                    TerminalNode tagDelimiter = ctx.SLASH_CLOSE() != null ? ctx.SLASH_CLOSE() : ctx.CLOSE(0);
+                    String beforeTagDelimiterPrefix = prefix(tagDelimiter);
+                    if (tagDelimiter != null) {
+                        skip(tagDelimiter);
+                    }
+                    // Before the content, so that the first malformed start tag is the one reported
+                    requireWellFormedAttribute(isXmlWhitespace(beforeTagDelimiterPrefix), c);
+
+                    if (ctx.voidClose() != null) {
                         // HTML void element written without a self-closing slash, e.g. <br>.
                         // It has no content and no closing tag, but prints with a bare '>'.
-                        beforeTagDelimiterPrefix = ctx.CLOSE(0) == null ? "" : prefix(ctx.CLOSE(0));
-                        if (ctx.CLOSE(0) != null) {
-                            advanceCursor(ctx.CLOSE(0).getSymbol().getStopIndex() + 1);
-                        }
                         markers = markers.add(new HtmlVoidElement(randomId()));
-                    } else {
-                        beforeTagDelimiterPrefix = ctx.CLOSE(0) == null ? "" : prefix(ctx.CLOSE(0));
-                        if (ctx.CLOSE(0) != null) {
-                            advanceCursor(ctx.CLOSE(0).getSymbol().getStopIndex() + 1);
-                        }
-
+                    } else if (ctx.SLASH_CLOSE() == null) {
                         content = ctx.content().stream()
                                 .map(this::visit)
                                 .map(Content.class::cast)
@@ -516,8 +521,6 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                             advanceCursor(codePointCursor + 1);
                         }
                     }
-
-                    requireWellFormedAttribute(isXmlWhitespace(beforeTagDelimiterPrefix), c);
 
                     return new Xml.Tag(randomId(), prefix, markers, name, attributes,
                             content, closeTag, beforeTagDelimiterPrefix);
@@ -632,13 +635,38 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     private void requireWellFormedAttribute(boolean wellFormed, ParserRuleContext ctx) {
         if (!wellFormed) {
             Token start = ctx.getStart();
-            throw new IllegalStateException(String.format(
+            String message = String.format(
                     "Malformed attribute in %s at line %d, column %d. The markup here is not a well-formed " +
                     "name=\"value\" attribute; common causes are a literal '\"' inside a double-quoted value, which " +
                     "XML 1.0 section 2.3 does not permit (write it as &quot; or delimit the value with single " +
                     "quotes), an unquoted value, or an HTML-style attribute written without a value.",
-                    path, start.getLine(), start.getCharPositionInLine() + 1));
+                    path, start.getLine(), start.getCharPositionInLine() + 1);
+            ParserRuleContext tag = ctx instanceof XMLParser.AttributeContext ? ctx.getParent() : ctx;
+            if (htmlMode && tag instanceof XMLParser.ElementContext && isTemplated(tag.getStart())) {
+                throw new TemplatedStartTagException(message);
+            }
+            throw new IllegalStateException(message);
         }
+    }
+
+    /// A start tag up to its `>`, skipping any `>` in a quoted value. A value that would end in `=` is not skipped,
+    /// because its closing quote is missing and the quote found is the opening one of a later attribute.
+    private static final Pattern START_TAG = Pattern.compile(
+            "<(?:[^>=]++|=\\s*+(?:\"[^\"]*+(?<!=)\"|'[^']*+(?<!=)')|=)*+>");
+
+    /// How Jinja, Go, Liquid, Twig, PHP, FreeMarker and Velocity begin a directive or an expression. JSP elements and
+    /// `${...}` are absent because [HtmlXmlLexer] reads them in a start tag.
+    private static final Pattern TEMPLATE_SYNTAX = Pattern.compile("\\{\\{|\\{%|<\\?|<#|#if\\s*\\(");
+
+    /// A Twirl expression. `@@` is an escaped `@`, and in any other page `@click` is a Vue attribute.
+    private static final Pattern TWIRL_SYNTAX = Pattern.compile("(?<!@)@[\\p{L}_({]");
+
+    private boolean isTemplated(Token startTag) {
+        Matcher tag = START_TAG.matcher(source);
+        tag.region(source.offsetByCodePoints(0, startTag.getStartIndex()), source.length());
+        return tag.lookingAt() &&
+               (TEMPLATE_SYNTAX.matcher(tag.group()).find() ||
+                path.toString().endsWith(".scala.html") && TWIRL_SYNTAX.matcher(tag.group()).find());
     }
 
     @Override
