@@ -27,10 +27,14 @@ public static partial class TypeUtils
     /// Check if a type is a specific fully-qualified class type (exact match, no inheritance).
     /// A generic type is named with its arity, as .NET metadata names it
     /// (<c>System.Collections.Generic.List`1</c>), and a name without arity names only the
-    /// non-generic type.
+    /// non-generic type. A type with a C# keyword goes by its .NET name as well (<c>int</c> and
+    /// <c>System.Int32</c>).
     /// </summary>
     public static bool IsOfClassType(JavaType? type, string fullyQualifiedName)
     {
+        if (type is JavaType.Primitive primitive && PrimitiveToFqn(primitive.Kind) == fullyQualifiedName)
+            return true;
+
         var fqn = GetFullyQualifiedName(type);
         return fqn != null && string.Equals(fqn, fullyQualifiedName, StringComparison.Ordinal);
     }
@@ -249,11 +253,14 @@ public static partial class TypeUtils
     private static bool IsAssignableToName(JavaType type, string fullyQualifiedName)
     {
         // Primitives (int, bool, string, etc.) have no Class representation —
-        // map to their .NET FQN and compare directly
+        // map to their .NET FQN and compare directly, or to the base classes they all have
         if (type is JavaType.Primitive prim)
         {
             var primFqn = PrimitiveToFqn(prim.Kind);
-            return primFqn != null && string.Equals(primFqn, fullyQualifiedName, StringComparison.Ordinal);
+            return primFqn != null &&
+                   (string.Equals(primFqn, fullyQualifiedName, StringComparison.Ordinal) ||
+                    fullyQualifiedName == "System.Object" ||
+                    fullyQualifiedName == "System.ValueType" && prim.Kind != JavaType.Primitive.PrimitiveKind.String);
         }
 
         // Arrays implement a known set of non-generic interfaces

@@ -54,7 +54,7 @@ public class MethodMatcher
         _matchOverrides = matchOverrides;
         var (declaringType, methodName, args) = ParsePattern(methodPattern);
 
-        _declaringTypePattern = GlobToRegex(declaringType);
+        _declaringTypePattern = GlobToRegex(KeywordToFqn.GetValueOrDefault(declaringType, declaringType));
         _methodNamePattern = GlobToRegex(methodName);
 
         if (args == "..")
@@ -90,16 +90,9 @@ public class MethodMatcher
     }
 
     /// <summary>
-    /// Match against a <see cref="MethodInvocation"/>.
+    /// Match against a <see cref="MethodInvocation"/>. A call without a method type matches no pattern.
     /// </summary>
-    public bool Matches(MethodInvocation mi)
-    {
-        if (mi.MethodType != null)
-            return Matches(mi.MethodType);
-
-        // Fallback: name-only matching when type info is unavailable
-        return _methodNamePattern.IsMatch(Cs.GetValueText(mi.Name));
-    }
+    public bool Matches(MethodInvocation mi) => mi.MethodType != null && Matches(mi.MethodType);
 
     /// <summary>
     /// Match against a <see cref="JavaType.Method"/>.
@@ -122,25 +115,16 @@ public class MethodMatcher
     }
 
     /// <summary>
-    /// Match against a <see cref="MethodDeclaration"/>.
+    /// Match against a <see cref="MethodDeclaration"/>. One without a method type matches no pattern.
     /// </summary>
-    public bool Matches(MethodDeclaration md)
-    {
-        if (md.MethodType != null)
-            return Matches(md.MethodType);
-
-        return _methodNamePattern.IsMatch(Cs.GetValueText(md.Name));
-    }
+    public bool Matches(MethodDeclaration md) => md.MethodType != null && Matches(md.MethodType);
 
     private bool MatchesDeclaringType(JavaType.Method methodType)
     {
         var declaring = methodType.DeclaringType;
-        if (declaring == null)
-            return true; // Can't check — allow match
 
-        var fqn = TypeUtils.GetFullyQualifiedName(declaring);
-        if (fqn == null)
-            return true;
+        // The empty name of an unknown type matches only a pattern for any type
+        var fqn = TypeUtils.GetFullyQualifiedName(declaring) ?? "";
 
         if (_declaringTypePattern.IsMatch(fqn))
             return true;
