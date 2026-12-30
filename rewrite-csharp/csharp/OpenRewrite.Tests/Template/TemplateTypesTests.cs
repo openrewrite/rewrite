@@ -55,6 +55,15 @@ public class TemplateTypesTests : RewriteTest
     }
 
     [Fact]
+    public void AGenericCallHasTheCapturedTypeAsItsTypeArgument()
+    {
+        var type = Capture.Type();
+        Rewrites(CSharpPattern.Expression($"new List<{type}>().ToArray()"), CSharpTemplate.Expression($"Array.Empty<{type}>()"),
+            "int[] a = new List<int>().ToArray(); int?[] b = new List<int?>().ToArray();",
+            "int[] a = Array.Empty<int>(); int?[] b = Array.Empty<int?>();");
+    }
+
+    [Fact]
     public void AnElementOfACapturedListHasItsType()
     {
         var list = Capture.Expression();

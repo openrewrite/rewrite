@@ -103,7 +103,7 @@ internal static class TemplateEngine
         }
 
         var tree = ParseCached(RenamePlaceholders(code, canonical), canonicalCaptures,
-            usings, context, dependencies, scaffoldKind);
+            usings.Select(u => RenamePlaceholders(u, canonical)).ToList(), context, dependencies, scaffoldKind);
 
         var spelled = new Dictionary<string, string>(canonical.Count, StringComparer.Ordinal);
         foreach (var kvp in canonical)
@@ -693,8 +693,9 @@ internal static class TemplateEngine
 
     /// <summary>
     /// Parse the template for the captured values and substitute them, so that Roslyn binds what the result calls and
-    /// the types of its operators. The placeholder of an expression is declared with the type of its value, a variadic
-    /// capture has one placeholder per element, and the name of a member stands in the code itself.
+    /// the types of its operators. The placeholder of an expression is declared with the type of its value, and that of a
+    /// type is an alias of the captured type. A variadic capture has one placeholder per element. The name of a member
+    /// stands in the code itself.
     /// <paramref name="resolveNames"/> sees the tree before the substitution.
     /// </summary>
     internal static J ParseForValues(string code, IReadOnlyDictionary<string, object> captures,
@@ -705,6 +706,7 @@ internal static class TemplateEngine
         var typedCaptures = new Dictionary<string, object>(captures, StringComparer.Ordinal);
         var typedValues = new Dictionary<string, object>(values.AsDict(), StringComparer.Ordinal);
         var ownPrefix = new HashSet<string>(StringComparer.Ordinal);
+        var aliases = new List<string>();
 
         foreach (var (name, capture) in captures)
         {
@@ -748,9 +750,14 @@ internal static class TemplateEngine
                 var spelled = new CSharpPrinter<int>().Print(member.WithPrefix(new Space("", member.Prefix.Comments)));
                 code = Regex.Replace(code, $@"(?<=\.\s*){Regex.Escape(Placeholder.ToPlaceholder(name))}", spelled.Replace("$", "$$"));
             }
+            else if (capture is Capture<NameTree> { Kind: CaptureKind.Type } && values.Get<J>(name) is NameTree type &&
+                     SourceTypeName(type.Type, dependencies) is { } typeName)
+            {
+                aliases.Add($"using {Placeholder.ToPlaceholder(name)} = {typeName};");
+            }
         }
 
-        var tree = Parse(code, typedCaptures, usings, context, dependencies, scaffoldKind);
+        var tree = Parse(code, typedCaptures, [..usings, ..aliases], context, dependencies, scaffoldKind);
         return ApplySubstitutions(resolveNames(tree), values.WithCaptures(typedValues), ownPrefix);
 
         // The type of the value decides over the declared one, since the overload is chosen by what is printed
@@ -780,14 +787,9 @@ internal static class TemplateEngine
             {
                 JavaType.FullyQualified declaring when IsScaffoldClass(declaring) => enclosing,
                 JavaType.Method { DeclaringType: { } declaring } method when IsScaffoldClass(declaring) =>
-                    new JavaType.Method(enclosing, method.Name, method.FlagsBitMap, VisitType(method.ReturnType, p),
-                        method.ParameterNames, method.ParameterTypes, method.ThrownExceptions, method.Annotations,
-                        method.DefaultValue, method.DeclaredFormalTypeNames),
+                    method.WithDeclaringType(enclosing).WithReturnType(VisitType(method.ReturnType, p)),
                 JavaType.Variable { Owner: { } owner } variable when VisitType(owner, p) is { } newOwner && newOwner != owner =>
-                    new JavaType.Variable(variable.Name, newOwner, VisitType(variable.Type, p), variable.Annotations)
-                    {
-                        FlagsBitMap = variable.FlagsBitMap
-                    },
+                    variable.WithOwner(newOwner).WithType(VisitType(variable.Type, p)),
                 _ => type
             };
         }
