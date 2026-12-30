@@ -158,7 +158,7 @@ describe('for mapping', () => {
                      age: 25,
                      city: "New York",
                  };
- 
+
                  for (const key in person) {
                      console.log(person[key as keyof typeof person]);
                  }
@@ -174,7 +174,7 @@ describe('for mapping', () => {
                      prop2: 42,
                      prop3: true,
                  };
- 
+
                  for (const key in dynamicObject) {
                      console.log(dynamicObject[key]);
                  }
@@ -215,7 +215,7 @@ describe('for mapping', () => {
                          };
                      },
                  };
- 
+
                  async function iterateAsyncIterable() {
                      for await (const value of asyncIterable) {
                          console.log(value);

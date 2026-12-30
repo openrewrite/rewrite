@@ -1,0 +1,6 @@
+packages:
+  - a
+  - b
+sharedWorkspaceLockfile: false
+patchedDependencies:
+  is-odd@1.0.0: patches/is-odd.patch

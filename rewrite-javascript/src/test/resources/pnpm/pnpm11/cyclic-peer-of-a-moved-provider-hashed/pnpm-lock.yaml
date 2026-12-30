@@ -1,0 +1,65 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+  peersSuffixMaxLength: 20
+
+importers:
+
+  .:
+    dependencies:
+      provider:
+        specifier: 1.0.0
+        version: 1.0.0(bridge@2.0.0)
+
+  a:
+    dependencies:
+      consumer:
+        specifier: 1.0.0
+        version: 1.0.0(provider@1.0.0)
+
+  b:
+    dependencies:
+      provider:
+        specifier: 2.0.0
+        version: 2.0.0
+
+packages:
+
+  bridge@2.0.0:
+    resolution: {integrity: sha512-qB5vyAQKbSYPUbDvTpEsax1Scy0vGoPlY01gSQivxjKVInQc1pMXSNV96HM+HvlCdKiV7ZgXoq914BYt1lQvxg==}
+    peerDependencies:
+      provider: '*'
+    peerDependenciesMeta:
+      provider:
+        optional: true
+
+  consumer@1.0.0:
+    resolution: {integrity: sha512-lxR3tH5iy4o0WdLyWaEcNiFDougLHwY760xIkEkcLC2GBW+UxWTIBmjNcia/GyaTdQEoDuvkgNxthOJaRa9/Cg==}
+    peerDependencies:
+      provider: ^1.0.0
+
+  provider@1.0.0:
+    resolution: {integrity: sha512-McrcmQDoXb/NCR1Y+ls5oiJNkgCdIz7ltMLpXpDE1XkKXGEJyQpOdMNMZtkDaa0pZCp7CVLlpRpzH9mg81Ulgw==}
+    peerDependencies:
+      bridge: ^2.0.0
+
+  provider@2.0.0:
+    resolution: {integrity: sha512-b3X4ca7fvBtPtmuyKbUUUHRlaH78rAu2DnN9g05H9iyY9iZz3EWRqZ3ePUtwf80ve90357Zn1qC8KXpnK2yUMw==}
+
+snapshots:
+
+  bridge@2.0.0(provider@1.0.0):
+    optionalDependencies:
+      provider: 1.0.0(bridge@2.0.0)
+
+  consumer@1.0.0(provider@1.0.0):
+    dependencies:
+      provider: 1.0.0(bridge@2.0.0)
+
+  provider@1.0.0(bridge@2.0.0):
+    dependencies:
+      bridge: 2.0.0(provider@1.0.0)
+
+  provider@2.0.0: {}

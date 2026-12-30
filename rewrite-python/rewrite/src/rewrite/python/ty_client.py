@@ -364,6 +364,8 @@ class TyTypesClient:
         Otherwise it starts a ty-types process for the root, replacing one that
         serves another root or has been shut down.
         """
+        # ty-types panics on a relative root, which would leave the whole parse untyped.
+        project_root = os.path.abspath(project_root)
         if self._initialized and self._project_root == project_root:
             return True
 

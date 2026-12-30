@@ -26,6 +26,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.*;
 import org.openrewrite.groovy.GroovyIsoVisitor;
 import org.openrewrite.groovy.GroovyParser;
@@ -72,6 +74,8 @@ import org.openrewrite.yaml.YamlParser;
 import org.openrewrite.yaml.tree.Yaml;
 
 import javax.tools.ToolProvider;
+import java.lang.ref.SoftReference;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -86,8 +90,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicMarkableReference;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.concurrent.atomic.AtomicStampedReference;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.jar.JarEntry;
@@ -214,7 +222,7 @@ class RewriteTestTest implements RewriteTest {
               description: Deliberately has a non-existent recipe in its recipe list to trigger a validation failure.
               recipeList:
                 - org.openrewrite.DoesNotExist
-              
+
               """, "org.openrewrite.RefersToNonExistentRecipe")
           ));
     }
@@ -3514,6 +3522,26 @@ class RewriteTestTest implements RewriteTest {
               "KeepsWhatItScansInItsOwnMap.Index.files[foo.txt] -> PlainText foo.txt, after scanning");
         }
 
+        @ParameterizedTest
+        @CsvSource(delimiter = '|', textBlock = """
+          SoftReference           | ArrayList[0].get()
+          WeakReference           | ArrayList[0].get()
+          WeakReferenceOfItsOwn   | ArrayList[0].sourceFile
+          CompletableFuture       | ArrayList[0].get()
+          ThreadLocal             | ArrayList[0].get()
+          AtomicStampedReference  | ArrayList[0].get()
+          AtomicMarkableReference | ArrayList[0].get()
+          AtomicReferenceArray    | ArrayList[0][0]
+          """)
+        void rejectSourceFileKeptInWrapper(String wrapper, String path) {
+            AssertionError e = assertThrows(AssertionError.class, () -> rewriteRun(
+              spec -> spec.recipe(new KeepsWhatItScansWrapped(wrapper)),
+              text("foo", spec -> spec.path("foo.txt"))
+            ));
+            assertThat(e).hasMessageContaining(path + " -> PlainText foo.txt, after scanning")
+              .hasMessageContaining("A soft or weak reference is no way around this");
+        }
+
         @Test
         void acceptValuesAndSmallMarkersKeptInAccumulator() {
             rewriteRun(
@@ -3530,6 +3558,21 @@ class RewriteTestTest implements RewriteTest {
                 .recipe(new KeepsWhatItScans()),
               text("foo")
             );
+        }
+
+        @Test
+        void acceptSourceFileKeptInAccumulatorOfRecipeFromDependencyJar(@TempDir Path dir) throws Exception {
+            try (URLClassLoader dependency = loadFromJar(dir, KeepsWhatItScans.class)) {
+                Constructor<?> constructor = dependency.loadClass(KeepsWhatItScans.class.getName())
+                  .getDeclaredConstructor();
+                constructor.setAccessible(true);
+                Recipe recipe = (Recipe) constructor.newInstance();
+                assertThat(recipe.getClass()).isNotEqualTo(KeepsWhatItScans.class);
+                rewriteRun(
+                  spec -> spec.recipe(recipe).validateRecipeSerialization(false),
+                  text("foo", spec -> spec.path("foo.txt"))
+                );
+            }
         }
     }
 
@@ -3555,6 +3598,16 @@ class RewriteTestTest implements RewriteTest {
               text("foo", spec -> spec.path("foo.txt"))
             ));
             assertThat(e).hasMessageContaining("KeepsWhatItVisitsInAStaticField.VISITED[foo.txt] -> PlainText foo.txt");
+        }
+
+        @Test
+        void rejectSourceFilesKeptSoftlyInRecipeField() {
+            AssertionError e = assertThrows(AssertionError.class, () -> rewriteRun(
+              spec -> spec.recipe(new KeepsWhatItVisitsSoftlyInAField()),
+              text("foo", spec -> spec.path("foo.txt"))
+            ));
+            assertThat(e).hasMessageContaining(
+              "KeepsWhatItVisitsSoftlyInAField.visited[0].get() -> PlainText foo.txt\n");
         }
 
         @Test
@@ -4721,6 +4774,31 @@ class KeepsWhatItVisitsInAField extends Recipe {
 @EqualsAndHashCode(callSuper = false)
 @NullMarked
 @Value
+class KeepsWhatItVisitsSoftlyInAField extends Recipe {
+
+    String displayName = "Keeps the source files it visits softly in a field";
+
+    String description = "Keeps a soft reference to each source file it visits in a field of the recipe.";
+
+    transient List<SoftReference<SourceFile>> visited = new ArrayList<>();
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor() {
+        return new TreeVisitor<>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof SourceFile s) {
+                    visited.add(new SoftReference<>(s));
+                }
+                return tree;
+            }
+        };
+    }
+}
+
+@EqualsAndHashCode(callSuper = false)
+@NullMarked
+@Value
 class KeepsWhatItVisitsInAStaticField extends Recipe {
 
     static final Map<Path, SourceFile> VISITED = new HashMap<>();
@@ -4895,6 +4973,65 @@ class KeepsWhatItScansInItsOwnMap extends ScanningRecipe<KeepsWhatItScansInItsOw
                 }
                 return tree;
             }
+        };
+    }
+}
+
+@EqualsAndHashCode(callSuper = false)
+@NullMarked
+@Value
+class KeepsWhatItScansWrapped extends ScanningRecipe<List<Object>> {
+
+    @Option(displayName = "Wrapper",
+      description = "The JDK wrapper each scanned source file is kept in.")
+    String wrapper;
+
+    String displayName = "Keeps the source files it scans in a wrapper";
+
+    String description = "Keeps each source file it scans in its accumulator, in a wrapper of a single value.";
+
+    static class Kept extends WeakReference<Path> {
+        final SourceFile sourceFile;
+
+        Kept(SourceFile sourceFile) {
+            super(sourceFile.getSourcePath());
+            this.sourceFile = sourceFile;
+        }
+    }
+
+    @Override
+    public List<Object> getInitialValue(ExecutionContext ctx) {
+        return new ArrayList<>();
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(List<Object> acc) {
+        return new TreeVisitor<>() {
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof SourceFile s) {
+                    acc.add(wrap(s));
+                }
+                return tree;
+            }
+        };
+    }
+
+    private Object wrap(SourceFile s) {
+        return switch (wrapper) {
+            case "SoftReference" -> new SoftReference<>(s);
+            case "WeakReference" -> new WeakReference<>(s);
+            case "WeakReferenceOfItsOwn" -> new Kept(s);
+            case "CompletableFuture" -> CompletableFuture.completedFuture(s);
+            case "ThreadLocal" -> {
+                ThreadLocal<SourceFile> threadLocal = new ThreadLocal<>();
+                threadLocal.set(s);
+                yield threadLocal;
+            }
+            case "AtomicStampedReference" -> new AtomicStampedReference<>(s, 0);
+            case "AtomicMarkableReference" -> new AtomicMarkableReference<>(s, false);
+            case "AtomicReferenceArray" -> new AtomicReferenceArray<>(new Object[]{s});
+            default -> throw new IllegalArgumentException(wrapper);
         };
     }
 }

@@ -22,17 +22,23 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.golang.marker.GoResolutionResult;
 import org.openrewrite.golang.marker.GoResolutionResult.Exclude;
+import org.openrewrite.golang.marker.GoResolutionResult.ModuleRef;
 import org.openrewrite.golang.marker.GoResolutionResult.Replace;
 import org.openrewrite.golang.marker.GoResolutionResult.ResolvedDependency;
 import org.openrewrite.golang.marker.GoResolutionResult.Retract;
 import org.openrewrite.golang.marker.GoResolutionResult.Require;
 import org.openrewrite.golang.rpc.GoRewriteRpc;
 import org.openrewrite.golang.tree.GoMod;
+import org.openrewrite.internal.ListUtils;
+import org.openrewrite.semver.LatestRelease;
 import org.openrewrite.text.PlainText;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -44,9 +50,8 @@ import java.util.stream.Stream;
  * <b>Why PlainText and not a dedicated tree?</b> go.mod has a very small syntax and doesn't benefit
  * from lossless AST reconstruction. The marker captures all structured data recipes need.
  * <p>
- * <b>go.sum lookup:</b> if {@code includeSumHashes} is set, the parser looks for a sibling
- * {@code go.sum} file next to each go.mod and parses recorded hashes into
- * {@link ResolvedDependency} entries on the marker.
+ * <b>go.sum lookup:</b> the parser looks for a sibling {@code go.sum} file next to each go.mod and
+ * adds the hashes it records to the {@link ResolvedDependency} entries on the marker.
  * <p>
  * <pre>
  *   GO.MOD GRAMMAR (relevant subset)
@@ -128,12 +133,12 @@ public class GoModParser implements Parser {
         return gm.getMarkers().findFirst(GoResolutionResult.class)
                 .filter(marker -> marker.getModulePath() != null && !marker.getModulePath().isEmpty())
                 .map(marker -> {
-                    List<ResolvedDependency> resolved = parseSumSibling(gm.getSourcePath());
-                    if (resolved.isEmpty()) {
+                    List<ResolvedDependency> hashes = parseSumSibling(gm.getSourcePath());
+                    if (hashes.isEmpty()) {
                         return sf;
                     }
-                    return (SourceFile) gm.withMarkers(
-                            gm.getMarkers().setByType(marker.withResolvedDependencies(resolved)));
+                    return (SourceFile) gm.withMarkers(gm.getMarkers().setByType(
+                            marker.withResolvedDependencies(attachSumHashes(marker.getResolvedDependencies(), hashes))));
                 })
                 .orElse(sf);
     }
@@ -228,7 +233,8 @@ public class GoModParser implements Parser {
             return null;
         }
 
-        List<ResolvedDependency> resolved = parseSumSibling(sourcePath);
+        List<ResolvedDependency> resolved = attachSumHashes(
+                requiredModules(requires, replaces, excludes), parseSumSibling(sourcePath));
 
         return new GoResolutionResult(
                 Tree.randomId(),
@@ -246,6 +252,60 @@ public class GoModParser implements Parser {
                 new ArrayList<>(),
                 null
         );
+    }
+
+    /**
+     * Lists each module go.mod requires once, at the highest version required, with its replacement. Requires of
+     * excluded versions are ignored. Mirrors the Go-side {@code requiredModules}.
+     */
+    private static List<ResolvedDependency> requiredModules(List<Require> requires, List<Replace> replaces, List<Exclude> excludes) {
+        LatestRelease versions = new LatestRelease(null);
+        Map<String, ResolvedDependency> modules = new LinkedHashMap<>();
+        for (Require r : requires) {
+            if (excludes.contains(new Exclude(r.getModulePath(), r.getVersion()))) {
+                continue;
+            }
+            Replace to = replacementOf(replaces, r);
+            ResolvedDependency module = new ResolvedDependency(r.getModulePath(), r.getVersion(), null, null,
+                    r.isIndirect(), false, to == null ? null : to.getNewPath(), to == null ? null : to.getNewVersion(), null, null);
+            modules.merge(r.getModulePath(), module, (a, b) ->
+                    versions.compare(null, b.getVersion().substring(1), a.getVersion().substring(1)) > 0 ? b : a);
+        }
+        return new ArrayList<>(modules.values());
+    }
+
+    /**
+     * A replace directive naming the version takes precedence over one for every version.
+     */
+    private static @Nullable Replace replacementOf(List<Replace> replaces, Require require) {
+        Replace wildcard = null;
+        for (Replace replace : replaces) {
+            if (!replace.getOldPath().equals(require.getModulePath())) {
+                continue;
+            }
+            if (require.getVersion().equals(replace.getOldVersion())) {
+                return replace;
+            }
+            if (replace.getOldVersion() == null) {
+                wildcard = replace;
+            }
+        }
+        return wildcard;
+    }
+
+    /**
+     * Adds the hashes go.sum records for each {@code module@version}. go.sum records a replaced module's hashes under
+     * its replacement, so they are not attached. Mirrors the Go-side {@code parser.AttachGoSumHashes}.
+     */
+    static List<ResolvedDependency> attachSumHashes(List<ResolvedDependency> modules, List<ResolvedDependency> hashes) {
+        Map<ModuleRef, ResolvedDependency> byRef = new HashMap<>();
+        for (ResolvedDependency hash : hashes) {
+            byRef.put(new ModuleRef(hash.getModulePath(), hash.getVersion()), hash);
+        }
+        return ListUtils.map(modules, module -> {
+            ResolvedDependency hash = byRef.get(new ModuleRef(module.getModulePath(), module.getVersion()));
+            return hash == null ? module : module.withModuleHash(hash.getModuleHash()).withGoModHash(hash.getGoModHash());
+        });
     }
 
     private static void parseBlockEntry(BlockState block, String rawLine, String line,
@@ -296,8 +356,7 @@ public class GoModParser implements Parser {
     }
 
     /**
-     * Parse go.sum content (string) into the same shape as
-     * {@link #parseSumSibling(Path)}. Mirrors the Go-side
+     * Parse go.sum content into the hashes of each module version it records. Mirrors the Go-side
      * {@code parser.ParseGoSum} for cross-language parity.
      * <p>
      * Malformed lines are logged and skipped — go.sum is best-effort

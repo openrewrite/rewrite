@@ -420,11 +420,11 @@ export class JavaScriptParser extends Parser {
                 const sourceFileOptions: ts.CreateSourceFileOptions = typeof languageVersion === 'number'
                     ? {
                         languageVersion: languageVersion,
-                        jsDocParsingMode: ts.JSDocParsingMode.ParseNone // We override this as otherwise invalid JSDoc causes parse errors
+                        jsDocParsingMode: ts.JSDocParsingMode.ParseForTypeInfo
                     }
                     : {
                         ...languageVersion,
-                        jsDocParsingMode: ts.JSDocParsingMode.ParseNone // We override this as otherwise invalid JSDoc causes parse errors
+                        jsDocParsingMode: ts.JSDocParsingMode.ParseForTypeInfo
                     };
 
                 sourceFile = ts.createSourceFile(normalizedFileName, sourceText, sourceFileOptions, true, scriptKind);
@@ -1244,6 +1244,10 @@ export class JavaScriptParserVisitor {
     }
 
     visitParameter(node: ts.ParameterDeclaration): J.VariableDeclarations {
+        // A name starts at the same trivia as its parameter, and the first to ask for the prefix gets it
+        const prefix = this.prefix(node);
+        const trailingDecorators = this.trailingDecorators(node);
+        const variablePrefix = this.prefix(trailingDecorators[0] ?? node.dotDotDotToken ?? node.name);
         let name: VariableDeclarator = produce(this.convert<VariableDeclarator>(node.name), draft => {
             this.maybeAddOptionalMarker(draft, node);
         });
@@ -1259,11 +1263,11 @@ export class JavaScriptParserVisitor {
             };
             name = spread;
         }
-        name = this.annotateName(name, this.trailingDecorators(node));
+        name = this.annotateName(name, trailingDecorators);
         return {
             kind: J.Kind.VariableDeclarations,
             id: randomId(),
-            prefix: this.prefix(node),
+            prefix,
             markers: emptyMarkers,
             leadingAnnotations: this.mapDecorators(node),
             modifiers: this.mapModifiers(node),
@@ -1272,7 +1276,7 @@ export class JavaScriptParserVisitor {
                 {
                     kind: J.Kind.NamedVariable,
                     id: randomId(),
-                    prefix: node.dotDotDotToken ? this.prefix(node.dotDotDotToken) : this.prefix(node.name),
+                    prefix: variablePrefix,
                     markers: emptyMarkers,
                     name: name,
                     dimensionsAfterName: [],
@@ -2114,6 +2118,7 @@ export class JavaScriptParserVisitor {
     //  and this would potentially just trip up flow analyses. The names exist purely for documentation purposes,
     //  they has no semantics. See https://stackoverflow.com/questions/63629315/what-are-named-or-labeled-tuples-in-typescript.
     visitNamedTupleMember(node: ts.NamedTupleMember): J.VariableDeclarations {
+        const prefix = this.prefix(node);
         let name: VariableDeclarator = produce(this.convert<J.Identifier>(node.name), draft => {
             this.maybeAddOptionalMarker(draft, node);
         });
@@ -2133,7 +2138,7 @@ export class JavaScriptParserVisitor {
         return {
             kind: J.Kind.VariableDeclarations,
             id: randomId(),
-            prefix: this.prefix(node),
+            prefix,
             markers: emptyMarkers,
             leadingAnnotations: [],
             modifiers: [],

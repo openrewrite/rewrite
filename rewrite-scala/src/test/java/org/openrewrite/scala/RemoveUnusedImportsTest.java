@@ -477,4 +477,48 @@ class RemoveUnusedImportsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsImportUsedOnlyInUpperTypeBound() {
+        rewriteRun(
+          scala(
+            """
+              import java.util.LinkedList
+              object T {
+                def f[A <: LinkedList[String]](a: A): A = a
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsImportUsedOnlyInLowerTypeBound() {
+        rewriteRun(
+          scala(
+            """
+              import java.util.LinkedList
+              object T {
+                def f[A >: LinkedList[String]](a: A): A = a
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsImportsUsedInCombinedTypeAndContextBounds() {
+        rewriteRun(
+          scala(
+            """
+              import java.util.AbstractList
+              import java.util.LinkedList
+              import scala.reflect.ClassTag
+              object T {
+                def f[A >: LinkedList[String] <: AbstractList[String] : ClassTag](a: A): A = a
+              }
+              """
+          )
+        );
+    }
 }

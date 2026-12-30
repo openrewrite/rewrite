@@ -126,7 +126,7 @@ public class PrimaryConstructorTemplateTests
     [Theory]
     [InlineData("Existing")]
     [InlineData("Existing<T>")]
-    public async Task InsertedConstructorRequiresDestinationAttribution(string name)
+    public async Task InsertedConstructorBelongsToItsDestinationButAReferenceToItsParameterStaysUnresolved(string name)
     {
         // given
         var source = $"class {name} {{ int field = value; }}";
@@ -145,8 +145,8 @@ public class PrimaryConstructorTemplateTests
         var declaration = Assert.IsType<ClassDeclaration>(updated.Members[0].Element);
         var constructor = Assert.IsType<MethodDeclaration>(declaration.Body.Statements[0].Element);
         var method = Assert.IsType<JavaType.Method>(constructor.MethodType);
-        Assert.NotSame(declaration.Type, method.DeclaringType);
-        Assert.Equal("__T__$C", Assert.IsType<JavaType.Class>(method.DeclaringType).FullyQualifiedName);
+        Assert.Same(declaration.Type, method.DeclaringType);
+        Assert.Same(declaration.Type, method.ReturnType);
         var parameter = Assert.IsType<VariableDeclarations>(constructor.Parameters.Elements[0].Element);
         var binding = Assert.IsType<JavaType.Variable>(parameter.Variables[0].Element.Name.FieldType);
         Assert.Same(method, binding.Owner);

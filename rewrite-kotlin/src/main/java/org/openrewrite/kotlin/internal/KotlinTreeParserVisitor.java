@@ -66,7 +66,6 @@ import java.util.function.Predicate;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
-import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
 
 /**
@@ -2179,7 +2178,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitConstantExpression(KtConstantExpression expression, ExecutionContext data) {
-        IElementType elementType = expression.getElementType();
+        IElementType elementType = expression.getNode().getElementType();
         JavaType.Primitive type = primitiveType(expression);
         Object value;
         if (elementType == KtNodeTypes.INTEGER_CONSTANT || elementType == KtNodeTypes.FLOAT_CONSTANT) {
@@ -2446,14 +2445,21 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitDestructuringDeclaration(KtDestructuringDeclaration multiDeclaration, ExecutionContext data) {
-        J.Modifier modifier = new J.Modifier(
-                Tree.randomId(),
-                prefix(multiDeclaration.getValOrVarKeyword(), preConsumedInfix(multiDeclaration)),
-                Markers.EMPTY,
-                multiDeclaration.isVar() ? "var" : null,
-                multiDeclaration.isVar() ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
-                emptyList()
-        );
+        // Name-based destructuring (Kotlin 2.5) puts `val` / `var` on each entry rather than before the parenthesis
+        boolean nameBased = multiDeclaration.getValOrVarKeyword() == null && isNameBasedDestructuring(multiDeclaration);
+        List<J.Annotation> leadingAnnotations = new ArrayList<>();
+        List<J.Annotation> lastAnnotations = new ArrayList<>();
+        List<J.Modifier> modifiers = mapModifiers(multiDeclaration.getModifierList(), leadingAnnotations, lastAnnotations, data);
+        if (!nameBased) {
+            modifiers.add(new J.Modifier(
+                    Tree.randomId(),
+                    prefix(multiDeclaration.getValOrVarKeyword(), preConsumedInfix(multiDeclaration)),
+                    Markers.EMPTY,
+                    multiDeclaration.isVar() ? "var" : null,
+                    multiDeclaration.isVar() ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
+                    lastAnnotations
+            ));
+        }
 
         JLeftPadded<Expression> paddedInitializer = null;
         if (multiDeclaration.getInitializer() != null) {
@@ -2478,12 +2484,17 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 randomId(),
                 deepPrefix(multiDeclaration),
                 Markers.EMPTY,
-                emptyList(),
-                singletonList(modifier),
+                leadingAnnotations,
+                modifiers,
                 null,
                 null,
                 singletonList(padRight(namedVariable, Space.EMPTY))
         );
+    }
+
+    private static boolean isNameBasedDestructuring(KtDestructuringDeclaration declaration) {
+        List<KtDestructuringDeclarationEntry> entries = declaration.getEntries();
+        return !entries.isEmpty() && entries.get(0).getOwnValOrVarKeyword() != null;
     }
 
     @Override
@@ -4231,12 +4242,6 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         return annotations;
     }
 
-    private List<J.Annotation> mapAnnotations(List<KtAnnotationEntry> ktAnnotationEntries, ExecutionContext data) {
-        return ktAnnotationEntries.stream()
-                .map(annotation -> (J.Annotation) annotation.accept(this, data))
-                .collect(toList());
-    }
-
     private J mapDestructuringDeclaration(KtDestructuringDeclaration ktDestructuringDeclaration, ExecutionContext data) {
         JavaType.Variable vt = variableType(ktDestructuringDeclaration,
                 psiElementAssociations.localVariableOwner(ktDestructuringDeclaration));
@@ -4281,7 +4286,22 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
             JavaType.Variable entryType = variableType(entry, psiElementAssociations.localVariableOwner(entry));
             J.Identifier name = createIdentifier(requireNonNull(entry.getNameIdentifier()), entryType);
-            name = annotations.isEmpty() ? name.withPrefix(beforeEntry) : name.withAnnotations(annotations);
+            List<J.Modifier> entryModifiers = emptyList();
+            PsiElement ownKeyword = entry.getOwnValOrVarKeyword();
+            if (ownKeyword != null) {
+                boolean isVar = "var".equals(ownKeyword.getText());
+                entryModifiers = singletonList(new J.Modifier(
+                        randomId(),
+                        beforeEntry,
+                        Markers.EMPTY,
+                        isVar ? "var" : null,
+                        isVar ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
+                        emptyList()
+                ));
+                name = name.withPrefix(prefix(entry.getNameIdentifier()));
+            } else {
+                name = annotations.isEmpty() ? name.withPrefix(beforeEntry) : name.withAnnotations(annotations);
+            }
 
             J.VariableDeclarations.NamedVariable namedVariable = new J.VariableDeclarations.NamedVariable(
                     randomId(),
@@ -4301,7 +4321,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                     Space.EMPTY,
                     Markers.EMPTY,
                     emptyList(),
-                    emptyList(),
+                    entryModifiers,
                     typeExpression,
                     null,
                     singletonList(padRight(namedVariable, prefix(entry.getColon())))
@@ -4313,7 +4333,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         return new K.DestructuringPattern(
                 randomId(),
                 Space.EMPTY,
-                Markers.EMPTY,
+                ktDestructuringDeclaration.hasSquareBrackets() ? Markers.build(singletonList(new SquareBrackets(randomId()))) : Markers.EMPTY,
                 JContainer.build(prefix(ktDestructuringDeclaration.getLPar()), variables, Markers.EMPTY),
                 type == null ? null : type.getType()
         );

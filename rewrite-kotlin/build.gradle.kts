@@ -4,13 +4,13 @@ import org.openrewrite.codegen.dsl.LanguageDescriptor
 
 plugins {
     id("org.openrewrite.build.language-library")
-    kotlin("jvm") version "2.4.20"
+    kotlin("jvm") version "2.5.0"
 }
 
 // When bumping this version, also update the kotlin-bom platform version
 // in rewrite-gradle/build.gradle.kts and rewrite-maven/build.gradle.kts so
 // the kotlin-stdlib alignment stays in lockstep across modules.
-val kotlinVersion = "2.4.20"
+val kotlinVersion = "2.5.0"
 
 recipeDependencies {
     parserClasspath("jakarta.persistence:jakarta.persistence-api:3.1.0")

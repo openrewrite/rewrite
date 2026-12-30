@@ -1,0 +1,37 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+packageExtensionsChecksum: sha256-jI8UKJYIQZuCN1QNPkk/ag/nHV7Kn8X5BMYRUUAt3Uw=
+
+importers:
+
+  .:
+    dependencies:
+      p:
+        specifier: http://127.0.0.1:5784/p/-/p-1.0.0.tgz
+        version: http://127.0.0.1:5784/p/-/p-1.0.0.tgz(b@b)
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  p@http://127.0.0.1:5784/p/-/p-1.0.0.tgz:
+    resolution: {integrity: sha512-8DB0IQJiMAITj0hOFL1XvdHvZ6GOGGKwyFuv7c81YJsr/0XRTAhOC8hfggjNHPzo2CUmzdF8KOjuZ4XX89vwsQ==, tarball: http://127.0.0.1:5784/p/-/p-1.0.0.tgz}
+    version: 1.0.0
+    peerDependencies:
+      b: link:./b
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  p@http://127.0.0.1:5784/p/-/p-1.0.0.tgz(b@b):
+    dependencies:
+      b: link:b
+
+  z@1.0.0: {}

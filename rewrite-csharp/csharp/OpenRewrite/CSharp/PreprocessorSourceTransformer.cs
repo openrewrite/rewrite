@@ -13,6 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace OpenRewrite.CSharp;
 
 /// <summary>
@@ -26,6 +29,40 @@ namespace OpenRewrite.CSharp;
 public static class PreprocessorSourceTransformer
 {
     private const int MaxPermutations = 64;
+
+    /// <summary>
+    /// Replaces each <c>#</c> that starts a line within a comment or a string, so that the line is not taken for a
+    /// directive. <paramref name="mask"/> is a character that the source doesn't have, or null if nothing is replaced.
+    /// Text in a branch that is inactive in <paramref name="tree"/> stays, as the tree has no tokens for it.
+    /// </summary>
+    internal static string MaskHashesInText(string source, SyntaxTree tree, out char? mask)
+    {
+        mask = null;
+        char[]? masked = null;
+        var root = tree.GetRoot();
+        var start = 0;
+        foreach (var line in SplitLines(source))
+        {
+            var hash = start + line.Length - line.TrimStart().Length;
+            start += line.Length + 1;
+            if (hash >= source.Length || source[hash] != '#' || !IsInCommentOrString(root, hash)) continue;
+
+            if (masked == null)
+            {
+                var unused = '\uE000';
+                while (source.Contains(unused)) unused++;
+                mask = unused;
+                masked = source.ToCharArray();
+            }
+            masked[hash] = mask!.Value;
+        }
+        return masked == null ? source : new string(masked);
+    }
+
+    private static bool IsInCommentOrString(SyntaxNode root, int position) =>
+        root.FindToken(position).Span.Contains(position) ||
+        root.FindTrivia(position).Kind() is SyntaxKind.MultiLineCommentTrivia
+            or SyntaxKind.MultiLineDocumentationCommentTrivia;
 
     /// <summary>
     /// Extracts the set of preprocessor symbols referenced in #if/#elif conditions.
@@ -425,7 +462,26 @@ public static class PreprocessorSourceTransformer
         List<(string CleanSource, HashSet<string> DefinedSymbols)> permutations)
     {
         var defined = new HashSet<string>(buildSymbols);
-        var clean = Transform(source, defined, directiveLineToIndex);
+        PutFirst(Transform(source, defined, directiveLineToIndex), defined, fileSymbols, permutations);
+    }
+
+    /// <summary>
+    /// Puts first the permutation that <paramref name="definedSymbols"/> select, as recorded on a parsed branch.
+    /// The file's own <c>#define</c> and <c>#undef</c> don't change them, as the symbols of a permutation replace
+    /// these.
+    /// </summary>
+    internal static void PutPermutationFirst(string source, IEnumerable<string> definedSymbols,
+        HashSet<string> fileSymbols, Dictionary<int, int>? directiveLineToIndex,
+        List<(string CleanSource, HashSet<string> DefinedSymbols)> permutations)
+    {
+        var defined = new HashSet<string>(definedSymbols);
+        PutFirst(Transform(source, defined, directiveLineToIndex, ignoreFileDefines: true), defined, fileSymbols,
+            permutations);
+    }
+
+    private static void PutFirst(string clean, HashSet<string> defined, HashSet<string> fileSymbols,
+        List<(string CleanSource, HashSet<string> DefinedSymbols)> permutations)
+    {
         var index = permutations.FindIndex(p => p.CleanSource == clean);
         if (index == 0)
             return;

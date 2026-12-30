@@ -1,0 +1,51 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      ca:
+        specifier: file:ca
+        version: file:ca(peer@file:prov)
+      cb:
+        specifier: file:cb
+        version: file:cb(peer@file:prov)
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  ca@file:ca:
+    resolution: {directory: ca, type: directory}
+    peerDependencies:
+      peer: file:./prov
+
+  cb@file:cb:
+    resolution: {directory: cb, type: directory}
+    peerDependencies:
+      peer: file:./prov
+
+  peer@file:prov:
+    resolution: {directory: prov, type: directory}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  ca@file:ca(peer@file:prov):
+    dependencies:
+      peer: file:prov
+
+  cb@file:cb(peer@file:prov):
+    dependencies:
+      peer: file:prov
+
+  peer@file:prov: {}
+
+  z@1.0.0: {}

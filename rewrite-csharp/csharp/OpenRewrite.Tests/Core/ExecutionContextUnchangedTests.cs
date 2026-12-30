@@ -36,6 +36,9 @@ public class ExecutionContextUnchangedTests : RewriteTest
               {
                   {{name}}();
               }
+
+              void Foo() { }
+              void Bar() { }
           }
           """;
 
@@ -142,7 +145,7 @@ public class ExecutionContextUnchangedTests : RewriteTest
                     return visited;
                 }
                 onRename(ctx);
-                return call.WithName(call.Name.WithSimpleName("Bar"));
+                return call.RenamedTo("Bar");
             }
         }
     }

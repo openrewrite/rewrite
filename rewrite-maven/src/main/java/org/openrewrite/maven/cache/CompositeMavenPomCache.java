@@ -87,6 +87,68 @@ public class CompositeMavenPomCache implements MavenPomCache {
     }
 
     @Override
+    public void putMissingPom(ResolvedGroupArtifactVersion gav, int responseCode) {
+        l1.putMissingPom(gav, responseCode);
+        l2.putMissingPom(gav, responseCode);
+    }
+
+    @Override
+    public @Nullable Integer getMissingPomResponseCode(ResolvedGroupArtifactVersion gav) {
+        Integer responseCode = l1.getMissingPomResponseCode(gav);
+        return responseCode != null ? responseCode : l2.getMissingPomResponseCode(gav);
+    }
+
+    @Override
+    public void putJarResponseCode(ResolvedGroupArtifactVersion gav, int responseCode) {
+        l1.putJarResponseCode(gav, responseCode);
+        l2.putJarResponseCode(gav, responseCode);
+    }
+
+    @Override
+    public @Nullable Integer getJarResponseCode(ResolvedGroupArtifactVersion gav) {
+        Integer responseCode = l1.getJarResponseCode(gav);
+        return responseCode != null ? responseCode : l2.getJarResponseCode(gav);
+    }
+
+    @Override
+    public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
+        Optional<byte[]> l1b = l1.getPomBytes(gav);
+        if (l1b != null) {
+            return l1b;
+        }
+        Optional<byte[]> l2b = l2.getPomBytes(gav);
+        if (l2b != null && l2b.isPresent()) {
+            l1.putPomBytes(gav, l2b.get());
+        }
+        return l2b;
+    }
+
+    @Override
+    public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+        l1.putPomBytes(gav, bytes);
+        l2.putPomBytes(gav, bytes);
+    }
+
+    @Override
+    public @Nullable Optional<byte[]> getGradleModuleBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
+        Optional<byte[]> l1b = l1.getGradleModuleBytes(gav);
+        if (l1b != null) {
+            return l1b;
+        }
+        Optional<byte[]> l2b = l2.getGradleModuleBytes(gav);
+        if (l2b != null && l2b.isPresent()) {
+            l1.putGradleModuleBytes(gav, l2b.get());
+        }
+        return l2b;
+    }
+
+    @Override
+    public void putGradleModuleBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+        l1.putGradleModuleBytes(gav, bytes);
+        l2.putGradleModuleBytes(gav, bytes);
+    }
+
+    @Override
     public @Nullable Optional<MavenRepository> getNormalizedRepository(MavenRepository repository) {
         Optional<MavenRepository> l1r = l1.getNormalizedRepository(repository);
         if(l1r != null) {

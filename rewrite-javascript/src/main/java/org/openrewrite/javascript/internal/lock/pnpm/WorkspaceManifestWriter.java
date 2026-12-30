@@ -22,6 +22,7 @@ import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.JsYaml;
 import org.openrewrite.javascript.internal.lock.JsYamlDumper;
 import org.openrewrite.javascript.internal.lock.YamlDocument;
+import org.openrewrite.yaml.tree.Yaml;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -73,6 +74,60 @@ public final class WorkspaceManifestWriter {
      */
     public boolean rewritesTheFile() {
         return installs != null && !patchesTheWorkspaceManifestDocument(installs);
+    }
+
+    /**
+     * What an install changes of the manifest it read.
+     */
+    public interface Edit {
+        /**
+         * Whether it changed the manifest pnpm read.
+         */
+        boolean apply(Map<String, @Nullable Object> manifest);
+    }
+
+    /**
+     * updateWorkspaceManifest: {@code file} with the manifest pnpm reads from it as {@code edit} leaves it, null when
+     * the edit changes nothing; an {@link IllegalArgumentException} names why it is not written as pnpm writes it.
+     */
+    public @Nullable String update(Yaml.Documents file, Edit edit) {
+        if (rewritesTheFile()) {
+            Map<String, @Nullable Object> manifest = read(file.printAll());
+            return changed(manifest, edit) ? dump(manifest) : null;
+        }
+        YamlDocument document = YamlDocument.parse(file);
+        Object read = document.toJs();
+        if (read != null && !(read instanceof Map)) {
+            throw new IllegalArgumentException("pnpm-workspace.yaml is not a mapping");
+        }
+        Map<String, @Nullable Object> manifest = read == null ? new LinkedHashMap<>() : asMap(read);
+        Object original = captureKeyOrder(manifest);
+        if (!changed(manifest, edit)) {
+            return null;
+        }
+        write(document, original, manifest);
+        return document.toString();
+    }
+
+    private static boolean changed(Map<String, @Nullable Object> manifest, Edit edit) {
+        if (!edit.apply(manifest)) {
+            return false;
+        }
+        if (manifest.isEmpty()) {
+            throw new IllegalArgumentException("pnpm would delete pnpm-workspace.yaml, which it leaves empty");
+        }
+        return true;
+    }
+
+    private static @Nullable Object captureKeyOrder(@Nullable Object value) {
+        if (!(value instanceof Map)) {
+            return null;
+        }
+        Map<String, @Nullable Object> order = new LinkedHashMap<>();
+        for (Map.Entry<String, @Nullable Object> entry : asMap(value).entrySet()) {
+            order.put(entry.getKey(), captureKeyOrder(entry.getValue()));
+        }
+        return order;
     }
 
     /**

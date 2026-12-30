@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.java.ChangeType;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.python.Assertions.python;
@@ -44,7 +43,6 @@ class ChangeTypeIntegTest implements RewriteTest {
         // a str value has the String primitive for its type, so the class is left as the owner of its methods
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ChangeType("str", "text.Text", false)),
           python(
             """

@@ -157,7 +157,7 @@ final class PackageVersionPolicy {
         }
     }
 
-    private static final class ParsedVersionPolicyRule {
+    static final class ParsedVersionPolicyRule {
         final String packageName;
         final List<String> exactVersions;
 
@@ -167,7 +167,7 @@ final class PackageVersionPolicy {
         }
     }
 
-    private static ParsedVersionPolicyRule parseVersionPolicyRule(String pattern) {
+    static ParsedVersionPolicyRule parseVersionPolicyRule(String pattern) {
         boolean isScoped = pattern.startsWith("@");
         int atIndex = isScoped ? pattern.indexOf('@', 1) : pattern.indexOf('@');
         if (atIndex == -1) {

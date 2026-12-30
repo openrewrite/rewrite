@@ -137,9 +137,20 @@ public abstract class RewriteTest
                 $"The sources of the test don't compile against {recipeSpec.ReferenceAssemblies.TargetFramework}" +
                 ", so types the recipe looks at are missing or wrong");
         }
+        else if (validations.InputCompiles && recipeSpec.Recipe != null && setup != null)
+        {
+            AssertCompiles(compilations.Values.Distinct(), [], recipeSpec.ExpectedInputErrors,
+                $"The sources of the test don't compile against {recipeSpec.ReferenceAssemblies!.TargetFramework}" +
+                ", so types the recipe looks at are missing or wrong",
+                "A test of code that doesn't compile names its errors with " +
+                "spec.ExpectInputCompiles(expectedErrors: [...]), or opts out with " +
+                "spec.SetValidations(new Validations { InputCompiles = false }).");
+        }
+
+        var projectMarkers = projects.MarkersOf(sharedTrees, specs, recipeSpec.ReferenceAssemblies?.TargetFramework);
 
         SourceFile WithProject(SourceSpec spec, SourceFile source) =>
-            projects.Of(spec) is { } project ? SourceSpec.AddMarker(source, project) : source;
+            projectMarkers.TryGetValue(spec, out var project) ? SourceSpec.AddMarker(source, project) : source;
 
         foreach (var spec in specs)
         {
@@ -189,6 +200,11 @@ public abstract class RewriteTest
                     Assert.True(whitespaceViolations.Count == 0,
                         $"Found non-whitespace content in Space fields:\n" +
                         string.Join("\n", whitespaceViolations));
+                }
+
+                if (validations.ParsedTypes && semanticModel != null)
+                {
+                    TypeAttribution.AssertParsed(cu, semanticModel);
                 }
 
                 // Verify round-trip: printed should match input
@@ -348,7 +364,7 @@ public abstract class RewriteTest
                 }
                 if (validations.TypesAttributed && fresh != null)
                 {
-                    TreeShapes.AssertTyped(recipeSpec.Recipe, results, fresh);
+                    TypeAttribution.AssertRecipeOutput(recipeSpec.Recipe, results, fresh);
                 }
                 if (validations.UniqueIds)
                 {
@@ -435,7 +451,8 @@ public abstract class RewriteTest
             "and they are not set.");
 
     private static void AssertCompiles(IEnumerable<CSharpCompilation> compilations,
-        IReadOnlyList<Action<CSharpCompilation>> inspections, IReadOnlySet<string> expectedErrors, string headline)
+        IReadOnlyList<Action<CSharpCompilation>> inspections, IReadOnlySet<string> expectedErrors, string headline,
+        string? optOut = null)
     {
         var all = compilations.ToList();
         var reported = all.SelectMany(c => c.GetDiagnostics())
@@ -449,7 +466,8 @@ public abstract class RewriteTest
             Assert.Fail(string.Join("\n", [
                 $"{headline}:",
                 ..errors.Select(e => $"  {e}"),
-                ..failing.Select(tree => $"{tree.FilePath}:\n{tree.GetText()}")
+                ..failing.Select(tree => $"{tree.FilePath}:\n{tree.GetText()}"),
+                ..optOut == null ? Array.Empty<string>() : [optOut]
             ]));
         }
         if (missing.Count > 0)
@@ -595,7 +613,8 @@ public abstract class RewriteTest
 
     /// <param name="SyntaxTree">Roslyn's parse of the printed text.</param>
     /// <param name="Unit">The LST of the printed text, or null when the parser doesn't print it back.</param>
-    internal sealed record FreshParse(SyntaxTree SyntaxTree, CompilationUnit? Unit);
+    /// <param name="Model">What the compiler says about the printed text, or null when the test doesn't compile its sources.</param>
+    internal sealed record FreshParse(SyntaxTree SyntaxTree, CompilationUnit? Unit, SemanticModel? Model);
 
     /// <summary>The printed text of each compilation unit the cycles left, parsed as the next run reads it.</summary>
     private static Dictionary<SourceFile, FreshParse> ParseAgain(List<SourceFile> finals, CompileSetup? setup,
@@ -619,10 +638,10 @@ public abstract class RewriteTest
         foreach (var (unit, text, tree) in units)
         {
             CompilationUnit? reparsed = null;
+            var model = compilations?[tree].GetSemanticModel(tree);
             try
             {
-                reparsed = parser.Parse(text, sourcePath: unit.SourcePath,
-                    semanticModel: compilations?[tree].GetSemanticModel(tree));
+                reparsed = parser.Parse(text, sourcePath: unit.SourcePath, semanticModel: model);
                 if (PrintTree(reparsed, MarkerPrinter.Sanitized) != text)
                 {
                     reparsed = null;
@@ -632,7 +651,7 @@ public abstract class RewriteTest
             {
                 // A file that does not parse again keeps the LST the recipe produced
             }
-            fresh[unit] = new FreshParse(tree, reparsed);
+            fresh[unit] = new FreshParse(tree, reparsed, model);
         }
         return fresh;
     }
@@ -842,7 +861,7 @@ public abstract class RewriteTest
         var syntaxTree = CSharpSyntaxTree.ParseText(source, path: "source.cs");
         var compilation = CSharpCompilation.Create("TestCompilation")
             .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
-            .AddReferences(ResolveAssemblies(Assemblies.Net90))
+            .AddReferences(ResolveAssemblies(Assemblies.Net110))
             .AddSyntaxTrees(syntaxTree);
         var semanticModel = compilation.GetSemanticModel(syntaxTree);
         return new CSharpParser().Parse(source, semanticModel: semanticModel);
@@ -1128,7 +1147,7 @@ public record SourceSpec(
 public class RecipeSpec
 {
     public Recipe? Recipe { get; private set; }
-    public ReferenceAssemblies? ReferenceAssemblies { get; private set; } = Assemblies.Net90;
+    public ReferenceAssemblies? ReferenceAssemblies { get; private set; } = Assemblies.Net110;
     public Validations Validations { get; private set; } = Validations.All;
 
     private readonly List<Action<ExecutionContext>> _afterRecipe = [];
@@ -1437,6 +1456,9 @@ public static class Assemblies
     public static ReferenceAssemblies Net90 => Microsoft.CodeAnalysis.Testing.ReferenceAssemblies.Net.Net90;
     public static ReferenceAssemblies Net100 => Microsoft.CodeAnalysis.Testing.ReferenceAssemblies.Net.Net100;
 
+    public static ReferenceAssemblies Net110 { get; } = new("net11.0",
+        new PackageIdentity("Microsoft.NETCore.App.Ref", "11.0.0"), Path.Combine("ref", "net11.0"));
+
     /// <summary>
     /// .NET Framework 4.8 reference assemblies (via the
     /// <c>Microsoft.NETFramework.ReferenceAssemblies.net48</c> package). Use for tests that
@@ -1450,6 +1472,9 @@ public static class Assemblies
 
     public static ReferenceAssemblies AspNet100 =>
         Net100.AddPackage("Microsoft.AspNetCore.App.Ref");
+
+    public static ReferenceAssemblies AspNet110 =>
+        Net110.AddPackage("Microsoft.AspNetCore.App.Ref");
 
     public static ReferenceAssemblies AddPackage(this ReferenceAssemblies referenceAssemblies, string package)
     {

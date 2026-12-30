@@ -99,7 +99,7 @@ class ObjectDeclarationTest implements RewriteTest {
             scala(
                 """
                 class Person(name: String)
-                
+
                 object Person {
                   def apply(name: String): Person = new Person(name)
                 }

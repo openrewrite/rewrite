@@ -3584,7 +3584,7 @@ public interface Cs extends J {
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @AllArgsConstructor(access = AccessLevel.PUBLIC)
-    public final class DeclarationExpression implements Cs, Expression, TypedTree {
+    public final class DeclarationExpression implements Pattern, TypedTree {
 
         @With
         @EqualsAndHashCode.Include
@@ -5213,6 +5213,14 @@ public interface Cs extends J {
         @Getter
         Markers markers;
 
+        /**
+         * The pattern the slice has to match, such as {@code var rest} in {@code [1, .. var rest]}.
+         */
+        @With
+        @Getter
+        @Nullable
+        Expression pattern;
+
         @Override
         public JavaType getType() {
             return JavaType.Primitive.Boolean;
@@ -5334,6 +5342,66 @@ public interface Cs extends J {
             public PropertyPattern withSubpatterns(JContainer<Expression> subpatterns) {
                 return t.subpatterns == subpatterns ? t : new PropertyPattern(t.id, t.prefix, t.markers, t.typeQualifier, subpatterns, t.designation);
             }
+        }
+    }
+
+    /**
+     * A positional pattern together with the properties or the name that follow it, as in
+     * {@code Point(1, 2) { Z: 3 } p}. One that ends at its parentheses is a plain {@link J.DeconstructionPattern}.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @AllArgsConstructor(access = AccessLevel.PUBLIC)
+    final class PositionalPattern implements Pattern {
+        @With
+        @Getter
+        @EqualsAndHashCode.Include
+        UUID id;
+
+        @With
+        @Getter
+        Space prefix;
+
+        @With
+        @Getter
+        Markers markers;
+
+        @With
+        @Getter
+        J.DeconstructionPattern pattern;
+
+        /**
+         * The property clause, which has neither a type nor a designation of its own.
+         */
+        @With
+        @Getter
+        @Nullable
+        PropertyPattern properties;
+
+        @With
+        @Getter
+        @Nullable
+        VariableDesignation designation;
+
+        @Override
+        public @Nullable JavaType getType() {
+            return pattern.getType();
+        }
+
+        @Override
+        public PositionalPattern withType(@Nullable JavaType type) {
+            return withPattern(pattern.withType(type));
+        }
+
+        @Override
+        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+            return v.visitPositionalPattern(this, p);
+        }
+
+        @Override
+        @Transient
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
         }
     }
 
@@ -7778,7 +7846,7 @@ public interface Cs extends J {
     @ToString
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
+    @RequiredArgsConstructor(onConstructor_ = {@JsonCreator(mode = JsonCreator.Mode.PROPERTIES)})
     @AllArgsConstructor(access = AccessLevel.PRIVATE)
     final class PragmaWarningDirective implements Cs, Statement {
 

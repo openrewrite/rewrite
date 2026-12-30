@@ -319,8 +319,7 @@ public class UpdateJavaCompatibility extends Recipe {
                 }
             }
 
-            return SearchResult.found(m, "Attempted to update to Java version to " + version +
-                    "  but was unsuccessful, please update manually");
+            return SearchResult.found(m, "This couldn't be updated to Java " + version + " automatically. Change it by hand.");
         }
 
         // The property API spelling of `options.release = 8`
@@ -352,8 +351,7 @@ public class UpdateJavaCompatibility extends Recipe {
                 return m;
             }
 
-            return SearchResult.found(m, "Attempted to update to Java version to " + version +
-                    "  but was unsuccessful, please update manually");
+            return SearchResult.found(m, "This couldn't be updated to Java " + version + " automatically. Change it by hand.");
         }
 
         return m;

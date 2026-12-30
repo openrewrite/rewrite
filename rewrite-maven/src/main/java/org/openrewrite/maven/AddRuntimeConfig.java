@@ -132,9 +132,9 @@ public class AddRuntimeConfig extends ScanningRecipe<AddRuntimeConfig.Accumulato
 
     @Override
     public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
-        if (acc.isMavenProject() && acc.getMatchingRuntimeConfigFile() == null) {
+        if (acc.mavenProject && acc.matchingRuntimeConfigFile == null) {
             return singletonList(PlainText.builder()
-                    .text(acc.getTargetRepresentation())
+                    .text(acc.targetRepresentation)
                     .sourcePath(Paths.get(MVN_CONFIG_DIR, relativeConfigFileName))
                     .build());
         }
@@ -143,11 +143,11 @@ public class AddRuntimeConfig extends ScanningRecipe<AddRuntimeConfig.Accumulato
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return Preconditions.check(acc.isMavenProject() && acc.getMatchingRuntimeConfigFile() != null,
+        return Preconditions.check(acc.mavenProject && acc.matchingRuntimeConfigFile != null,
                 new PlainTextVisitor<ExecutionContext>() {
                     @Override
                     public PlainText visitText(PlainText plainText, ExecutionContext ctx) {
-                        if (plainText.getSourcePath().equals(acc.getMatchingRuntimeConfigFile())) {
+                        if (plainText.getSourcePath().equals(acc.matchingRuntimeConfigFile)) {
                             return addOrReplaceConfig(plainText, acc);
                         }
                         return plainText;
@@ -157,11 +157,11 @@ public class AddRuntimeConfig extends ScanningRecipe<AddRuntimeConfig.Accumulato
                         String existingContent = plainText.getText();
                         Matcher matcher = Pattern.compile(Pattern.quote(flag) + "[=\\s]?[a-zA-Z0-9]*").matcher(existingContent);
                         if (matcher.find()) {
-                            return plainText.withText(matcher.replaceAll(acc.getTargetRepresentation()));
+                            return plainText.withText(matcher.replaceAll(acc.targetRepresentation));
                         }
 
                         String newText = StringUtils.isBlank(existingContent) ? existingContent : existingContent + determineConfigSeparator(plainText);
-                        return plainText.withText(newText + acc.getTargetRepresentation());
+                        return plainText.withText(newText + acc.targetRepresentation);
                     }
 
                     private String determineConfigSeparator(PlainText plainText) {

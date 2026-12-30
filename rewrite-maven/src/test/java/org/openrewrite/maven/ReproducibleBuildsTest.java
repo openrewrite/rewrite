@@ -57,4 +57,30 @@ class ReproducibleBuildsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void maven310DefaultsTheEncoding() {
+        rewriteRun(
+          spec -> spec.parser(MavenParser.builder().mavenVersion("3.10.2")),
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+              </project>
+              """,
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <properties>
+                  <project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
+                </properties>
+              </project>
+              """
+          )
+        );
+    }
 }

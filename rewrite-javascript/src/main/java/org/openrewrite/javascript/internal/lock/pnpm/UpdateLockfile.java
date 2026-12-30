@@ -124,6 +124,12 @@ final class UpdateLockfile {
         return newLockfile;
     }
 
+    // the peers the entry records: from 11.28.7 every one the package declares (PnpmRelease#recordsEveryDeclaredPeer)
+    private static Map<String, PeerDependency> recordedPeers(DependenciesGraphNode pkg, PnpmRelease release) {
+        return release.recordsEveryDeclaredPeer() ? pkg.getResolvedPackage().getDeclaredPeerDependencies() :
+                pkg.getPeerDependencies();
+    }
+
     // @pnpm/resolve-dependencies' finishLockfileUpdates (pnpm 8.15.9): an optional package is taken to require a
     // build, any other one where its tarball has install scripts, which a registry manifest stands in for
     private static void finishLockfileUpdates(Map<String, DependenciesGraphNode> dependenciesGraph,
@@ -230,10 +236,10 @@ final class UpdateLockfile {
                     result.setPeerDependenciesMeta(meta);
                 }
             }
-        } else if (!pkg.getPeerDependencies().isEmpty()) {
+        } else if (!recordedPeers(pkg, release).isEmpty()) {
             Map<String, @Nullable Object> peerPkgs = new LinkedHashMap<>();
             Map<String, @Nullable Object> meta = new LinkedHashMap<>();
-            for (Map.Entry<String, PeerDependency> peer : pkg.getPeerDependencies().entrySet()) {
+            for (Map.Entry<String, PeerDependency> peer : recordedPeers(pkg, release).entrySet()) {
                 peerPkgs.put(peer.getKey(), peer.getValue().getVersion());
                 if (Boolean.TRUE.equals(peer.getValue().getOptional())) {
                     Map<String, @Nullable Object> optional = new LinkedHashMap<>();
@@ -532,11 +538,60 @@ final class UpdateLockfile {
     }
 
     /**
-     * getCatalogSnapshots.ts: the catalog entries the importers' direct dependencies resolved through.
+     * getCatalogSnapshots.ts: the catalog entries the importers' direct dependencies resolved through, and those the
+     * peers of the graph's directory packages did ({@link PnpmRelease#recordsTheCatalogEntriesOfDirectoryPeers}).
      */
     static Map<String, @Nullable Object> getCatalogSnapshots(
+            List<ResolveDependencyTree.ResolvedDirectDependency> resolvedDirectDeps,
+            Map<String, DependenciesGraphNode> graph, Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+            PnpmRelease release) {
+        Map<String, @Nullable Object> ofDirectDeps = addDirectDependencies(new LinkedHashMap<>(), resolvedDirectDeps);
+        Map<String, @Nullable Object> ofPeersToo = addDirectDependencies(directoryPeerCatalogs(graph, catalogs),
+                resolvedDirectDeps);
+        return ofPeersToo.equals(ofDirectDeps) || !release.recordsTheCatalogEntriesOfDirectoryPeers() ? ofDirectDeps :
+                ofPeersToo;
+    }
+
+    // of several versions a peer was taken at, the lowest as a string
+    @SuppressWarnings("unchecked")
+    private static Map<String, @Nullable Object> directoryPeerCatalogs(
+            Map<String, DependenciesGraphNode> graph,
+            Map<String, @Nullable Map<String, @Nullable Object>> catalogs) {
+        Map<String, @Nullable Object> snapshots = new LinkedHashMap<>();
+        for (DependenciesGraphNode node : graph.values()) {
+            ResolveDependencies.ResolvedPackage pkg = node.getResolvedPackage();
+            if (!"directory".equals(pkg.getResolution().get("type"))) {
+                continue;
+            }
+            for (Map.Entry<String, PeerDependency> peer : pkg.getDeclaredPeerDependencies().entrySet()) {
+                String alias = peer.getKey();
+                String name = Catalogs.parseCatalogProtocol(peer.getValue().getVersion());
+                Map<String, @Nullable Object> catalog = name == null ||
+                                                        !pkg.getPeerDependencies().containsKey(alias) ? null :
+                        catalogs.get(name);
+                Object specifier = catalog == null ? null : catalog.get(alias);
+                if (specifier == null) {
+                    continue;
+                }
+                DependenciesGraphNode provider = graph.get(node.getChildren().get(alias));
+                String version = provider == null ? Js.string(specifier) : provider.getResolvedPackage().getVersion();
+                Map<String, @Nullable Object> entries = (Map<String, @Nullable Object>) snapshots.computeIfAbsent(name,
+                        k -> new LinkedHashMap<>());
+                Map<String, @Nullable Object> previous = (Map<String, @Nullable Object>) entries.get(alias);
+                if (previous == null || version.compareTo(Js.string(previous.get("version"))) < 0) {
+                    Map<String, @Nullable Object> entry = new LinkedHashMap<>();
+                    entry.put("specifier", specifier);
+                    entry.put("version", version);
+                    entries.put(alias, entry);
+                }
+            }
+        }
+        return snapshots;
+    }
+
+    private static Map<String, @Nullable Object> addDirectDependencies(
+            Map<String, @Nullable Object> catalogSnapshots,
             List<ResolveDependencyTree.ResolvedDirectDependency> resolvedDirectDeps) {
-        Map<String, @Nullable Object> catalogSnapshots = new LinkedHashMap<>();
         for (ResolveDependencyTree.ResolvedDirectDependency dep : resolvedDirectDeps) {
             if (dep.getCatalogLookup() == null) {
                 continue;

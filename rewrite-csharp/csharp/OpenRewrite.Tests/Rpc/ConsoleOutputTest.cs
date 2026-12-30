@@ -30,6 +30,7 @@ public class ConsoleOutputTest
     public async Task ALineWrittenToConsoleOutLeavesTheConnectionOpen()
     {
         var (serverSide, javaSide) = FullDuplexStream.CreatePair();
+        using var java = JsonRpc.Attach(javaSide);
         var consoleOut = Console.Out;
         // As in the server's own process, where Console.Out writes to stdout, the stream its messages go to
         Console.SetOut(new StreamWriter(serverSide) { AutoFlush = true });
@@ -37,7 +38,6 @@ public class ConsoleOutputTest
         var server = RewriteRpcServer.RunAsync(serverSide, serverSide, null, null, null, stop.Token);
         try
         {
-            using var java = JsonRpc.Attach(javaSide);
             Assert.NotEmpty(await java.InvokeAsync<string[]>("GetLanguages"));
 
             Console.WriteLine();
@@ -47,9 +47,9 @@ public class ConsoleOutputTest
         }
         finally
         {
+            Console.SetOut(consoleOut);
             stop.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => server);
-            Console.SetOut(consoleOut);
         }
     }
 }

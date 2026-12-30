@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +39,7 @@ import java.util.regex.Pattern;
  */
 final class DepPath {
 
+    private static final String PACKAGE_ROOT_LINK_PREFIX = "link:<root>/";
     private static final Pattern RUNTIME_DEP_PATH_RE = Pattern.compile("^(?:node|bun|deno)@runtime:");
     private static final Pattern FILENAME_UNSAFE = Pattern.compile("[\\\\/:*?\"<>|#]");
 
@@ -184,6 +186,139 @@ final class DepPath {
             }
         }
         return new SuffixIndex(-1, -1);
+    }
+
+    /**
+     * deps.path's {@code removePeersSuffix}: the dep path without its peers suffix, its patch hash kept.
+     */
+    static String removePeersSuffix(String relDepPath) {
+        SuffixIndex index = indexOfDepPathSuffix(relDepPath);
+        return index.getPeersIndex() != -1 ? relDepPath.substring(0, index.getPeersIndex()) : relDepPath;
+    }
+
+    /**
+     * deps.path's {@code parsePeerBindings} (11.28.7): the peer providers a dep path's suffix records, its segments
+     * (a provider's dep path or a {@code patch_hash=} marker) or the hash written past peersSuffixMaxLength;
+     * null without a suffix or where it is no flat run of balanced groups.
+     */
+    static @Nullable PeerBindings parsePeerBindings(String depPath) {
+        String peerDepGraphHash = parse(depPath).getPeerDepGraphHash();
+        if (peerDepGraphHash == null || peerDepGraphHash.isEmpty()) {
+            return null;
+        }
+        List<String> segments = splitPeerSuffixSegments(peerDepGraphHash);
+        if (segments == null) {
+            return null;
+        }
+        List<String> providerSegments = new ArrayList<>();
+        for (String segment : segments) {
+            if (!segment.startsWith("patch_hash=")) {
+                providerSegments.add(segment);
+            }
+        }
+        if (providerSegments.size() == 1 && isPeerSuffixHash(providerSegments.get(0))) {
+            return new PeerBindings(providerSegments.get(0), Collections.emptyList());
+        }
+        return new PeerBindings(null, segments);
+    }
+
+    @Value
+    static class PeerBindings {
+        @Nullable
+        String hash;
+
+        List<String> segments;
+
+        boolean isHashed() {
+            return hash != null;
+        }
+
+        /**
+         * {@code getPeerBindingProviders}: the providers' dep paths among the segments, in suffix order.
+         */
+        List<String> providers() {
+            List<String> providers = new ArrayList<>();
+            for (String segment : segments) {
+                if (parse(segment).getName() != null) {
+                    providers.add(segment);
+                }
+            }
+            return providers;
+        }
+
+        /**
+         * {@code getBoundPeerProviders}: the providers without their own peers, null for a hashed suffix, which names
+         * none.
+         */
+        @Nullable
+        Set<String> boundProviders() {
+            if (isHashed()) {
+                return null;
+            }
+            Set<String> bound = new LinkedHashSet<>();
+            for (String provider : providers()) {
+                bound.add(removePeersSuffix(provider));
+            }
+            return bound;
+        }
+    }
+
+    private static @Nullable List<String> splitPeerSuffixSegments(String suffix) {
+        List<String> segments = new ArrayList<>();
+        int depth = 0;
+        int start = -1;
+        for (int i = 0; i < suffix.length(); i++) {
+            char c = suffix.charAt(i);
+            if (c == '(') {
+                if (depth == 0) {
+                    start = i + 1;
+                }
+                depth++;
+            } else if (c != ')') {
+                if (depth <= 0) {
+                    return null;
+                }
+            } else {
+                depth--;
+                if (depth == 0) {
+                    segments.add(suffix.substring(start, i));
+                }
+                if (depth < 0) {
+                    return null;
+                }
+            }
+        }
+        return depth == 0 ? segments : null;
+    }
+
+    private static boolean isPeerSuffixHash(String segment) {
+        if (segment.length() != 32) {
+            return false;
+        }
+        for (int i = 0; i < segment.length(); i++) {
+            if ("0123456789abcdef".indexOf(segment.charAt(i)) == -1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@code packageRootLinkTarget} (11.28.1): the path a {@code link:<root>/} reference names inside the package that
+     * declares it, null for any other reference.
+     */
+    static @Nullable String packageRootLinkTarget(String reference) {
+        if (!reference.startsWith(PACKAGE_ROOT_LINK_PREFIX)) {
+            return null;
+        }
+        String target = reference.substring(PACKAGE_ROOT_LINK_PREFIX.length());
+        for (String segment : target.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment) || segment.contains("\\") ||
+                segment.contains(":")) {
+                return null;
+            }
+        }
+        return target;
     }
 
     static String removeSuffix(String relDepPath) {

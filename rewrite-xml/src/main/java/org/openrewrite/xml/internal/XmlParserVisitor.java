@@ -38,6 +38,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -59,7 +62,6 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     /// The first unbalanced tag found, thrown only once the whole document has been visited: it may be an artifact
     /// of ANTLR recovering from a later malformed attribute, whose own error then pinpoints the cause instead.
     private @Nullable IllegalStateException unbalancedTag;
-    private boolean unclosedElement;
 
     /**
      * Track position within the file by character
@@ -86,6 +88,42 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
 
     @Override
     public Xml.Document visitDocument(XMLParser.DocumentContext ctx) {
+        return document(ctx, () -> visitProlog(ctx.prolog()), () -> {
+            Xml.Tag root = visitElement(ctx.element());
+            return root == null ? emptyList() : singletonList(root);
+        });
+    }
+
+    /// An HTML page may declare beans before its `<html>`, open a scriptlet block there that it closes after
+    /// `</html>`, or be a fragment of several elements. So everything after its XML declaration is a root, up to
+    /// the whitespace that ends the page, and a recipe that adds or removes a top-level node never leaves a tree
+    /// the parser would make differently.
+    @Override
+    public Xml.Document visitHtmlDocument(XMLParser.HtmlDocumentContext ctx) {
+        List<ParserRuleContext> rootNodes = new ArrayList<>();
+        for (int i = 0; i < ctx.getChildCount(); i++) {
+            ParseTree child = ctx.getChild(i);
+            if (isRecoveredFrom(child)) {
+                break;
+            }
+            if (child instanceof XMLParser.ContentContext || child instanceof XMLParser.DoctypedeclContext) {
+                rootNodes.add((ParserRuleContext) child);
+            }
+        }
+        return document(ctx, () -> prolog("", ctx.xmldecl(), emptyList()), () -> {
+            List<Content> roots = new ArrayList<>(rootNodes.size());
+            for (ParserRuleContext rootNode : rootNodes) {
+                roots.add((Content) visit(rootNode));
+            }
+            if (!rootNodes.isEmpty()) {
+                // Text consumes the first character of whatever follows it, which here is left to `eof`
+                resetCursor(rootNodes.get(rootNodes.size() - 1).getStop().getStopIndex() + 1);
+            }
+            return roots;
+        });
+    }
+
+    private Xml.Document document(ParserRuleContext ctx, Supplier<Xml.Prolog> prolog, Supplier<List<Content>> roots) {
         Xml.Document document = convert(ctx, (c, prefix) -> new Xml.Document(
                 randomId(),
                 path,
@@ -95,15 +133,23 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 charsetBomMarked,
                 null,
                 fileAttributes,
-                visitProlog(ctx.prolog()),
-                visitElement(ctx.element()),
+                prolog.get(),
+                null,
+                roots.get(),
                 source.substring(cursor))
         );
-        if (unbalancedTag != null && (unclosedElement || !htmlMode)) {
+        if (unbalancedTag != null) {
             throw unbalancedTag;
         }
-        requireNothingAfterRoot(document.getEof(), document.getRoot() != null);
+        requireNothingAfterRoot(document.getEof(), !document.getRoots().isEmpty());
         return document;
+    }
+
+    /// Markup the grammar could not read, such as a stray end tag, which with everything after it is left to `eof`
+    /// to be reported there.
+    private static boolean isRecoveredFrom(ParseTree child) {
+        return child instanceof ErrorNode ||
+               child instanceof ParserRuleContext && ((ParserRuleContext) child).exception != null;
     }
 
     // Ctrl-Z, which old Windows editors leave at the end of a file
@@ -134,10 +180,15 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 String before = source.substring(0, offset);
                 int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
                 int column = offset - before.lastIndexOf('\n');
+                if (htmlMode) {
+                    throw new ContentOutsideRootException(String.format(
+                            "Markup that closes no open element in %s at line %d, column %d, such as an end tag " +
+                            "without a matching start tag.", path, line, column));
+                }
                 throw new ContentOutsideRootException(hasRoot ? String.format(
                         "Content after the root element in %s at line %d, column %d. A document has a single " +
                         "root element; this is likely an end tag that closes no open element, or a second " +
-                        "top-level element as in an HTML fragment or a page that leaves out <html>.",
+                        "top-level element.",
                         path, line, column) : String.format(
                         "Expected the root element in %s at line %d, column %d, where there is text instead, " +
                         "such as a template directive or stray characters before the markup.",
@@ -147,10 +198,18 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         }
     }
 
-    /// Markup outside a document's single root element, which [org.openrewrite.xml.XmlParser] reads as plain text
-    /// in HTML, where fragments with several top-level elements are common.
+    /// Markup outside a document's single root element, or in HTML that closes no open element, which
+    /// [org.openrewrite.xml.XmlParser] reads as plain text in HTML.
     public static class ContentOutsideRootException extends IllegalStateException {
         ContentOutsideRootException(String message) {
+            super(message);
+        }
+    }
+
+    /// A malformed start tag in HTML that holds template syntax, which [org.openrewrite.xml.XmlParser] reads as
+    /// plain text.
+    public static class TemplatedStartTagException extends IllegalStateException {
+        TemplatedStartTagException(String message) {
             super(message);
         }
     }
@@ -162,14 +221,18 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
 
     @Override
     public Xml.Prolog visitProlog(XMLParser.PrologContext ctx) {
-        return convert(ctx, (c, prefix) -> new Xml.Prolog(
+        return convert(ctx, (c, prefix) -> prolog(prefix, ctx.xmldecl(), ctx.misc()));
+    }
+
+    private Xml.Prolog prolog(String prefix, XMLParser.@Nullable XmldeclContext xmldecl,
+                              List<? extends ParserRuleContext> misc) {
+        return new Xml.Prolog(
                 randomId(),
                 prefix,
                 Markers.EMPTY,
-                visitXmldecl(ctx.xmldecl()),
-                ctx.misc().stream().map(this::visit).map(Misc.class::cast).collect(toList()),
-                emptyList())
-        );
+                visitXmldecl(xmldecl),
+                misc.stream().map(this::visit).map(Misc.class::cast).collect(toList()),
+                emptyList());
     }
 
     @Override
@@ -410,27 +473,25 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                     List<Xml.Attribute> attributes = ctx.attribute().stream().map(this::visitAttribute).collect(toList());
 
                     List<Content> content = null;
-                    String beforeTagDelimiterPrefix;
                     Xml.Tag.Closing closeTag = null;
                     Markers markers = Markers.EMPTY;
 
-                    if (ctx.SLASH_CLOSE() != null) {
-                        beforeTagDelimiterPrefix = prefix(ctx.SLASH_CLOSE());
-                        advanceCursor(ctx.SLASH_CLOSE().getSymbol().getStopIndex() + 1);
-                    } else if (ctx.voidClose() != null) {
+                    TerminalNode tagDelimiter = ctx.SLASH_CLOSE() != null ? ctx.SLASH_CLOSE() : ctx.CLOSE(0);
+                    String beforeTagDelimiterPrefix = prefix(tagDelimiter);
+                    if (tagDelimiter != null) {
+                        skip(tagDelimiter);
+                    }
+                    // Before the content, so that the first malformed start tag is the one reported
+                    requireWellFormedAttribute(isXmlWhitespace(beforeTagDelimiterPrefix) &&
+                                               // ANTLR may recover without the `>`, as for `<a b<?php echo "c" ?>>`
+                                               (isSourceToken(tagDelimiter) || !htmlMode ||
+                                                !isTemplated(c.getStart())), c);
+
+                    if (ctx.voidClose() != null) {
                         // HTML void element written without a self-closing slash, e.g. <br>.
                         // It has no content and no closing tag, but prints with a bare '>'.
-                        beforeTagDelimiterPrefix = ctx.CLOSE(0) == null ? "" : prefix(ctx.CLOSE(0));
-                        if (ctx.CLOSE(0) != null) {
-                            advanceCursor(ctx.CLOSE(0).getSymbol().getStopIndex() + 1);
-                        }
                         markers = markers.add(new HtmlVoidElement(randomId()));
-                    } else {
-                        beforeTagDelimiterPrefix = ctx.CLOSE(0) == null ? "" : prefix(ctx.CLOSE(0));
-                        if (ctx.CLOSE(0) != null) {
-                            advanceCursor(ctx.CLOSE(0).getSymbol().getStopIndex() + 1);
-                        }
-
+                    } else if (ctx.SLASH_CLOSE() == null) {
                         content = ctx.content().stream()
                                 .map(this::visit)
                                 .map(Content.class::cast)
@@ -439,7 +500,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                         recordUnbalancedTag(name, c);
 
                         if (ctx.OPEN(1) != null && HtmlXmlLexer.isVirtual(ctx.OPEN(1).getSymbol())) {
-                            // HTML allows the end tag to be left off, which the lexer supplied without any width
+                            // The end tag was left off, which the lexer supplied without any width
                             markers = markers.add(new HtmlImpliedClose(randomId()));
                             content = withoutTrailingWhitespace(content, ctx.OPEN(1).getSymbol().getStartIndex());
                         } else
@@ -463,8 +524,6 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                             advanceCursor(codePointCursor + 1);
                         }
                     }
-
-                    requireWellFormedAttribute(isXmlWhitespace(beforeTagDelimiterPrefix), c);
 
                     return new Xml.Tag(randomId(), prefix, markers, name, attributes,
                             content, closeTag, beforeTagDelimiterPrefix);
@@ -500,27 +559,21 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     /// two names, so `<a><b></a>` would otherwise close `<b>` with `</a>` and shift every enclosing close tag by
     /// one level, leaving ANTLR to recover at end of input by discarding the outermost element's content.
     ///
-    /// HTML and JSP tolerate a mismatch as long as every element still gets a closing tag, since misnested inline
-    /// markup like `<b><i>x</b></i>` and scriptlet-conditional tags round-trip exactly; only once an element is left
-    /// unclosed is the first mismatch reported, as the likely cause of the shift.
+    /// In HTML and JSP, [HtmlXmlLexer] has already balanced the tags.
     private void recordUnbalancedTag(String name, XMLParser.ElementContext ctx) {
-        Token open = ctx.getStart();
-        if (ctx.OPEN(1) != null && HtmlXmlLexer.isVirtual(ctx.OPEN(1).getSymbol())) {
+        if (unbalancedTag != null || ctx.OPEN(1) != null && HtmlXmlLexer.isVirtual(ctx.OPEN(1).getSymbol())) {
             return;
         }
+        Token open = ctx.getStart();
         if (!isSourceToken(ctx.OPEN(1)) || !isSourceToken(ctx.SLASH()) ||
             !isSourceToken(ctx.Name(1)) || !isSourceToken(ctx.CLOSE(1))) {
-            unclosedElement = true;
-            if (unbalancedTag != null) {
-                return;
-            }
             unbalancedTag = new IllegalStateException(String.format(
                     "Unclosed element <%s> in %s opened at line %d, column %d.",
                     name, path, open.getLine(), open.getCharPositionInLine() + 1));
             return;
         }
         String closeName = ctx.Name(1).getText();
-        if (unbalancedTag == null && (htmlMode ? !closeName.equalsIgnoreCase(name) : !closeName.equals(name))) {
+        if (htmlMode ? !closeName.equalsIgnoreCase(name) : !closeName.equals(name)) {
             Token close = ctx.OPEN(1).getSymbol();
             unbalancedTag = new IllegalStateException(String.format(
                     "Mismatched closing tag </%s> at line %d, column %d for <%s> opened at line %d, column %d in %s.",
@@ -585,13 +638,47 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     private void requireWellFormedAttribute(boolean wellFormed, ParserRuleContext ctx) {
         if (!wellFormed) {
             Token start = ctx.getStart();
-            throw new IllegalStateException(String.format(
+            String message = String.format(
                     "Malformed attribute in %s at line %d, column %d. The markup here is not a well-formed " +
                     "name=\"value\" attribute; common causes are a literal '\"' inside a double-quoted value, which " +
                     "XML 1.0 section 2.3 does not permit (write it as &quot; or delimit the value with single " +
                     "quotes), an unquoted value, or an HTML-style attribute written without a value.",
-                    path, start.getLine(), start.getCharPositionInLine() + 1));
+                    path, start.getLine(), start.getCharPositionInLine() + 1);
+            ParserRuleContext tag = ctx instanceof XMLParser.AttributeContext ? ctx.getParent() : ctx;
+            if (htmlMode && tag instanceof XMLParser.ElementContext && isTemplated(tag.getStart())) {
+                throw new TemplatedStartTagException(message);
+            }
+            throw new IllegalStateException(message);
         }
+    }
+
+    /// A JSP element, custom tag or EL expression, which [HtmlXmlLexer] reads as a unit in a start tag.
+    private static final String JSP_IN_TAG =
+            "(?:<%(?:[^%]|%(?!>))*+%>|" +
+            "</?[a-zA-Z][-_.a-zA-Z0-9]*+:(?:[^\"'>]|\"[^\"]*+\"|'[^']*+')*+>|" +
+            "[$#]\\{(?:[^\"'}\\\\]|\\\\[\\s\\S]|\"(?:[^\"\\\\]|\\\\[\\s\\S])*+\"|'(?:[^'\\\\]|\\\\[\\s\\S])*+')*+})";
+
+    /// A start tag up to its `>`, skipping any `>` in a quoted value or in [#JSP_IN_TAG]. A value that would end in `=`
+    /// is not skipped, because its closing quote is missing and the quote found is the opening one of a later
+    /// attribute.
+    private static final Pattern START_TAG = Pattern.compile(
+            "<(?:[^<>=$#]++|" + JSP_IN_TAG + "|=\\s*+(?:" +
+            "\"(?:[^\"<$#]++|" + JSP_IN_TAG + "|[<$#])*+(?<!=)\"|" +
+            "'(?:[^'<$#]++|" + JSP_IN_TAG + "|[<$#])*+(?<!=)')|[<=$#])*+>");
+
+    /// How Jinja, Go, Liquid, Twig, PHP, FreeMarker and Velocity begin a directive or an expression. JSP elements and
+    /// `${...}` are absent because [HtmlXmlLexer] reads them in a start tag.
+    private static final Pattern TEMPLATE_SYNTAX = Pattern.compile("\\{\\{|\\{%|<\\?|<#|#if\\s*\\(");
+
+    /// A Twirl expression. `@@` is an escaped `@`, and in any other page `@click` is a Vue attribute.
+    private static final Pattern TWIRL_SYNTAX = Pattern.compile("(?<!@)@[\\p{L}_({]");
+
+    private boolean isTemplated(Token startTag) {
+        Matcher tag = START_TAG.matcher(source);
+        tag.region(source.offsetByCodePoints(0, startTag.getStartIndex()), source.length());
+        return tag.lookingAt() &&
+               (TEMPLATE_SYNTAX.matcher(tag.group()).find() ||
+                path.toString().endsWith(".scala.html") && TWIRL_SYNTAX.matcher(tag.group()).find());
     }
 
     @Override
@@ -683,6 +770,13 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
      *  Clamps to the end of source if a synthesized token (from ANTLR error recovery
      *  on malformed input) would advance past the end of the source string.
      */
+    private void resetCursor(int codePointIndex) {
+        if (codePointIndex < codePointCursor) {
+            cursor = source.offsetByCodePoints(cursor, codePointIndex - codePointCursor);
+            codePointCursor = codePointIndex;
+        }
+    }
+
     @SuppressWarnings("UnusedReturnValue")
     private int advanceCursor(int newCodePointIndex) {
         if (newCodePointIndex <= codePointCursor) {

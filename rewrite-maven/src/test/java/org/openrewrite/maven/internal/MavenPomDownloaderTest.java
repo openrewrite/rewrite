@@ -155,7 +155,7 @@ class MavenPomDownloaderTest implements RewriteTest {
           List.of(new ProxyStatus("test-proxy", nextHop, "connection_timeout", null, null)));
 
         // when
-        boolean result = MavenPomDownloader.proxyCouldNotConnect(URI.create(requested).toURL(), e);
+        boolean result = MavenPomDownloader.proxyCouldNotConnect(URI.create(requested), e);
 
         // then
         assertThat(result).isEqualTo(couldNotConnect);
@@ -382,11 +382,13 @@ class MavenPomDownloaderTest implements RewriteTest {
 
         @Test
         void retryConnectException() throws Exception {
-            var downloader = new MavenPomDownloader(emptyMap(), ctx);
+            var requests = new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
+              MavenExecutionContextView.view(ctx), null);
             try (var server = new MockWebServer()) {
                 server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
                 server.enqueue(new MockResponse().setResponseCode(200).setBody("body"));
-                var body = new String(downloader.sendRequest(new HttpSender.Request(server.url("/test").url(), "request".getBytes(), HttpSender.Method.GET, Map.of(), null, null)));
+                var body = new String(requests.send(MavenRepository.builder().id("test").uri(server.url("/").toString()).build(),
+                  HttpSender.Method.GET, server.url("/test").toString()));
                 assertThat(body).isEqualTo("body");
                 assertThat(server.getRequestCount()).isEqualTo(2);
                 server.shutdown();
@@ -600,6 +602,45 @@ class MavenPomDownloaderTest implements RewriteTest {
                 assertThat(paths).containsExactly(
                   "/repository/maven-snapshots/does/definitely/not/exist/maven-metadata.xml",
                   "/repository/maven-snapshots/does/definitely/not/exist/");
+            }
+        }
+
+        @Test
+        void asksOnceForMetadataAnsweredWithAPage() throws Exception {
+            try (var server = new MockWebServer()) {
+                List<@Nullable String> paths = synchronizedList(new ArrayList<>());
+                server.setDispatcher(new Dispatcher() {
+                    @Override
+                    public MockResponse dispatch(RecordedRequest request) {
+                        paths.add(request.getPath());
+                        if (request.getPath() != null && request.getPath().endsWith("maven-metadata.xml")) {
+                            return new MockResponse().setResponseCode(200).setBody(
+                              """
+                                <!doctype html>
+                                <html lang="en-US">
+                                  <head>
+                                    <meta charset="utf-8">
+                                    <title>Status 503 Maintenance</title>
+                                  </head>
+                                </html>
+                                """
+                            );
+                        }
+                        return new MockResponse().setResponseCode(404);
+                    }
+                });
+                server.start();
+
+                MavenRepository repository = MavenRepository.builder()
+                  .id("maintenance")
+                  .uri("http://%s:%d/maven".formatted(server.getHostName(), server.getPort()))
+                  .knownToExist(true)
+                  .build();
+                for (int i = 0; i < 2; i++) {
+                    assertThrows(MavenDownloadingException.class, () ->
+                      new MavenPomDownloader(emptyMap(), ctx).downloadMetadata(new GroupArtifact("fred", "fred"), null, List.of(repository)));
+                }
+                assertThat(paths).containsExactly("/maven/fred/fred/maven-metadata.xml", "/maven/fred/fred/");
             }
         }
 
@@ -1330,6 +1371,52 @@ class MavenPomDownloaderTest implements RewriteTest {
             assertThrows(MavenDownloadingException.class,
               () -> downloader.download(new GroupArtifactVersion("test.notreal", "child", "1.0.0"),
                 null, null, singletonList(nonexistentRepo)));
+        }
+
+        // Like Maven's FileModelSource#getRelatedSource, either separator, naming the parent pom, whatever its file
+        // name, or its directory
+        @ParameterizedTest
+        @CsvSource(delimiter = '|', textBlock = """
+          parent/pom.xml    | ../parent
+          parent/pom.xml    | ../parent/pom.xml
+          parent/pom.xml    | ..\\parent
+          parent/parent.pom | ../parent/parent.pom
+          """)
+        void relativePathFindsLocalParent(String parentPath, String relativePath) throws MavenDownloadingException {
+            // As in emptyRelativePathSkipsLocalParentLookup, only the relativePath lookup can find this parent
+            Path parentPomXml = Path.of(parentPath);
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            var requestedGav = new GroupArtifactVersion("test.notreal", "parent", "${revision}");
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(requestedGav, relativePath))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "1.0.0", null))
+              .build();
+
+            ResolvedPom resolvedPom = ResolvedPom.builder()
+              .requested(childPom)
+              .repositories(singletonList(MAVEN_CENTRAL))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThat(downloader.download(requestedGav, relativePath, resolvedPom, singletonList(nonexistentRepo)))
+              .isSameAs(parentPom);
         }
 
     }

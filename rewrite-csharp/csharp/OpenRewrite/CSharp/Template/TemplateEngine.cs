@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using System.Text.RegularExpressions;
 using OpenRewrite.Core;
 using OpenRewrite.CSharp.Format;
 using OpenRewrite.Java;
@@ -60,6 +61,9 @@ internal static class TemplateEngine
     private const int MaxCacheEntries = 512;
 
     private const string CanonicalPrefix = "__k";
+
+    /// <summary>The class every scaffold wraps the template code in.</summary>
+    internal const string ScaffoldClassName = "__T__";
 
     internal static IEnumerable<string> CacheKeys => GlobalCache.Keys;
 
@@ -359,7 +363,9 @@ internal static class TemplateEngine
                         // Always emit a field declaration for expression captures so Roslyn
                         // knows the placeholder is a variable, not a type. Without this,
                         // `__plh_x__ * __plh_y__` is misparsed as a pointer declaration.
-                        fields.Add($"{(string.IsNullOrEmpty(captureType) ? "object" : captureType)} {placeholder};");
+                        // It is static since the initializer of an Expression scaffold can't use an instance
+                        // field, and Roslyn gives an operator on one no type.
+                        fields.Add($"static {(string.IsNullOrEmpty(captureType) ? "object" : captureType)} {placeholder};");
                         break;
                     case CaptureKind.Type:
                         // TODO: emit scaffold that places placeholder in a type position
@@ -375,7 +381,7 @@ internal static class TemplateEngine
                 var captureType = kvp.Value.GetType().GetProperty("Type")?.GetValue(kvp.Value) as string;
                 if (!string.IsNullOrEmpty(captureType))
                 {
-                    fields.Add($"{captureType} {placeholder};");
+                    fields.Add($"static {captureType} {placeholder};");
                 }
             }
         }
@@ -405,7 +411,7 @@ internal static class TemplateEngine
         }
 
         // Emit class declaration with type parameters if any captures declare them
-        sb.Append("class __T__");
+        sb.Append("class ").Append(ScaffoldClassName);
         if (preamble.TypeParameterNames.Count > 0)
         {
             sb.Append('<');
@@ -675,9 +681,195 @@ internal static class TemplateEngine
     /// </summary>
     internal static J ApplySubstitutions(J tree, MatchResult values)
     {
-        var visitor = new SubstitutionVisitor(values);
+        return ApplySubstitutions(tree, values, new HashSet<string>());
+    }
+
+    private static J ApplySubstitutions(J tree, MatchResult values, IReadOnlySet<string> ownPrefix)
+    {
+        var visitor = new SubstitutionVisitor(values, ownPrefix);
         visitor.Cursor = new Cursor(null, Cursor.ROOT_VALUE);
         return visitor.VisitNonNull(tree, 0);
+    }
+
+    /// <summary>
+    /// Parse the template for the captured values and substitute them, so that Roslyn binds what the result calls and
+    /// the types of its operators. The placeholder of an expression is declared with the type of its value, a variadic
+    /// capture has one placeholder per element, and the name of a member stands in the code itself.
+    /// <paramref name="resolveNames"/> sees the tree before the substitution.
+    /// </summary>
+    internal static J ParseForValues(string code, IReadOnlyDictionary<string, object> captures,
+        IReadOnlyList<string> usings, IReadOnlyList<string> context,
+        IReadOnlyDictionary<string, string> dependencies, ScaffoldKind scaffoldKind, MatchResult values,
+        Func<J, J> resolveNames)
+    {
+        var typedCaptures = new Dictionary<string, object>(captures, StringComparer.Ordinal);
+        var typedValues = new Dictionary<string, object>(values.AsDict(), StringComparer.Ordinal);
+        var ownPrefix = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (name, capture) in captures)
+        {
+            if (!values.Has(name))
+                continue;
+
+            if (capture is Capture<Expression> { IsVariadic: true, Kind: CaptureKind.Expression } variadic)
+            {
+                var elements = values.GetList<Expression>(name);
+                // An attribute without arguments drops its parentheses, and one that names an argument, as in
+                // [Test(Name = "x")], has no placeholder to stand for it. The substitution splices both.
+                if (scaffoldKind == ScaffoldKind.Attribute && (elements.Count == 0 || elements.Any(e => e is Assignment or NamedExpression)))
+                    continue;
+
+                typedCaptures.Remove(name);
+                typedValues.Remove(name);
+                var placeholders = new List<string>(elements.Count);
+                for (var i = 0; i < elements.Count; i++)
+                {
+                    var elementName = $"{name}__{i}";
+                    typedCaptures[elementName] = TypedAs(elements[i], elementName, variadic);
+                    typedValues[elementName] = elements[i];
+                    if (i > 0)
+                        ownPrefix.Add(elementName);
+                    placeholders.Add(Placeholder.ToPlaceholder(elementName));
+                }
+
+                var placeholder = Regex.Escape(Placeholder.ToPlaceholder(name));
+                code = placeholders.Count == 0
+                    ? Regex.Replace(code, $@"\s*,\s*{placeholder}|{placeholder}\s*,\s*|{placeholder}", "")
+                    : code.Replace(Placeholder.ToPlaceholder(name), string.Join(", ", placeholders), StringComparison.Ordinal);
+            }
+            else if (capture is Capture<Expression> { IsVariadic: false, Kind: CaptureKind.Expression } single &&
+                     values.Get<J>(name) is Expression value)
+            {
+                typedCaptures[name] = TypedAs(value, name, single);
+            }
+            else if (capture is Capture<Identifier> { IsVariadic: false } && values.Get<J>(name) is Identifier member &&
+                     !Cs.HasDirective(member.Prefix))
+            {
+                var spelled = new CSharpPrinter<int>().Print(member.WithPrefix(new Space("", member.Prefix.Comments)));
+                code = Regex.Replace(code, $@"(?<=\.\s*){Regex.Escape(Placeholder.ToPlaceholder(name))}", spelled.Replace("$", "$$"));
+            }
+        }
+
+        var tree = Parse(code, typedCaptures, usings, context, dependencies, scaffoldKind);
+        return ApplySubstitutions(resolveNames(tree), values.WithCaptures(typedValues), ownPrefix);
+
+        // The type of the value decides over the declared one, since the overload is chosen by what is printed
+        Capture<Expression> TypedAs(Expression value, string name, Capture<Expression> declared) =>
+            new(name, SourceTypeName(TypeUtils.GetType(value), dependencies) ?? declared.Type, declared.TypeParameters);
+    }
+
+    /// <summary>
+    /// Give the members a template declares, and its uses of <c>this</c>, the class the template is applied in, where
+    /// the parser has the class of the scaffold.
+    /// </summary>
+    internal static J DeclareIn(J tree, JavaType.FullyQualified? enclosing) =>
+        enclosing == null ? tree : new ScaffoldClassReplacer(enclosing).VisitNonNull(tree, 0);
+
+    private sealed class ScaffoldClassReplacer(JavaType.FullyQualified enclosing) : CSharpVisitor<int>
+    {
+        // Nodes that share a type share its replacement
+        private readonly Dictionary<JavaType, JavaType> _replaced = new(ReferenceEqualityComparer.Instance);
+
+        public override JavaType? VisitType(JavaType? type, int p)
+        {
+            if (type == null)
+                return null;
+            if (_replaced.TryGetValue(type, out var replaced))
+                return replaced;
+            return _replaced[type] = type switch
+            {
+                JavaType.FullyQualified declaring when IsScaffoldClass(declaring) => enclosing,
+                JavaType.Method { DeclaringType: { } declaring } method when IsScaffoldClass(declaring) =>
+                    new JavaType.Method(enclosing, method.Name, method.FlagsBitMap, VisitType(method.ReturnType, p),
+                        method.ParameterNames, method.ParameterTypes, method.ThrownExceptions, method.Annotations,
+                        method.DefaultValue, method.DeclaredFormalTypeNames),
+                JavaType.Variable { Owner: { } owner } variable when VisitType(owner, p) is { } newOwner && newOwner != owner =>
+                    new JavaType.Variable(variable.Name, newOwner, VisitType(variable.Type, p), variable.Annotations)
+                    {
+                        FlagsBitMap = variable.FlagsBitMap
+                    },
+                _ => type
+            };
+        }
+
+        /// <summary>
+        /// Whether a type is the scaffold's class, or the class in it that stands for the enclosing one: a template
+        /// declares <c>class C(int value) { }</c> to make a primary constructor for <c>C</c>, and a class can't have a
+        /// member of its own name.
+        /// </summary>
+        private bool IsScaffoldClass(JavaType.FullyQualified type)
+        {
+            var name = TypeUtils.GetFullyQualifiedName(type)?.Split('`')[0];
+            return name == ScaffoldClassName ||
+                   name == ScaffoldClassName + "$" + TypeUtils.GetFullyQualifiedName(enclosing)?.Split('`')[0].Split('.', '$')[^1];
+        }
+    }
+
+    /// <summary>
+    /// The C# spelling of <paramref name="type"/> for a scaffold field, or null when it has none there,
+    /// as for a type variable, an anonymous type, the <c>null</c> literal or a type the template's
+    /// <paramref name="dependencies"/> don't define.
+    /// </summary>
+    private static string? SourceTypeName(JavaType? type, IReadOnlyDictionary<string, string> dependencies) =>
+        type switch
+    {
+        JavaType.Primitive primitive => primitive.Kind switch
+        {
+            JavaType.PrimitiveKind.Boolean => "bool",
+            JavaType.PrimitiveKind.Byte => "byte",
+            JavaType.PrimitiveKind.Char => "char",
+            JavaType.PrimitiveKind.Double => "double",
+            JavaType.PrimitiveKind.Float => "float",
+            JavaType.PrimitiveKind.Int => "int",
+            JavaType.PrimitiveKind.Long => "long",
+            JavaType.PrimitiveKind.Short => "short",
+            JavaType.PrimitiveKind.String => "string",
+            _ => null
+        },
+        JavaType.Parameterized { Type: JavaType.Class generic, TypeParameters: { Count: > 0 } arguments } =>
+            GenericSourceTypeName(generic.FullyQualifiedName, arguments, dependencies),
+        JavaType.Class cls when !cls.FullyQualifiedName.Contains('`') =>
+            SourceClassName(cls.FullyQualifiedName, dependencies),
+        JavaType.Array { ElemType: var element } =>
+            SourceTypeName(element, dependencies) is { } name ? name + "[]" : null,
+        _ => null
+    };
+
+    private static string? GenericSourceTypeName(string fullyQualifiedName, IList<JavaType> arguments,
+        IReadOnlyDictionary<string, string> dependencies)
+    {
+        var tick = fullyQualifiedName.LastIndexOf('`');
+        if (tick < 0 || fullyQualifiedName.IndexOf('`') != tick ||
+            !int.TryParse(fullyQualifiedName[(tick + 1)..], out var arity) || arity != arguments.Count)
+        {
+            return null;
+        }
+
+        var spelled = new List<string>(arguments.Count);
+        foreach (var argument in arguments)
+        {
+            if (SourceTypeName(argument, dependencies) is not { } name)
+                return null;
+            spelled.Add(name);
+        }
+
+        return SourceClassName(fullyQualifiedName, dependencies) is { } generic
+            ? $"{generic}<{string.Join(", ", spelled)}>"
+            : null;
+    }
+
+    /// <summary>
+    /// The <c>global::</c> spelling of a class named as <see cref="CSharpTypeMapping"/> names it, nested types after
+    /// <c>$</c> and a generic's arity after a backtick, which the spelling leaves out.
+    /// </summary>
+    private static string? SourceClassName(string fullyQualifiedName, IReadOnlyDictionary<string, string> dependencies)
+    {
+        var tick = fullyQualifiedName.IndexOf('`');
+        var segments = (tick < 0 ? fullyQualifiedName : fullyQualifiedName[..tick]).Split('.', '$');
+        return segments.All(Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier) &&
+               DependencyWorkspace.DefinesType(fullyQualifiedName.Replace('$', '+'), dependencies)
+            ? "global::" + string.Join('.', segments)
+            : null;
     }
 
     /// <summary>
@@ -790,10 +982,14 @@ internal static class TemplateEngine
 internal class SubstitutionVisitor : CSharpVisitor<int>
 {
     private readonly MatchResult _values;
+    private readonly IReadOnlySet<string> _ownPrefix;
 
-    public SubstitutionVisitor(MatchResult values)
+    /// <param name="ownPrefix">Captures that keep their own prefix rather than the placeholder's: the elements
+    /// after the first of a variadic capture, so that they stay where they were in the matched list.</param>
+    public SubstitutionVisitor(MatchResult values, IReadOnlySet<string> ownPrefix)
     {
         _values = values;
+        _ownPrefix = ownPrefix;
     }
 
     public override J VisitIdentifier(Identifier identifier, int p)
@@ -804,11 +1000,26 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
             var captured = _values.Get<J>(captureName);
             if (captured != null)
             {
-                // Preserve the placeholder's prefix on the captured node
-                return J.SetPrefix(captured, identifier.Prefix);
+                if (_ownPrefix.Contains(captureName))
+                    return captured;
+                return J.SetPrefix(captured, PrefixOf(captured, identifier));
             }
         }
         return base.VisitIdentifier(identifier, p);
+    }
+
+    /// <summary>
+    /// The prefix of a captured node in the slot of its placeholder: the whitespace of the slot and the comments of
+    /// both. A directive has to start its line, so a prefix that holds one is kept as it is.
+    /// </summary>
+    private static Space PrefixOf(J captured, Identifier placeholder)
+    {
+        var prefix = captured.Prefix;
+        if (Cs.HasDirective(prefix))
+            return prefix;
+        return prefix.Comments.Count == 0
+            ? placeholder.Prefix
+            : new Space(placeholder.Prefix.Whitespace, [.. placeholder.Prefix.Comments, .. prefix.Comments]);
     }
 
     public override J VisitInstanceOf(InstanceOf instanceOf, int p)
@@ -858,7 +1069,7 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
             var captured = _values.Get<Identifier>(namePlaceholder);
             if (captured != null)
             {
-                mi = mi.WithName(captured.WithPrefix(mi.Name.Prefix));
+                mi = mi.WithName(captured.WithPrefix(PrefixOf(captured, mi.Name)));
             }
         }
 
@@ -894,7 +1105,7 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
             if (captured != null)
             {
                 fieldAccess = fieldAccess.WithName(
-                    fieldAccess.Name.WithElement(captured.WithPrefix(nameIdent.Prefix)));
+                    fieldAccess.Name.WithElement(captured.WithPrefix(PrefixOf(captured, nameIdent))));
             }
         }
 
@@ -959,7 +1170,7 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
                         var capturedArg = capturedList[j];
                         // First element inherits the placeholder's prefix
                         if (j == 0)
-                            capturedArg = J.SetPrefix(capturedArg, ident.Prefix);
+                            capturedArg = J.SetPrefix(capturedArg, PrefixOf(capturedArg, ident));
                         expanded.Add(new JRightPadded<Expression>(
                             capturedArg, Space.Empty, Markers.Empty));
                     }
@@ -1009,7 +1220,7 @@ internal class SubstitutionVisitor : CSharpVisitor<int>
                     {
                         var capturedArg = capturedList[j];
                         if (j == 0)
-                            capturedArg = J.SetPrefix(capturedArg, ident.Prefix);
+                            capturedArg = J.SetPrefix(capturedArg, PrefixOf(capturedArg, ident));
                         expanded.Add(new JRightPadded<Expression>(
                             capturedArg, Space.Empty, Markers.Empty));
                     }

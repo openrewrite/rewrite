@@ -86,6 +86,9 @@ final class TryFastUpdateCatalogVersions {
                     entries.put(alias, lockEntry.getValue());
                     continue;
                 }
+                if (TryFastUpdateCatalogs.directoryPeerReferencesCatalog(lockfile, catalogName, alias, release)) {
+                    return CatalogVersionRewrite.UNSUPPORTED;
+                }
                 Object version = entry.get("version");
                 if (!(version instanceof String) ||
                     NodeSemver.valid((String) version, NodeSemver.Options.DEFAULT) == null) {

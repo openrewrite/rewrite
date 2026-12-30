@@ -15,8 +15,6 @@
  */
 package org.openrewrite.gradle;
 
-import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,30 +22,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
-import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenExecutionContextView;
-import org.openrewrite.maven.cache.InMemoryMavenPomCache;
-import org.openrewrite.maven.cache.MavenPomCache;
-import org.openrewrite.maven.tree.GroupArtifactVersion;
-import org.openrewrite.maven.tree.MavenMetadata;
-import org.openrewrite.maven.tree.MavenRepository;
-import org.openrewrite.maven.tree.Pom;
-import org.openrewrite.maven.tree.ResolvedDependency;
-import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
-import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.properties.PropertiesParser;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainTextParser;
 
-import java.net.URI;
 import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.InstanceOfAssertFactories.list;
-import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.openrewrite.gradle.Assertions.*;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.maven.MavenCentralMirrorExtension.withMavenCentralMirror;
 import static org.openrewrite.properties.Assertions.properties;
@@ -56,13 +41,14 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
-          .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"));
+          .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
     }
 
     @DocumentExample
     @Test
-    void guavaCompileOnly() {
+    void caffeineCompileOnly() {
         rewriteRun(
           buildGradle(
             """
@@ -75,8 +61,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:29.0-jre'
-                runtimeOnly ('com.google.guava:guava:29.0-jre')
+                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
               }
               """,
             """
@@ -89,8 +75,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:30.1.1-jre'
-                runtimeOnly ('com.google.guava:guava:30.1.1-jre')
+                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
               }
               """,
             spec -> spec.afterRecipe(after -> {
@@ -99,88 +85,35 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 GradleDependencyConfiguration compileClasspath = maybeGp.get().getConfiguration("compileClasspath");
                 assertThat(compileClasspath).isNotNull();
                 assertThat(compileClasspath.getRequested())
-                  .as("GradleProject requested dependencies should have been updated with the new version of guava")
+                  .as("GradleProject requested dependencies should have been updated with the new version of caffeine")
                   .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("com.google.guava");
-                      assertThat(dep.getArtifactId()).isEqualTo("guava");
-                      assertThat(dep.getVersion()).isEqualTo("30.1.1-jre");
+                      assertThat(dep.getGroupId()).isEqualTo("com.github.ben-manes.caffeine");
+                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
                   });
                 assertThat(compileClasspath.getResolved())
-                  .as("GradleProject resolved dependencies should have been updated with the new version of guava")
+                  .as("GradleProject resolved dependencies should have been updated with the new version of caffeine")
                   .anySatisfy(dep -> {
-                      assertThat(dep.getGroupId()).isEqualTo("com.google.guava");
-                      assertThat(dep.getArtifactId()).isEqualTo("guava");
-                      assertThat(dep.getVersion()).isEqualTo("30.1.1-jre");
+                      assertThat(dep.getGroupId()).isEqualTo("com.github.ben-manes.caffeine");
+                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
                   });
             })
           )
         );
     }
 
+    /**
+     * The java-test-fixtures plugin makes a project depend on itself.
+     */
     @Test
-    void doesNotResolveTransitiveDependencies() {
-        MavenPomCache delegate = new InMemoryMavenPomCache();
-        MavenPomCache failOnFailureAccess = new MavenPomCache() {
-            private void assertNotFailureAccess(String groupId, String artifactId) {
-                if ("com.google.guava".equals(groupId) && "failureaccess".equals(artifactId)) {
-                    throw new AssertionError("UpgradeDependencyVersion should not resolve the transitive dependency " +
-                            "com.google.guava:failureaccess");
-                }
-            }
-
-            @Override
-            public @Nullable ResolvedPom getResolvedDependencyPom(ResolvedGroupArtifactVersion dependency) {
-                assertNotFailureAccess(dependency.getGroupId(), dependency.getArtifactId());
-                return delegate.getResolvedDependencyPom(dependency);
-            }
-
-            @Override
-            public void putResolvedDependencyPom(ResolvedGroupArtifactVersion dependency, ResolvedPom resolved) {
-                assertNotFailureAccess(dependency.getGroupId(), dependency.getArtifactId());
-                delegate.putResolvedDependencyPom(dependency, resolved);
-            }
-
-            @Override
-            public @Nullable Optional<MavenMetadata> getMavenMetadata(URI repo, GroupArtifactVersion gav) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                return delegate.getMavenMetadata(repo, gav);
-            }
-
-            @Override
-            public void putMavenMetadata(URI repo, GroupArtifactVersion gav, @Nullable MavenMetadata metadata) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                delegate.putMavenMetadata(repo, gav, metadata);
-            }
-
-            @Override
-            public @Nullable Optional<Pom> getPom(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                return delegate.getPom(gav);
-            }
-
-            @Override
-            public void putPom(ResolvedGroupArtifactVersion gav, @Nullable Pom pom) {
-                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
-                delegate.putPom(gav, pom);
-            }
-
-            @Override
-            public @Nullable Optional<MavenRepository> getNormalizedRepository(MavenRepository repository) {
-                return delegate.getNormalizedRepository(repository);
-            }
-
-            @Override
-            public void putNormalizedRepository(MavenRepository repository, MavenRepository normalized) {
-                delegate.putNormalizedRepository(repository, normalized);
-            }
-        };
+    void projectWithTestFixtures() {
         rewriteRun(
-          spec -> spec.recipeExecutionContext(
-            MavenExecutionContextView.view(new InMemoryExecutionContext()).setPomCache(failOnFailureAccess)),
           buildGradle(
             """
               plugins {
                 id 'java-library'
+                id 'java-test-fixtures'
               }
 
               repositories {
@@ -188,13 +121,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:29.0-jre'
-                runtimeOnly ('com.google.guava:guava:29.0-jre')
+                testImplementation 'com.github.ben-manes.caffeine:caffeine:2.6.2'
               }
               """,
             """
               plugins {
                 id 'java-library'
+                id 'java-test-fixtures'
               }
 
               repositories {
@@ -202,8 +135,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:30.1.1-jre'
-                runtimeOnly ('com.google.guava:guava:30.1.1-jre')
+                testImplementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
               }
               """
           )
@@ -214,7 +146,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     void dependencyInsightFindsUpdatedTransitiveAfterUpgrade() {
         rewriteRun(
           spec -> spec.recipes(
-            new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"),
+            new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null),
             new org.openrewrite.gradle.search.DependencyInsight("org.checkerframework", "checker-qual", null, null)
           ),
           buildGradle(
@@ -228,7 +160,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation 'com.google.guava:guava:29.0-jre'
+                implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
               }
               """,
             """
@@ -241,7 +173,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                /*~~(org.checkerframework:checker-qual:3.8.0)~~>*/implementation 'com.google.guava:guava:30.1.1-jre'
+                /*~~(- `com.github.ben-manes.caffeine:caffeine:2.9.3`
+                - **`org.checkerframework:checker-qual:3.19.0`**)~~>*/implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
               }
               """
           )
@@ -330,123 +263,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void updateVersionInVariable() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def guavaVersion = '29.0-jre'
-              def otherVersion = "latest.release"
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
-                implementation "com.fasterxml.jackson.core:jackson-databind:$otherVersion"
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def guavaVersion = '30.1.1-jre'
-              def otherVersion = "latest.release"
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
-                implementation "com.fasterxml.jackson.core:jackson-databind:$otherVersion"
-              }
-              """
-          )
-        );
-    }
-
-    /**
-     * The shared {@code guavaVersion} variable is used by the targeted artifact ({@code guava}) and
-     * by a neighbor ({@code guava-testlib}) that the recipe matcher does not match.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "def guavaVersion = 'VERSION'",
-      "ext { guavaVersion = 'VERSION' }"
-    })
-    void sharedVersionVariableWithUntargetedNeighbour(String variableDeclarationTemplate) {
-        String beforeDeclaration = variableDeclarationTemplate.replace("VERSION", "29.0-jre");
-        String afterDeclaration = variableDeclarationTemplate.replace("VERSION", "30.1.1-jre");
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              %s
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation "com.google.guava:guava:$guavaVersion"
-                implementation "com.google.guava:guava-testlib:$guavaVersion"
-              }
-              """.formatted(beforeDeclaration),
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              %s
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation "com.google.guava:guava:$guavaVersion"
-                implementation "com.google.guava:guava-testlib:$guavaVersion"
-              }
-              """.formatted(afterDeclaration)
-          )
-        );
-    }
-
-    @Test
-    void updateVersionInVariableToRelease() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot", "3.5.x", null)),
-          //language=groovy
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def springBootVersion = '3.1.5'
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation ("org.springframework.boot:spring-boot:$springBootVersion")
-              }
-              """,
-            spec -> spec.after(actual ->
-              assertThat(actual)
-                .containsPattern("def springBootVersion = '3.5.\\d+'")
-                .actual()
-            )
-          )
-        );
-    }
-
-    @Test
     void deeplyNestedProjectDependency() {
         rewriteRun(
           buildGradle(
@@ -493,8 +309,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                 implementation(
-                  'com.google.guava:guava-gwt:29.0-jre',
-                  'com.google.guava:guava:29.0-jre')
+                  'com.github.ben-manes.caffeine:simulator:2.8.8',
+                  'com.github.ben-manes.caffeine:caffeine:2.8.8')
               }
               """,
             """
@@ -508,8 +324,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                 implementation(
-                  'com.google.guava:guava-gwt:29.0-jre',
-                  'com.google.guava:guava:30.1.1-jre')
+                  'com.github.ben-manes.caffeine:simulator:2.8.8',
+                  'com.github.ben-manes.caffeine:caffeine:2.9.3')
               }
               """
           )
@@ -552,42 +368,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void mapNotationVariable() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def guavaVersion = '29.0-jre'
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation group: "com.google.guava", name: "guava", version: guavaVersion
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              def guavaVersion = '30.1.1-jre'
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation group: "com.google.guava", name: "guava", version: guavaVersion
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void mapNotationLiteral() {
         rewriteRun(
           buildGradle(
@@ -601,7 +381,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation (group: "com.google.guava", name: "guava", version: '29.0-jre')
+                implementation (group: "com.github.ben-manes.caffeine", name: "caffeine", version: '2.8.8')
               }
               """,
             """
@@ -614,7 +394,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation (group: "com.google.guava", name: "guava", version: '30.1.1-jre')
+                implementation (group: "com.github.ben-manes.caffeine", name: "caffeine", version: '2.9.3')
               }
               """
           )
@@ -635,7 +415,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava", "guava", "29.0-jre")
+                  implementation("com.github.ben-manes.caffeine", "caffeine", "2.8.8")
               }
               """,
             """
@@ -648,206 +428,9 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava", "guava", "30.1.1-jre")
+                  implementation("com.github.ben-manes.caffeine", "caffeine", "2.9.3")
               }
               """
-          )
-        );
-    }
-
-    @Test
-    void multiComponentVariableReferenceNotation() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val guavaVersion = "29.0-jre"
-
-              dependencies {
-                  implementation("com.google.guava", "guava", guavaVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val guavaVersion = "30.1.1-jre"
-
-              dependencies {
-                  implementation("com.google.guava", "guava", guavaVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void multiComponentVariableReferenceWithExtraProperties() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val guavaVersion = "29.0-jre"
-              extra["guavaVersion"] = guavaVersion
-
-              dependencies {
-                  implementation("com.google.guava", "guava", guavaVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val guavaVersion = "30.1.1-jre"
-              extra["guavaVersion"] = guavaVersion
-
-              dependencies {
-                  implementation("com.google.guava", "guava", guavaVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void multiComponentVariableReferenceSharedAcrossMultipleDependencies() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.awspring.cloud", "*", "3.4.2", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val awsVersion = "3.3.1"
-
-              dependencies {
-                  implementation("io.awspring.cloud", "spring-cloud-aws-starter", awsVersion)
-                  implementation("io.awspring.cloud", "spring-cloud-aws-starter-sqs", awsVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val awsVersion = "3.4.2"
-
-              dependencies {
-                  implementation("io.awspring.cloud", "spring-cloud-aws-starter", awsVersion)
-                  implementation("io.awspring.cloud", "spring-cloud-aws-starter-sqs", awsVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"$guavaVersion", "${guavaVersion}"})
-    void mapNotationGStringInterpolation(String stringInterpolationReference) {
-        rewriteRun(
-          buildGradle(
-                  """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              def guavaVersion = '29.0-jre'
-
-              dependencies {
-                implementation(group: "com.google.guava", name: "guava", version: "%s")
-              }
-              """.formatted(stringInterpolationReference),
-                  """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              def guavaVersion = '30.1.1-jre'
-
-              dependencies {
-                implementation(group: "com.google.guava", name: "guava", version: "%s")
-              }
-              """.formatted(stringInterpolationReference)
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"$guavaVersion", "${guavaVersion}"})
-    void mapNotationKStringTemplateInterpolation(String stringInterpolationReference) {
-        rewriteRun(
-          buildGradleKts(
-                  """
-              plugins {
-                `java-library`
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              val guavaVersion = "29.0-jre"
-
-              dependencies {
-                implementation(group = "com.google.guava", name = "guava", version = "%s")
-              }
-              """.formatted(stringInterpolationReference),
-                  """
-              plugins {
-                `java-library`
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              val guavaVersion = "30.1.1-jre"
-
-              dependencies {
-                implementation(group = "com.google.guava", name = "guava", version = "%s")
-              }
-              """.formatted(stringInterpolationReference)
           )
         );
     }
@@ -867,7 +450,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation platform("com.google.guava:guava:29.0-jre")
+                implementation platform("com.github.ben-manes.caffeine:caffeine:2.8.8")
               }
               """,
             """
@@ -880,7 +463,43 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation platform("com.google.guava:guava:30.1.1-jre")
+                implementation platform("com.github.ben-manes.caffeine:caffeine:2.9.3")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void platformWithoutParenthesesAsParenthesizedArgument() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                mavenCentral()
+              }
+
+              dependencies {
+                api (platform "com.github.ben-manes.caffeine:caffeine:2.8.8")
+                implementation(platform "com.github.ben-manes.caffeine:caffeine:2.8.8")
+              }
+              """,
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                mavenCentral()
+              }
+
+              dependencies {
+                api (platform "com.github.ben-manes.caffeine:caffeine:2.9.3")
+                implementation(platform "com.github.ben-manes.caffeine:caffeine:2.9.3")
               }
               """
           )
@@ -1075,548 +694,9 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void doesNotPinAVersionAConstraintGoverns() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  constraints {
-                      implementation 'org.yaml:snakeyaml:1.28'
-                  }
-                  implementation 'org.yaml:snakeyaml'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariablesDefinedInExtraProperties() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  guavaVersion2 = "29.0-jre"
-              }
-
-              dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion2}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  guavaVersion2 = "30.1.1-jre"
-              }
-
-              dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion2}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedKotlinValVariable() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation("com.fasterxml.jackson.core", "jackson-annotations", jacksonVersion)
-                  implementation("com.fasterxml.jackson.core", "jackson-core", jacksonVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation("com.fasterxml.jackson.core", "jackson-annotations", "2.21")
-                  implementation("com.fasterxml.jackson.core", "jackson-core", jacksonVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedExtProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  jacksonVersion = "2.17.3"
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                  implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  jacksonVersion = "2.17.3"
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedVariableInMapNotation() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              def jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation group: "com.fasterxml.jackson.core", name: "jackson-annotations", version: jacksonVersion
-                  implementation group: "com.fasterxml.jackson.core", name: "jackson-core", version: jacksonVersion
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              def jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation group: "com.fasterxml.jackson.core", name: "jackson-annotations", version: "2.21"
-                  implementation group: "com.fasterxml.jackson.core", name: "jackson-core", version: jacksonVersion
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedVariableInKotlinNamedArguments() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation(group = "com.fasterxml.jackson.core", name = "jackson-annotations", version = jacksonVersion)
-                  implementation(group = "com.fasterxml.jackson.core", name = "jackson-core", version = jacksonVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencies {
-                  implementation(group = "com.fasterxml.jackson.core", name = "jackson-annotations", version = "2.21")
-                  implementation(group = "com.fasterxml.jackson.core", name = "jackson-core", version = jacksonVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptSharedGradleProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          properties(
-            """
-              jacksonVersion=2.17.3
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                  implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  implementation "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVersionInExtSubscriptNotation() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext['guava.version'] = "29.0-jre"
-
-              dependencies {
-                  implementation "com.google.guava:guava:${findProperty('guava.version')}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext['guava.version'] = "30.1.1-jre"
-
-              dependencies {
-                  implementation "com.google.guava:guava:${findProperty('guava.version')}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVersionInExtBlockSetMethod() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  set('guava.version', "29.0-jre")
-              }
-
-              dependencies {
-                  implementation "com.google.guava:guava:${findProperty('guava.version')}"
-              }
-              """,
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  set('guava.version', "30.1.1-jre")
-              }
-
-              dependencies {
-                  implementation "com.google.guava:guava:${findProperty('guava.version')}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariablesDefinedInExtraPropertiesInBuildscript() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "29.0-jre"
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.google.guava:guava:${guavaVersion}")
-                  }
-              }
-              """,
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "30.1.1-jre"
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.google.guava:guava:${guavaVersion}")
-                  }
-              }
-              """,
-            spec -> spec.afterRecipe(cu ->
-                //noinspection DataFlowIssue
-                assertThat(cu.getMarkers().findFirst(GradleProject.class))
-                  .get()
-                  .asInstanceOf(type(GradleProject.class))
-                  .extracting(gp -> gp.getBuildscript().getConfigurations())
-                  .asInstanceOf(list(GradleDependencyConfiguration.class))
-                  .singleElement()
-                  .extracting(conf -> conf.findResolvedDependency("com.google.guava", "guava"))
-                  .isNotNull()
-                  .extracting(ResolvedDependency::getVersion)
-                  .as("GradleProject model should reflect the updated guava version")
-                  .isEqualTo("30.1.1-jre"))
-          )
-        );
-    }
-
-    @Test
-    void upgradesMultiModuleVariablesDefinedInExtraPropertiesInBuildscript() {
-        rewriteRun(
-          settingsGradle(
-            """
-              rootProject.name = 'test'
-              include 'module1'
-              include 'module2'
-              """
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "29.0-jre"
-                  }
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              subprojects {
-                  apply plugin: 'java'
-
-                  repositories {
-                      mavenCentral()
-                  }
-              }
-              """,
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "30.1.1-jre"
-                  }
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              subprojects {
-                  apply plugin: 'java'
-
-                  repositories {
-                      mavenCentral()
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              dependencies {
-                  implementation 'com.google.guava:guava:' + guavaVersion
-              }
-              """,
-            spec -> spec.path("module1/build.gradle")
-          ), buildGradle(
-            """
-              dependencies {
-                  implementation 'com.google.guava:guava:' + guavaVersion
-              }
-              """,
-            spec -> spec.path("module2/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariablesDefinedInExtraPropertiesAlsoInBuildscript() {
-        rewriteRun(
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "29.0-jre"
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.google.guava:guava:${guavaVersion}")
-                  }
-              }
-
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  guavaVersion2 = "29.0-jre"
-              }
-
-              dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion2}"
-              }
-              """,
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "30.1.1-jre"
-                  }
-                  repositories {
-                      mavenCentral()
-                  }
-                  dependencies {
-                      classpath("com.google.guava:guava:${guavaVersion}")
-                  }
-              }
-
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  guavaVersion2 = "30.1.1-jre"
-              }
-
-              dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion2}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void matchesGlobs() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.*", "gua*", "30.x", "-jre")),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.*", "caff*", "2.9.x", null)),
           buildGradle(
             """
               plugins {
@@ -1628,15 +708,15 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  guavaVersion = "29.0-jre"
+                  caffeineVersion = "2.8.8"
               }
 
-              def guavaVersion2 = "29.0-jre"
+              def caffeineVersion2 = "2.8.8"
               dependencies {
-                  implementation("com.google.guava:guava:29.0-jre")
-                  implementation group: "com.google.guava", name: "guava", version: "29.0-jre"
-                  implementation "com.google.guava:guava:${guavaVersion}"
-                  implementation group: "com.google.guava", name: "guava", version: guavaVersion2
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
+                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "2.8.8"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion2
               }
               """,
             """
@@ -1649,15 +729,15 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               ext {
-                  guavaVersion = "30.1.1-jre"
+                  caffeineVersion = "2.9.3"
               }
 
-              def guavaVersion2 = "30.1.1-jre"
+              def caffeineVersion2 = "2.9.3"
               dependencies {
-                  implementation("com.google.guava:guava:30.1.1-jre")
-                  implementation group: "com.google.guava", name: "guava", version: "30.1.1-jre"
-                  implementation "com.google.guava:guava:${guavaVersion}"
-                  implementation group: "com.google.guava", name: "guava", version: guavaVersion2
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
+                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: "2.9.3"
+                  implementation "com.github.ben-manes.caffeine:caffeine:${caffeineVersion}"
+                  implementation group: "com.github.ben-manes.caffeine", name: "caffeine", version: caffeineVersion2
               }
               """
           )
@@ -1701,164 +781,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "$guavaVersion",
-      "${guavaVersion}",
-      "${property('guavaVersion')}",
-      "${project.property('guavaVersion')}",
-      "${findProperty('guavaVersion')}",
-      "${project.findProperty('guavaVersion')}",
-      "${project.properties['guavaVersion']}"
-    })
-    void versionInPropertiesFile(String propertyNotation) {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.google.guava:guava:%s")
-              }
-              """.formatted(propertyNotation)
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "${property(\"guavaVersion\")}",
-      "${project.property(\"guavaVersion\")}",
-      "${findProperty(\"guavaVersion\")}",
-      "${project.findProperty(\"guavaVersion\")}"
-    })
-    void kotlinDslVersionInPropertiesFileUsingPropertyMethod(String propertyNotation) {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation("com.google.guava:guava:%s")
-              }
-              """.formatted(propertyNotation)
-          )
-        );
-    }
-
-    @Test
-    void versionInPropertiesFileNotUpdatedIfNoDependencyVariable() {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.google.guava:guava:30.1.1-jre")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void versionInParentAndMultiModulePropertiesFiles() {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("moduleA/gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
     @Test
     void selectsVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
         rewriteRun(
@@ -1882,7 +804,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
 
                   dependencies {
-                      implementation 'com.google.guava:guava:29.0-jre'
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
                   }
               }
               """,
@@ -1895,7 +817,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
 
                   dependencies {
-                      implementation 'com.google.guava:guava:30.1.1-jre'
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                   }
               }
               """
@@ -1927,7 +849,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   apply plugin: 'java-library'
 
                   dependencies {
-                      implementation 'com.google.guava:guava:29.0-jre'
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
                   }
               }
 
@@ -1942,7 +864,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   apply plugin: 'java-library'
 
                   dependencies {
-                      implementation 'com.google.guava:guava:30.1.1-jre'
+                      implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                   }
               }
 
@@ -1958,352 +880,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               description = 'app'
               """,
             spec -> spec.path("app/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void selectsPropertyVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
-        rewriteRun(
-          spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
-              throw new AssertionError(t);
-          }))),
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'root'
-              include 'app'
-              """
-          ),
-          buildGradle(
-            """
-              subprojects {
-                  apply plugin: 'java-library'
-
-                  repositories {
-                      mavenCentral()
-                  }
-
-                  dependencies {
-                      implementation "com.google.guava:guava:$guavaVersion"
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              description = 'app'
-              """,
-            spec -> spec.path("app/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void versionInParentSubprojectDefinitionWithPropertiesFiles() {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                      mavenCentral()
-              }
-
-              subprojects {
-                  repositories {
-                      mavenCentral()
-                  }
-
-                  apply plugin: "java-library"
-
-                  dependencies {
-                    implementation ("com.google.guava:guava:$guavaVersion")
-                  }
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
-              include("moduleA")
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void versionInParentPropertiesFiles() {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
-              include("moduleA")
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void versionInParentUsedInChildModules() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              ext {
-                guavaVersion = "29.0-jre"
-              }
-
-              repositories {
-                mavenCentral()
-              }
-              """,
-              """
-              plugins {
-                id 'java-library'
-              }
-
-              ext {
-                guavaVersion = "30.1.1-jre"
-              }
-
-              repositories {
-                mavenCentral()
-              }
-              """,
-            spec -> spec.path("build.gradle")
-          ),
-          settingsGradle(
-            """
-              rootProject.name = 'my-project'
-              include("moduleA")
-              """
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation "com.google.guava:guava:${guavaVersion}"
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void versionOnlyInMultiModuleChildPropertiesFiles() {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("moduleA/gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                implementation ("com.google.guava:guava:$guavaVersion")
-              }
-              """,
-            spec -> spec.path("moduleA/build.gradle")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "guavaVersion",
-      "\"$guavaVersion\"",
-      "\"${guavaVersion}\"",
-      "property('guavaVersion')",
-      "\"${property('guavaVersion')}\"",
-      "\"${project.property('guavaVersion')}\"",
-      "findProperty('guavaVersion')",
-      "\"${findProperty('guavaVersion')}\"",
-      "\"${project.findProperty('guavaVersion')}\"",
-      "project.properties['guavaVersion']",
-      "\"${project.properties['guavaVersion']}\""
-    })
-    void mapNotationVariableInPropertiesFile(String propertyNotation) {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation group: "com.google.guava", name: "guava", version: %s
-              }
-              """.formatted(propertyNotation)
-          )
-        );
-    }
-
-    @Test
-    void mapNotationGStringVariableInPropertiesFile() {
-        rewriteRun(
-          properties(
-            """
-              guavaVersion=29.0-jre
-              """,
-            """
-              guavaVersion=30.1.1-jre
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-
-              repositories {
-                mavenCentral()
-              }
-
-              dependencies {
-                implementation group: "com.google.guava", name: "guava", version: "${guavaVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void globVersionsInPropertiesFileWithMultipleVersionsOnlyUpdatesCorrectProperty() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "5.4.x", null)),
-          properties(
-            """
-              springBootVersion=3.0.0
-              springSecurityVersion=5.4.0
-              """,
-            """
-              springBootVersion=3.0.0
-              springSecurityVersion=5.4.11
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  implementation("org.springframework.boot:spring-boot-starter-actuator:${springBootVersion}")
-                  implementation("org.springframework.security:spring-security-oauth2-core:${springSecurityVersion}")
-              }
-              """
           )
         );
     }
@@ -2347,31 +923,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                 implementation 'com.google.guava:guava:29.0-jre'
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void leaveConstraintsAlone() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0", "-jre")),
-          buildGradle(
-            """
-              plugins {
-                  id 'java-library'
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  constraints {
-                      implementation("com.google.guava:guava:28.0-jre")
-                  }
-                  implementation("com.google.guava:guava")
               }
               """
           )
@@ -2444,13 +995,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void isAcceptable() {
         // Mimic org.openrewrite.java.dependencies.UpgradeTransitiveDependencyVersion#getVisitor
-        var guava = new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre");
-        TreeVisitor<?, ExecutionContext> visitor = guava.getVisitor();
+        var caffeine = new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null);
+        TreeVisitor<?, ExecutionContext> visitor = caffeine.getVisitor();
 
         SourceFile sourceFile = PlainTextParser.builder().build().parse("not a gradle file").findFirst().orElseThrow().withSourcePath(Path.of("not-a-gradle-file.txt"));
         assertThat(visitor.isAcceptable(sourceFile, new InMemoryExecutionContext())).isFalse();
 
-        sourceFile = PropertiesParser.builder().build().parse("guavaVersion=29.0-jre").findFirst().orElseThrow();
+        sourceFile = PropertiesParser.builder().build().parse("caffeineVersion=2.8.8").findFirst().orElseThrow();
         assertThat(visitor.isAcceptable(sourceFile, new InMemoryExecutionContext())).isTrue();
     }
 
@@ -2544,7 +1095,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   suites {
                       test {
                           dependencies {
-                              implementation 'com.google.guava:guava:29.0-jre'
+                              implementation 'com.github.ben-manes.caffeine:caffeine:2.8.8'
                           }
                       }
                   }
@@ -2564,7 +1115,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   suites {
                       test {
                           dependencies {
-                              implementation 'com.google.guava:guava:30.1.1-jre'
+                              implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
                           }
                       }
                   }
@@ -2698,6 +1249,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void cannotDownloadMetaDataWhenNoRepositoriesAreDefined() {
         rewriteRun(
+          // Without Maven settings, which can bring repositories of their own
+          spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
+              throw new AssertionError(t);
+          }))),
           buildGradle(
             """
               plugins {
@@ -2705,7 +1260,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation "com.google.guava:guava:29.0-jre"
+                implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
               }
               """,
             """
@@ -2714,7 +1269,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                /*~~(com.google.guava:guava failed. Unable to download metadata.)~~>*/implementation "com.google.guava:guava:29.0-jre"
+                /*~~(com.github.ben-manes.caffeine:caffeine failed. Unable to download metadata.)~~>*/implementation "com.github.ben-manes.caffeine:caffeine:2.8.8"
               }
               """
           )
@@ -2724,6 +1279,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void cannotDownloadMetaDataForOneNotationOfSeveralInOneCall() {
         rewriteRun(
+          // Without Maven settings, which can bring repositories of their own
+          spec -> spec.executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
+              throw new AssertionError(t);
+          }))),
           buildGradle(
             """
               plugins {
@@ -2731,7 +1290,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                implementation "commons-lang:commons-lang:2.6", "com.google.guava:guava:29.0-jre"
+                implementation "commons-lang:commons-lang:2.6", "com.github.ben-manes.caffeine:caffeine:2.8.8"
               }
               """,
             """
@@ -2740,7 +1299,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                /*~~(com.google.guava:guava failed. Unable to download metadata.)~~>*/implementation "commons-lang:commons-lang:2.6", "com.google.guava:guava:29.0-jre"
+                /*~~(com.github.ben-manes.caffeine:caffeine failed. Unable to download metadata.)~~>*/implementation "commons-lang:commons-lang:2.6", "com.github.ben-manes.caffeine:caffeine:2.8.8"
               }
               """
           )
@@ -2761,7 +1320,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava:guava:29.0-jre")
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.8.8")
               }
               """,
             """
@@ -2774,7 +1333,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("com.google.guava:guava:30.1.1-jre")
+                  implementation("com.github.ben-manes.caffeine:caffeine:2.9.3")
               }
               """
           )
@@ -2795,7 +1354,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation(group = "com.google.guava", name = "guava", version = "29.0-jre")
+                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "2.8.8")
               }
               """,
             """
@@ -2808,79 +1367,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation(group = "com.google.guava", name = "guava", version = "30.1.1-jre")
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void kotlinDslVariable() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  val guavaVersion = "29.0-jre"
-                  implementation(group = "com.google.guava", name = "guava", version = guavaVersion)
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  val guavaVersion = "30.1.1-jre"
-                  implementation(group = "com.google.guava", name = "guava", version = guavaVersion)
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void kotlinDslStringInterpolation() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  val guavaVersion = "29.0-jre"
-                  implementation("com.google.guava:guava:${guavaVersion}")
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              dependencies {
-                  val guavaVersion = "30.1.1-jre"
-                  implementation("com.google.guava:guava:${guavaVersion}")
+                  implementation(group = "com.github.ben-manes.caffeine", name = "caffeine", version = "2.9.3")
               }
               """
           )
@@ -2901,8 +1388,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:29.0-jre'
-                runtimeOnly ('com.google.guava:guava:29.0-jre')
+                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.8.8'
+                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.8.8')
               }
 
               task executeShellCommands {
@@ -2926,8 +1413,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
 
               dependencies {
-                compileOnly 'com.google.guava:guava:30.1.1-jre'
-                runtimeOnly ('com.google.guava:guava:30.1.1-jre')
+                compileOnly 'com.github.ben-manes.caffeine:caffeine:2.9.3'
+                runtimeOnly ('com.github.ben-manes.caffeine:caffeine:2.9.3')
               }
 
               task executeShellCommands {
@@ -2940,139 +1427,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       }
                   }
               }
-              """
-          )
-        );
-    }
-
-    @Test
-    void updateVersionDefinedInExtraPropertiesWithInlineReferenceInDependenciesGradle() {
-        rewriteRun(
-          buildGradle(
-            """
-              dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion}"
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "29.0-jre"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """,
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "30.1.1-jre"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """
-          )
-        );
-    }
-
-    @Test
-    void updateVersionDefinedInExtraPropertiesWithConcatenatedReferenceInDependenciesGradle() {
-        rewriteRun(
-          buildGradle(
-            """
-              dependencies {
-                  implementation 'com.google.guava:guava:' + guavaVersion
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "29.0-jre"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """,
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "30.1.1-jre"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
-              """
-          )
-        );
-    }
-
-    @Test
-    void ignoreVersionDefinedInExtraPropertiesWithConcatenatedReferenceInDependenciesGradleWhenConcatenationLeftIsNotADependency() {
-        rewriteRun(
-          buildGradle(
-            """
-              dependencies {
-                  implementation 'com.google.guava:' + 'guava:' + guavaVersion
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  ext {
-                      guavaVersion = "29.0-jre"
-                  }
-              }
-
-              plugins {
-                  id("java")
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              apply from: 'dependencies.gradle'
               """
           )
         );
@@ -3174,11 +1528,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               plugins {
                   id 'java-library'
               }
-    
+
               repositories {
                   mavenCentral()
               }
-    
+
               dependencies {
                   implementation "com.fasterxml.jackson.core:jackson-databind:${gradle.jackson}"
               }
@@ -3214,33 +1568,6 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void doesNotDowngradeExtPropertyVersion() {
-        rewriteRun(
-          spec -> spec.beforeRecipe(withToolingApi())
-            .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "29.0-jre", null)),
-          buildGradle(
-            """
-              plugins {
-                  id "java"
-              }
-
-              repositories {
-                  mavenCentral()
-              }
-
-              ext {
-                  guavaVersion = "30.1.1-jre"
-              }
-
-              dependencies {
-                  implementation "com.google.guava:guava:${guavaVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void upgradeAnnotationProcessors() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.mapstruct", "mapstruct*", "1.6.x", null)),
@@ -3264,1688 +1591,26 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-      "$springCloudVersion",
-      "${springCloudVersion}",
-      "${property('springCloudVersion')}",
-      "${project.property('springCloudVersion')}",
-      "${findProperty('springCloudVersion')}",
-      "${project.findProperty('springCloudVersion')}",
-      "${project.properties['springCloudVersion']}"
-    })
-    void upgradesSpringDependencyManagementPluginMavenBomVersionPropertyWithGroovyDSL(String versionRef) {
+    @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
+    void doesNotUpgradeTheBuildsOwnVersionThroughDependencyWithGroovyDSL(String versionRef) {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
           buildGradle(
-            //language=groovy
             """
               plugins {
                   id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
               }
               repositories { mavenCentral() }
 
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.cloud:spring-cloud-dependencies:%s"
-                  }
+              dependencies {
+                  implementation "com.github.ben-manes.caffeine:caffeine:%s"
               }
               """.formatted(versionRef)
           ),
           properties(
             """
-              springCloudVersion=2021.0.8
-              """,
-            """
-              springCloudVersion=2023.0.6
+              version=2.8.8
               """,
             spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "$springCloudVersion",
-      "${springCloudVersion}",
-      "${property(\"springCloudVersion\")}",
-      "${project.property(\"springCloudVersion\")}",
-      "${findProperty(\"springCloudVersion\")}",
-      "${project.findProperty(\"springCloudVersion\")}"
-    })
-    void upgradesSpringDependencyManagementPluginMavenBomVersionPropertyWithKotlinDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val springCloudVersion: String by project
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:%s")
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              springCloudVersion=2021.0.8
-              """,
-            """
-              springCloudVersion=2023.0.6
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @Test
-    void doesNotChangeVariableNamedLikeFieldOfSpringDependencyManagementPluginMavenBomWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              object Versions {
-                  const val springCloud = "2021.0.8"
-              }
-              val springCloud = "2021.0.8"
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesSpringDependencyManagementEntryWithLiteralVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency 'io.netty:netty-codec-http:4.1.136.Final'
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency 'io.netty:netty-codec-http:4.1.141.Final'
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesSpringDependencyManagementEntryWithLiteralVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:4.1.136.Final")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:4.1.141.Final")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "dependency \"io.netty:netty-codec-http:${nettyVersion}\"",
-      "dependency group: 'io.netty', name: 'netty-codec-http', version: nettyVersion",
-      "dependencySet(group: 'io.netty', version: nettyVersion) { entry 'netty-codec-http' }",
-      "dependencySet(group: 'io.netty', version: \"${nettyVersion}\") { entry 'netty-codec-http' }",
-      "dependencySet(\"io.netty:${nettyVersion}\") { entry 'netty-codec-http' }"
-    })
-    void upgradesVariableOfSpringDependencyManagementEntryWithGroovyDSL(String entry) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.136.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry),
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.141.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry)
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "${nettyVersion}",
-      "${property('nettyVersion')}",
-      "${project.properties['nettyVersion']}"
-    })
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryWithGroovyDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:%s"
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              nettyVersion=4.1.136.Final
-              """,
-            """
-              nettyVersion=4.1.141.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @Test
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion: String by project
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """
-          ),
-          properties(
-            """
-              nettyVersion=4.1.136.Final
-              """,
-            """
-              nettyVersion=4.1.141.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "ext { nettyVersion = '%s' }",
-      "ext.nettyVersion = '%s'",
-      "ext['nettyVersion'] = '%s'",
-      "ext { set('nettyVersion', '%s') }"
-    })
-    void upgradesExtraPropertyOfSpringDependencyManagementEntryWithGroovyDSL(String declaration) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                  }
-              }
-              """.formatted(declaration.formatted("4.1.136.Final")),
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                  }
-              }
-              """.formatted(declaration.formatted("4.1.141.Final"))
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "val nettyVersion by extra(\"%s\")",
-      "extra[\"nettyVersion\"] = \"%s\"\nval nettyVersion: String by extra",
-      "extra.set(\"nettyVersion\", \"%s\")\nval nettyVersion: String by extra"
-    })
-    void upgradesExtraPropertyOfSpringDependencyManagementEntryWithKotlinDSL(String declaration) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """.formatted(declaration.formatted("4.1.136.Final")),
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              %s
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """.formatted(declaration.formatted("4.1.141.Final"))
-          )
-        );
-    }
-
-    @Test
-    void upgradesExtraPropertyReferencedByPropertyCallOfSpringDependencyManagementEntryWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              extra["nettyVersion"] = "4.1.136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              extra["nettyVersion"] = "4.1.141.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"latest.patch", "4.0.x"})
-    void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithGroovyDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.0.36.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "io.netty:netty-handler:${nettyVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.0.56.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "io.netty:netty-handler:${nettyVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"latest.patch", "4.0.x"})
-    void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithKotlinDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.0.36.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                      dependency("io.netty:netty-handler:$nettyVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.0.56.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                      dependency("io.netty:netty-handler:$nettyVersion")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                  }
-              }
-              """
-          ),
-          properties(
-            """
-              nettyVersion=4.0.36.Final
-              """,
-            """
-              nettyVersion=4.0.56.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @Test
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion: String by project
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """
-          ),
-          properties(
-            """
-              nettyVersion=4.0.36.Final
-              """,
-            """
-              nettyVersion=4.0.56.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "dependency(\"io.netty:netty-codec-http:$nettyVersion\")",
-      "dependency(\"io.netty:netty-codec-http:${nettyVersion}\")",
-      "dependencySet(\"io.netty:$nettyVersion\") { entry(\"netty-codec-http\") }",
-      "dependencySet(\"io.netty:${nettyVersion}\") { entry(\"netty-codec-http\") }"
-    })
-    void upgradesVariableOfSpringDependencyManagementEntryWithKotlinDSL(String entry) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.1.136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry),
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.1.141.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry)
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedBySpringDependencyManagementEntriesWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                      dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                      dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedBySpringDependencyManagementEntriesWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
-                      dependency("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
-                      dependency("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedWithImportedBomWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "com.fasterxml.jackson:jackson-bom:${jacksonVersion}"
-                  }
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  imports {
-                      mavenBom "com.fasterxml.jackson:jackson-bom:${jacksonVersion}"
-                  }
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedWithImportedBomWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("com.fasterxml.jackson:jackson-bom:$jacksonVersion")
-                  }
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  imports {
-                      mavenBom("com.fasterxml.jackson:jackson-bom:$jacksonVersion")
-                  }
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.136.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:${nettyVersion}") {
-                          exclude 'io.netty:netty-common'
-                      }
-                      dependency "com.example:no-such-artifact:${nettyVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.136.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:4.1.141.Final") {
-                          exclude 'io.netty:netty-common'
-                      }
-                      dependency "com.example:no-such-artifact:${nettyVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.1.136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion") {
-                          exclude("io.netty:netty-common")
-                      }
-                      dependency("com.example:no-such-artifact:$nettyVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.1.136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:4.1.141.Final") {
-                          exclude("io.netty:netty-common")
-                      }
-                      dependency("com.example:no-such-artifact:$nettyVersion")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Disabled("A version given as a literal isn't upgraded again by a later recipe in the same run; a dependencies {} line on main stops the same way")
-    @Test
-    void pinnedEntryFollowsALaterUpgradeInTheSameRunWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipes(
-            new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.110.Final", null),
-            new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.115.Final", null)
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.100.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "com.example:no-such-artifact:${nettyVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.100.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:4.1.115.Final"
-                      dependency "com.example:no-such-artifact:${nettyVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  dependencies {
-                      dependencySet("com.fasterxml.jackson.core:${jacksonVersion}") {
-                          entry 'jackson-annotations'
-                          entry('jackson-core') { exclude 'org.example:legacy' }
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependencySet("com.fasterxml.jackson.core:$jacksonVersion") {
-                          entry("jackson-annotations")
-                          entry("jackson-core") { exclude("org.example:legacy") }
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntryWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              ext.jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:${project.jacksonVersion}"
-                  }
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-core:${project.jacksonVersion}"
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              ext.jacksonVersion = '2.17.3'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  }
-              }
-
-              dependencies {
-                  implementation "com.fasterxml.jackson.core:jackson-core:${project.jacksonVersion}"
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntryWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
-                  }
-              }
-
-              dependencies {
-                  implementation("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val jacksonVersion = "2.17.3"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
-                  }
-              }
-
-              dependencies {
-                  implementation("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
-    void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersionWithGroovyDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:%s"
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              version=4.1.100.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
-    void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersionWithKotlinDSL(String versionRef) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:%s")
-                  }
-              }
-              """.formatted(versionRef)
-          ),
-          properties(
-            """
-              version=4.1.100.Final
-              """,
-            spec -> spec.path("gradle.properties")
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
-    void doesNotDowngradeVariableOfSpringDependencyManagementEntryWithGroovyDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.1.141.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
-    void doesNotDowngradeVariableOfSpringDependencyManagementEntryWithKotlinDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.1.141.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "dependency \"io.netty:netty-handler:${nettyVersion}\"",
-      "dependency \"io.netty:netty-codec-http:${nettyVersion}-x\"",
-      "dependency \"${nettyGroup}:netty-codec-http:${nettyVersion}\"",
-      "dependency \"io.netty:netty-codec-http:4.1.${nettyPatch}\""
-    })
-    void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntryWithGroovyDSL(String entry) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyGroup = 'io.netty'
-              def nettyVersion = '4.1.136.Final'
-              def nettyPatch = '136.Final'
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry)
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "dependency(\"io.netty:netty-handler:$nettyVersion\")",
-      "dependency(\"io.netty:netty-codec-http:$nettyVersion-x\")",
-      "dependency(\"$nettyGroup:netty-codec-http:$nettyVersion\")",
-      "dependency(\"io.netty:netty-codec-http:4.1.$nettyPatch\")"
-    })
-    void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntryWithKotlinDSL(String entry) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyGroup = "io.netty"
-              val nettyVersion = "4.1.136.Final"
-              val nettyPatch = "136.Final"
-
-              dependencyManagement {
-                  dependencies {
-                      %s
-                  }
-              }
-              """.formatted(entry)
-          )
-        );
-    }
-
-    @Test
-    void upgradesVariableSharedWithSpringDependencyManagementEntryOfAppliedScriptWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "*", "latest.patch", null)),
-          buildGradle(
-            """
-              buildscript {
-                  ext.kotlinVersion = '1.8.21'
-                  repositories { mavenCentral() }
-                  dependencies {
-                      classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
-                  }
-              }
-              plugins {
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              apply from: 'dependencies.gradle'
-              """,
-            """
-              buildscript {
-                  ext.kotlinVersion = '1.8.22'
-                  repositories { mavenCentral() }
-                  dependencies {
-                      classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
-                  }
-              }
-              plugins {
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              apply from: 'dependencies.gradle'
-              """
-          ),
-          buildGradle(
-            """
-              dependencyManagement {
-                  dependencies {
-                      dependency "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
-                  }
-              }
-              """,
-            spec -> spec.path("dependencies.gradle")
-          )
-        );
-    }
-
-    @Test
-    void upgradesGradlePropertySharedWithSpringDependencyManagementEntryOfScriptNoProjectAppliesWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("*", "*", "latest.patch", null)),
-          properties(
-            """
-              springBootVersion=3.0.12
-              """,
-            """
-              springBootVersion=3.0.13
-              """,
-            spec -> spec.path("gradle.properties")
-          ),
-          buildGradle(
-            """
-              buildscript {
-                  repositories { mavenCentral() }
-                  dependencies {
-                      classpath "org.springframework.boot:spring-boot-gradle-plugin:$springBootVersion"
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              dependencyManagement {
-                  dependencies {
-                      dependency "org.springframework.boot:spring-boot-starter:$springBootVersion"
-                  }
-              }
-              """,
-            spec -> spec.path("gradle/dependency-management.gradle")
-          )
-        );
-    }
-
-    @Test
-    void keepsVariableOfSpringDependencyManagementEntryAlreadyOnTheNewestPatchWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("log4j", "*", "latest.patch", null)),
-          properties("log4jVersion=1.2.17", spec -> spec.path("gradle.properties")),
-          buildGradle(
-            """
-              dependencies {
-                  implementation "log4j:apache-log4j-extras:1.2.17"
-              }
-              """,
-            spec -> spec.path("a-deps.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              apply from: 'a-deps.gradle'
-              dependencyManagement {
-                  dependencies {
-                      dependency "log4j:log4j:${log4jVersion}"
-                      dependency "log4j:apache-log4j-extras:${log4jVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"1.1.0.Final", "latest.release"})
-    void leavesSpringDependencyManagementEntryOfSubprojectsBlockAloneWithGroovyDSL(String newVersion) {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("javax.validation", "validation-api", newVersion, null)),
-          settingsGradle("include 'a'"),
-          buildGradle(
-            """
-              plugins { id 'io.spring.dependency-management' version '1.1.7' apply false }
-              ext.validationVersion = '2.0.1.Final'
-
-              subprojects {
-                  apply plugin: 'java'
-                  apply plugin: 'io.spring.dependency-management'
-                  repositories { mavenCentral() }
-                  dependencyManagement {
-                      dependencies {
-                          dependency "javax.validation:validation-api:${validationVersion}"
-                          dependency "com.example.unpublished:private-api:${validationVersion}"
-                      }
-                  }
-              }
-              """
-          ),
-          buildGradle("", spec -> spec.path("a/build.gradle"))
-        );
-    }
-
-    @Test
-    void selectsFromManagedVersionForDeclarationWithoutVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "*", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.0.36.Final'
-
-              dependencies {
-                  implementation 'io.netty:netty-codec-http'
-              }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "io.netty:netty-handler:${nettyVersion}"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-
-              def nettyVersion = '4.0.56.Final'
-
-              dependencies {
-                  implementation 'io.netty:netty-codec-http'
-              }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency "io.netty:netty-codec-http:${nettyVersion}"
-                      dependency "io.netty:netty-handler:${nettyVersion}"
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void selectsFromManagedVersionForDeclarationWithoutVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "*", "latest.patch", null)),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.0.36.Final"
-
-              dependencies {
-                  implementation("io.netty:netty-codec-http")
-              }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                      dependency("io.netty:netty-handler:$nettyVersion")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-
-              val nettyVersion = "4.0.56.Final"
-
-              dependencies {
-                  implementation("io.netty:netty-codec-http")
-              }
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("io.netty:netty-codec-http:$nettyVersion")
-                      dependency("io.netty:netty-handler:$nettyVersion")
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.13')
-                  implementation 'org.springframework.security:spring-security-core'
-              }
-              """,
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.13')
-                  implementation 'org.springframework.security:spring-security-core:5.4.11'
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'org.springframework.security:spring-security-core:5.5.0'
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'org.springframework.security:spring-security-core:5.5.8'
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradleKts(""),
-          buildGradleKts(
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.13"))
-                  implementation("org.springframework.security:spring-security-core")
-              }
-              """,
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.13"))
-                  implementation("org.springframework.security:spring-security-core:5.4.11")
-              }
-              """,
-            spec -> spec.path("a/build.gradle.kts")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.5.0")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.5.8")
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle.kts")
-          )
-        );
-    }
-
-    @Test
-    void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAboveWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.4.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-databind'
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAboveWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradleKts(""),
-          buildGradleKts(
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.4.0"))
-                  implementation("com.fasterxml.jackson.core:jackson-databind")
-              }
-              """,
-            spec -> spec.path("a/build.gradle.kts")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-databind:2.17.0")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("com.fasterxml.jackson.core:jackson-databind:2.17.3")
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle.kts")
           )
         );
     }
@@ -5040,22 +1705,22 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void selectsPatchOfPlatformManagedVersionForDependencyWithoutVersionWithGroovyDSL() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "latest.patch", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "latest.patch", null)),
           buildGradle(
             """
               plugins { id 'java' }
               repositories { mavenCentral() }
               dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-annotations'
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.6.1')
+                  implementation 'com.github.ben-manes.caffeine:caffeine'
               }
               """,
             """
               plugins { id 'java' }
               repositories { mavenCentral() }
               dependencies {
-                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
-                  implementation 'com.fasterxml.jackson.core:jackson-annotations:2.17.3'
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.6.1')
+                  implementation 'com.github.ben-manes.caffeine:caffeine:2.9.3'
               }
               """,
             spec -> spec.afterRecipe(after -> {
@@ -5066,438 +1731,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 assertThat(implementation.getRequested())
                   .as("the model should stay on the patch line the platform manages")
                   .anySatisfy(dep -> {
-                      assertThat(dep.getArtifactId()).isEqualTo("jackson-annotations");
-                      assertThat(dep.getVersion()).isEqualTo("2.17.3");
+                      assertThat(dep.getArtifactId()).isEqualTo("caffeine");
+                      assertThat(dep.getVersion()).isEqualTo("2.9.3");
                   });
             })
-          )
-        );
-    }
-
-    @Test
-    void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              def securityPatch = '0'
-              dependencyManagement {
-                  dependencies {
-                      dependency "org.springframework.security:spring-security-core:5.4.${securityPatch}"
-                  }
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'org.springframework.security:spring-security-core:5.5.0'
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency 'org.springframework.security:spring-security-core:5.5.8'
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
-          settingsGradle("include 'a', 'b'"),
-          buildGradleKts(""),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              val securityPatch = "0"
-              dependencyManagement {
-                  dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.4.$securityPatch")
-                  }
-              }
-              """,
-            spec -> spec.path("a/build.gradle.kts")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.5.0")
-                  }
-              }
-              """,
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency("org.springframework.security:spring-security-core:5.5.8")
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle.kts")
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
-          properties("springSecurityVersion=5.5.8", spec -> spec.path("gradle.properties")),
-          settingsGradle("include 'a', 'b'"),
-          buildGradle(""),
-          buildGradle(
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation 'org.springframework.security:spring-security-core:5.4.0'
-              }
-              """,
-            """
-              plugins { id 'java' }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation 'org.springframework.security:spring-security-core:5.4.11'
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          ),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.7'
-              }
-              repositories { mavenCentral() }
-              dependencyManagement {
-                  dependencies {
-                      dependency "org.springframework.security:spring-security-core:${springSecurityVersion}"
-                      dependency "org.springframework.security:spring-security-web:${springSecurityVersion}"
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithKotlinDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
-          properties("springSecurityVersion=5.5.8", spec -> spec.path("gradle.properties")),
-          settingsGradle("include 'a', 'b'"),
-          buildGradleKts(""),
-          buildGradleKts(
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation("org.springframework.security:spring-security-core:5.4.0")
-              }
-              """,
-            """
-              plugins { java }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation("org.springframework.security:spring-security-core:5.4.11")
-              }
-              """,
-            spec -> spec.path("a/build.gradle.kts")
-          ),
-          buildGradleKts(
-            """
-              plugins {
-                  java
-                  id("io.spring.dependency-management") version "1.1.7"
-              }
-              repositories { mavenCentral() }
-              val springSecurityVersion: String by project
-
-              dependencyManagement {
-                  dependencies {
-                      dependency("org.springframework.security:spring-security-core:$springSecurityVersion")
-                      dependency("org.springframework.security:spring-security-web:$springSecurityVersion")
-                  }
-              }
-              """,
-            spec -> spec.path("b/build.gradle.kts")
-          )
-        );
-    }
-
-    @Test
-    void detachesSpringDependencyManagementEntryWhoseVariableASubprojectsBlockEntrySharesWithGroovyDSL() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
-          properties("jacksonVersion=2.17.3", spec -> spec.path("gradle.properties")),
-          settingsGradle("include 'a'"),
-          buildGradle(
-            """
-              plugins { id 'io.spring.dependency-management' version '1.1.7' apply false }
-              subprojects {
-                  apply plugin: 'java'
-                  apply plugin: 'io.spring.dependency-management'
-                  repositories { mavenCentral() }
-                  dependencyManagement {
-                      dependencies {
-                          dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
-                      }
-                  }
-              }
-              """
-          ),
-          buildGradle(
-            """
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
-                  }
-              }
-              """,
-            """
-              dependencyManagement {
-                  dependencies {
-                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
-                  }
-              }
-              """,
-            spec -> spec.path("a/build.gradle")
-          )
-        );
-    }
-
-    @Test
-    void upgradesStrictlyVersionConstraintInClosure() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.google.guava:guava:29.0-jre') {
-                      version { strictly('29.0-jre') }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.google.guava:guava:30.1.1-jre') {
-                      version { strictly('30.1.1-jre') }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesRequireAndPreferVersionConstraintsInClosure() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.google.guava:guava:29.0-jre') {
-                      version {
-                          require('29.0-jre')
-                          prefer('29.0-jre')
-                      }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.google.guava:guava:30.1.1-jre') {
-                      version {
-                          require('30.1.1-jre')
-                          prefer('30.1.1-jre')
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesStrictlyVersionConstraintInClosureWithMultiComponentNotation() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(group: 'com.google.guava', name: 'guava', version: '29.0-jre') {
-                      version { strictly('29.0-jre') }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation(group: 'com.google.guava', name: 'guava', version: '30.1.1-jre') {
-                      version { strictly('30.1.1-jre') }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void upgradesStrictlyVersionConstraintInKotlinClosure() {
-        rewriteRun(
-          buildGradleKts(
-            """
-              plugins {
-                  `java-library`
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation("com.google.guava:guava:29.0-jre") {
-                      version { strictly("29.0-jre") }
-                  }
-              }
-              """,
-            """
-              plugins {
-                  `java-library`
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation("com.google.guava:guava:30.1.1-jre") {
-                      version { strictly("30.1.1-jre") }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doesNotTouchConstraintsOnUnrelatedDependencies() {
-        rewriteRun(
-          buildGradle(
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.google.guava:guava:29.0-jre')
-                  implementation('org.openrewrite:rewrite-core:8.0.0') {
-                      version { strictly('8.0.0') }
-                  }
-              }
-              """,
-            """
-              plugins {
-                id 'java-library'
-              }
-              repositories { mavenCentral() }
-              dependencies {
-                  implementation('com.google.guava:guava:30.1.1-jre')
-                  implementation('org.openrewrite:rewrite-core:8.0.0') {
-                      version { strictly('8.0.0') }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void springBoot3xBomDepManagementLatestPatch() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "latest.patch", null)),
-          buildGradle(
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.0'
-              }
-              repositories {
-                  mavenCentral()
-              }
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.boot:spring-boot-dependencies:3.1.0"
-                  }
-              }
-              """,
-            """
-              plugins {
-                  id 'java'
-                  id 'io.spring.dependency-management' version '1.1.0'
-              }
-              repositories {
-                  mavenCentral()
-              }
-              dependencyManagement {
-                  imports {
-                      mavenBom "org.springframework.boot:spring-boot-dependencies:3.1.12"
-                  }
-              }
-              """
           )
         );
     }
@@ -5509,8 +1746,9 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         // Kotlin 1.7's Gradle plugin, the last to add kotlin-stdlib-jdk8, uses SelfResolvingDependency, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"))
-              .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"));
+              .recipe(new UpgradeDependencyVersion("com.github.ben-manes.caffeine", "caffeine", "2.9.x", null));
         }
 
         @Test

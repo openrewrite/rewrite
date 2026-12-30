@@ -92,6 +92,7 @@ public class CSharpReceiver : CSharpVisitor<RpcReceiveQueue>
             InitializerExpression ie => VisitInitializerExpression(ie, q),
             RelationalPattern rp => VisitRelationalPattern(rp, q),
             PropertyPattern pp => VisitPropertyPattern(pp, q),
+            PositionalPattern pop => VisitPositionalPattern(pop, q),
             ConstrainedTypeParameter ctp => VisitConstrainedTypeParameter(ctp, q),
             InterpolatedString istr => VisitInterpolatedString(istr, q),
             Interpolation interp => VisitInterpolation(interp, q),
@@ -390,6 +391,15 @@ public class CSharpReceiver : CSharpVisitor<RpcReceiveQueue>
         var subpatterns = q.Receive(pp.Subpatterns, c => _delegate.VisitContainer(c, q));
         var designation = q.Receive((J?)pp.Designation, el => (J)VisitNonNull(el!, q));
         return pp.WithId(PvId).WithPrefix(PvPrefix).WithMarkers(PvMarkers).WithTypeQualifier((TypeTree?)typeQualifier).WithSubpatterns(subpatterns!).WithDesignation((Identifier?)designation);
+    }
+
+    // ---- PositionalPattern ----
+    public override J VisitPositionalPattern(PositionalPattern positional, RpcReceiveQueue q)
+    {
+        var pattern = q.Receive((J)positional.Pattern, el => (J)VisitNonNull(el, q));
+        var properties = q.Receive((J?)positional.Properties, el => (J)VisitNonNull(el!, q));
+        var designation = q.Receive((J?)positional.Designation, el => (J)VisitNonNull(el!, q));
+        return positional.WithId(PvId).WithPrefix(PvPrefix).WithMarkers(PvMarkers).WithPattern((DeconstructionPattern)pattern!).WithProperties((PropertyPattern?)properties).WithDesignation((VariableDesignation?)designation);
     }
 
     // ---- ConstrainedTypeParameter ----
@@ -792,7 +802,8 @@ public class CSharpReceiver : CSharpVisitor<RpcReceiveQueue>
 
     public override J VisitSlicePattern(SlicePattern sp, RpcReceiveQueue q)
     {
-        return sp.WithId(PvId).WithPrefix(PvPrefix).WithMarkers(PvMarkers);
+        var pattern = q.Receive((J?)sp.Pattern, el => (J)VisitNonNull(el!, q));
+        return sp.WithId(PvId).WithPrefix(PvPrefix).WithMarkers(PvMarkers).WithPattern((Expression?)pattern);
     }
 
     public override J VisitSwitchExpression(SwitchExpression swe, RpcReceiveQueue q)

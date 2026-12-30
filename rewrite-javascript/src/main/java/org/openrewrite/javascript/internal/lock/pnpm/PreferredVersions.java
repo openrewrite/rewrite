@@ -36,6 +36,38 @@ final class PreferredVersions {
     static final long EXISTING_VERSION_SELECTOR_WEIGHT = 1_000_000;
 
     /**
+     * resolver-base's {@code DIRECT_DEP_SELECTOR_WEIGHT} as {@code release} sets it: from 11.28.7 a digit above the
+     * versions resolved in the chain and the lock's pins ({@link PnpmRelease#ordersThePreferredVersionsByTier}).
+     */
+    static long directDepSelectorWeight(PnpmRelease release) {
+        return release.ordersThePreferredVersionsByTier() ? 1_000_000 : DIRECT_DEP_SELECTOR_WEIGHT;
+    }
+
+    /**
+     * {@code EXISTING_VERSION_SELECTOR_WEIGHT}: from 11.28.7 the lowest tier, which only breaks a tie.
+     */
+    static long existingVersionSelectorWeight(PnpmRelease release) {
+        return release.ordersThePreferredVersionsByTier() ? 1 : EXISTING_VERSION_SELECTOR_WEIGHT;
+    }
+
+    /**
+     * {@code RESOLVED_VERSION_SELECTOR_WEIGHT}, a version resolved higher in the chain, which a selector given as a
+     * bare type counts too: 1 before 11.28.7.
+     */
+    static long resolvedVersionSelectorWeight(PnpmRelease release) {
+        return release.ordersThePreferredVersionsByTier() ? 1000 : 1;
+    }
+
+    /**
+     * {@code pinnedByLockfile}: whether the lock contributes to {@code weight}, from 11.28.7 its lowest digit;
+     * before, a weight at least the lock's.
+     */
+    static boolean pinnedByLockfile(long weight, PnpmRelease release) {
+        return release.ordersThePreferredVersionsByTier() ? weight > 0 && weight % 1000 != 0 :
+                weight >= EXISTING_VERSION_SELECTOR_WEIGHT;
+    }
+
+    /**
      * A selector's type, {@code version}, {@code range} or {@code tag}, with its weight; a selector given as a bare
      * type (no weight) counts 1 where weights are summed.
      */
@@ -123,7 +155,7 @@ final class PreferredVersions {
                     continue;
                 }
                 preferredVersions.computeIfAbsent(name, n -> new LinkedHashMap<>())
-                        .put(spec, Selector.of(selector, DIRECT_DEP_SELECTOR_WEIGHT));
+                        .put(spec, Selector.of(selector, directDepSelectorWeight(release)));
             }
         }
         if (snapshots == null) {
@@ -166,7 +198,7 @@ final class PreferredVersions {
                     continue;
                 }
                 if (existingSelector == null) {
-                    selectors.put(version, Selector.of("version", EXISTING_VERSION_SELECTOR_WEIGHT));
+                    selectors.put(version, Selector.of("version", existingVersionSelectorWeight(release)));
                     continue;
                 }
                 if (!"version".equals(existingSelector.getSelectorType())) {
@@ -174,13 +206,15 @@ final class PreferredVersions {
                             "Encountered unexpected version selector '" + existingSelector.getSelectorType() +
                                       "' for dependency '" + name + "@" + version + "'");
                 }
-                selectors.put(version, addWeightToVersionSelector(existingSelector, EXISTING_VERSION_SELECTOR_WEIGHT));
+                selectors.put(version, addWeightToVersionSelector(existingSelector,
+                        existingVersionSelectorWeight(release), release));
             }
         }
     }
 
-    private static Selector addWeightToVersionSelector(Selector selector, long weight) {
-        return selector.getWeight() == null ? Selector.of(selector.getSelectorType(), weight + 1) :
+    private static Selector addWeightToVersionSelector(Selector selector, long weight, PnpmRelease release) {
+        return selector.getWeight() == null ?
+                Selector.of(selector.getSelectorType(), weight + resolvedVersionSelectorWeight(release)) :
                 Selector.of(selector.getSelectorType(), selector.getWeight() + weight);
     }
 

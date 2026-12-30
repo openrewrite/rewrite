@@ -195,6 +195,11 @@ public final class PnpmManifestRules implements ManifestRules {
         return WorkspaceManifest.readWorkspaceManifest(text);
     }
 
+    @Override
+    public boolean mayPruneWorkspaceSettings(String text) {
+        return PruneResolvedLists.mayPrune(text);
+    }
+
     // Main.release, corepack's findProjectSpec asked from the root; a manifest pnpm cannot read is no CannotKnow
     @Override
     public String release(String rootManifest, @Nullable Map<String, @Nullable Object> workspace) {

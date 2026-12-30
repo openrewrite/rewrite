@@ -1,0 +1,2 @@
+[ERROR] The value of overrides.foo should be a string, but got number
+For help, run: pnpm help install

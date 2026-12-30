@@ -626,6 +626,23 @@ class Pnpm9Test {
     }
 
     /**
+     * An os of negations alone, which pnpm refuses under several supportedArchitectures until 11.0.2
+     * (pnpm/pnpm#11375).
+     */
+    @Test
+    void aNegatedOsOfSeveralArchitectures() {
+        PnpmRecording.assertRecorded("pnpm9/negated-os-of-several-architectures", "9.15.9");
+    }
+
+    /**
+     * A named catalog that is null, whose entries pnpm fails to read from 9.5.0 on, the first release with catalogs.
+     */
+    @Test
+    void aNamedCatalogThatIsNull() {
+        PnpmRecording.assertRecorded("pnpm9/null-named-catalog", "9.5.0");
+    }
+
+    /**
      * An override to {@code -}: from 9.12.0 (pnpm/pnpm#8576) it removes the dependency; before, a dist-tag that does
      * not exist.
      */

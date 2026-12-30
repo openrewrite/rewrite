@@ -292,7 +292,7 @@ public class ProjectFileMarkersTests : RewriteTest
                 var targets = Cursor.FirstEnclosing<CompilationUnit>()?.Markers.FindFirst<DotNetProject>()
                     ?.TargetFrameworks.Contains(framework) == true;
                 return targets && visited is MethodInvocation { Name.SimpleName: "Foo" } call
-                    ? call.WithName(call.Name.WithSimpleName("Bar"))
+                    ? call.RenamedTo("Bar")
                     : visited;
             }
         }

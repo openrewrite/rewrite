@@ -29,6 +29,7 @@ import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.JsYaml;
 import org.openrewrite.javascript.internal.lock.LockOnlyInstall;
 import org.openrewrite.javascript.internal.lock.Rejected;
+import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.SharedError;
 
 import java.time.Instant;
@@ -172,7 +173,7 @@ public final class PnpmLockRegenerator {
             return Result.failure(INSTALL.failure(Rejected.discardsLock("the project has no " +
                                                                         LockfileReader.WANTED_LOCKFILE)));
         }
-        String written;
+        Written written;
         try {
             Inputs rooted = Main.rootedWherePnpmRuns(inputs);
             if (rooted != inputs) {
@@ -187,13 +188,20 @@ public final class PnpmLockRegenerator {
                                          ")");
                 }
             }
-            written = writeLock();
+            written = write();
         } catch (RuntimeException e) {
             return Result.failure(failure(e));
         }
-        return INSTALL.verify(written, again ->
-                new PnpmLockRegenerator(inputs.toBuilder().lock(again).build(), registry)
-                .writeLock(), PnpmLockRegenerator::failure);
+        Inputs.InputsBuilder again = inputs.toBuilder();
+        if (written.getWorkspaceManifest() != null) {
+            again.file(WorkspaceRootFinder.WORKSPACE_MANIFEST_FILENAME, written.getWorkspaceManifest());
+        }
+        Result result = INSTALL.verify(written.getLock(), lock ->
+                new PnpmLockRegenerator(again.lock(lock).build(), registry).writeLock(), PnpmLockRegenerator::failure);
+        return !result.isSuccess() || written.getWorkspaceManifest() == null ? result :
+                Result.success(written.getLock(), Collections.singletonMap(RootRelativePath.relative(
+                        inputs.getLockDir(), WorkspaceRootFinder.WORKSPACE_MANIFEST_FILENAME),
+                        written.getWorkspaceManifest()));
     }
 
     /**
@@ -211,10 +219,25 @@ public final class PnpmLockRegenerator {
      * One {@code pnpm install --lockfile-only} over the lock: the lock it writes.
      */
     String writeLock() {
+        return write().getLock();
+    }
+
+    /**
+     * What one {@code pnpm install --lockfile-only} writes: the lock, and pnpm-workspace.yaml where it changes it.
+     */
+    @Value
+    private static class Written {
+        String lock;
+
+        @Nullable
+        String workspaceManifest;
+    }
+
+    private Written write() {
         Install.Result install = install();
         String written = install.getResolution() == null ? install.getWritten() : lockInstall.installInContext(install);
-        lockInstall.throwFailureAfterWrite();
-        return written;
+        lockInstall.throwFailureAfterWrite(written);
+        return new Written(written, lockInstall.updatedWorkspaceManifest(written));
     }
 
     /**

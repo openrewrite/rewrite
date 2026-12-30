@@ -69,14 +69,15 @@ final class EnvLockfile {
         @Nullable
         EnvLockfile readEnvLockfile() {
             if (!read) {
-                envLockfile = parse(envDocument);
+                envLockfile = parse(envDocument, release);
                 read = true;
             }
             return envLockfile;
         }
 
         void writeEnvLockfile(EnvLockfile lockfile) {
-            envDocument = LockfileWriter.lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile.document));
+            envDocument = LockfileWriter.lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile.document),
+                    release);
             envWritten = true;
             envLockfile = lockfile;
             read = true;
@@ -119,6 +120,9 @@ final class EnvLockfile {
         }
     }
 
+    // envLockfileNextFormat.ts (11.28.12)
+    private static final String NEXT_FORMAT_MAJOR = "13";
+
     static EnvLockfile createEnvLockfile() {
         Map<String, @Nullable Object> document = new LinkedHashMap<>();
         document.put("lockfileVersion", LockfileObject.LOCKFILE_VERSION);
@@ -136,17 +140,17 @@ final class EnvLockfile {
      * {@code readEnvLockfile} of the file's text: null without an env document or with one of another shape.
      */
     static @Nullable EnvLockfile readEnvLockfile(@Nullable String lockText) {
-        return parse(LockfileReader.readFirstYamlDocument(lockText));
+        return parse(LockfileReader.readFirstYamlDocument(lockText), PnpmRelease.PORTED);
     }
 
     @SuppressWarnings("unchecked")
-    private static @Nullable EnvLockfile parse(@Nullable String rawContent) {
+    private static @Nullable EnvLockfile parse(@Nullable String rawContent, PnpmRelease release) {
         if (rawContent == null) {
             return null;
         }
         Object parsed;
         try {
-            parsed = JsYaml.load(rawContent);
+            parsed = LockfileReader.loadLockfileYaml(rawContent, release);
         } catch (JsYaml.YamlException e) {
             throw new JsError(JsError.ERROR, e.toString());
         }
@@ -156,6 +160,12 @@ final class EnvLockfile {
         Map<String, @Nullable Object> lockfile = (Map<String, @Nullable Object>) parsed;
         if (!(lockfile.get("lockfileVersion") instanceof String)) {
             return null;
+        }
+        String lockfileVersion = (String) lockfile.get("lockfileVersion");
+        if (NEXT_FORMAT_MAJOR.equals(lockfileVersion.split("\\.", -1)[0]) &&
+            release.readsAnEnvDocumentOfTheNextFormat()) {
+            throw new CannotKnow("what pnpm " + release + " reads of an env document of lockfileVersion " +
+                                 lockfileVersion);
         }
         for (String section : new String[]{"importers", "packages", "snapshots"}) {
             Object value = lockfile.get(section);
@@ -188,7 +198,8 @@ final class EnvLockfile {
      * {@code existing} (the file as it was, null for none).
      */
     static String writeEnvLockfile(@Nullable String existing, EnvLockfile lockfile) {
-        String envYaml = LockfileWriter.lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile.document));
+        String envYaml = LockfileWriter.lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile.document),
+                PnpmRelease.PORTED);
         String mainDoc = existing == null ? "" : LockfileReader.extractMainDocument(existing);
         return LockfileReader.YAML_DOCUMENT_START + envYaml + LockfileReader.YAML_DOCUMENT_SEPARATOR + mainDoc;
     }

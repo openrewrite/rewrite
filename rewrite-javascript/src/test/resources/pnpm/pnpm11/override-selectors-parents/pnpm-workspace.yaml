@@ -1,0 +1,6 @@
+packages:
+  - a
+overrides:
+  "par@1.2.0>foo": "1.2.3"
+  "par@^1>foo": "1.2.0"
+  "par>foo": "1.0.0"

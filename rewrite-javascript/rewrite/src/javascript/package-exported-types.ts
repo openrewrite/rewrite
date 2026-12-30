@@ -34,7 +34,8 @@ const TYPE_SYMBOL_FLAGS =
  * {@link Type} model. The JS analog of the C# {@code AssemblyTypeEnumerator.Enumerate}:
  * a {@code ts.Program} is rooted at each package's declaration entry, the {@code references}
  * closure supplies node_modules resolution, and the types each own package exports are
- * mapped with full members and methods. Types reached transitively come back shallow.
+ * mapped with full members and methods. A class another package declares comes back as a
+ * {@link Type.ShallowClass}, named but without a body, since that package's own types define it.
  * A package also defines its module, any `export as namespace` name, and its own id, as empty
  * classes: a call on the module is declared by the first, and a symbol names its declaring package
  * by the last. An untyped package defines nothing else.
@@ -62,15 +63,19 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
         strict: false,
     };
 
-    const host = withCachedLibFiles(ts.createCompilerHost(compilerOptions), compilerOptions);
+    const host = withCachedSourceFiles(ts.createCompilerHost(compilerOptions), compilerOptions);
+    // The files of a package import one another's dependencies, so a directory's resolutions and a
+    // package.json are looked up once for the program.
+    const resolutionCache = ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, compilerOptions);
+    host.getModuleResolutionCache = () => resolutionCache;
     // Default node resolution from each file's on-disk location, falling back to the
     // explicit reference roots when a dependency isn't co-located with the own package.
     host.resolveModuleNameLiterals = (moduleLiterals, containingFile) =>
         moduleLiterals.map(literal => {
-            let resolved = ts.resolveModuleName(literal.text, containingFile, compilerOptions, host);
+            let resolved = ts.resolveModuleName(literal.text, containingFile, compilerOptions, host, resolutionCache);
             if (!resolved.resolvedModule) {
                 for (const ref of references) {
-                    const probe = ts.resolveModuleName(literal.text, path.join(ref, "__probe__.ts"), compilerOptions, host);
+                    const probe = ts.resolveModuleName(literal.text, path.join(ref, "__probe__.ts"), compilerOptions, host, resolutionCache);
                     if (probe.resolvedModule) {
                         resolved = probe;
                         break;
@@ -94,9 +99,9 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
 
     const program = ts.createProgram(entries, compilerOptions, host);
     const checker = program.getTypeChecker();
-    const typeMapping = new JavaScriptTypeMapping(checker);
-
     const ownFiles = ownFilesOf(ownArtifacts);
+    // A class another package declares is a name here, which that package's own table defines.
+    const typeMapping = new JavaScriptTypeMapping(checker, undefined, false, ownFiles);
     const declaredHere = (symbol: ts.Symbol): boolean => {
         const files = (symbol.declarations ?? []).map(declaration => declaration.getSourceFile());
         // A runtime declaration file adds to globals the other runtime files declare too.
@@ -110,6 +115,11 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
         if (!fqn || fqn === "unknown" || fqn === "<unknown>" || fqn === Type.FUNCTION_TYPE_NAME || fqn === Type.OBJECT_TYPE_NAME) {
             return;
         }
+        // A class the package defines, though the type mapping saw only another file's declaration of
+        // it, is the package's to define in full: a global a runtime declaration file adds to, or
+        // another package's class that an alias of the package's own names. Completed before its
+        // arity is compared, since a class left as a name has no type parameters yet.
+        typeMapping.completeClass(cls);
         const existing = byFqn.get(fqn);
         if (!existing || arity(cls) < arity(existing)) {
             byFqn.set(fqn, cls);
@@ -126,7 +136,7 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
                 const declNodes = classLikeDeclarations(symbol);
                 if (declNodes.length > 0) {
                     const cls = typeMapping.declarationType(declNodes[0]);
-                    if (Type.isClass(cls)) {
+                    if (isClassType(cls)) {
                         // Walk every declaration so merged interfaces / class+namespace merges keep
                         // all their methods; populateMethods dedups by signature across the calls.
                         for (const declNode of declNodes) {
@@ -137,7 +147,7 @@ export function exportedTypes(ownArtifacts: string[], references: string[]): Typ
                 } else {
                     // Type aliases / namespaces: keep only those that resolve to a nominal class.
                     const mapped = typeMapping.exportedType(symbol);
-                    if (Type.isClass(mapped)) {
+                    if (isClassType(mapped)) {
                         collect(mapped);
                     }
                 }
@@ -227,23 +237,65 @@ function namespaceExports(program: ts.Program, ownFiles: (file: ts.SourceFile) =
  */
 const LIB_SOURCE_FILES = new Map<string, ts.SourceFile>();
 
-function withCachedLibFiles(host: ts.CompilerHost, options: ts.CompilerOptions): ts.CompilerHost {
+/**
+ * The declaration files of packages, which many packages' programs load again: 1,270 packages of one
+ * project parse 4,840 files 32,726 times, `csstype` and `@types/react` in 160 of them. Shared as the
+ * default lib is, but kept only while the file reads the same, since an install can replace a package
+ * in place and npm gives every file it unpacks the same modification time. Least recently used first
+ * out once their text passes {@link SOURCE_FILE_CACHE_CHARACTERS}.
+ */
+const SOURCE_FILES = new Map<string, ts.SourceFile>();
+const SOURCE_FILE_CACHE_CHARACTERS = 8 * 1024 * 1024;
+let sourceFileCacheCharacters = 0;
+
+function withCachedSourceFiles(host: ts.CompilerHost, options: ts.CompilerOptions): ts.CompilerHost {
     const libDir = path.dirname(ts.getDefaultLibFilePath(options)) + path.sep;
     const getSourceFile = host.getSourceFile;
     host.getSourceFile = (fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile) => {
-        if (!fileName.startsWith(libDir)) {
-            return getSourceFile.call(host, fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile);
+        if (fileName.startsWith(libDir)) {
+            let sourceFile = LIB_SOURCE_FILES.get(fileName);
+            if (sourceFile === undefined) {
+                sourceFile = getSourceFile.call(host, fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile);
+                if (sourceFile) {
+                    LIB_SOURCE_FILES.set(fileName, sourceFile);
+                }
+            }
+            return sourceFile;
         }
-        let sourceFile = LIB_SOURCE_FILES.get(fileName);
-        if (sourceFile === undefined) {
-            sourceFile = getSourceFile.call(host, fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile);
-            if (sourceFile) {
-                LIB_SOURCE_FILES.set(fileName, sourceFile);
+        // A file parses differently as an ES module or CommonJS, which its package.json decides.
+        const key = typeof languageVersionOrOptions === "object" ?
+            `${languageVersionOrOptions.languageVersion}:${languageVersionOrOptions.impliedNodeFormat}:${languageVersionOrOptions.jsDocParsingMode}:${fileName}` :
+            `${languageVersionOrOptions}:${fileName}`;
+        const cached = SOURCE_FILES.get(key);
+        if (cached !== undefined) {
+            SOURCE_FILES.delete(key);
+            sourceFileCacheCharacters -= cached.text.length;
+            if (!shouldCreateNewSourceFile && host.readFile(fileName) === cached.text) {
+                SOURCE_FILES.set(key, cached);
+                sourceFileCacheCharacters += cached.text.length;
+                return cached;
+            }
+        }
+        const sourceFile = getSourceFile.call(host, fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile);
+        if (sourceFile) {
+            SOURCE_FILES.set(key, sourceFile);
+            sourceFileCacheCharacters += sourceFile.text.length;
+            for (const [oldest, file] of SOURCE_FILES) {
+                if (sourceFileCacheCharacters <= SOURCE_FILE_CACHE_CHARACTERS) {
+                    break;
+                }
+                SOURCE_FILES.delete(oldest);
+                sourceFileCacheCharacters -= file.text.length;
             }
         }
         return sourceFile;
     };
     return host;
+}
+
+/** A class with or without its body, which the type mapping leaves off a class another file declares. */
+function isClassType(type: Type | undefined): type is Type.Class {
+    return Type.isClass(type) || type?.kind === Type.Kind.ShallowClass;
 }
 
 function arity(cls: Type.Class): number {

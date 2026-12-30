@@ -351,4 +351,37 @@ class AutoFormatTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void touchingTopLevelElementsStayTouching() {
+        rewriteRun(
+          html(
+            "<span>a</span><span>b</span>"
+          )
+        );
+    }
+
+    @Test
+    void topLevelElementsAreIndentedLikeARoot() {
+        rewriteRun(
+          html(
+            """
+              <div>
+              <p>a</p>
+              </div>
+                <div>
+                <p>b</p>
+                </div>
+              """,
+            """
+              <div>
+                <p>a</p>
+              </div>
+              <div>
+                <p>b</p>
+              </div>
+              """
+          )
+        );
+    }
 }

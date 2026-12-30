@@ -1154,6 +1154,18 @@ class Pnpm10Test {
     }
 
     /**
+     * What pnpm 11 does otherwise from 11.0.1 and 11.0.2: a named catalog that is null fails as its entries are read,
+     * an os of negations is refused under several supportedArchitectures, and a package manager is not checked where
+     * corepack runs pnpm.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"null-named-catalog", "negated-os-of-several-architectures",
+      "other-package-manager-under-corepack", "other-pnpm-under-corepack"})
+    void whatPnpm11DoesOtherwise(String recording) {
+        assertRecorded(recording, "10.34.9");
+    }
+
+    /**
      * A {@code catalog:} dependency of an injected workspace package, as pnpm resolved it: from 10.6.5
      * (pnpm/pnpm#9266) the catalog's range; before, no resolver supports it.
      */

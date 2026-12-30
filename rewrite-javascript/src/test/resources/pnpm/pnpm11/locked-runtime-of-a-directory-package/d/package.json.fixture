@@ -1,0 +1,1 @@
+{"name":"d","version":"1.0.0","engines":{"runtime":{"name":"node","version":"^24.0.0","onFail":"download"}}}

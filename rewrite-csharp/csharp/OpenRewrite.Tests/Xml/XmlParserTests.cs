@@ -67,6 +67,38 @@ public class XmlParserTests
         Assert.Equal("<div class=\"main\n\"/>", printed);
     }
 
+    [Fact]
+    public void DocumentWithSeveralTopLevelElementsPrintsThemInOrder()
+    {
+        var document = _parser.Parse("<!DOCTYPE html>\n<head/>");
+        var doctype = document.Prolog!.MiscList.OfType<DocTypeDecl>().Single();
+        var head = document.Root!;
+        var body = TagExtensions.BuildTag("<body></body>").WithPrefix("\n");
+        var text = new CharData(Guid.NewGuid(), "", Markers.Empty, false, "text", "");
+
+        var multiRoot = document
+            .WithProlog(document.Prolog.WithMiscList([]))
+            .WithRoots([text, head, doctype.WithPrefix("\n"), body]);
+
+        Assert.Same(head, multiRoot.Root);
+        Assert.Equal("text\n<head/>\n<!DOCTYPE html>\n<body></body>", XmlParser.Print(multiRoot));
+    }
+
+    [Fact]
+    public void WithRootReplacesOnlyTheFirstTopLevelElement()
+    {
+        var first = TagExtensions.BuildTag("<a/>");
+        var second = TagExtensions.BuildTag("<b/>");
+        var text = new CharData(Guid.NewGuid(), "", Markers.Empty, false, "text", "");
+        var document = _parser.Parse("<a/>").WithRoots([text, first, second]);
+        var replacement = TagExtensions.BuildTag("<c/>");
+
+        Assert.Equal([text, replacement, second], document.WithRoot(replacement).Roots);
+        Assert.Equal([text, second], document.WithRoot(null).Roots);
+        Assert.Same(document, document.WithRoot(first));
+        Assert.Equal([text, replacement], document.WithRoots([text]).WithRoot(replacement).Roots);
+    }
+
     private static Tag Marked(Tag tag, string marker) => tag.WithMarkers(tag.Markers.Add(Unknown(marker)));
     private static OpenRewrite.Xml.Attribute Marked(OpenRewrite.Xml.Attribute attribute, string marker) => attribute.WithMarkers(attribute.Markers.Add(Unknown(marker)));
     private static UnknownMarker Unknown(string marker) => new(Guid.NewGuid(), "org.openrewrite.xml.marker." + marker);

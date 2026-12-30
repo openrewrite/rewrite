@@ -29,7 +29,7 @@ import org.jetbrains.kotlin.fir.resolve.calls.FirSyntheticFunctionSymbol
 import org.jetbrains.kotlin.fir.resolve.inference.ConeTypeParameterBasedTypeVariable
 import org.jetbrains.kotlin.fir.resolve.toRegularClassSymbol
 import org.jetbrains.kotlin.fir.resolve.toSymbol
-import org.jetbrains.kotlin.fir.symbols.ConeTypeParameterLookupTag
+import org.jetbrains.kotlin.fir.symbols.ConeTypeParameterLookupTagImpl
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.*
@@ -238,6 +238,10 @@ class KotlinTypeSignatureBuilder(private val firSession: FirSession, private val
         }
     }
 
+    // Kotlin 2.5 exposes the symbol only on the implementation of the lookup tag.
+    private fun typeParameterSymbolOf(tag: ConeTypeParameterLookupTag) =
+        (tag as ConeTypeParameterLookupTagImpl).typeParameterSymbol
+
     @OptIn(SymbolInternals::class)
     private fun coneTypeProjectionSignature(type: ConeTypeProjection): String {
         return when (type) {
@@ -245,7 +249,7 @@ class KotlinTypeSignatureBuilder(private val firSession: FirSession, private val
             is ConeKotlinTypeProjectionOut -> "Generic{? extends ${signature(type.type)}}"
             is ConeStarProjection -> "Generic{?}"
             is ConeTypeParameterType -> {
-                signature(type.lookupTag.typeParameterSymbol.fir)
+                signature(typeParameterSymbolOf(type.lookupTag).fir)
             }
 
             is ConeDefinitelyNotNullType -> {
@@ -281,7 +285,7 @@ class KotlinTypeSignatureBuilder(private val firSession: FirSession, private val
                 // original type parameter when available; fall back to a wildcard.
                 val original = type.typeConstructor.originalTypeParameter
                 if (original is ConeTypeParameterLookupTag) {
-                    signature(original.typeParameterSymbol.fir)
+                    signature(typeParameterSymbolOf(original).fir)
                 } else {
                     "Generic{?}"
                 }

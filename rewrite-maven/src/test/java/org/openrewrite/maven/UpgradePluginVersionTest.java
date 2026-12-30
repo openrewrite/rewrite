@@ -248,6 +248,17 @@ class UpgradePluginVersionTest implements RewriteTest {
                 mockRepo.setDispatcher(new Dispatcher() {
                     @Override
                     public MockResponse dispatch(RecordedRequest request) {
+                        if ("/ga/io/quarkus/quarkus-maven-plugin/3.15.3.redhat-00002/quarkus-maven-plugin-3.15.3.redhat-00002.pom".equals(request.getPath())) {
+                            return new MockResponse().setResponseCode(200).setBody("""
+                              <project>
+                                <modelVersion>4.0.0</modelVersion>
+                                <groupId>io.quarkus</groupId>
+                                <artifactId>quarkus-maven-plugin</artifactId>
+                                <version>3.15.3.redhat-00002</version>
+                                <packaging>maven-plugin</packaging>
+                              </project>
+                              """);
+                        }
                         if (!"/ga/io/quarkus/quarkus-maven-plugin/maven-metadata.xml".equals(request.getPath())) {
                             return new MockResponse().setResponseCode(404);
                         }

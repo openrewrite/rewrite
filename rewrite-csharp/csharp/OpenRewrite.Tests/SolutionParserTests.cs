@@ -19,6 +19,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using OpenRewrite.CSharp;
 using OpenRewrite.CSharp.NuGet;
+using OpenRewrite.Java;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -330,6 +331,94 @@ public class SolutionParserTests : IDisposable
         Assert.NotNull(languageVersion);
         Assert.Equal("net10.0", Assert.Single(languageVersion.TargetFrameworkVersions).TargetFramework);
         Assert.True(languageVersion.IsTargetFrameworkCoverageComplete);
+    }
+
+    [Fact]
+    public async Task AFileListedInAnotherCaseIsParsedFromDisk()
+    {
+        WriteFile("Forms.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="Forms\Widget.cs" />
+                <Compile Include="forms\Widget.designer.cs" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("Forms/Widget.cs", "partial class Widget { Widget() { InitializeComponent(); } }\n");
+        WriteFile("Forms/Widget.Designer.cs", "partial class Widget { void InitializeComponent() { } }\n");
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(Path.Combine(_tempDir, "Forms.csproj"));
+        var results = parser.ParseProject(solution, Path.Combine(_tempDir, "Forms.csproj"), _tempDir);
+
+        Assert.Equal(["Forms/Widget.Designer.cs", "Forms/Widget.cs"], results.Select(s => s.SourcePath).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task FilesAProjectListsThatAreNotOnDiskAreLeftOut()
+    {
+        // given
+        var csproj = WriteFile("Test.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="Generated.cs" />
+                <AdditionalFiles Include="missing.txt" />
+                <AdditionalFiles Include="present.txt" />
+                <EditorConfigFiles Include="$(MSBuildProjectDirectory)/missing/.editorconfig" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("present.txt", "present");
+        WriteFile("HelloWorld.cs", "class HelloWorld { }\n");
+        var parser = new SolutionParser();
+
+        // when
+        var solution = await parser.LoadAsync(csproj);
+
+        // then
+        var project = Assert.Single(solution.Projects);
+        Assert.Contains(project.Documents, d => d.Name == "HelloWorld.cs");
+        Assert.Equal("present.txt", Assert.Single(project.AdditionalDocuments).Name);
+        Assert.All(project.Documents.Concat(project.AdditionalDocuments).Concat(project.AnalyzerConfigDocuments),
+            d => Assert.True(File.Exists(d.FilePath), d.FilePath));
+        Assert.Equal("HelloWorld.cs", Assert.Single(parser.ParseProject(solution, csproj, _tempDir)).SourcePath);
+    }
+
+    [Fact]
+    public void ReferencedProjectsAreCompiledOnceForTheSolution()
+    {
+        // given
+        const string library = "public class Shape { }";
+        const string app = "class User { Shape s; }";
+        using var workspace = new AdhocWorkspace();
+        var libraryId = ProjectId.CreateNewId();
+        var appId = ProjectId.CreateNewId();
+        var corlib = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        var solution = workspace.CurrentSolution
+            .AddProject(ProjectInfo.Create(libraryId, VersionStamp.Create(), "Library", "Library", LanguageNames.CSharp,
+                filePath: WriteFile("Library/Library.csproj", "<Project />"), metadataReferences: [corlib]))
+            .AddProject(ProjectInfo.Create(appId, VersionStamp.Create(), "App", "App", LanguageNames.CSharp,
+                filePath: WriteFile("App/App.csproj", "<Project />"), metadataReferences: [corlib],
+                projectReferences: [new Microsoft.CodeAnalysis.ProjectReference(libraryId)]))
+            .AddDocument(DocumentId.CreateNewId(libraryId), "Shape.cs", SourceText.From(library),
+                filePath: WriteFile("Library/Shape.cs", library))
+            .AddDocument(DocumentId.CreateNewId(appId), "User.cs", SourceText.From(app),
+                filePath: WriteFile("App/User.cs", app));
+        var parser = new SolutionParser();
+        var planned = parser.Plan(solution, _tempDir).Projects.Single(p => p.Variant == appId);
+
+        // when
+        Assert.Single(parser.Parse(solution, planned, _tempDir, true, []));
+
+        // then
+        Assert.True(solution.GetProject(libraryId)!.TryGetCompilation(out _));
     }
 
     [Fact]
@@ -1033,6 +1122,83 @@ public class SolutionParserTests : IDisposable
         var results = parser.ParseProject(solution, project.FilePath!, _tempDir);
 
         Assert.Single(results);
+    }
+
+    private const string CountingSource = """
+        class Counting
+        {
+            int Count(int[] values) => Enumerable.Count(values);
+        }
+        """;
+
+    [Theory]
+    [InlineData("<PropertyGroup><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>", null)]
+    [InlineData("", "global using global::System.Linq;")]
+    [InlineData("""<ItemGroup><Using Include="System.Linq" /></ItemGroup>""", null)]
+    // a file generated at build time is not there yet
+    [InlineData("""
+        <PropertyGroup><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+        <ItemGroup><Compile Include="Generated.cs" /></ItemGroup>
+        """, null)]
+    public async Task MaybeAddUsingSkipsANamespaceTheProjectImports(string projectContent, string? otherFile)
+    {
+        var cu = await ParseCounting(projectContent, otherFile);
+
+        Assert.Equal(CountingSource, new CSharpPrinter<int>().Print(new LinqUser().Visit(cu, 0)!));
+    }
+
+    [Theory]
+    [InlineData("")]
+    // imports the alias, not the namespace
+    [InlineData("""<ItemGroup><Using Include="System.Linq" Alias="Linq" /></ItemGroup>""")]
+    // the other target framework does not import it, whichever of the two the parser compiles
+    [InlineData("""
+        <ItemGroup><Using Include="System.Linq" Condition="'$(TargetFramework)' == 'net9.0'" /></ItemGroup>
+        """)]
+    [InlineData("""
+        <ItemGroup><Using Include="System.Linq" Condition="'$(TargetFramework)' == 'net10.0'" /></ItemGroup>
+        """)]
+    // net99.0 needs a newer SDK, so it is not parsed here, but a build with one compiles the file
+    [InlineData("""
+        <PropertyGroup><TargetFrameworks>net99.0;net10.0</TargetFrameworks></PropertyGroup>
+        <ItemGroup><Using Include="System.Linq" Condition="'$(TargetFramework)' == 'net10.0'" /></ItemGroup>
+        """)]
+    public async Task MaybeAddUsingAddsANamespaceTheProjectDoesNotImport(string projectContent)
+    {
+        var cu = await ParseCounting(projectContent, null);
+
+        Assert.Equal("using System.Linq;\n\n" + CountingSource,
+            new CSharpPrinter<int>().Print(new LinqUser().Visit(cu, 0)!));
+    }
+
+    private async Task<CompilationUnit> ParseCounting(string projectContent, string? otherFile)
+    {
+        var projectPath = WriteFile("Counting.csproj", $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+              </PropertyGroup>
+              {projectContent}
+            </Project>
+            """);
+        if (otherFile != null)
+        {
+            WriteFile("Other.cs", otherFile);
+        }
+        WriteFile("Counting.cs", CountingSource);
+
+        var parser = new SolutionParser();
+        var results = parser.ParseProject(await parser.LoadAsync(projectPath), projectPath, _tempDir);
+        return results.OfType<CompilationUnit>().Single(cu => cu.SourcePath == "Counting.cs");
+    }
+
+    private sealed class LinqUser : CSharpVisitor<int>
+    {
+        public override J VisitCompilationUnit(CompilationUnit compilationUnit, int p)
+        {
+            MaybeAddUsing("System.Linq.Enumerable");
+            return base.VisitCompilationUnit(compilationUnit, p);
+        }
     }
 
     private sealed class CollectingSink(List<string> messages) : ILogEventSink

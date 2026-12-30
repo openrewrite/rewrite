@@ -21,14 +21,16 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.maven.internal.DependencyPlan;
 import org.openrewrite.maven.table.MavenMetadataFailures;
-import org.openrewrite.maven.trait.MavenDependency;
 import org.openrewrite.maven.tree.*;
+import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -183,11 +185,9 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
         return Preconditions.check(acc.usingType || (!StringUtils.isNullOrEmpty(onlyIfUsing) && onlyIfUsing.contains(":")), new MavenIsoVisitor<ExecutionContext>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                document.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(mavenResolutionResult -> {
-                    if (mavenResolutionResult.getParent() == null) {
-                        acc.rootPoms.add(document.getId());
-                    }
-                });
+                if (getResolutionResult().getParent() == null) {
+                    acc.rootPoms.add(document.getId());
+                }
                 if (acc.usingType) {
                     return document;
                 }
@@ -240,7 +240,7 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
                                     .map(ResolvedDependency::getVersion)
                                     .findFirst()
                                     .orElse(existingManagedDependencyVersion());
-                            String versionToUse = MavenDependency.findNewerVersion(convertedGroup, convertedArtifact, currentVersion, getResolutionResult(), metadataFailures, versionComparator, ctx);
+                            String versionToUse = findVersion(versionComparator, new GroupArtifactVersion(convertedGroup, convertedArtifact, currentVersion), ctx);
 
                             // Prevent downgrades
                             if (currentVersion != null && versionToUse != null &&
@@ -249,6 +249,12 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
                             }
 
                             if (versionToUse != null && !versionToUse.equals(pom.getValue(existingManagedDependencyVersion()))) {
+                                DependencyPlan plan = DependencyPlan.current(ctx);
+                                // An imported BOM manages more than itself
+                                if (plan != null && !"import".equals(scope) && plan.isManagedOnlyUntilRemoved(document,
+                                        new GroupArtifact(convertedGroup, convertedArtifact), version, getResolutionResult(), ctx)) {
+                                    return maven;
+                                }
                                 if (ResolvedPom.placeholderHelper.hasPlaceholders(version) && Objects.equals(convertedVersion, versionToUse)) {
                                     // revert back to the original version if the version has a placeholder
                                     versionToUse = version;
@@ -264,6 +270,16 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
                 }
 
                 return maven;
+            }
+
+            private @Nullable String findVersion(VersionComparator versionComparator, GroupArtifactVersion current,
+                                                 ExecutionContext ctx) throws MavenDownloadingException {
+                VersionSelector versions = new VersionSelector(versionComparator, versionPattern, Boolean.TRUE.equals(releasesOnly), false, metadataFailures);
+                List<MavenRepository> repositories = getResolutionResult().getPom().getRepositories();
+                // An exact version is only added once it is known to be published
+                return current.getVersion() == null && !(versionComparator instanceof ExactVersion) ?
+                        versions.select(current.asGroupArtifact(), null, pomDownloader(ctx), repositories, ctx) :
+                        versions.upgrade(current, pomDownloader(ctx), repositories, ctx);
             }
 
             private @Nullable String existingManagedDependencyVersion() {

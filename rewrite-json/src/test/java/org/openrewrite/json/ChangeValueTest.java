@@ -287,7 +287,7 @@ class ChangeValueTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new ChangeValue("$.apiVersion", "null")),
           json(
-            """                                                                                                                                                                                                                                                                    
+            """
               { "apiVersion": "v1" }
               """,
             """

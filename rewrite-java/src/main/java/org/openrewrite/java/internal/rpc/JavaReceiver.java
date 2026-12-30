@@ -436,19 +436,22 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
             // instantiated using Objenesis, in which case the `name` property will be `null`.
             method = method.getAnnotations().withName(new J.MethodDeclaration.IdentifierWithAnnotations(null, null));
         }
-        return method
+        method = method
                 .withLeadingAnnotations(q.receiveList(method.getLeadingAnnotations(), a -> (J.Annotation) visitNonNull(a, q)))
                 .withModifiers(q.receiveList(method.getModifiers(), m -> (J.Modifier) visitNonNull(m, q)))
                 .getPadding().withTypeParameters(q.receive(method.getPadding().getTypeParameters(), tp -> (J.TypeParameters) visitNonNull(tp, q)))
                 .withReturnTypeExpression(q.receive(method.getReturnTypeExpression(), rt -> (TypeTree) visitNonNull(rt, q)))
-                .getAnnotations().withName(method.getAnnotations().getName().withAnnotations(q.receiveList(method.getAnnotations().getName().getAnnotations(), a -> (J.Annotation) visitNonNull(a, q))))
-                .withName(q.receive(method.getName(), n -> (J.Identifier) visitNonNull(n, q)))
+                .getAnnotations().withName(method.getAnnotations().getName().withAnnotations(q.receiveList(method.getAnnotations().getName().getAnnotations(), a -> (J.Annotation) visitNonNull(a, q))));
+        J.Identifier name = q.receive(method.getName(), n -> (J.Identifier) visitNonNull(n, q));
+        method = method
                 .getPadding().withParameters(q.receive(method.getPadding().getParameters(), p -> visitContainer(p, q)))
                 .withDimensionsAfterName(q.receiveList(method.getDimensionsAfterName(), d -> visitLeftPadded(d, q)))
                 .getPadding().withThrows(q.receive(method.getPadding().getThrows(), t -> visitContainer(t, q)))
                 .withBody(q.receive(method.getBody(), b -> (J.Block) visitNonNull(b, q)))
                 .getPadding().withDefaultValue(q.receive(method.getPadding().getDefaultValue(), d -> visitLeftPadded(d, q)))
                 .withMethodType(q.receive(method.getMethodType(), t -> (JavaType.Method) visitType(t, q)));
+        // The received name and method type stand as sent. withName and withMethodType would keep them in sync.
+        return method.getAnnotations().withName(method.getAnnotations().getName().withIdentifier(name));
     }
 
     @Override
@@ -619,6 +622,13 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
                 .withModifiers(q.receiveList(typeParam.getModifiers(), a -> (J.Modifier) visitNonNull(a, q)))
                 .withName(q.receive(typeParam.getName(), n -> (Expression) visitNonNull(n, q)))
                 .getPadding().withBounds(q.receive(typeParam.getPadding().getBounds(), b -> visitContainer(b, q)));
+    }
+
+    @Override
+    public J visitTypeBound(J.TypeBound typeBound, RpcReceiveQueue q) {
+        return typeBound
+                .withKind(q.receiveAndGet(typeBound.getKind(), toEnum(J.TypeBound.Kind.class)))
+                .withBoundedType(q.receive(typeBound.getBoundedType(), t -> (TypeTree) visitNonNull(t, q)));
     }
 
     @Override

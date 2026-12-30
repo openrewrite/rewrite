@@ -1,0 +1,4 @@
+packages:
+  - 'packages/*'
+minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude: gone

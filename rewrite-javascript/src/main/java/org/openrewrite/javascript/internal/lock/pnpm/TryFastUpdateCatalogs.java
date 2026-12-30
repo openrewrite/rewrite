@@ -59,7 +59,8 @@ final class TryFastUpdateCatalogs {
                         Object entry = lockEntry.getValue();
                         Object specifier = catalogEntry(catalogs.get(catalog.getKey()), alias);
                         if (specifier == null) {
-                            if (catalogEntryIsReferenced(lockfile, catalog.getKey(), alias, release)) {
+                            if (catalogEntryIsReferenced(lockfile, catalog.getKey(), alias, release) ||
+                                directoryPeerReferencesCatalog(lockfile, catalog.getKey(), alias, release)) {
                                 entries.put(alias, entry);
                                 continue;
                             }
@@ -79,7 +80,8 @@ final class TryFastUpdateCatalogs {
                             release.underSemver(semver -> NodeSemver.validRange((String) specifier,
                                     NodeSemver.Options.DEFAULT.release(semver))) == null ||
                             !release.underSemver(semver -> NodeSemver.satisfies((String) version,
-                                    (String) specifier, NodeSemver.Options.DEFAULT.release(semver)))) {
+                                    (String) specifier, NodeSemver.Options.DEFAULT.release(semver))) ||
+                            directoryPeerReferencesCatalog(lockfile, catalog.getKey(), alias, release)) {
                             entries.put(alias, entry);
                             continue;
                         }
@@ -147,7 +149,8 @@ final class TryFastUpdateCatalogs {
                 continue;
             }
             Map<String, @Nullable Object> entries = (Map<String, @Nullable Object>) catalog;
-            entries.keySet().removeIf(alias -> !catalogEntryIsReferenced(lockfile, catalogName, alias, release));
+            entries.keySet().removeIf(alias -> !catalogEntryIsReferenced(lockfile, catalogName, alias, release) &&
+                                              !directoryPeerReferencesCatalog(lockfile, catalogName, alias, release));
             if (entries.isEmpty()) {
                 lockfileCatalogs.remove(catalogName);
             }
@@ -155,6 +158,25 @@ final class TryFastUpdateCatalogs {
         if (lockfileCatalogs.isEmpty()) {
             lockfile.set("catalogs", Js.UNDEFINED);
         }
+    }
+
+    // directoryPeerCatalogLookup (PnpmRelease#recordsTheCatalogEntriesOfDirectoryPeers), asked where one does
+    static boolean directoryPeerReferencesCatalog(LockfileObject lockfile, String catalogName, String alias,
+                                                  PnpmRelease release) {
+        if (lockfile.getPackages() != null) {
+            for (PackageSnapshot pkg : lockfile.getPackages().values()) {
+                if (pkg.getResolution() == null || !"directory".equals(pkg.getResolution().get("type")) ||
+                    !(pkg.getPeerDependencies() instanceof Map)) {
+                    continue;
+                }
+                Object specifier = ((Map<?, ?>) pkg.getPeerDependencies()).get(alias);
+                if (specifier instanceof String &&
+                    catalogName.equals(Catalogs.parseCatalogProtocol((String) specifier))) {
+                    return release.recordsTheCatalogEntriesOfDirectoryPeers();
+                }
+            }
+        }
+        return false;
     }
 
     // an importer references the entry: from 11.21.0 by the catalog its specifier parses to, catalog:default too

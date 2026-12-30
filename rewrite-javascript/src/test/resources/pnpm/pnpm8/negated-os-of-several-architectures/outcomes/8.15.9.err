@@ -1,0 +1,5 @@
+(node:61639) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ERR_PNPM_UNSUPPORTED_PLATFORM  Unsupported platform for localhost+6900/n/1.0.0: wanted {"cpu":["any"],"os":["!win32"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+
+This error happened while installing a direct dependency of /project

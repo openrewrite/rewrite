@@ -54,15 +54,15 @@ final class LockfileWriter {
     static String yamlStringify(Map<String, @Nullable Object> lockfile, PnpmRelease release) {
         Map<String, @Nullable Object> sorted = SortLockfileKeys.sortLockfileKeys(lockfile, release);
         if (!release.writesALockfileV6()) {
-            return lockfileYamlDump(sorted);
+            return lockfileYamlDump(sorted, release);
         }
         JsYamlDumper.Release jsYaml = release.dumpsBlankLinesUnderASnapshotsKey() ?
                 JsYamlDumper.Release.V0_0_7 : JsYamlDumper.Release.V0_0_6;
         return JsYamlDumper.dump(sorted, true, jsYaml, release.neverWrapsLockfileLines() ? -1 : 1000);
     }
 
-    static String lockfileYamlDump(Object obj) {
-        return JsYamlDumper.dump(obj);
+    static String lockfileYamlDump(Object obj, PnpmRelease release) {
+        return JsYamlDumper.lockfileYamlDump(obj, release::readsYamlWithTheUpstreamLibrary);
     }
 
     static boolean isEmptyLockfile(LockfileObject lockfile) {

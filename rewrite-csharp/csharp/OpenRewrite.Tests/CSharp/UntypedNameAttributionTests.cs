@@ -106,6 +106,84 @@ public class UntypedNameAttributionTests
         Assert.Equal("Handle", Assert.IsType<JavaType.Method>(((Identifier)group.Clazz).Type).Name);
     }
 
+    [Fact]
+    public async Task VarIsTypedAsTheTypeItStandsFor()
+    {
+        var cu = await ParseAsync("""
+            using System;
+            class Use
+            {
+                void M((string, Uri) pair, object o)
+                {
+                    var local = new Version();
+                    foreach (var letter in "ab") { }
+                    int.TryParse("1", out var number);
+                    var (text, uri) = pair;
+                    if (o is var same) { }
+                    if (pair is (var first, _)) { }
+                }
+            }
+            """);
+
+        Assert.Equal(["System.Version", "Char", "Int", "System.ValueTuple`2", "System.Object", "System.String"],
+            Collect<Identifier>(cu).Where(id => id.SimpleName == "var").Select(id => Name(id.Type)));
+    }
+
+    [Fact]
+    public async Task AVariableDeclaredInAnExpressionIsTyped()
+    {
+        var cu = await ParseAsync("""
+            using System;
+            class Use
+            {
+                void M((string, (Uri, char)) pair)
+                {
+                    int.TryParse("1", out var number);
+                    int.TryParse("1", out int other);
+                    var (text, (uri, _)) = pair;
+                }
+            }
+            """);
+
+        var names = Collect<SingleVariableDesignation>(cu).Select(d => d.Name).ToList();
+        Assert.Equal(["number Int", "other Int", "text System.String", "uri System.Uri"],
+            names.Select(n => n.SimpleName + " " + Name(n.Type)));
+        Assert.All(names, n =>
+        {
+            var variable = Assert.IsType<JavaType.Variable>(n.FieldType);
+            Assert.Equal(n.SimpleName, variable.Name);
+            Assert.Same(n.Type, variable.Type);
+        });
+        Assert.Equal(["Int", "Int", "System.ValueTuple`2"], Collect<DeclarationExpression>(cu).Select(d => Name(d.Type)));
+    }
+
+    [Fact]
+    public async Task ATypeParameterIsTypedWhereItIsDeclaredAndConstrained()
+    {
+        var cu = await ParseAsync("class Box<T> where T : System.IDisposable { T Get<U>() where U : T => default!; }");
+
+        var parameters = Collect<ConstrainedTypeParameter>(cu);
+        Assert.Equal(["T", "U"], parameters.Select(p => p.Name.SimpleName));
+        Assert.All(parameters, p =>
+        {
+            var type = Assert.IsType<JavaType.GenericTypeVariable>(p.Name.Type);
+            Assert.Equal(p.Name.SimpleName, type.Name);
+            Assert.Same(type, p.Type);
+            Assert.Same(type, p.WhereConstraint!.Element.Type);
+        });
+    }
+
+    [Fact]
+    public async Task ADefaultValueHasTheTypeItNames()
+    {
+        var cu = await ParseAsync("class Use { object A = default(System.Guid); }");
+
+        Assert.Equal("System.Guid", Name(Assert.Single(Collect<DefaultExpression>(cu)).Type));
+    }
+
+    private static string? Name(JavaType? type) =>
+        type is JavaType.Primitive primitive ? primitive.Kind.ToString() : TypeUtils.GetFullyQualifiedName(type);
+
     private static List<T> Collect<T>(J tree) where T : J
     {
         var found = new List<T>();

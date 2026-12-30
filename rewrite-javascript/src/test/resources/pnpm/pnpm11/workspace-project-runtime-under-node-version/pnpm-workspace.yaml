@@ -1,0 +1,3 @@
+packages: [a]
+engineStrict: true
+nodeVersion: 24.0.0

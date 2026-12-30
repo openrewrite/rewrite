@@ -452,6 +452,7 @@ public class Space {
         TRY_RESOURCES,
         TRY_RESOURCE_SUFFIX,
         TYPE_BOUNDS,
+        TYPE_BOUND_PREFIX,
         TYPE_BOUND_SUFFIX,
         TYPE_CAST_PREFIX,
         TYPE_PARAMETERS,

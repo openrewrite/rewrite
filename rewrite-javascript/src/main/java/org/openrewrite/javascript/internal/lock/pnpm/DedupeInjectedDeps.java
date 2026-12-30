@@ -41,7 +41,8 @@ final class DedupeInjectedDeps {
                                    Map<String, DependenciesGraphNode> depGraph, Map<NodeId, String> pathsByNodeId,
                                    String lockfileDir,
                                    Map<String, ResolveDependencyTree.ResolvedImporter> resolvedImporters,
-                                   Set<String> workspaceProjectIds, PnpmRelease release) {
+                                   Set<String> workspaceProjectIds,
+                                   Map<String, Set<String>> unboundOptionalPeers, PnpmRelease release) {
         Map<String, Map<String, String[]>> injectedDepsByProjects = new LinkedHashMap<>();
         for (ResolvePeers.ProjectToResolve project : projects) {
             for (Map.Entry<String, NodeId> direct : project.getDirectNodeIdsByAlias().entrySet()) {
@@ -84,7 +85,8 @@ final class DedupeInjectedDeps {
                     String target = targetProjectDeps == null ? null : targetProjectDeps.get(child.getKey());
                     boolean same = child.getValue().equals(target);
                     isSubset &= same;
-                    isCoveredSubset &= same || coversInjectedChild(depGraph, target, child.getValue(), release);
+                    isCoveredSubset &= same || coversInjectedChild(depGraph, unboundOptionalPeers,
+                            target, child.getValue(), release);
                 }
                 if (isSubset == isCoveredSubset ? isSubset :
                         release.dedupesAnInjectedChildTheTargetCovers() ? isCoveredSubset : isSubset) {
@@ -123,6 +125,7 @@ final class DedupeInjectedDeps {
     // getDedupeMap's check of a child that is not the target project's own (11.13.0): the target's child of that alias
     // is a node of the same package that is compatible with the injected one and has as many dependencies
     private static boolean coversInjectedChild(Map<String, DependenciesGraphNode> depGraph,
+                                               Map<String, Set<String>> unboundOptionalPeers,
                                                @Nullable String targetDepPath, String depPath,
                                                PnpmRelease release) {
         if (targetDepPath == null) {
@@ -137,6 +140,7 @@ final class DedupeInjectedDeps {
                 injectedChildNode.getResolvedPackage().getPkgIdWithPatchHash())) {
             return false;
         }
-        return ResolvePeers.isCompatibleAndHasMoreDeps(depGraph, targetDepPath, depPath, release);
+        return ResolvePeers.isCompatibleAndHasMoreDeps(depGraph, unboundOptionalPeers, targetDepPath, depPath,
+                release);
     }
 }

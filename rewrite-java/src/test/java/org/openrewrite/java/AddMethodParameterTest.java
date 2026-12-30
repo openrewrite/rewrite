@@ -317,14 +317,14 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public interface A {
                 int count(Sheep flock);
             }
             """,
             """
             package foo;
-            
+
             public interface A {
                 int count(Sheep flock, Wolf wolf);
             }
@@ -333,7 +333,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Sheep {
                 public int size() {
                     return 0;
@@ -344,7 +344,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Wolf {
             }
             """
@@ -352,7 +352,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Sleep implements A {
                 @Override
                 public int count(Sheep flock) {
@@ -362,7 +362,7 @@ class AddMethodParameterTest implements RewriteTest {
             """,
             """
             package foo;
-            
+
             public class Sleep implements A {
                 @Override
                 public int count(Sheep flock, Wolf wolf) {
@@ -374,7 +374,7 @@ class AddMethodParameterTest implements RewriteTest {
           java(
             """
             package foo;
-            
+
             public class Awake implements A {
                 @Override
                 public int count(Sheep flock) {
@@ -384,7 +384,7 @@ class AddMethodParameterTest implements RewriteTest {
             """,
             """
             package foo;
-            
+
             public class Awake implements A {
                 @Override
                 public int count(Sheep flock, Wolf wolf) {
@@ -428,6 +428,74 @@ class AddMethodParameterTest implements RewriteTest {
                   .containsExactly("int", "java.util.regex.Pattern");
                 assertThat(bar.getName().getType()).isSameAs(methodType);
             })
+          )
+        );
+    }
+
+    @Test
+    void beforeVarargsParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+          java(
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String s, String... rest) {
+                  }
+
+                  public void bar(String... rest) {
+                  }
+
+                  public void bar(long l, String[]... rest) {
+                  }
+
+                  public void bar(char c, final @Deprecated String... rest) {
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String s, int i, String... rest) {
+                  }
+
+                  public void bar(int i, String... rest) {
+                  }
+
+                  public void bar(long l, int i, String[]... rest) {
+                  }
+
+                  public void bar(char c, int i, final @Deprecated String... rest) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void afterArrayParameter() {
+        rewriteRun(
+          spec -> spec.recipe(new AddMethodParameter("foo.Foo#bar(..)", "int", "i", null)),
+          java(
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String[] rest) {
+                  }
+              }
+              """,
+            """
+              package foo;
+
+              public class Foo {
+                  public void bar(String[] rest, int i) {
+                  }
+              }
+              """
           )
         );
     }

@@ -15,12 +15,15 @@
  */
 package org.openrewrite.maven;
 
+import lombok.AllArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.maven.internal.InsertDependencyComparator;
+import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.XPathMatcher;
 import org.openrewrite.xml.tree.Content;
@@ -29,11 +32,17 @@ import org.openrewrite.xml.tree.Xml;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptySet;
 
-@RequiredArgsConstructor
+/**
+ * Adds a managed dependency. When several imported BOMs manage the same dependency, Maven uses the first, so an import
+ * is added last unless it has to come before some of the others.
+ */
+@AllArgsConstructor
 public class AddManagedDependencyVisitor extends MavenIsoVisitor<ExecutionContext> {
     private static final XPathMatcher MANAGED_DEPENDENCIES_MATCHER = new XPathMatcher("/project/dependencyManagement/dependencies");
 
@@ -52,6 +61,16 @@ public class AddManagedDependencyVisitor extends MavenIsoVisitor<ExecutionContex
 
     @Nullable
     private final String because;
+
+    /**
+     * The imported BOMs whose versions the added one overrides. It is added before the first of them.
+     */
+    private final Set<GroupArtifact> before;
+
+    public AddManagedDependencyVisitor(String groupId, String artifactId, String version, @Nullable String scope,
+                                       @Nullable String type, @Nullable String classifier, @Nullable String because) {
+        this(groupId, artifactId, version, scope, type, classifier, because, emptySet());
+    }
 
     @Override
     public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -74,7 +93,7 @@ public class AddManagedDependencyVisitor extends MavenIsoVisitor<ExecutionContex
         }
 
         return (Xml.Document) new InsertDependencyInOrder(groupId, artifactId, version,
-                type, scope, classifier, because).visitNonNull(doc, ctx);
+                type, scope, classifier, because, before).visitNonNull(doc, ctx);
     }
 
     private boolean documentHasManagedDependency(Xml.Document doc, ExecutionContext ctx) {
@@ -116,6 +135,8 @@ public class AddManagedDependencyVisitor extends MavenIsoVisitor<ExecutionContex
         @Nullable
         private final String because;
 
+        private final Set<GroupArtifact> before;
+
         @Override
         public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
             if (MANAGED_DEPENDENCIES_MATCHER.matches(getCursor())) {
@@ -141,9 +162,18 @@ public class AddManagedDependencyVisitor extends MavenIsoVisitor<ExecutionContex
                 // Add the dependency with optional comment in a single operation to ensure
                 // the comment stays with its associated dependency regardless of sorting order
                 doAfterVisit(new AddDependencyWithCommentVisitor(tag, dependencyTag, because,
-                        new InsertDependencyComparator(tag.getContent() == null ? emptyList() : tag.getContent(), dependencyTag)));
+                        "import".equals(scope) || !before.isEmpty() ?
+                                lastUnlessOverriding() :
+                                new InsertDependencyComparator(tag.getContent() == null ? emptyList() : tag.getContent(), dependencyTag)));
             }
             return super.visitTag(tag, ctx);
+        }
+
+        private Comparator<Content> lastUnlessOverriding() {
+            ResolvedPom pom = getResolutionResult().getPom();
+            return (existing, added) -> before.contains(new GroupArtifact(
+                    ((Xml.Tag) existing).getChildValue("groupId").map(pom::getValue).orElse(null),
+                    ((Xml.Tag) existing).getChildValue("artifactId").map(pom::getValue).orElse(null))) ? 1 : -1;
         }
     }
 

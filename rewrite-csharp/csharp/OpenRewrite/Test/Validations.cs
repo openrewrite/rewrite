@@ -91,10 +91,15 @@ public sealed class Validations
     public bool MinimalFormatting { get; init; } = true;
 
     /// <summary>
-    /// Whether the recipe is validated to give the nodes it makes the types the compiler resolves for the text they
-    /// print, such as a <c>MethodType</c> on a call it adds, where a fresh parse of its output has them. Nodes it kept
-    /// from input that lacked them may lack them still. Default: disabled, since <c>CSharpTemplate</c> doesn't yet
-    /// type all it makes, such as binary expressions and constructor calls.
+    /// Whether every node of a parsed C# source is validated to have the type, variable and method that the compiler
+    /// says it has. The sources of a test that isn't compiled aren't checked. Default: enabled.
+    /// </summary>
+    public bool ParsedTypes { get; init; } = true;
+
+    /// <summary>
+    /// Whether the nodes of the C# sources a recipe changes are validated as <see cref="ParsedTypes"/> validates parsed
+    /// ones, except for the owners of variables and for code that doesn't compile. Default: disabled, since many
+    /// recipes make nodes without a <c>CSharpTemplate</c> and leave them the types of the code they replace.
     /// </summary>
     public bool TypesAttributed { get; init; }
 
@@ -111,18 +116,28 @@ public sealed class Validations
     /// </summary>
     public bool SourceFileIdentity { get; init; }
 
+    /// <summary>
+    /// Whether the C# sources of a test that runs a recipe are validated to compile against its
+    /// <see cref="RecipeSpec.ReferenceAssemblies"/>, since the recipe sees no type for a name the compiler can't
+    /// resolve. A test about code that doesn't compile names the errors with
+    /// <see cref="RecipeSpec.ExpectInputCompiles"/>, which checks them whatever this is set to. Default: enabled.
+    /// </summary>
+    public bool InputCompiles { get; init; } = true;
+
     /// <summary>All validations enabled with default settings.</summary>
     public static Validations All { get; } = new();
 
     /// <summary>
-    /// The parse, print and formatting reconciliation checks disabled, and the checks of what the recipe does, such
-    /// as <see cref="ReportingMarkersOnly"/>, left on.
+    /// The compile, parse, type, print and formatting reconciliation checks disabled, and the checks of what the recipe
+    /// does, such as <see cref="ReportingMarkersOnly"/>, left on.
     /// </summary>
     public static Validations None { get; } = new()
     {
         WhitespaceInSpaces = false,
         PrintEqualsInput = false,
         PrintIdempotence = false,
-        FormattingReconciliation = false
+        ParsedTypes = false,
+        FormattingReconciliation = false,
+        InputCompiles = false
     };
 }

@@ -39,10 +39,11 @@ public class TemplateRecipeTests : RewriteTest
     public void CreatePrimaryConstructorPreservesDeclaration(string kind)
     {
         RewriteRun(
-            spec => spec.SetRecipe(new PrimaryConstructorTemplateRecipe()),
+            spec => spec.SetRecipe(new PrimaryConstructorTemplateRecipe())
+                .SetValidations(new Validations { TypesAttributed = true }),
             CSharp(
-                $"public partial {kind} Existing<T> {{ private int count = 1; }}",
-                $"public partial {kind} Existing<T>(int value) {{ private int count = 1; }}")
+                $"public partial {kind} Existing<T> {{ private const int count = 1; }}",
+                $"public partial {kind} Existing<T>(int value) {{ private const int count = 1; }}")
         );
     }
 
@@ -83,7 +84,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -102,7 +104,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -134,7 +137,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -162,7 +166,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -181,7 +186,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -213,7 +219,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -271,7 +278,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 }
@@ -419,7 +427,7 @@ class PrimaryConstructorTemplateRecipe : OpenRewrite.Core.Recipe
         {
             if (declaration.Body.Statements.Any(s => s.Element.Markers.FindFirst<PrimaryConstructor>() != null))
                 return declaration;
-            var template = CSharpTemplate.ClassMember("class C(int value) { }");
+            var template = CSharpTemplate.ClassMember($"class {Raw.Code(declaration.Name.SimpleName)}(int value) {{ }}");
             var scaffold = (ClassDeclaration)template.Apply(Cursor)!;
             return declaration.WithBody(declaration.Body.WithStatements(
                 [scaffold.Body.Statements[0], .. declaration.Body.Statements]));

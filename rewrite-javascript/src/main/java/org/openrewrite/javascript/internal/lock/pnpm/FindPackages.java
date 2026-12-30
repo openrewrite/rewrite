@@ -48,6 +48,9 @@ public final class FindPackages {
     private static final Pattern POSIX_UNESCAPED_GLOB_SYMBOLS =
             Pattern.compile("[()\\[\\]{}*?|]|^!|[!+@](?=\\()|\\\\(?![()\\[\\]{}!*+?@|])");
 
+    // a wildcard or a negation after the start of a repeated extglob, and maybe in it
+    private static final Pattern REPEATED_WILDCARD = Pattern.compile("[+*]\\(.*(?:\\*|!\\().*\\)");
+
     private FindPackages() {
     }
 
@@ -204,6 +207,12 @@ public final class FindPackages {
             manifestPaths.add(dir.isEmpty() ? "package.json" : dir + "/package.json");
         }
         List<String> allPatterns = patterns == null ? Arrays.asList(".", "**") : patterns;
+        for (String pattern : allPatterns) {
+            if (REPEATED_WILDCARD.matcher(pattern).find() && release.patchesTheRepeatedWildcardsOfAnExtglob()) {
+                throw new CannotKnow("the projects the workspace pattern \"" + pattern + "\" matches (pnpm patches " +
+                                     "how picomatch repeats a wildcard)");
+            }
+        }
         List<String> paths = Tinyglobby.glob(normalizePatterns(allPatterns), ignore, manifestPaths);
         if (release.excludesDotDirectoriesByANegatedPattern()) {
             paths.removeIf(createManifestExclusionMatcher(allPatterns));

@@ -78,7 +78,7 @@ describe('template expression mapping', () => {
                  function greet(name: string): string {
                      return \`Hello, \${name}\`;
                  }
- 
+
                  const username = "Alice";
                  const message = \`The greeting is: \${greet(username)}\`;
              `)
@@ -91,7 +91,7 @@ describe('template expression mapping', () => {
                  function tag(strings: TemplateStringsArray, ...values: any[]) {
                       return strings.reduce((result, str, i) => \`\${result}\${str}\${values[i] || ""}\`, "");
                  }
- 
+
                  const name = "Alice";
                  const age = 25;
                  const result = tag\`My name is \${name} and I am \${age} years old.\`;
@@ -116,7 +116,7 @@ describe('template expression mapping', () => {
                  ): string {
                      return strings.reduce((result, str, i) => \`\${result}\${str}\${values[i] || ""}\`, "");
                  }
- 
+
                  // Using generic types
                  const result = genericTag<number>\`The sum is \${42}\`;
            `)
@@ -145,9 +145,9 @@ describe('template expression mapping', () => {
             typescript(`
                  Effect.gen(function* () {
                      const sql = yield* SqlClient.SqlClient
- 
+
                      const rows = yield* sql<{ table_name: string }>\`abc \`
- 
+
                      expect(rows).toEqual([{table_name: "test_creation"}])
                  }).pipe(runTest({table: "test_creation"}))
              `)
@@ -160,7 +160,7 @@ describe('template expression mapping', () => {
                  type Action = "create" | "update";
                  type Entity = "user" | "post";
                  type APIEndpoint = \`\${Action}_\${Entity}\`;
- 
+
                  const endpoint: APIEndpoint = "create_user";
              `)
         ));
@@ -173,11 +173,11 @@ describe('template expression mapping', () => {
                  type Permissions<RoleType extends Role> = RoleType extends "admin"
                      ? \`can_manage_\${string}\`
                      : \`can_read_\${string}\`;
- 
+
                  // Valid permissions:
                  const adminPermission: Permissions<"admin"> = "can_manage_users";
                  const viewerPermission: Permissions<"viewer"> = "can_read_posts";
- 
+
                  // Invalid permission:
                  const invalidPermission: Permissions<"editor"> = "can_delete_posts"; // Error
              `)

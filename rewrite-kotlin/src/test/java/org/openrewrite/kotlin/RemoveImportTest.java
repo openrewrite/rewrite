@@ -15,6 +15,7 @@
  */
 package org.openrewrite.kotlin;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
@@ -175,26 +176,6 @@ class RemoveImportTest implements RewriteTest {
     }
 
     @Test
-    void keepStarFoldPackage() {
-        rewriteRun(
-          spec -> spec.recipe(removeTypeImportRecipe("java.io.OutputStream")),
-          kotlin(
-            """
-              import java.io.*
-
-              class A {
-                  val c : Closeable? = null
-                  val f : File? = null
-                  val ff : FileFilter? = null
-                  val fin : FileInputStream? = null
-                  val fos : FileOutputStream? = null
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void removeStarFoldTypeMembers() {
         rewriteRun(
           spec -> spec.recipe(removeMemberImportRecipe("java.util.regex.Pattern", "MULTILINE")),
@@ -214,42 +195,6 @@ class RemoveImportTest implements RewriteTest {
               class A {
                   val i = CASE_INSENSITIVE
                   val x = COMMENTS
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepStarFoldTypeMembers() {
-        rewriteRun(
-          spec -> spec.recipe(removeMemberImportRecipe("java.util.regex.Pattern", "DOTALL")),
-          kotlin(
-            """
-              import java.util.regex.Pattern.*
-
-              class A {
-                  val i = CASE_INSENSITIVE
-                  val x = COMMENTS
-                  val m = MULTILINE
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepImportAlias() {
-        rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false))
-            .recipe(removeMemberImportRecipe("java.util.regex.Pattern", "COMMENTS")),
-          kotlin(
-            """
-              import java.util.regex.Pattern.CASE_INSENSITIVE as i
-              import java.util.regex.Pattern.COMMENTS as x
-
-              class A {
-                  val f = arrayOf(i, x)
               }
               """
           )
@@ -284,94 +229,6 @@ class RemoveImportTest implements RewriteTest {
     }
 
     @Test
-    void keepTypeImportAlias() {
-        rewriteRun(
-          spec -> spec.recipe(removeTypeImportRecipe("java.util.ArrayList")),
-          kotlin(
-            """
-              import java.util.ArrayList as AL
-
-              class A {
-                  val list = AL<String>()
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepImportOfConstructorReference() {
-        rewriteRun(
-          spec -> spec.recipe(removeTypeImportRecipe("a.b.Original")),
-          kotlin(
-            """
-              package a.b
-              class Original
-              """
-          ),
-          kotlin(
-            """
-              import a.b.Original
-
-              val f = ::Original
-              """
-          )
-        );
-    }
-
-    @Test
-    void noImportOfImplicitTypes() {
-        rewriteRun(
-          spec -> spec.recipe(removeTypeImportRecipe("kotlin.Pair")),
-          kotlin(
-            """
-              class A
-              """
-          )
-        );
-        rewriteRun(
-          spec -> spec.recipe(removeTypeImportRecipe("java.lang.Integer")),
-          kotlin(
-            """
-              class A
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepUsedNestedTypeImport() {
-        rewriteRun(
-          spec -> spec.recipe(removeTypeImportRecipe("java.util.Map$Entry")),
-          kotlin(
-            """
-              import java.util.Map.Entry
-
-              class A {
-                  val e: Entry<String, String>? = null
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void keepUsedAliasedNestedTypeImport() {
-        rewriteRun(
-          spec -> spec.recipe(removeTypeImportRecipe("java.util.Map$Entry")),
-          kotlin(
-            """
-              import java.util.Map.Entry as E
-
-              class A {
-                  val e: E<String, String>? = null
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void removeNestedTypeImportUsedOnlyQualified() {
         rewriteRun(
           spec -> spec.recipe(removeTypeImportRecipe("java.util.Map$Entry")),
@@ -393,5 +250,252 @@ class RemoveImportTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10198")
+    @Test
+    void keepNestedAnnotationImportWhenRemovingUnusedOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(removeTypeImportRecipe("a.Outer")),
+          kotlin(
+            """
+              package a
+
+              class Outer {
+                  annotation class Param
+              }
+              """
+          ),
+          kotlin(
+            """
+              import a.Outer
+              import a.Outer.Param
+
+              class B {
+                  @Param
+                  var type: String = ""
+              }
+              """,
+            """
+              import a.Outer.Param
+
+              class B {
+                  @Param
+                  var type: String = ""
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeUnusedNestedClassImportWithOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(removeTypeImportRecipe("java.util.AbstractMap")),
+          kotlin(
+            """
+              import java.util.AbstractMap
+              import java.util.AbstractMap.SimpleEntry
+
+              class A
+              """,
+            """
+              class A
+              """
+          )
+        );
+    }
+
+    @Nested
+    class NoChange {
+
+        @Test
+        void keepStarFoldPackage() {
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("java.io.OutputStream")),
+              kotlin(
+                """
+                  import java.io.*
+
+                  class A {
+                      val c : Closeable? = null
+                      val f : File? = null
+                      val ff : FileFilter? = null
+                      val fin : FileInputStream? = null
+                      val fos : FileOutputStream? = null
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepStarFoldTypeMembers() {
+            rewriteRun(
+              spec -> spec.recipe(removeMemberImportRecipe("java.util.regex.Pattern", "DOTALL")),
+              kotlin(
+                """
+                  import java.util.regex.Pattern.*
+
+                  class A {
+                      val i = CASE_INSENSITIVE
+                      val x = COMMENTS
+                      val m = MULTILINE
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepImportAlias() {
+            rewriteRun(
+              spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false))
+                .recipe(removeMemberImportRecipe("java.util.regex.Pattern", "COMMENTS")),
+              kotlin(
+                """
+                  import java.util.regex.Pattern.CASE_INSENSITIVE as i
+                  import java.util.regex.Pattern.COMMENTS as x
+
+                  class A {
+                      val f = arrayOf(i, x)
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepTypeImportAlias() {
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("java.util.ArrayList")),
+              kotlin(
+                """
+                  import java.util.ArrayList as AL
+
+                  class A {
+                      val list = AL<String>()
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepImportOfConstructorReference() {
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("a.b.Original")),
+              kotlin(
+                """
+                  package a.b
+                  class Original
+                  """
+              ),
+              kotlin(
+                """
+                  import a.b.Original
+
+                  val f = ::Original
+                  """
+              )
+            );
+        }
+
+        @Test
+        void noImportOfImplicitTypes() {
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("kotlin.Pair")),
+              kotlin(
+                """
+                  class A
+                  """
+              )
+            );
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("java.lang.Integer")),
+              kotlin(
+                """
+                  class A
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepUsedNestedTypeImport() {
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("java.util.Map$Entry")),
+              kotlin(
+                """
+                  import java.util.Map.Entry
+
+                  class A {
+                      val e: Entry<String, String>? = null
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepUsedAliasedNestedTypeImport() {
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("java.util.Map$Entry")),
+              kotlin(
+                """
+                  import java.util.Map.Entry as E
+
+                  class A {
+                      val e: E<String, String>? = null
+                  }
+                  """
+              )
+            );
+        }
+
+        @Issue("https://github.com/openrewrite/rewrite/issues/10198")
+        @Test
+        void keepNestedClassImportWhenRemovingOuterType() {
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("java.util.AbstractMap")),
+              kotlin(
+                """
+                  import java.util.AbstractMap
+                  import java.util.AbstractMap.SimpleEntry
+
+                  class A {
+                      val m: AbstractMap<String, String>? = null
+                      val e = SimpleEntry("a", "b")
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void keepAliasedNestedClassImportWhenRemovingOuterType() {
+            rewriteRun(
+              spec -> spec.recipe(removeTypeImportRecipe("a.Outer")),
+              kotlin(
+                """
+                  package a
+
+                  class Outer {
+                      annotation class Param
+                  }
+                  """
+              ),
+              kotlin(
+                """
+                  import a.Outer.Param as P
+
+                  class B {
+                      @P
+                      var type: String = ""
+                  }
+                  """
+              )
+            );
+        }
     }
 }

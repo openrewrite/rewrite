@@ -187,6 +187,24 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
     @Override
     public Result verify(@Nullable Object resolution, String name, String version,
                          @Nullable String nonSemverVersion, @Nullable String registryName) {
+        // from 11.28.5 each variant's resolution is verified, up to the first violation
+        // (PnpmRelease#verifiesTheVariantsOfAVariationsResolution)
+        if (resolution instanceof Map && "variations".equals(((Map<?, ?>) resolution).get("type")) &&
+            opts.getRelease().verifiesTheVariantsOfAVariationsResolution()) {
+            Object variants = ((Map<?, ?>) resolution).get("variants");
+            if (variants instanceof List) {
+                for (Object variant : (List<?>) variants) {
+                    Object variantResolution = variant instanceof Map ? ((Map<?, ?>) variant).get("resolution") : null;
+                    if (Js.truthy(variantResolution)) {
+                        Result result = verify(variantResolution, name, version, nonSemverVersion, registryName);
+                        if (!result.isOk()) {
+                            return result;
+                        }
+                    }
+                }
+            }
+            return Result.OK;
+        }
         if (!isNpmRegistryResolution(resolution, opts.getRelease())) {
             return Result.OK;
         }

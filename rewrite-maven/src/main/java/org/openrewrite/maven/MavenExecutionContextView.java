@@ -18,15 +18,18 @@ package org.openrewrite.maven;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.DelegatingExecutionContext;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.SourceFile;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.openrewrite.maven.cache.LocalMavenArtifactCache;
 import org.openrewrite.maven.cache.MavenArtifactCache;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.tree.*;
+import org.openrewrite.scheduling.WatchableExecutionContext;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -45,6 +48,7 @@ import static org.openrewrite.maven.tree.MavenRepository.MAVEN_LOCAL_DEFAULT;
 public class MavenExecutionContextView extends DelegatingExecutionContext {
     private static final String MAVEN_SETTINGS = "org.openrewrite.maven.settings";
     private static final String MAVEN_ACTIVE_PROFILES = "org.openrewrite.maven.activeProfiles";
+    private static final String MAVEN_ACTIVATION_SYSTEM_PROPERTIES = "org.openrewrite.maven.activationSystemProperties";
     private static final String MAVEN_MIRRORS = "org.openrewrite.maven.mirrors";
     private static final String MAVEN_CREDENTIALS = "org.openrewrite.maven.auth";
     private static final String MAVEN_LOCAL_REPOSITORY = "org.openrewrite.maven.localRepo";
@@ -59,6 +63,7 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
     private static final String MAVEN_UNREACHABLE_ENDPOINTS = "org.openrewrite.maven.unreachableEndpoints";
     private static final String MAVEN_AUTHENTICATION_REQUIRED_ENDPOINTS = "org.openrewrite.maven.authenticationRequiredEndpoints";
     private static final String MAVEN_THROTTLED_ENDPOINTS = "org.openrewrite.maven.throttledEndpoints";
+    private static final String MAVEN_UPDATED_RESOLUTION_RESULTS = "org.openrewrite.maven.updatedResolutionResults";
 
     public MavenExecutionContextView(ExecutionContext delegate) {
         super(delegate);
@@ -75,6 +80,163 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
         //noinspection DataFlowIssue
         this.computeMessage(MAVEN_RESOLUTION_TIME, time.toMillis(), () -> 0L, Long::sum);
         return this;
+    }
+
+    /**
+     * Returns the latest {@link MavenResolutionResult} for {@code sourceFile} in the current recipe run,
+     * reflecting any edits made earlier in this run to this pom or its parent/ancestor poms.
+     */
+    public Optional<MavenResolutionResult> getResolutionResult(SourceFile sourceFile) {
+        return sourceFile.getMarkers().findFirst(MavenResolutionResult.class).map(this::getResolutionResult);
+    }
+
+    /**
+     * Returns the latest {@link MavenResolutionResult} that superseded {@code resolutionResult} in the
+     * current recipe run, or {@code resolutionResult} itself if it has not been superseded.
+     */
+    public MavenResolutionResult getResolutionResult(MavenResolutionResult resolutionResult) {
+        Map<UUID, ResolutionEntry> updated = updatedResolutionResults(false);
+        if (updated == null) {
+            return resolutionResult;
+        }
+        ResolutionEntry entry = updated.get(resolutionResult.getId());
+        if (entry != null && (entry.latest == resolutionResult || entry.replaced(resolutionResult))) {
+            return entry.latest;
+        }
+        return resolutionResult;
+    }
+
+    /**
+     * Records that {@code after} supersedes {@code before} (and recursively any re-resolved modules)
+     * for the remainder of this recipe run. The map is tagged with the enclosing {@link WatchableExecutionContext}
+     * so edits never leak into subsequent runs or test reruns that copy execution context messages.
+     */
+    public void updateResolutionResult(MavenResolutionResult before, MavenResolutionResult after) {
+        Map<UUID, ResolutionEntry> updated = updatedResolutionResults(true);
+        if (updated == null) {
+            return;
+        }
+        recordUpdate(updated, before, after, new HashSet<>());
+    }
+
+    private static void recordUpdate(Map<UUID, ResolutionEntry> updated,
+                                     MavenResolutionResult before,
+                                     MavenResolutionResult after,
+                                     Set<UUID> visited) {
+        if (!visited.add(after.getId())) {
+            return;
+        }
+        updated.compute(after.getId(), (id, previous) -> {
+            List<MavenResolutionResult> earlier = new ArrayList<>();
+            if (previous != null &&
+                (previous.latest == before ||
+                 ResolutionEntry.sameResolutionState(previous.latest, before) ||
+                 previous.replaced(before))) {
+                earlier.addAll(previous.replaced);
+                if (previous.latest != before && !ResolutionEntry.sameResolutionState(previous.latest, before)) {
+                    earlier.add(previous.latest);
+                }
+            }
+            earlier.add(before);
+            return new ResolutionEntry(after, earlier);
+        });
+        Map<UUID, MavenResolutionResult> beforeModules = new HashMap<>();
+        for (MavenResolutionResult module : before.getModules()) {
+            beforeModules.put(module.getId(), module);
+        }
+        for (MavenResolutionResult afterModule : after.getModules()) {
+            MavenResolutionResult beforeModule = beforeModules.get(afterModule.getId());
+            if (beforeModule != null && beforeModule != afterModule) {
+                recordUpdate(updated, beforeModule, afterModule, visited);
+            }
+        }
+    }
+
+    private @Nullable Map<UUID, ResolutionEntry> updatedResolutionResults(boolean create) {
+        ExecutionContext run = findRun(this);
+        RunResolutionResults current = getMessage(MAVEN_UPDATED_RESOLUTION_RESULTS);
+        if (current != null && current.run.get() == run) {
+            return current.entries;
+        }
+        if (!create) {
+            return null;
+        }
+        synchronized (run) {
+            current = getMessage(MAVEN_UPDATED_RESOLUTION_RESULTS);
+            if (current != null && current.run.get() == run) {
+                return current.entries;
+            }
+            RunResolutionResults fresh = new RunResolutionResults(run);
+            putMessage(MAVEN_UPDATED_RESOLUTION_RESULTS, fresh);
+            return fresh.entries;
+        }
+    }
+
+    private static ExecutionContext findRun(ExecutionContext ctx) {
+        boolean rpcMode = ctx.getMessage("org.openrewrite.rpc.request.Visit.cycle") != null;
+        ExecutionContext root = ctx;
+        for (ExecutionContext c = ctx; c != null;
+             c = c instanceof DelegatingExecutionContext ? ((DelegatingExecutionContext) c).getDelegate() : null) {
+            if (!rpcMode && c instanceof WatchableExecutionContext) {
+                return c;
+            }
+            root = c;
+        }
+        return root;
+    }
+
+    private static final class RunResolutionResults {
+        final WeakReference<ExecutionContext> run;
+        final Map<UUID, ResolutionEntry> entries = new ConcurrentHashMap<>();
+
+        RunResolutionResults(ExecutionContext run) {
+            this.run = new WeakReference<>(run);
+        }
+    }
+
+    private static final class ResolutionEntry {
+        final MavenResolutionResult latest;
+        final List<MavenResolutionResult> replaced;
+
+        ResolutionEntry(MavenResolutionResult latest, List<MavenResolutionResult> replaced) {
+            this.latest = latest;
+            this.replaced = replaced;
+        }
+
+        boolean replaced(MavenResolutionResult candidate) {
+            for (MavenResolutionResult earlier : replaced) {
+                if (earlier == candidate || sameResolutionState(earlier, candidate)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean sameResolutionState(MavenResolutionResult a, MavenResolutionResult b) {
+            Set<UUID> visited = new HashSet<>();
+            MavenResolutionResult curA = a;
+            MavenResolutionResult curB = b;
+            while (curA != null || curB != null) {
+                if (curA == curB) {
+                    return true;
+                }
+                if (curA == null || curB == null) {
+                    return false;
+                }
+                if (!Objects.equals(curA.getId(), curB.getId()) ||
+                    !Objects.equals(curA.getPom().getRequested(), curB.getPom().getRequested()) ||
+                    !Objects.equals(curA.getActiveProfiles(), curB.getActiveProfiles()) ||
+                    !Objects.equals(curA.getUserProperties(), curB.getUserProperties())) {
+                    return false;
+                }
+                if (!visited.add(curA.getId())) {
+                    return true;
+                }
+                curA = curA.getParent();
+                curB = curB.getParent();
+            }
+            return true;
+        }
     }
 
     public Duration getResolutionTime() {
@@ -318,6 +480,20 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
 
     public List<String> getActiveProfiles() {
         return getMessage(MAVEN_ACTIVE_PROFILES, emptyList());
+    }
+
+    /**
+     * Sets the system properties that decide whether a profile's {@code <os>}, {@code <jdk>} or {@code <property>}
+     * activation applies. When unset, the host's {@link System#getProperties()} are used, as Maven does. A fixed map
+     * makes profile activation the same on every machine.
+     */
+    public MavenExecutionContextView setActivationSystemProperties(@Nullable Map<String, String> activationSystemProperties) {
+        putMessage(MAVEN_ACTIVATION_SYSTEM_PROPERTIES, activationSystemProperties);
+        return this;
+    }
+
+    public @Nullable Map<String, String> getActivationSystemProperties() {
+        return getMessage(MAVEN_ACTIVATION_SYSTEM_PROPERTIES, null);
     }
 
     /**

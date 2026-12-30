@@ -115,6 +115,31 @@ class RecipeCompatibilityTest implements RewriteTest {
         );
     }
 
+    @Test
+    void findTypesInTypeParameterBounds() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("java.util.LinkedList", false)),
+          scala(
+            """
+              import java.util.LinkedList
+
+              object T {
+                def f[A <: LinkedList[String]](a: A): A = a
+                def g[A >: LinkedList[String]](a: A): A = a
+              }
+              """,
+            """
+              import java.util.LinkedList
+
+              object T {
+                def f[A <: /*~~>*/LinkedList[String]](a: A): A = a
+                def g[A >: /*~~>*/LinkedList[String]](a: A): A = a
+              }
+              """
+          )
+        );
+    }
+
     // ---- FindMethods ----
 
     @Test

@@ -1,0 +1,45 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      bravo:
+        specifier: ^1.0.0
+        version: 1.1.0
+      has-peer:
+        specifier: 1.0.0
+        version: 1.0.0(bravo@1.1.0)
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  bravo@1.1.0:
+    resolution: {integrity: sha512-kZB3A95toQu9Uxrva+4CFnjBlnfJzLtGEiesvVWupyW7wN/LA+rxVSPASeQfajoUpeONTFFnMbCDVUeQ+xBoNg==}
+
+  has-peer@1.0.0:
+    resolution: {integrity: sha512-W/ddePRwEMNX7lScktmrHJMJZ9CM/theAO0tKzuEaPqjPDzjAOqsmwBeq4mVHVpFmxeGuiFu005dQZokbAgE0Q==}
+    peerDependencies:
+      bravo: ^1.0.0
+    peerDependenciesMeta:
+      bravo:
+        optional: true
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  bravo@1.1.0: {}
+
+  has-peer@1.0.0(bravo@1.1.0):
+    optionalDependencies:
+      bravo: 1.1.0
+
+  z@1.0.0: {}

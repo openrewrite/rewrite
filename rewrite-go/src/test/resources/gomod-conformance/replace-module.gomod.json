@@ -10,5 +10,7 @@
   ],
   "excludes": [],
   "retracts": [],
-  "resolvedDependencies": []
+  "resolvedDependencies": [
+    {"modulePath": "github.com/x/y", "version": "v1.2.3", "moduleHash": null, "goModHash": null, "replacePath": "github.com/forked/y", "replaceVersion": "v1.2.4"}
+  ]
 }

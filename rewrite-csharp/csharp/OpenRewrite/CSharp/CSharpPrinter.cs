@@ -1104,6 +1104,16 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         return pp;
     }
 
+    public override J VisitPositionalPattern(PositionalPattern positional, PrintOutputCapture<P> p)
+    {
+        BeforeSyntax(positional, p);
+        Visit(positional.Pattern, p);
+        Visit(positional.Properties, p);
+        Visit(positional.Designation, p);
+        AfterSyntax(positional, p);
+        return positional;
+    }
+
     public override J VisitDeconstructionPattern(DeconstructionPattern dp, PrintOutputCapture<P> p)
     {
         BeforeSyntax(dp, p);
@@ -3652,6 +3662,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
     {
         BeforeSyntax(slicePattern, p);
         p.Append("..");
+        Visit(slicePattern.Pattern, p);
         AfterSyntax(slicePattern, p);
         return slicePattern;
     }

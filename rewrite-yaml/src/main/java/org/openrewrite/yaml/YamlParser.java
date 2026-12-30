@@ -57,6 +57,7 @@ import static org.openrewrite.Tree.randomId;
 
 public class YamlParser implements org.openrewrite.Parser {
     private static final Path GITHUB_ACTIONS_LOCKFILE = Paths.get(".github", "workflows", "actions.lock");
+    private static final Path KUSTOMIZATION = Paths.get("Kustomization");
 
     private static final Pattern VARIABLE_PATTERN = Pattern.compile(":\\s+(@[^\n\r@]+@)");
     // Match single-brace placeholder templates like {C App} that contain at least one space
@@ -275,7 +276,7 @@ public class YamlParser implements org.openrewrite.Parser {
                         List<Yaml.Directive> directives = documentDirectives.poll();
                         String documentPrefix;
                         if (directives != null && !directives.isEmpty()) {
-                            // Directives were pre-scanned, document prefix is whatever remains after them
+                            // Directives were pre-scanned, and the last one's suffix holds the text up to the document start
                             documentPrefix = "";
                         } else {
                             directives = new ArrayList<>();
@@ -669,6 +670,12 @@ public class YamlParser implements org.openrewrite.Parser {
                         s = s.withClosingBracketPrefix((restoreUuidPlaceholders(closing)));
                     }
                     return s;
+                }
+
+                @Override
+                public Yaml.Directive visitDirective(Yaml.Directive directive, Integer p) {
+                    Yaml.Directive d = super.visitDirective(directive, p);
+                    return d.withSuffix(restoreUuidPlaceholders(d.getSuffix()));
                 }
 
                 @Override
@@ -1128,7 +1135,8 @@ public class YamlParser implements org.openrewrite.Parser {
     public boolean accept(Path path) {
         String fileName = path.toString();
         return fileName.endsWith(".yml") || fileName.endsWith(".yaml") ||
-               path.endsWith(GITHUB_ACTIONS_LOCKFILE);
+               path.endsWith(GITHUB_ACTIONS_LOCKFILE) ||
+               path.endsWith(KUSTOMIZATION);
     }
 
     @Override
@@ -1626,12 +1634,18 @@ public class YamlParser implements org.openrewrite.Parser {
                     prefix.append(source.charAt(i));
                     i++;
                 }
+            } else if ((c == ' ' || c == '\t') && !currentDocDirectives.isEmpty()) {
+                // Indentation of a comment, or a blank line, between a directive and the document start
+                prefix.append(c);
+                i++;
             } else if (c == '-' && i + 2 < source.length() &&
                     source.charAt(i + 1) == '-' && source.charAt(i + 2) == '-') {
                 // Found document start marker, commit current directives
                 if (!currentDocDirectives.isEmpty()) {
-                    result.add(new ArrayList<>(currentDocDirectives));
-                    currentDocDirectives.clear();
+                    String beforeDocumentStart = prefix.toString();
+                    currentDocDirectives = ListUtils.mapLast(currentDocDirectives, d -> d.withSuffix(d.getSuffix() + beforeDocumentStart));
+                    result.add(currentDocDirectives);
+                    currentDocDirectives = new ArrayList<>();
                 } else {
                     result.add(emptyList());
                 }

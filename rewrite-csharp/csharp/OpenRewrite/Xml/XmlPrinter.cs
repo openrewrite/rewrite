@@ -43,7 +43,7 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
         if (document.CharsetBomMarked) p.Append('\uFEFF');
         BeforeSyntax(document, p);
         if (document.Prolog != null) Visit(document.Prolog, p);
-        Visit(document.Root, p);
+        foreach (var root in document.Roots) Visit(root, p);
         AfterSyntax(document, p);
         p.Append(document.Eof);
         return document;

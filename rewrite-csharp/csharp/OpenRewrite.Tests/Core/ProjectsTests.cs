@@ -71,6 +71,23 @@ public class ProjectsTests : RewriteTest
     }
 
     [Fact]
+    public void ASourceKnowsTheGlobalUsingsOfTheSourcesItCompilesWith()
+    {
+        DotNetProject? project = null;
+        RewriteRun(
+            CSharp("class C { }").BeforeRecipe(cu =>
+            {
+                project = cu.Markers.FindFirst<DotNetProject>();
+                return cu;
+            }),
+            SharedSources.UsingSystem,
+            CSharp("global using System.IO;").InProject("Other.csproj"));
+
+        Assert.Equal(["System"], project!.GlobalUsings);
+        Assert.Equal([Assemblies.Net110.TargetFramework], project.TargetFrameworks);
+    }
+
+    [Fact]
     public void ASourceInNoProjectDoesNotSeeTheTypesOfAProject()
     {
         Assert.Throws<FailException>(() => RewriteRun(
@@ -197,7 +214,7 @@ public class ProjectsTests : RewriteTest
             {
                 var visited = base.VisitMethodInvocation(method, ctx);
                 return visited is MethodInvocation call && call.Name.SimpleName == from
-                    ? call.WithName(call.Name.WithSimpleName(to))
+                    ? call.RenamedTo(to)
                     : visited;
             }
         }

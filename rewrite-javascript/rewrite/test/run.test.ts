@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import {ExecutionContext, Recipe, ScanningRecipe, SourceFile, TreeVisitor} from "../src";
-import {scheduleRun} from "../src/run";
+import {Result, scheduleRun} from "../src/run";
 import {PlainText, PlainTextParser, PlainTextVisitor, text} from "../src/text";
 import {RecipeSpec} from "../src/test";
 import {ScanningEditor} from "../fixtures/scanning-editor";
@@ -227,5 +227,29 @@ describe("scheduleRun", () => {
             expect(changeset[0].before).toBe(before[0]);
             expect(changeset[0].after).toBeUndefined();
         });
+    });
+});
+
+describe("result diff", () => {
+    const parse = (source: string) => new PlainTextParser().parseOne({text: source, sourcePath: "a.txt"});
+
+    test("shows an edit", async () => {
+        expect(await new Result(await parse("one\ntwo\n"), await parse("one\n2\n")).diff())
+            .toEqual("--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+2\n");
+    });
+
+    test("shows a created file", async () => {
+        expect(await new Result(undefined, await parse("one\n")).diff())
+            .toEqual("--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1,1 @@\n+one\n");
+    });
+
+    test("shows a deleted file", async () => {
+        expect(await new Result(await parse("one\n"), undefined).diff())
+            .toEqual("--- a/a.txt\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-one\n");
+    });
+
+    test("is empty when nothing changed", async () => {
+        const source = await parse("one\n");
+        expect(await new Result(source, source).diff()).toEqual("");
     });
 });

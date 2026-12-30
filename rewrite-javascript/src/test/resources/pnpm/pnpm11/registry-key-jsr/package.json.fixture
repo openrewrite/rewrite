@@ -1,0 +1,1 @@
+{"name":"root","version":"0.0.0","dependencies":{"@x/y":"jsr:^1.0.0","y2":"work:@jsr/x__y@^1.0.0"}}

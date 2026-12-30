@@ -2,6 +2,40 @@
 
 OpenRewrite support for Scala source code. Parses Scala 3 source files into a Lossless Semantic Tree (LST) that reuses the Java `J` model wherever possible, adding Scala-specific `S` types and markers only when necessary.
 
+## Source version and dialect
+
+Build integrations can record a source project's compiler version and source dialect:
+
+```java
+ScalaParser parser = ScalaParser.builder()
+        .scalaVersion("2.13.14")
+        .sourceDialect("3")
+        .build();
+```
+
+When `scalaVersion` is configured, every successfully parsed `S.CompilationUnit` receives an
+`org.openrewrite.scala.marker.ScalaVersion` marker. `getVersion()` preserves the full version,
+including release qualifiers; `getMajorVersion()` and `getMinorVersion()` return numeric components,
+or `-1` when a component cannot be determined. `getSourceDialect()` records the caller's `-source`
+or `-Xsource` value, such as `3`, `3-cross` or `3.6-migration`, and is `null` when it is unknown.
+A source dialect requires a compiler version. Builder copies and clones preserve both options.
+
+These options record project metadata and do not change the embedded compiler's parsing settings.
+When no version is supplied, no version marker is attached. The parser does not infer a project's
+version from syntax, its embedded compiler or classpath libraries.
+
+Use `org.openrewrite.scala.search.UsesScalaVersion` with `Preconditions.check` to gate a recipe:
+
+```java
+return Preconditions.check(new UsesScalaVersion<>("2.12", "2.13"), scala2MigrationVisitor);
+```
+
+Bounds are inclusive and take the form `major[.minor]`. A bound without a minor version covers
+all of that major version's minor versions, so `("2", "2")` matches any Scala 2 source and `("3")`
+matches Scala 3 and later, while `("2.13")` matches 2.13 and later. Unknown versions do not match.
+For dialect checks, inspect the marker's source dialect; for example, Scala 2.13 with `-Xsource:3`
+has version `2.13.x` and source dialect `3`.
+
 ## Syntax Element Mapping
 
 The table below catalogs every Scala syntax element, the LST element it maps to, and example syntax. The **Why S/marker?** column explains why a Scala-specific type or marker was needed instead of a plain `J` mapping.

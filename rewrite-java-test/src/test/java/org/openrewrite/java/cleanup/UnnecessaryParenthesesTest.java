@@ -99,6 +99,25 @@ class UnnecessaryParenthesesTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepUnarySignsFromBecomingIncrementOrDecrement() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  int positive(int n) {
+                      return +(+n);
+                  }
+
+                  int negative(int n) {
+                      return -(-n);
+                  }
+              }
+              """
+          )
+        );
+    }
+
     private static Consumer<RecipeSpec> unnecessaryParentheses(UnaryOperator<UnnecessaryParenthesesStyle> with) {
         return spec -> spec.parser(JavaParser.fromJavaVersion().styles(
           singletonList(

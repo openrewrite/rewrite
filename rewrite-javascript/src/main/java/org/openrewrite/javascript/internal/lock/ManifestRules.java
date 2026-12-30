@@ -162,6 +162,13 @@ public interface ManifestRules {
     }
 
     /**
+     * Whether an install may drop from the workspace settings file {@code text} what its lock no longer holds.
+     */
+    default boolean mayPruneWorkspaceSettings(String text) {
+        return false;
+    }
+
+    /**
      * The release that installs the root {@code rootManifest} beside its workspace settings, where the recipes' writes
      * depend on it; null where they do not. Throws {@link CannotKnow} where the host does not say which runs.
      */

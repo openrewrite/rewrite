@@ -24,8 +24,9 @@ namespace OpenRewrite.CSharp;
 /// as an after-visitor via <see cref="CSharpVisitor{P}.MaybeAddUsing"/>: the directive is only
 /// added when the type is referenced by its simple name (unless <c>onlyIfReferenced</c> is
 /// false), never duplicated — a textually matching plain or <c>global</c> using visible from
-/// every reference is a no-op — and declined when the file already binds the simple name to a
-/// different type (the CS0104 risk). <c>using static</c> and alias directives are out of scope.
+/// every reference, or one of the project's <see cref="DotNetProject.GlobalUsings"/>, is a no-op —
+/// and declined when the file already binds the simple name to a different type (the CS0104 risk).
+/// <c>using static</c> and alias directives are out of scope.
 /// <para>
 /// Visibility follows C# scoping: a compilation unit using covers the whole file, a namespace
 /// using covers only that namespace declaration and the namespaces nested in it. Without a
@@ -41,6 +42,13 @@ namespace OpenRewrite.CSharp;
 /// already satisfies — and an unsorted list appends after its last namespace using. Namespace
 /// usings stay ahead of <c>using static</c> and alias directives.
 /// </para>
+/// <para>
+/// A file with <c>#if</c> blocks gets the using at the compilation unit level, above its first
+/// conditional directive. The text above that directive is the same in every branch, and every
+/// configuration compiles it. Extern aliases, global usings and <c>#define</c> or <c>#undef</c>
+/// lines must precede a plain using, so a file with a conditional directive before one of them is
+/// left alone.
+/// </para>
 /// </summary>
 public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
 {
@@ -49,10 +57,13 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     private readonly string _typeName;
     private readonly bool _onlyIfReferenced;
 
+    internal string FullyQualifiedTypeName => _fullyQualifiedTypeName;
+
     /// <param name="fullyQualifiedTypeName">The type whose namespace should be imported, e.g.
-    /// <c>System.Windows.DependencyProperty</c>. A name without a namespace is a no-op.</param>
+    /// <c>System.Windows.DependencyProperty</c>. A name without a namespace is a no-op.
+    /// <c>System.Linq.*</c> stands for the extension methods of a namespace.</param>
     /// <param name="onlyIfReferenced">When true (the default), the using is only added when the
-    /// file references the type by its simple name.</param>
+    /// file references the type by its simple name, or calls such an extension method.</param>
     public AddUsing(string fullyQualifiedTypeName, bool onlyIfReferenced = true)
     {
         _fullyQualifiedTypeName = fullyQualifiedTypeName;
@@ -70,28 +81,51 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
             return tree;
         }
 
-        if (AddUsing.IsNamespaceUsingVisible(cu, [], _namespace))
+        if (AddUsing.IsNamespaceUsingVisible(cu, [], _namespace)
+            || cu.Markers.FindFirst<DotNetProject>()?.GlobalUsings.Contains(_namespace) == true)
         {
             return cu;
         }
 
-        var scopes = ReferenceScopes(cu);
-        if (scopes.Count == 0)
+        // Each branch is the whole file as one set of symbols compiles it.
+        if (cu.Members is [{ Element: ConditionalDirective directive } member])
         {
-            if (_onlyIfReferenced)
+            var branches = directive.Branches.Select(branch => branch.Element).ToList();
+            if (branches.All(branch => IsEmpty(branch) || ScopesMissingUsing(branch).Count == 0)
+                || branches.Any(HasDirectiveBeforeWhatMustPrecedeUsings)
+                || AddUsing.IsShadowedInFile(cu, _typeName, _fullyQualifiedTypeName))
             {
                 return cu;
             }
-            scopes = TopLevelScopes(cu);
+            return cu.WithMembers([member.WithElement(directive.WithBranches(directive.Branches
+                .Select(branch => branch.WithElement(Insert(branch.Element, [])))
+                .ToList()))]);
         }
 
-        var missing = scopes.Where(scope => !AddUsing.IsNamespaceUsingVisible(cu, scope, _namespace)).ToList();
+        var missing = ScopesMissingUsing(cu);
         if (missing.Count == 0 || AddUsing.IsShadowedInFile(cu, _typeName, _fullyQualifiedTypeName))
         {
             return cu;
         }
 
         return Insert(cu, CommonScope(missing));
+    }
+
+    private static bool IsEmpty(CompilationUnit cu) => cu is { Members.Count: 0, AttributeLists.Count: 0 };
+
+    /// <summary>Whether a file gets no using, as its <c>#if</c> blocks leave no place for one.</summary>
+    internal static bool HasNoPlaceForUsing(CompilationUnit cu) =>
+        cu.Members is [{ Element: ConditionalDirective directive }] &&
+        directive.Branches.Any(branch => HasDirectiveBeforeWhatMustPrecedeUsings(branch.Element));
+
+    private List<IReadOnlyList<NamespaceDeclaration>> ScopesMissingUsing(CompilationUnit cu)
+    {
+        var scopes = ReferenceScopes(cu);
+        if (scopes.Count == 0 && !_onlyIfReferenced)
+        {
+            scopes = TopLevelScopes(cu);
+        }
+        return scopes.Where(scope => !AddUsing.IsNamespaceUsingVisible(cu, scope, _namespace!)).ToList();
     }
 
     private List<IReadOnlyList<NamespaceDeclaration>> ReferenceScopes(CompilationUnit cu)
@@ -137,16 +171,27 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     {
         var newline = DetectNewline(cu);
 
-        if (cu.Usings.Any(u => u.Element is UsingDirective))
+        if (InsertAboveOpeningDirective(cu, newline) is { } opened)
         {
-            return cu.WithUsings(InsertInto(cu.Usings, newline));
+            return opened;
+        }
+
+        var shared = cu.Usings.TakeWhile(u => IndexOfDirectiveLine(u.Element.Prefix) < 0).Count();
+        if (cu.Usings.Take(shared).Any(u => u.Element is UsingDirective))
+        {
+            return cu.WithUsings(InsertInto(cu.Usings, shared, newline));
+        }
+        if (shared < cu.Usings.Count)
+        {
+            return cu.WithUsings(InsertAboveDirectiveLine(cu.Usings, shared, newline));
         }
 
         for (var i = scope.Count - 1; i >= 0; i--)
         {
             if (scope[i].Usings.Any(u => u.Element is UsingDirective))
             {
-                return ReplaceNamespace(cu, scope[i].WithUsings(InsertInto(scope[i].Usings, newline)));
+                return ReplaceNamespace(cu,
+                    scope[i].WithUsings(InsertInto(scope[i].Usings, scope[i].Usings.Count, newline)));
             }
         }
 
@@ -193,17 +238,101 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
         return ns.WithMembers(members);
     }
 
-    private List<JRightPadded<Statement>> InsertInto(IList<JRightPadded<Statement>> list, string newline)
+    private static bool HasDirectiveBeforeWhatMustPrecedeUsings(CompilationUnit branch)
     {
+        static bool MustPrecede(JRightPadded<Statement> u) =>
+            u.Element is UsingDirective { Global.Element: true } or DefineDirective or UndefDirective;
+        return IndexOfDirectiveLine(branch.Prefix) >= 0
+            ? branch.Externs.Count > 0 || branch.Usings.Any(MustPrecede)
+            : branch.Externs.Any(e => IndexOfDirectiveLine(e.Element.Prefix) >= 0)
+              || branch.Usings.SkipWhile(u => IndexOfDirectiveLine(u.Element.Prefix) < 0).Any(MustPrecede);
+    }
+
+    /// <summary>A branch whose prefix holds a conditional directive gets the using right above it,
+    /// after any file header. Null for any other compilation unit.</summary>
+    private CompilationUnit? InsertAboveOpeningDirective(CompilationUnit cu, string newline)
+    {
+        if (IndexOfDirectiveLine(cu.Prefix) < 0)
+        {
+            return null;
+        }
+
+        var (above, from) = SplitAtDirectiveLine(cu.Prefix, newline);
+        var added = JRightPadded<Statement>.Build(CreateUsing(Space.Empty));
+        cu = cu.WithPrefix(above);
+        // The prefix holds the first token's leading trivia, so whatever follows it has an empty prefix.
+        if (cu.Usings.Count > 0)
+        {
+            var first = cu.Usings[0];
+            return cu.WithUsings([added, first.WithElement(J.SetPrefix(first.Element, from)), .. cu.Usings.Skip(1)]);
+        }
+        return WithDeclarationPrefix(cu.WithUsings([added]), _ => from);
+    }
+
+    private List<JRightPadded<Statement>> InsertAboveDirectiveLine(IList<JRightPadded<Statement>> list, int index,
+        string newline)
+    {
+        var below = list[index];
+        var result = new List<JRightPadded<Statement>>(list);
+        if (index > 0 && below.Element.Prefix.Whitespace.Contains('\n'))
+        {
+            // The blank lines and comments above the directive stay with it.
+            result.Insert(index, JRightPadded<Statement>.Build(CreateUsing(Space.Format(newline))));
+            return result;
+        }
+
+        var (above, from) = SplitAtDirectiveLine(below.Element.Prefix, newline);
+        result[index] = below.WithElement(J.SetPrefix(below.Element, from));
+        result.Insert(index, JRightPadded<Statement>.Build(CreateUsing(above)));
+        return result;
+    }
+
+    /// <summary>Splits a space before its first conditional directive line, which starts the second
+    /// part on a new line. Doc comments right above the directive document the declaration below it,
+    /// so they go with the directive.</summary>
+    private static (Space Above, Space From) SplitAtDirectiveLine(Space space, string newline)
+    {
+        var at = IndexOfDirectiveLine(space);
+        while (at > 0 && space.Comments[at - 1] is CsDocComment)
+        {
+            at--;
+        }
+        return (new Space(space.Whitespace, space.Comments.Take(at).ToList()),
+            new Space(newline, space.Comments.Skip(at).ToList()));
+    }
+
+    private static int IndexOfDirectiveLine(Space space)
+    {
+        for (var i = 0; i < space.Comments.Count; i++)
+        {
+            if (DirectiveBoundaryInjector.DirectiveIndex(space.Comments[i]) != null)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>Inserts among the first <paramref name="count"/> elements of the list. The element
+    /// after them, if any, starts with a conditional directive line.</summary>
+    private List<JRightPadded<Statement>> InsertInto(IList<JRightPadded<Statement>> list, int count, string newline)
+    {
+        // A using above a global one is an error (CS8915)
+        var start = list.Take(count).ToList().FindLastIndex(u => u.Element is UsingDirective { Global.Element: true }) + 1;
+        var index = InsertionIndex(list, start, count);
+        if (index == count && count < list.Count)
+        {
+            return InsertAboveDirectiveLine(list, index, newline);
+        }
+
         var linePrefix = Space.Format(newline + IndentOf(list));
-        var index = InsertionIndex(list);
 
         var result = new List<JRightPadded<Statement>>(list);
-        if (index == 0)
+        if (index == start && index < count)
         {
-            var displaced = result[0];
-            result[0] = displaced.WithElement(J.SetPrefix(displaced.Element, linePrefix));
-            result.Insert(0, JRightPadded<Statement>.Build(CreateUsing(displaced.Element.Prefix)));
+            var displaced = result[index];
+            result[index] = displaced.WithElement(J.SetPrefix(displaced.Element, linePrefix));
+            result.Insert(index, JRightPadded<Statement>.Build(CreateUsing(displaced.Element.Prefix)));
         }
         else
         {
@@ -212,11 +341,11 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
         return result;
     }
 
-    private int InsertionIndex(IList<JRightPadded<Statement>> list)
+    private int InsertionIndex(IList<JRightPadded<Statement>> list, int start, int count)
     {
         var plain = new List<(int Index, string Name)>();
         var firstUsing = -1;
-        for (var i = 0; i < list.Count; i++)
+        for (var i = start; i < count; i++)
         {
             if (list[i].Element is UsingDirective directive)
             {
@@ -234,7 +363,7 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
 
         if (plain.Count == 0)
         {
-            return Math.Max(firstUsing, 0);
+            return firstUsing >= 0 ? firstUsing : start;
         }
 
         foreach (var compare in (Comparison<string>[])[CompareOrdinal, CompareSystemFirst])
@@ -355,38 +484,33 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
             cu = cu.WithPrefix(cu.Prefix.WithComments(headerComments.Take(split).ToList()));
         }
 
+        if (cu.AttributeLists.Count == 0 && cu.Members.Count == 0)
+        {
+            return cu;
+        }
         var blank = newline + newline;
+        return WithDeclarationPrefix(cu, prefix =>
+            moved.Count > 0 ? new Space(blank, moved.Concat(prefix.Comments).ToList())
+            : prefix.Whitespace.Contains('\n') ? prefix
+            : prefix.WithWhitespace(blank));
+    }
+
+    /// <summary>Maps the prefix of the first assembly attribute list, else of the first member, else
+    /// the end of the file.</summary>
+    private static CompilationUnit WithDeclarationPrefix(CompilationUnit cu, Func<Space, Space> map)
+    {
         if (cu.AttributeLists.Count > 0)
         {
-            if (!cu.AttributeLists[0].Prefix.Whitespace.Contains('\n'))
-            {
-                var lists = new List<AttributeList>(cu.AttributeLists);
-                lists[0] = lists[0].WithPrefix(lists[0].Prefix.WithWhitespace(blank));
-                cu = cu.WithAttributeLists(lists);
-            }
+            var list = cu.AttributeLists[0];
+            return cu.WithAttributeLists([list.WithPrefix(map(list.Prefix)), .. cu.AttributeLists.Skip(1)]);
         }
-        else if (cu.Members.Count > 0)
+        if (cu.Members.Count > 0)
         {
             var first = cu.Members[0];
-            var prefix = first.Element.Prefix;
-            if (moved.Count > 0)
-            {
-                prefix = new Space(blank, moved.Concat(prefix.Comments).ToList());
-            }
-            else if (!prefix.Whitespace.Contains('\n'))
-            {
-                prefix = prefix.WithWhitespace(blank);
-            }
-            if (!ReferenceEquals(prefix, first.Element.Prefix))
-            {
-                var members = new List<JRightPadded<Statement>>(cu.Members)
-                {
-                    [0] = first.WithElement(J.SetPrefix(first.Element, prefix)),
-                };
-                cu = cu.WithMembers(members);
-            }
+            return cu.WithMembers([first.WithElement(J.SetPrefix(first.Element, map(first.Element.Prefix))),
+                .. cu.Members.Skip(1)]);
         }
-        return cu;
+        return cu.WithEof(map(cu.Eof));
     }
 
     private UsingDirective CreateUsing(Space prefix) =>
@@ -462,16 +586,38 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
 
         public override J VisitIdentifier(Identifier identifier, int p)
         {
-            if (string.Equals(identifier.SimpleName, simpleName, StringComparison.Ordinal)
-                && !(Cursor.ParentTree.Value is FieldAccess parent && ReferenceEquals(parent.Name.Element, identifier))
-                && (TypeUtils.GetFullyQualifiedName(identifier.Type) is not { Length: > 0 } resolved
-                    || string.Equals(resolved, fullyQualifiedName, StringComparison.Ordinal))
-                && _seen.Add(_enclosing.Count > 0 ? _enclosing[^1].Id : null))
+            var resolved = TypeUtils.GetFullyQualifiedName(identifier.Type);
+            if ((string.Equals(identifier.SimpleName, simpleName, StringComparison.Ordinal)
+                    ? string.IsNullOrEmpty(resolved) || resolved == fullyQualifiedName
+                    : IsAttributeWithoutSuffix(identifier) && resolved == fullyQualifiedName)
+                && !(Cursor.ParentTree.Value is FieldAccess parent && ReferenceEquals(parent.Name.Element, identifier)))
             {
-                Scopes.Add(_enclosing.ToList());
+                AddScope();
             }
             return identifier;
         }
+
+        public override J VisitMethodInvocation(MethodInvocation call, int p)
+        {
+            if (simpleName == "*" && AddUsing.IsExtensionCall(call)
+                && TypeUtils.GetFullyQualifiedName(call.MethodType!.DeclaringType) is { } type
+                && type.LastIndexOf('.') is > 0 and var dot && type[..dot] + ".*" == fullyQualifiedName)
+            {
+                AddScope();
+            }
+            return base.VisitMethodInvocation(call, p);
+        }
+
+        private void AddScope()
+        {
+            if (_seen.Add(_enclosing.Count > 0 ? _enclosing[^1].Id : null))
+            {
+                Scopes.Add(_enclosing.ToList());
+            }
+        }
+
+        private bool IsAttributeWithoutSuffix(Identifier identifier) =>
+            identifier.SimpleName + "Attribute" == simpleName && Cursor.ParentTree.Value is Annotation;
     }
 }
 
@@ -481,6 +627,14 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
 /// </summary>
 public static class AddUsing
 {
+    /// <summary>Whether the call is written as <c>receiver.Method()</c> and needs the namespace of an extension method,
+    /// unlike <c>Enumerable.Count(receiver)</c>.</summary>
+    internal static bool IsExtensionCall(MethodInvocation call) =>
+        call is { MethodType: { } method, Select.Element: { } receiver } &&
+        (method.FlagsBitMap & CSharpTypeMapping.ExtensionMethodFlag) != 0 &&
+        !(receiver is Identifier { FieldType: null } or FieldAccess { Name.Element.FieldType: null } &&
+          TypeUtils.GetFullyQualifiedName(receiver.Type) == TypeUtils.GetFullyQualifiedName(method.DeclaringType));
+
     /// <summary>
     /// True when the file already writes <paramref name="simpleName"/> as a name that resolves
     /// to something other than <paramref name="fullyQualifiedName"/>.
@@ -508,10 +662,14 @@ public static class AddUsing
 
     /// <summary>True when the file already has a plain (non-static, non-alias) using for
     /// <paramref name="ns"/> — at the compilation unit level or on any namespace declaration,
-    /// including <c>global using</c> directives. This does not say the using is visible
+    /// including <c>global using</c> directives. In a file with <c>#if</c> blocks, every
+    /// configuration that declares something has to have it. This does not say the using is visible
     /// everywhere: a namespace using only covers that namespace declaration.</summary>
     public static bool HasNamespaceUsing(CompilationUnit cu, string ns) =>
-        UsingLists(cu).Any(list => HasPlainUsing(list, ns));
+        cu.Members is [{ Element: ConditionalDirective directive }]
+            ? directive.Branches.All(branch => branch.Element is { Members.Count: 0, AttributeLists.Count: 0 }
+                || HasNamespaceUsing(branch.Element, ns))
+            : UsingLists(cu).Any(list => HasPlainUsing(list, ns));
 
     /// <summary>True when a plain using for <paramref name="ns"/> is visible to code nested in
     /// <paramref name="enclosing"/> (outermost first): at the compilation unit level, including
@@ -521,9 +679,28 @@ public static class AddUsing
         HasPlainUsing(cu.Usings, ns) || enclosing.Any(declaration => HasPlainUsing(declaration.Usings, ns));
 
     private static bool HasPlainUsing(IList<JRightPadded<Statement>> usings, string ns) =>
-        usings.Any(padded =>
-            padded.Element is UsingDirective { IsStatic: false, Alias: null } directive
-            && string.Equals(QualifiedNameOf(directive.NamespaceOrType), ns, StringComparison.Ordinal));
+        PlainUsings(usings).Contains(ns);
+
+    /// <summary>The namespaces that the directives import, without <c>using static</c> and aliases.</summary>
+    internal static IEnumerable<string> PlainUsings(IList<JRightPadded<Statement>> usings) =>
+        usings.Select(padded => padded.Element)
+            .OfType<UsingDirective>()
+            .Where(directive => directive is { IsStatic: false, Alias: null })
+            .Select(directive => QualifiedNameOf(directive.NamespaceOrType))
+            .OfType<string>();
+
+    /// <summary>C# tells <c>Box</c> and <c>Box&lt;T&gt;</c> apart, so a type of another arity leaves the name free.</summary>
+    internal static bool IsOtherTypeOfSameArity(string resolved, string fullyQualifiedName)
+    {
+        return !string.Equals(resolved, fullyQualifiedName, StringComparison.Ordinal)
+            && string.Equals(Arity(resolved), Arity(fullyQualifiedName), StringComparison.Ordinal);
+
+        static string Arity(string name)
+        {
+            var tick = name.LastIndexOf('`');
+            return tick > name.LastIndexOfAny(['.', '$']) ? name[tick..] : "";
+        }
+    }
 
     internal static IEnumerable<IList<JRightPadded<Statement>>> UsingLists(CompilationUnit cu)
     {
@@ -576,8 +753,27 @@ public static class AddUsing
 
         public override J VisitIdentifier(Identifier identifier, int p)
         {
-            Check(identifier.SimpleName, identifier.Type);
+            if (!IsGloballyQualified(identifier))
+            {
+                Check(identifier.SimpleName, identifier.Type);
+            }
             return identifier;
+        }
+
+        /// <summary><c>global::N.Type</c> means the same whatever the short name does, so it doesn't take the name.</summary>
+        private bool IsGloballyQualified(Identifier identifier)
+        {
+            if (Cursor.ParentTree.Value is not FieldAccess access || !ReferenceEquals(access.Name.Element, identifier))
+            {
+                return false;
+            }
+            // A namespace has no type, so this leaves out the members of a type
+            var target = access.Target;
+            while (target is FieldAccess { Type: null } outer)
+            {
+                target = outer.Target;
+            }
+            return target is AliasQualifiedName { Alias.Element.SimpleName: "global" };
         }
 
         private void Check(string name, JavaType? type)
@@ -585,18 +781,10 @@ public static class AddUsing
             if (!Shadowed
                 && string.Equals(name, simpleName, StringComparison.Ordinal)
                 && TypeUtils.GetFullyQualifiedName(type) is { Length: > 0 } resolved
-                && !string.Equals(resolved, fullyQualifiedName, StringComparison.Ordinal)
-                && string.Equals(Arity(resolved), Arity(fullyQualifiedName), StringComparison.Ordinal))
+                && IsOtherTypeOfSameArity(resolved, fullyQualifiedName))
             {
                 Shadowed = true;
             }
-        }
-
-        // C# tells Box and Box<T> apart, so a type of another arity leaves the name free.
-        private static string Arity(string fullyQualifiedName)
-        {
-            var tick = fullyQualifiedName.LastIndexOf('`');
-            return tick > fullyQualifiedName.LastIndexOfAny(['.', '$']) ? fullyQualifiedName[tick..] : "";
         }
     }
 }
