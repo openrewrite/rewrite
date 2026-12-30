@@ -179,8 +179,14 @@ public sealed class CSharpTemplate
     /// </summary>
     /// <inheritdoc cref="Apply(Cursor, MatchResult?, CSharpCoordinates?)" path="/param[@name='values' or @name='coordinates']|/returns"/>
     public J? Apply<P>(CSharpVisitor<P> visitor, MatchResult? values = null, CSharpCoordinates? coordinates = null) =>
+        Apply(visitor, values, coordinates, visitor.MaybeAddUsing);
+
+    private J Apply<P>(CSharpVisitor<P> visitor, MatchResult? values, CSharpCoordinates? coordinates,
+        Action<string, bool> addUsing) =>
         Apply(visitor.Cursor, values, coordinates,
-            tree => TemplateUsings.Resolve(tree, visitor.Cursor, _dependencies, visitor.MaybeAddUsing));
+            tree => TemplateUsings.Resolve(tree, visitor.Cursor, _dependencies,
+                visitor.GetAfterVisit().OfType<AddUsing<P>>().Select(add => add.FullyQualifiedTypeName).ToList(),
+                addUsing));
 
     private J Apply(Cursor cursor, MatchResult? values, CSharpCoordinates? coordinates, Func<J, J> resolveNames)
     {
@@ -329,12 +335,21 @@ public sealed class CSharpTemplate
                     {
                         return tree;
                     }
-                    var result = after.Apply(this, values: match);
+                    var usings = new List<(string Type, bool OnlyIfReferenced)>();
+                    var result = after.Apply(this, match, null, (type, onlyIfReferenced) => usings.Add((type, onlyIfReferenced)));
                     if (result == null)
                     {
                         return null;
                     }
-                    return SameTokens(tree, result) ? tree : AutoFormat(result, ctx, Cursor);
+                    if (SameTokens(tree, result))
+                    {
+                        return tree;
+                    }
+                    foreach (var (type, onlyIfReferenced) in usings)
+                    {
+                        MaybeAddUsing(type, onlyIfReferenced);
+                    }
+                    return AutoFormat(result, ctx, Cursor);
                 }
             }
             return tree;

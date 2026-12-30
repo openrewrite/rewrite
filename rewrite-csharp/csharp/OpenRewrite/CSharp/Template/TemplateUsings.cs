@@ -29,22 +29,68 @@ internal static class TemplateUsings
     /// <param name="template">The template's tree before captures are substituted, as captured code stays as it is.</param>
     /// <param name="cursor">Where the template is applied.</param>
     /// <param name="dependencies">The packages of the template, which define the types it uses.</param>
+    /// <param name="pending">The types the visitor already adds a using for, which the file at the cursor doesn't
+    /// show yet.</param>
     /// <param name="addUsing">Adds a using for the namespace of a type. The flag says whether to do so only if the file
     /// refers to the type by its short name.</param>
     internal static J Resolve(J template, Cursor cursor, IReadOnlyDictionary<string, string> dependencies,
-        Action<string, bool> addUsing) =>
-        cursor.FirstEnclosing<CompilationUnit>() is { } cu
-            ? new Resolver(new Site(cu, cursor, dependencies), addUsing).VisitNonNull(template, 0)
-            : template;
+        IReadOnlyList<string> pending, Action<string, bool> addUsing)
+    {
+        if (cursor.FirstEnclosing<CompilationUnit>() is not { } cu)
+        {
+            return template;
+        }
+        var resolver = new Resolver(new Site(cu, cursor, dependencies, pending), addUsing);
+        var resolved = resolver.VisitNonNull(template, 0);
+        return resolver.Qualified && resolved is Expression expression && IsInInterpolationHole(cursor)
+            ? CSharpPrecedences.Parenthesize(expression)
+            : resolved;
+    }
+
+    /// <summary>Whether the code at the cursor is in the hole of an interpolated string, with no parentheses, argument
+    /// list or block between them. The first colon there starts the format, also that of <c>global::</c>.</summary>
+    private static bool IsInInterpolationHole(Cursor cursor)
+    {
+        for (var parent = cursor.Parent; parent != null; parent = parent.Parent)
+        {
+            if (parent.Value is Interpolation)
+            {
+                return true;
+            }
+            if (parent.Value is Parentheses<Expression> or Block ||
+                parent.Value?.GetType() is { IsGenericType: true } type &&
+                type.GetGenericTypeDefinition() == typeof(JContainer<>))
+            {
+                return false;
+            }
+        }
+        return false;
+    }
 
     private sealed class Resolver(Site site, Action<string, bool> addUsing) : CSharpVisitor<int>
     {
+        internal bool Qualified { get; private set; }
+
+        public override J VisitInterpolation(Interpolation hole, int p)
+        {
+            var before = Qualified;
+            Qualified = false;
+            hole = (Interpolation)base.VisitInterpolation(hole, p);
+            if (Qualified)
+            {
+                hole = hole.WithExpression(CSharpPrecedences.Parenthesize(hole.Expression));
+            }
+            Qualified |= before;
+            return hole;
+        }
+
         public override J VisitMethodInvocation(MethodInvocation call, int p)
         {
             if (IsExtensionCall(call) && TypeUtils.GetFullyQualifiedName(call.MethodType!.DeclaringType) is { } type &&
                 NamespaceOf(type) is { } ns && !site.Sees(ns))
             {
-                addUsing(type, false);
+                // The call only needs the namespace, whatever the file calls Enumerable and wherever it does so
+                addUsing(ns + ".*", false);
             }
             return base.VisitMethodInvocation(call, p);
         }
@@ -64,20 +110,31 @@ internal static class TemplateUsings
             }
 
             var isAttribute = IsAttributeName(identifier);
-            if (!site.HasOtherMeaning(identifier.SimpleName, type, isAttribute))
+            if (!site.HasOtherMeaning(identifier.SimpleName, type, isAttribute) &&
+                !(IsReceiver(identifier) && site.HasMember(identifier.SimpleName, type)))
             {
                 if (site.Sees(ns))
                 {
                     return identifier;
                 }
-                if (!site.WouldBecomeAmbiguous(ns))
+                if (site.CanAddUsing && !site.WouldBecomeAmbiguous(ns))
                 {
                     addUsing(type, true);
                     return identifier;
                 }
             }
+            Qualified = true;
             return Qualify(identifier, ns);
         }
+
+        /// <summary>Whether a member is accessed on the identifier, where members of the enclosing types win over
+        /// types.</summary>
+        private bool IsReceiver(Identifier identifier) => Cursor.ParentTree.Value switch
+        {
+            FieldAccess access => ReferenceEquals(access.Target, identifier),
+            MethodInvocation call => ReferenceEquals(call.Select?.Element, identifier),
+            _ => false
+        };
 
         private bool IsUnqualifiedReference(Identifier identifier) => Cursor.ParentTree.Value switch
         {
@@ -136,22 +193,54 @@ internal static class TemplateUsings
         private readonly IReadOnlyDictionary<string, string> _dependencies;
         private readonly FileNames _names;
         private readonly HashSet<string> _imported;
+        private readonly HashSet<string> _importedByAnyBranch;
+        private readonly HashSet<(string Name, string? Target)> _aliases;
+        private readonly IReadOnlyList<(string Name, string Type)> _pending;
         private readonly string _enclosingNamespace;
+        private readonly List<JavaType.FullyQualified?> _enclosingTypes;
 
-        internal Site(CompilationUnit cu, Cursor cursor, IReadOnlyDictionary<string, string> dependencies)
+        internal bool CanAddUsing { get; }
+
+        internal Site(CompilationUnit cu, Cursor cursor, IReadOnlyDictionary<string, string> dependencies,
+            IReadOnlyList<string> pending)
         {
             _dependencies = dependencies;
-            _names = FileNames.Of(cu);
+            _pending = pending.Where(type => type.Contains('.'))
+                .Select(type => (TypeUtils.WithoutArity(type[(type.LastIndexOf('.') + 1)..]), type)).ToList();
             var enclosing = cursor.PathToRoot().Select(c => c.Value).OfType<NamespaceDeclaration>().Reverse().ToList();
             _enclosingNamespace = string.Join(".", enclosing.Select(ns => AddUsing.QualifiedNameOf(ns.Name.Element)));
             // The file itself carries the marker, and a branch of an #if around the cursor doesn't
-            var project = cursor.PathToRoot().Select(c => c.Value).OfType<CompilationUnit>().Last()
-                .Markers.FindFirst<DotNetProject>();
+            var file = cursor.PathToRoot().Select(c => c.Value).OfType<CompilationUnit>().Last();
+            var globalUsings = file.Markers.FindFirst<DotNetProject>()?.GlobalUsings ?? [];
+            // The result is compiled in every branch, so a name has to mean the same in all of them
+            _names = FileNames.Of(file);
+            CanAddUsing = !AddUsing<int>.HasNoPlaceForUsing(file);
+            _enclosingTypes = cursor.PathToRoot().Select(c => c.Value).OfType<ClassDeclaration>()
+                .Select(declaration => (JavaType.FullyQualified?)declaration.Type).ToList();
+            var branches = file.Members is [{ Element: ConditionalDirective directive }]
+                ? directive.Branches.Select(branch => branch.Element).ToList()
+                : [cu];
             _imported =
             [
                 .. AddUsing.PlainUsings(cu.Usings),
                 .. enclosing.SelectMany(ns => AddUsing.PlainUsings(ns.Usings)),
-                .. project?.GlobalUsings.Where(name => !name.Contains(' ')) ?? []
+                .. globalUsings.Where(name => !name.Contains(' '))
+            ];
+            _importedByAnyBranch =
+            [
+                .. _imported,
+                .. branches.SelectMany(branch => AddUsing.PlainUsings(branch.Usings)),
+                .. _pending.Select(added => added.Type[..added.Type.LastIndexOf('.')])
+            ];
+            _aliases =
+            [
+                .. branches.Select(branch => branch.Usings).Concat(enclosing.Select(ns => ns.Usings))
+                    .SelectMany(usings => usings).Select(padded => padded.Element).OfType<UsingDirective>()
+                    .Where(directive => directive.Alias != null)
+                    .Select(directive => (directive.Alias!.Element.SimpleName,
+                        AddUsing.QualifiedNameOf(directive.NamespaceOrType))),
+                .. globalUsings.Select(text => text.Split(" = ")).Where(parts => parts.Length == 2)
+                    .Select(parts => (parts[0], (string?)parts[1]))
             ];
         }
 
@@ -160,19 +249,47 @@ internal static class TemplateUsings
 
         internal bool HasOtherMeaning(string name, string type, bool isAttribute)
         {
-            if (_names.HasOtherMeaning(name, type, isAttribute))
+            if (_names.HasOtherMeaning(name, type, isAttribute) || IsOtherAlias(name, type, isAttribute))
             {
                 return true;
             }
             var (ns, typeName) = (type[..type.LastIndexOf('.')], type[(type.LastIndexOf('.') + 1)..]);
-            return !_names.Unqualified.Contains((name, type)) && _imported.Any(other => other != ns && Defines(other, typeName));
+            return _pending.Any(added => added.Name == TypeUtils.WithoutArity(typeName) &&
+                                         AddUsing.IsOtherTypeOfSameArity(added.Type, type)) ||
+                   !_names.Unqualified.Contains((name, type)) &&
+                   _importedByAnyBranch.Any(other => other != ns && Defines(other, typeName));
         }
 
+        /// <summary>Whether an enclosing type has or inherits a member of the name. One that has the type itself, as in
+        /// <c>Color Color</c>, leaves the name usable for the type.</summary>
+        internal bool HasMember(string name, string type) => _enclosingTypes.Any(enclosing =>
+        {
+            for (var current = ClassOf(enclosing); current != null; current = ClassOf(current.Supertype))
+            {
+                if (current.Methods?.Any(method => method.Name == name) == true ||
+                    current.Members?.Any(member => member.Name == name && !TypeUtils.IsOfClassType(member.Type, type)) == true)
+                {
+                    return true;
+                }
+            }
+            return false;
+        });
+
+        private static JavaType.Class? ClassOf(JavaType? type) =>
+            type is JavaType.Parameterized parameterized ? ClassOf(parameterized.Type) : type as JavaType.Class;
+
+        /// <summary>A generic name never refers to an alias, as those have no type parameters.</summary>
+        private bool IsOtherAlias(string name, string type, bool isAttribute) =>
+            !type.Contains('`') && _aliases.Any(alias =>
+                (alias.Name == name || isAttribute && alias.Name == name + "Attribute") && alias.Target != type);
+
         /// <summary>Whether <paramref name="ns"/> has a type of a name the file uses for another type.</summary>
-        internal bool WouldBecomeAmbiguous(string ns) => _names.Unqualified.Any(use =>
+        internal bool WouldBecomeAmbiguous(string ns) => _names.Unqualified.Concat(_pending).Any(use =>
         {
             var dot = use.Type.LastIndexOf('.');
-            return (dot < 0 || use.Type[..dot] != ns) && TypeUtils.WithoutArity(use.Type[(dot + 1)..]) == use.Name &&
+            var simpleName = TypeUtils.WithoutArity(use.Type[(dot + 1)..]);
+            return (dot < 0 || use.Type[..dot] != ns) &&
+                   (simpleName == use.Name || simpleName == use.Name + "Attribute") &&
                    Defines(ns, use.Type[(dot + 1)..]);
         });
 
@@ -188,6 +305,9 @@ internal static class TemplateUsings
 
         private readonly HashSet<(string Name, string Type)> _all = [];
 
+        // Only one #if branch has types, so the others may declare a type that it doesn't show
+        private readonly HashSet<string> _declaredWithType = [], _declaredWithoutType = [];
+
         internal HashSet<(string Name, string Type)> Unqualified { get; } = [];
 
         internal static FileNames Of(CompilationUnit cu) => Cache.GetValue(cu, static cu =>
@@ -197,16 +317,21 @@ internal static class TemplateUsings
             return names;
         });
 
-        internal bool HasOtherMeaning(string name, string type, bool isAttribute) => isAttribute
+        internal bool HasOtherMeaning(string name, string type, bool isAttribute) =>
+            IsDeclaredWithoutType(isAttribute ? name + "Attribute" : name) || (isAttribute
             // An attribute's short name only competes with other attributes
             ? _all.Any(use => (use.Name == name || use.Name == name + "Attribute") && use.Type != type &&
                               use.Type.EndsWith("Attribute", StringComparison.Ordinal))
-            : _all.Any(use => use.Name == name && AddUsing.IsOtherTypeOfSameArity(use.Type, type));
+            : _all.Any(use => use.Name == name && AddUsing.IsOtherTypeOfSameArity(use.Type, type)));
+
+        private bool IsDeclaredWithoutType(string name) =>
+            _declaredWithoutType.Contains(name) && !_declaredWithType.Contains(name);
 
         public override J VisitUsingDirective(UsingDirective directive, int p) => directive;
 
         public override J VisitClassDeclaration(ClassDeclaration declaration, int p)
         {
+            (declaration.Type == null ? _declaredWithoutType : _declaredWithType).Add(declaration.Name.SimpleName);
             Add(declaration.Name.SimpleName, declaration.Type, false);
             return base.VisitClassDeclaration(declaration, p);
         }

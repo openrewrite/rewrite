@@ -57,6 +57,8 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     private readonly string _typeName;
     private readonly bool _onlyIfReferenced;
 
+    internal string FullyQualifiedTypeName => _fullyQualifiedTypeName;
+
     /// <param name="fullyQualifiedTypeName">The type whose namespace should be imported, e.g.
     /// <c>System.Windows.DependencyProperty</c>. A name without a namespace is a no-op.</param>
     /// <param name="onlyIfReferenced">When true (the default), the using is only added when the
@@ -109,6 +111,11 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     }
 
     private static bool IsEmpty(CompilationUnit cu) => cu is { Members.Count: 0, AttributeLists.Count: 0 };
+
+    /// <summary>Whether a file gets no using, as its <c>#if</c> blocks leave no place for one.</summary>
+    internal static bool HasNoPlaceForUsing(CompilationUnit cu) =>
+        cu.Members is [{ Element: ConditionalDirective directive }] &&
+        directive.Branches.Any(branch => HasDirectiveBeforeWhatMustPrecedeUsings(branch.Element));
 
     private List<IReadOnlyList<NamespaceDeclaration>> ScopesMissingUsing(CompilationUnit cu)
     {
@@ -717,8 +724,27 @@ public static class AddUsing
 
         public override J VisitIdentifier(Identifier identifier, int p)
         {
-            Check(identifier.SimpleName, identifier.Type);
+            if (!IsGloballyQualified(identifier))
+            {
+                Check(identifier.SimpleName, identifier.Type);
+            }
             return identifier;
+        }
+
+        /// <summary><c>global::N.Type</c> means the same whatever the short name does, so it doesn't take the name.</summary>
+        private bool IsGloballyQualified(Identifier identifier)
+        {
+            if (Cursor.ParentTree.Value is not FieldAccess access || !ReferenceEquals(access.Name.Element, identifier))
+            {
+                return false;
+            }
+            // A namespace has no type, so this leaves out the members of a type
+            var target = access.Target;
+            while (target is FieldAccess { Type: null } outer)
+            {
+                target = outer.Target;
+            }
+            return target is AliasQualifiedName { Alias.Element.SimpleName: "global" };
         }
 
         private void Check(string name, JavaType? type)
