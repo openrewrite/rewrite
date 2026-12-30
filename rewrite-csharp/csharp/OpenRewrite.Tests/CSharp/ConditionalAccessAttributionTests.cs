@@ -78,6 +78,42 @@ public class ConditionalAccessAttributionTests : RewriteTest
         Assert.Equal(source, new CSharpPrinter<int>().Print(tree));
     }
 
+    [Fact]
+    public async Task MultiDimensionalElementAccessIsAttributed()
+    {
+        const string source = "class Test { int? M(int[,] g) => g?[0, 1]; }";
+        var tree = await ParseAttributed(source);
+        var outer = Assert.Single(Nodes<ArrayAccess>(tree), a => a.Indexed is ArrayAccess);
+        Assert.Equal(JavaType.Primitive.Of(JavaType.PrimitiveKind.Int), outer.Type);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(tree));
+    }
+
+    [Fact]
+    public async Task MemberCarriesItsOwnTypeNotTheLiftedOne()
+    {
+        const string source = "class Node { public bool Flag; public bool Check() => Flag; } class Test { object M(Node n) => (n?.Flag, n?.Check()); }";
+        var tree = await ParseAttributed(source);
+        var boolean = JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean);
+        Assert.Equal(boolean, Assert.Single(Nodes<FieldAccess>(tree)).Type);
+        Assert.Equal(boolean, Assert.Single(Nodes<MethodInvocation>(tree)).Type);
+    }
+
+    private static List<T> Nodes<T>(J tree) where T : J
+    {
+        var found = new List<T>();
+        new All(j => { if (j is T t) found.Add(t); }).Visit(tree, 0);
+        return found;
+    }
+
+    private sealed class All(Action<J> collect) : CSharpVisitor<int>
+    {
+        public override J? PreVisit(J tree, int p)
+        {
+            collect(tree);
+            return tree;
+        }
+    }
+
     private static async Task<CompilationUnit> ParseAttributed(string source)
     {
         var syntax = CSharpSyntaxTree.ParseText(source);

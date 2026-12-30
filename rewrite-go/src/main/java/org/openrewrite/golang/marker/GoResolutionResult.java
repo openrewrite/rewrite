@@ -41,7 +41,7 @@ import static java.util.Collections.emptyList;
  * Separates requested dependencies (Require) from resolutions (Resolved):
  * <ul>
  *   <li>{@link #requires} — what the module asked for in go.mod</li>
- *   <li>{@link #resolvedDependencies} — what go.sum recorded (with content hashes)</li>
+ *   <li>{@link #resolvedDependencies} — what Go builds with (with go.sum's content hashes)</li>
  * </ul>
  * <p>
  * Replace, exclude, and retract directives are captured as separate lists because
@@ -99,9 +99,13 @@ public class GoResolutionResult implements Marker, Heavyweight, RpcCodec<GoResol
     List<Retract> retracts;
 
     /**
-     * The resolved build list. One node per selected {@code module@version}, carrying go.sum
+     * The resolved build list. One node per module, at the version Go selected, carrying go.sum
      * content hashes and — when parse-time resolution ran — {@code go list -m} build-list metadata
      * and {@code go mod graph} edges (see {@link ResolvedDependency#deps}).
+     * <p>
+     * A replaced module's node keeps its original version and names what is built instead in
+     * {@link ResolvedDependency#replacePath} and {@link ResolvedDependency#replaceVersion}.
+     * With {@link ResolutionStatus#GO_SUM_ONLY} there is no build list, and this holds the modules go.mod requires.
      */
     List<ResolvedDependency> resolvedDependencies;
 
@@ -152,9 +156,9 @@ public class GoResolutionResult implements Marker, Heavyweight, RpcCodec<GoResol
         INCOMPLETE,
         /**
          * The toolchain build list could not be obtained (network/proxy/toolchain failure), so
-         * {@link #resolvedDependencies} was derived from go.sum alone. go.sum records every version
-         * ever seen rather than the MVS selection, so the set is incomplete and may name older
-         * versions; graph-dependent recipes must not be trusted for this module.
+         * {@link #resolvedDependencies} holds what go.mod requires. Go may select higher versions, and
+         * below go 1.17 go.mod leaves out most transitive dependencies; graph-dependent recipes must
+         * not be trusted for this module.
          */
         GO_SUM_ONLY
     }
@@ -353,8 +357,8 @@ public class GoResolutionResult implements Marker, Heavyweight, RpcCodec<GoResol
 
     /**
      * A resolved module in the build list. Merges go.sum content hashes with {@code go list -m}
-     * build-list metadata and {@code go mod graph} edges. The toolchain-sourced fields are
-     * empty/false/null when parse-time resolution did not run (go.sum-only fallback).
+     * build-list metadata and {@code go mod graph} edges. {@link #moduleGoVersion} and {@link #deps}
+     * are null when parse-time resolution did not run and go.mod supplies the rest.
      */
     @Value
     @With
@@ -367,7 +371,8 @@ public class GoResolutionResult implements Marker, Heavyweight, RpcCodec<GoResol
         String version;
 
         /**
-         * Module zip hash from go.sum (e.g. {@code h1:abc123...}). Null when only the go.mod hash is recorded.
+         * Module zip hash from go.sum (e.g. {@code h1:abc123...}). Null when only the go.mod hash is recorded,
+         * or when the module is replaced, since go.sum records the replacement's hash under its own path and version.
          */
         @Nullable String moduleHash;
 
@@ -376,13 +381,13 @@ public class GoResolutionResult implements Marker, Heavyweight, RpcCodec<GoResol
          */
         @Nullable String goModHash;
 
-        /** From {@code go list -m}: this module is present only transitively. */
+        /** This module is present only transitively. */
         boolean indirect;
 
         /** From {@code go list -m}: this is the main module. */
         boolean main;
 
-        /** Toolchain-applied {@code replace} target path, null if none. */
+        /** The {@code replace} target path, null if none. */
         @Nullable String replacePath;
 
         @Nullable String replaceVersion;

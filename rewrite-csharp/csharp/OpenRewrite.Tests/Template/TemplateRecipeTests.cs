@@ -41,8 +41,8 @@ public class TemplateRecipeTests : RewriteTest
         RewriteRun(
             spec => spec.SetRecipe(new PrimaryConstructorTemplateRecipe()),
             CSharp(
-                $"public partial {kind} Existing<T> {{ private int count = 1; }}",
-                $"public partial {kind} Existing<T>(int value) {{ private int count = 1; }}")
+                $"public partial {kind} Existing<T> {{ private const int count = 1; }}",
+                $"public partial {kind} Existing<T>(int value) {{ private const int count = 1; }}")
         );
     }
 
@@ -83,7 +83,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -102,7 +103,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -134,7 +136,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -162,7 +165,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -181,7 +185,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -213,7 +218,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 
@@ -271,7 +277,8 @@ public class TemplateRecipeTests : RewriteTest
                     }
                 }
                 """
-            )
+            ),
+            SharedSources.UsingSystem
         );
     }
 }

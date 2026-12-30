@@ -208,6 +208,41 @@ public class CalledMethodAttributionTests
         Assert.Same(declared["Repeat"], Find<FieldAccess>(cu, "text.Repeat").Name.Element.Type);
     }
 
+    [Fact]
+    public async Task NullChecksTellWhetherTheirOperatorCanDisagreeWithANullPattern()
+    {
+        var cu = await ParseAsync(Types + """
+            class Base
+            {
+                public static bool operator ==(Base a, Base b) => true;
+                public static bool operator !=(Base a, Base b) => false;
+            }
+            class Custom : Base { }
+            record Person(string Name);
+            class Use
+            {
+                void M(Custom c, string s, Person p, Version v, Money? m)
+                {
+                    _ = c == null;
+                    _ = null != c;
+                    _ = (object)c == null;
+                    _ = s == null;
+                    _ = p == null;
+                    _ = v == null;
+                    _ = m == null;
+                }
+            }
+            """);
+
+        Assert.True(TypeUtils.OverridesNullCheck(Find<Binary>(cu, "c == null")));
+        Assert.True(TypeUtils.OverridesNullCheck(Find<Binary>(cu, "null != c")));
+        Assert.False(TypeUtils.OverridesNullCheck(Find<Binary>(cu, "(object)c == null")));
+        Assert.False(TypeUtils.OverridesNullCheck(Find<Binary>(cu, "s == null")));
+        Assert.False(TypeUtils.OverridesNullCheck(Find<Binary>(cu, "p == null")));
+        Assert.False(TypeUtils.OverridesNullCheck(Find<Binary>(cu, "v == null")));
+        Assert.False(TypeUtils.OverridesNullCheck(Find<Binary>(cu, "m == null")));
+    }
+
     private static async Task<CompilationUnit> ParseAsync(string source)
     {
         var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);

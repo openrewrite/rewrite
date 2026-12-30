@@ -80,7 +80,7 @@ fun findDotnet(): String {
             // Command not found, try next
         }
     }
-    throw GradleException(".NET SDK not found. Please install .NET 10.0+ SDK and ensure 'dotnet' is on your PATH.")
+    throw GradleException(".NET SDK not found. Please install .NET 11.0+ SDK and ensure 'dotnet' is on your PATH.")
 }
 
 val csharpBuild = tasks.register<Exec>("csharpBuild") {
@@ -539,7 +539,7 @@ val csharpPublishLocal = tasks.register("csharpPublishLocal") {
         tempCsproj.writeText("""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net11.0</TargetFramework>
               </PropertyGroup>
               <ItemGroup>
             $packageDownloads

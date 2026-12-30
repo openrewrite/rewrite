@@ -35,6 +35,9 @@ public class NoEditsInScanningPhaseTests : RewriteTest
               {
                   {{name}}();
               }
+
+              void Foo() { }
+              void Bar() { }
           }
           """;
 
