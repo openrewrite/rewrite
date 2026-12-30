@@ -178,6 +178,19 @@ public class CSharpVisitor<P> extends JavaVisitor<P>
         return namedExpression.withExpression(visitAndCast(namedExpression.getExpression(), p));
     }
 
+    public J visitPositionalPattern(Cs.PositionalPattern positionalPattern, P p) {
+        positionalPattern = positionalPattern.withPrefix(visitSpace(positionalPattern.getPrefix(), CsSpace.Location.POSITIONAL_PATTERN_PREFIX, p));
+        Expression tempExpression = (Expression) visitExpression(positionalPattern, p);
+        if (!(tempExpression instanceof Cs.PositionalPattern)) {
+            return tempExpression;
+        }
+        positionalPattern = (Cs.PositionalPattern) tempExpression;
+        positionalPattern = positionalPattern.withMarkers(visitMarkers(positionalPattern.getMarkers(), p));
+        positionalPattern = positionalPattern.withPattern(visitAndCast(positionalPattern.getPattern(), p));
+        positionalPattern = positionalPattern.withProperties(visitAndCast(positionalPattern.getProperties(), p));
+        return positionalPattern.withDesignation(visitAndCast(positionalPattern.getDesignation(), p));
+    }
+
     public J visitPropertyPattern(Cs.PropertyPattern propertyPattern, P p) {
         propertyPattern = propertyPattern.withPrefix(visitSpace(propertyPattern.getPrefix(), CsSpace.Location.PROPERTY_PATTERN_CLAUSE_PREFIX, p));
         Expression tempExpression = (Expression) visitExpression(propertyPattern, p);
@@ -797,7 +810,8 @@ public class CSharpVisitor<P> extends JavaVisitor<P>
             return tempExpression;
         }
         slicePattern = (Cs.SlicePattern) tempExpression;
-        return slicePattern.withMarkers(visitMarkers(slicePattern.getMarkers(), p));
+        slicePattern = slicePattern.withMarkers(visitMarkers(slicePattern.getMarkers(), p));
+        return slicePattern.withPattern(visitAndCast(slicePattern.getPattern(), p));
     }
 
     public J visitSwitchExpression(Cs.SwitchExpression switchExpression, P p) {
