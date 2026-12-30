@@ -147,8 +147,10 @@ public abstract class RewriteTest
                 "spec.SetValidations(new Validations { InputCompiles = false }).");
         }
 
+        var projectMarkers = projects.MarkersOf(sharedTrees, specs, recipeSpec.ReferenceAssemblies?.TargetFramework);
+
         SourceFile WithProject(SourceSpec spec, SourceFile source) =>
-            projects.Of(spec) is { } project ? SourceSpec.AddMarker(source, project) : source;
+            projectMarkers.TryGetValue(spec, out var project) ? SourceSpec.AddMarker(source, project) : source;
 
         foreach (var spec in specs)
         {

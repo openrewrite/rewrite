@@ -57,6 +57,8 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     private readonly string _typeName;
     private readonly bool _onlyIfReferenced;
 
+    internal string FullyQualifiedTypeName => _fullyQualifiedTypeName;
+
     /// <param name="fullyQualifiedTypeName">The type whose namespace should be imported, e.g.
     /// <c>System.Windows.DependencyProperty</c>. A name without a namespace is a no-op.</param>
     /// <param name="onlyIfReferenced">When true (the default), the using is only added when the
@@ -109,6 +111,11 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
     }
 
     private static bool IsEmpty(CompilationUnit cu) => cu is { Members.Count: 0, AttributeLists.Count: 0 };
+
+    /// <summary>Whether a file gets no using, as its <c>#if</c> blocks leave no place for one.</summary>
+    internal static bool HasNoPlaceForUsing(CompilationUnit cu) =>
+        cu.Members is [{ Element: ConditionalDirective directive }] &&
+        directive.Branches.Any(branch => HasDirectiveBeforeWhatMustPrecedeUsings(branch.Element));
 
     private List<IReadOnlyList<NamespaceDeclaration>> ScopesMissingUsing(CompilationUnit cu)
     {
@@ -578,16 +585,20 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
 
         public override J VisitIdentifier(Identifier identifier, int p)
         {
-            if (string.Equals(identifier.SimpleName, simpleName, StringComparison.Ordinal)
+            var resolved = TypeUtils.GetFullyQualifiedName(identifier.Type);
+            if ((string.Equals(identifier.SimpleName, simpleName, StringComparison.Ordinal)
+                    ? string.IsNullOrEmpty(resolved) || resolved == fullyQualifiedName
+                    : IsAttributeWithoutSuffix(identifier) && resolved == fullyQualifiedName)
                 && !(Cursor.ParentTree.Value is FieldAccess parent && ReferenceEquals(parent.Name.Element, identifier))
-                && (TypeUtils.GetFullyQualifiedName(identifier.Type) is not { Length: > 0 } resolved
-                    || string.Equals(resolved, fullyQualifiedName, StringComparison.Ordinal))
                 && _seen.Add(_enclosing.Count > 0 ? _enclosing[^1].Id : null))
             {
                 Scopes.Add(_enclosing.ToList());
             }
             return identifier;
         }
+
+        private bool IsAttributeWithoutSuffix(Identifier identifier) =>
+            identifier.SimpleName + "Attribute" == simpleName && Cursor.ParentTree.Value is Annotation;
     }
 }
 
@@ -641,9 +652,28 @@ public static class AddUsing
         HasPlainUsing(cu.Usings, ns) || enclosing.Any(declaration => HasPlainUsing(declaration.Usings, ns));
 
     private static bool HasPlainUsing(IList<JRightPadded<Statement>> usings, string ns) =>
-        usings.Any(padded =>
-            padded.Element is UsingDirective { IsStatic: false, Alias: null } directive
-            && string.Equals(QualifiedNameOf(directive.NamespaceOrType), ns, StringComparison.Ordinal));
+        PlainUsings(usings).Contains(ns);
+
+    /// <summary>The namespaces that the directives import, without <c>using static</c> and aliases.</summary>
+    internal static IEnumerable<string> PlainUsings(IList<JRightPadded<Statement>> usings) =>
+        usings.Select(padded => padded.Element)
+            .OfType<UsingDirective>()
+            .Where(directive => directive is { IsStatic: false, Alias: null })
+            .Select(directive => QualifiedNameOf(directive.NamespaceOrType))
+            .OfType<string>();
+
+    /// <summary>C# tells <c>Box</c> and <c>Box&lt;T&gt;</c> apart, so a type of another arity leaves the name free.</summary>
+    internal static bool IsOtherTypeOfSameArity(string resolved, string fullyQualifiedName)
+    {
+        return !string.Equals(resolved, fullyQualifiedName, StringComparison.Ordinal)
+            && string.Equals(Arity(resolved), Arity(fullyQualifiedName), StringComparison.Ordinal);
+
+        static string Arity(string name)
+        {
+            var tick = name.LastIndexOf('`');
+            return tick > name.LastIndexOfAny(['.', '$']) ? name[tick..] : "";
+        }
+    }
 
     internal static IEnumerable<IList<JRightPadded<Statement>>> UsingLists(CompilationUnit cu)
     {
@@ -696,8 +726,27 @@ public static class AddUsing
 
         public override J VisitIdentifier(Identifier identifier, int p)
         {
-            Check(identifier.SimpleName, identifier.Type);
+            if (!IsGloballyQualified(identifier))
+            {
+                Check(identifier.SimpleName, identifier.Type);
+            }
             return identifier;
+        }
+
+        /// <summary><c>global::N.Type</c> means the same whatever the short name does, so it doesn't take the name.</summary>
+        private bool IsGloballyQualified(Identifier identifier)
+        {
+            if (Cursor.ParentTree.Value is not FieldAccess access || !ReferenceEquals(access.Name.Element, identifier))
+            {
+                return false;
+            }
+            // A namespace has no type, so this leaves out the members of a type
+            var target = access.Target;
+            while (target is FieldAccess { Type: null } outer)
+            {
+                target = outer.Target;
+            }
+            return target is AliasQualifiedName { Alias.Element.SimpleName: "global" };
         }
 
         private void Check(string name, JavaType? type)
@@ -705,18 +754,10 @@ public static class AddUsing
             if (!Shadowed
                 && string.Equals(name, simpleName, StringComparison.Ordinal)
                 && TypeUtils.GetFullyQualifiedName(type) is { Length: > 0 } resolved
-                && !string.Equals(resolved, fullyQualifiedName, StringComparison.Ordinal)
-                && string.Equals(Arity(resolved), Arity(fullyQualifiedName), StringComparison.Ordinal))
+                && IsOtherTypeOfSameArity(resolved, fullyQualifiedName))
             {
                 Shadowed = true;
             }
-        }
-
-        // C# tells Box and Box<T> apart, so a type of another arity leaves the name free.
-        private static string Arity(string fullyQualifiedName)
-        {
-            var tick = fullyQualifiedName.LastIndexOf('`');
-            return tick > fullyQualifiedName.LastIndexOfAny(['.', '$']) ? fullyQualifiedName[tick..] : "";
         }
     }
 }

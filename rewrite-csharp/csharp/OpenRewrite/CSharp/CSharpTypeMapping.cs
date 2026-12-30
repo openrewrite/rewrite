@@ -924,6 +924,9 @@ internal class CSharpTypeMapping
         };
     }
 
+    /// <summary>Marks an extension method, with a bit that Java's Flag enum doesn't use.</summary>
+    internal const long ExtensionMethodFlag = 1L << 20;
+
     internal static long MapFlags(ISymbol symbol)
     {
         long flags = 0;
@@ -938,8 +941,7 @@ internal class CSharpTypeMapping
         if (symbol.IsStatic) flags |= 8;     // Flag.Static
         if (symbol.IsAbstract) flags |= 1024; // Flag.Abstract
         if (symbol.IsSealed) flags |= 16;     // Flag.Final (sealed ~ final)
-        // C#-specific: mark extension methods (bit 20, not used by Java Flag enum)
-        if (symbol is IMethodSymbol { IsExtensionMethod: true }) flags |= 1L << 20;
+        if (symbol is IMethodSymbol { IsExtensionMethod: true }) flags |= ExtensionMethodFlag;
         return flags;
     }
 

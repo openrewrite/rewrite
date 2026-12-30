@@ -168,7 +168,27 @@ public sealed class CSharpTemplate
     /// <see cref="CSharpVisitor{P}.AutoFormat{T}"/> (deferred batch) or
     /// <see cref="Format.AutoFormatVisitor{P}.Format"/> (immediate).</returns>
     public J? Apply(Cursor cursor, MatchResult? values = null,
-        CSharpCoordinates? coordinates = null)
+        CSharpCoordinates? coordinates = null) =>
+        Apply(cursor, values, coordinates, tree => tree);
+
+    /// <summary>
+    /// Apply this template where <paramref name="visitor"/> is, and make the names of the types it writes resolve in
+    /// that file. A type whose namespace the file doesn't import gets a using, once the visitor is done with the file.
+    /// A type whose short name means something else in the file is written as <c>global::Namespace.Type</c>.
+    /// Captured code stays as it is.
+    /// </summary>
+    /// <inheritdoc cref="Apply(Cursor, MatchResult?, CSharpCoordinates?)" path="/param[@name='values' or @name='coordinates']|/returns"/>
+    public J? Apply<P>(CSharpVisitor<P> visitor, MatchResult? values = null, CSharpCoordinates? coordinates = null) =>
+        Apply(visitor, values, coordinates, visitor.MaybeAddUsing);
+
+    private J Apply<P>(CSharpVisitor<P> visitor, MatchResult? values, CSharpCoordinates? coordinates,
+        Action<string, bool> addUsing) =>
+        Apply(visitor.Cursor, values, coordinates,
+            tree => TemplateUsings.Resolve(tree, visitor.Cursor, _dependencies,
+                visitor.GetAfterVisit().OfType<AddUsing<P>>().Select(add => add.FullyQualifiedTypeName).ToList(),
+                addUsing));
+
+    private J Apply(Cursor cursor, MatchResult? values, CSharpCoordinates? coordinates, Func<J, J> resolveNames)
     {
         // Unwrap JRightPadded/JLeftPadded to get the J element if the cursor
         // points to a padding wrapper (common when replacing padded children)
@@ -179,15 +199,15 @@ public sealed class CSharpTemplate
         // drops its parentheses, so its variadic captures are spliced into the shared tree.
         if (values == null)
         {
-            tree = GetTree();
+            tree = resolveNames(GetTree());
         }
         else
         {
             tree = (_scaffoldKind == ScaffoldKind.Attribute
                        ? null
                        : TemplateEngine.ParseWithVariadicsExpanded(_code, _captures, _usings, _context,
-                           _dependencies, _scaffoldKind, values))
-                   ?? TemplateEngine.ApplySubstitutions(GetTree(), values);
+                           _dependencies, _scaffoldKind, values, resolveNames))
+                   ?? TemplateEngine.ApplySubstitutions(resolveNames(GetTree()), values);
         }
 
         // Before the parentheses: the parenthesizer finds a node's slot by its id, and a capture spliced into two
@@ -258,7 +278,8 @@ public sealed class CSharpTemplate
     /// and applies a template via <see cref="TreeVisitor{T,P}.PostVisit"/>. The pattern's
     /// fast-reject ensures only nodes whose type matches the pattern root are fully compared.
     /// A comment outside every capture is lost. Code with an <c>#if</c> inside is left as it is, since the
-    /// result would lose the code of a branch.
+    /// result would lose the code of a branch. The types the template writes resolve in the file, as with
+    /// <see cref="Apply{P}(CSharpVisitor{P}, MatchResult?, CSharpCoordinates?)"/>.
     /// </summary>
     /// <example>
     /// <code>
@@ -310,12 +331,25 @@ public sealed class CSharpTemplate
                 var match = before.Match(tree, Cursor);
                 if (match != null)
                 {
-                    var result = after.Apply(Cursor, values: match);
+                    if (Cs.HasConditionalDirective(tree))
+                    {
+                        return tree;
+                    }
+                    var usings = new List<(string Type, bool OnlyIfReferenced)>();
+                    var result = after.Apply(this, match, null, (type, onlyIfReferenced) => usings.Add((type, onlyIfReferenced)));
                     if (result == null)
                     {
                         return null;
                     }
-                    return SameTokens(tree, result) || Cs.HasConditionalDirective(tree) ? tree : AutoFormat(result, ctx, Cursor);
+                    if (SameTokens(tree, result))
+                    {
+                        return tree;
+                    }
+                    foreach (var (type, onlyIfReferenced) in usings)
+                    {
+                        MaybeAddUsing(type, onlyIfReferenced);
+                    }
+                    return AutoFormat(result, ctx, Cursor);
                 }
             }
             return tree;
