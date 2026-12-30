@@ -22,6 +22,7 @@ import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
 
 import java.util.List;
+import java.util.UUID;
 
 import static java.util.Collections.emptyList;
 
@@ -32,7 +33,8 @@ import static java.util.Collections.emptyList;
 public class NodeExecutionContextView extends DelegatingExecutionContext {
     private static final String REGISTRIES = "org.openrewrite.javascript.registries";
     private static final String CREDENTIALS = "org.openrewrite.javascript.registryCredentials";
-    private static final String REGISTRY_CLIENT = "org.openrewrite.javascript.registryClient";
+    // Each recipe artifact loads its own copy of the client's class, so each keeps a client of its own
+    private static final String REGISTRY_CLIENT = "org.openrewrite.javascript.registryClient." + UUID.randomUUID();
     private static final String NODE_VERSION = "org.openrewrite.javascript.nodeVersion";
     private static final String OS = "org.openrewrite.javascript.os";
     private static final String CPU = "org.openrewrite.javascript.cpu";

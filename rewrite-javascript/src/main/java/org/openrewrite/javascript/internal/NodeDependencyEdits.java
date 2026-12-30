@@ -59,6 +59,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
@@ -605,17 +606,22 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals());
         deferrals.stale.put(lock, new Stale(new Deferral(rows, new LockFileRegeneration.Failure(
                 LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why)),
-                path, visiting == null ? null : visiting.getSourcePath(), why, ctx.getCycle()));
+                path, visiting == null ? null : visiting.getSourcePath(), why));
+        Map<Path, Integer> staleLocks = staleLocks(ctx);
+        staleLocks.put(lock, ctx.getCycle());
         // put, as a cycle's context keeps only the messages put in it for the run
         ctx.putMessage(DEFERRED, deferrals);
+        ctx.putMessage(STALE_LOCKS, staleLocks);
     }
 
     private static void regenerated(ExecutionContext ctx, Path lock) {
-        Deferrals deferrals = ctx.getMessage(DEFERRED);
-        Stale stale = deferrals == null ? null : deferrals.stale.get(lock);
-        if (stale != null) {
-            stale.regenerated = true;
-        }
+        staleLocks(ctx).remove(lock);
+    }
+
+    // the locks warned stale that no recipe has regenerated since, by the cycle of the warning
+    private static Map<Path, Integer> staleLocks(ExecutionContext ctx) {
+        Map<Path, Integer> staleLocks = ctx.getMessage(STALE_LOCKS);
+        return staleLocks == null ? new HashMap<>() : staleLocks;
     }
 
     // a lock regenerated since it was warned stale withdraws the warning from the file it was left on
@@ -625,8 +631,10 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             return sf;
         }
         Set<String> withdrawn = new HashSet<>();
-        for (Stale stale : deferrals.stale.values()) {
-            if (stale.regenerated && sf.getSourcePath().equals(stale.warned)) {
+        Set<Path> staleLocks = staleLocks(ctx).keySet();
+        for (Map.Entry<Path, Stale> entry : deferrals.stale.entrySet()) {
+            Stale stale = entry.getValue();
+            if (!staleLocks.contains(entry.getKey()) && sf.getSourcePath().equals(stale.warned)) {
                 withdrawn.add(stale.why);
                 stale.warned = null;
             }
@@ -712,16 +720,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
      */
     public static boolean staleThisCycle() {
         ExecutionContext ctx = RecipeScheduler.currentContext();
-        Deferrals deferrals = ctx == null ? null : ctx.getMessage(DEFERRED);
-        if (deferrals == null) {
-            return false;
-        }
-        for (Stale stale : deferrals.stale.values()) {
-            if (!stale.regenerated && stale.cycle == ctx.getCycle()) {
-                return true;
-            }
-        }
-        return false;
+        return ctx != null && staleLocks(ctx).containsValue(ctx.getCycle());
     }
 
     /**
@@ -736,15 +735,20 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             pending.getValue().rows.failureAtEndOfRun(ctx, pending.getKey(), pending.getValue().failure);
         }
         deferrals.pending.clear();
-        for (Stale stale : deferrals.stale.values()) {
-            if (!stale.regenerated) {
+        Map<Path, Integer> staleLocks = staleLocks(ctx);
+        for (Map.Entry<Path, Stale> entry : deferrals.stale.entrySet()) {
+            if (staleLocks.remove(entry.getKey()) != null) {
+                Stale stale = entry.getValue();
                 stale.deferral.rows.failureAtEndOfRun(ctx, stale.path, stale.deferral.failure);
             }
         }
         deferrals.stale.clear();
     }
 
-    private static final String DEFERRED = "org.openrewrite.javascript.dependencyEditsDeferred";
+    // Each recipe artifact loads its own copy of the class kept here, so each keeps deferrals of its own
+    private static final String DEFERRED = "org.openrewrite.javascript.dependencyEditsDeferred." + UUID.randomUUID();
+    // Holds only JDK types, as another artifact's recipe may regenerate a lock that one of this artifact's left stale
+    private static final String STALE_LOCKS = "org.openrewrite.javascript.staleLocks";
     private static final String KEEP_MARKERS_OF_STALE_LOCKS = "org.openrewrite.javascript.keepMarkersOfStaleLocks";
 
     private static final class Deferrals {
@@ -762,15 +766,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         final Path path;
         @Nullable Path warned;
         final String why;
-        final int cycle;
-        boolean regenerated;
 
-        Stale(Deferral deferral, Path path, @Nullable Path warned, String why, int cycle) {
+        Stale(Deferral deferral, Path path, @Nullable Path warned, String why) {
             this.deferral = deferral;
             this.path = path;
             this.warned = warned;
             this.why = why;
-            this.cycle = cycle;
         }
     }
 

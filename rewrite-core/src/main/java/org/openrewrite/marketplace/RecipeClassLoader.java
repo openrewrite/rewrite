@@ -101,6 +101,8 @@ public class RecipeClassLoader extends URLClassLoader {
             "org.openrewrite.golang.GoSumVisitor",
             "org.openrewrite.gradle.attributes.Category",
             "org.openrewrite.gradle.attributes.ProjectAttribute",
+            // Registries and credentials that the host supplies through the ExecutionContext
+            "org.openrewrite.javascript.NodeRegistry",
             "org.openrewrite.java.JavadocVisitor",
             "org.openrewrite.java.AnnotationMatcher",
             "org.openrewrite.java.MethodMatcher",
