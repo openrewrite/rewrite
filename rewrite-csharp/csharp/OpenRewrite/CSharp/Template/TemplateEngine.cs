@@ -693,11 +693,13 @@ internal static class TemplateEngine
     /// Parse the template with each bound variadic expression capture spelled out as one placeholder per captured
     /// element, declared with that element's type, and substitute the captured values. Roslyn then binds the
     /// overload the result calls, where a single placeholder standing for the whole list binds none.
+    /// <paramref name="resolveNames"/> sees the tree before the substitution.
     /// Returns null when the template has no variadic expression capture bound in <paramref name="values"/>.
     /// </summary>
     internal static J? ParseWithVariadicsExpanded(string code, IReadOnlyDictionary<string, object> captures,
         IReadOnlyList<string> usings, IReadOnlyList<string> context,
-        IReadOnlyDictionary<string, string> dependencies, ScaffoldKind scaffoldKind, MatchResult values)
+        IReadOnlyDictionary<string, string> dependencies, ScaffoldKind scaffoldKind, MatchResult values,
+        Func<J, J> resolveNames)
     {
         Dictionary<string, object>? expandedCaptures = null;
         Dictionary<string, object>? expandedValues = null;
@@ -740,7 +742,7 @@ internal static class TemplateEngine
             return null;
 
         var tree = Parse(code, expandedCaptures, usings, context, dependencies, scaffoldKind);
-        return ApplySubstitutions(tree, values.WithCaptures(expandedValues!), ownPrefix);
+        return ApplySubstitutions(resolveNames(tree), values.WithCaptures(expandedValues!), ownPrefix);
     }
 
     /// <summary>

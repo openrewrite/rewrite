@@ -1,0 +1,161 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+using OpenRewrite.Core;
+using OpenRewrite.CSharp;
+using OpenRewrite.CSharp.Template;
+using OpenRewrite.Java;
+using OpenRewrite.Test;
+using ExecutionContext = OpenRewrite.Core.ExecutionContext;
+
+namespace OpenRewrite.Tests.Template;
+
+/// <summary>The types a template writes resolve in the file it is applied to.</summary>
+public class TemplateUsingsTests : RewriteTest
+{
+    private static readonly Capture<Expression> Value = Capture.Expression();
+    private static readonly Capture<Expression> Array = Capture.Expression(type: "int[]");
+
+    private static void Compiles(RecipeSpec spec, OpenRewrite.Core.Recipe recipe) => spec.SetRecipe(recipe).ExpectOutputCompiles();
+
+    private void Rewrites(CSharpPattern pattern, CSharpTemplate template, params SourceSpec[] sources) =>
+        RewriteRun(spec => Compiles(spec, new Rewriting(CSharpTemplate.Rewrite(pattern, template))), sources);
+
+    private void RewritesToZero(params SourceSpec[] sources) => Rewrites(
+        CSharpPattern.Expression($"new TimeSpan(0)"), CSharpTemplate.Expression($"TimeSpan.Zero"), sources);
+
+    [Fact]
+    public void AddsAUsing() => RewritesToZero(CSharp(
+        "class C { object t = new System.TimeSpan(0); }",
+        "using System;\n\nclass C { object t = TimeSpan.Zero; }"));
+
+    [Theory]
+    [InlineData("using System; class C { object t = new TimeSpan(0); }")]
+    [InlineData("namespace N { using System; class C { object t = new TimeSpan(0); } }")]
+    [InlineData("namespace System.Text { class C { object t = new TimeSpan(0); } }")]
+    public void KeepsTheUsingsOfAFileThatSeesTheNamespace(string source) => RewritesToZero(CSharp(
+        source, source.Replace("new TimeSpan(0)", "TimeSpan.Zero")));
+
+    [Fact]
+    public void KeepsTheUsingsOfAFileWhoseProjectImportsTheNamespace() => RewritesToZero(
+        CSharp("class C { object t = new TimeSpan(0); }", "class C { object t = TimeSpan.Zero; }"),
+        SharedSources.UsingSystem);
+
+    [Theory]
+    // the name is another type's in the file
+    [InlineData("class TimeSpan { } class C { object t = new System.TimeSpan(0); }")]
+    [InlineData("class C { int TimeSpan = 1; object t = new System.TimeSpan(0); }")]
+    // a using would make the name of a type the file uses ambiguous
+    [InlineData("using Other; class C { Version v; object t = new System.TimeSpan(0); } namespace Other { class Version { } }")]
+    public void QualifiesATypeWhoseNameOrUsingWouldClash(string source) => RewritesToZero(CSharp(
+        source, source.Replace("new System.TimeSpan(0)", "global::System.TimeSpan.Zero")));
+
+    [Fact]
+    public void QualifiesATypeThatAnotherImportedNamespaceHasToo() => Rewrites(
+        CSharpPattern.Expression($"typeof(System.Threading.Thread)"),
+        CSharpTemplate.Expression($"typeof(Timer)", usings: ["System.Threading"]),
+        CSharp(
+            "using System.Threading; using System.Timers; class C { object t = typeof(Thread); }",
+            "using System.Threading; using System.Timers; class C { object t = typeof(global::System.Threading.Timer); }"));
+
+    [Fact]
+    public void AddsAUsingForAGenericTypeAndQualifiesIt()
+    {
+        var pattern = CSharpPattern.Expression($"new System.Collections.ArrayList()");
+        var template = CSharpTemplate.Expression($"new List<String>()");
+        const string source = "class C { object l = new System.Collections.ArrayList(); }";
+
+        Rewrites(pattern, template, CSharp(source,
+            "using System;\nusing System.Collections.Generic;\n\nclass C { object l = new List<String>(); }"));
+
+        Rewrites(pattern, template, CSharp("using System; class List<T> { } " + source,
+            "using System; class List<T> { } class C { object l = new global::System.Collections.Generic.List<String>(); }"));
+    }
+
+    [Fact]
+    public void AddsAUsingForAnExtensionMethod() => Rewrites(
+        CSharpPattern.Expression($"{Array}.Length"),
+        CSharpTemplate.Expression($"{Array}.Count()"),
+        CSharp("class C { int M(int[] a) => a.Length; }",
+            "using System.Linq;\n\nclass C { int M(int[] a) => a.Count(); }"));
+
+    [Fact]
+    public void ResolvesAnAttribute()
+    {
+        var pattern = CSharpPattern.Attribute($"System.Obsolete");
+        var template = CSharpTemplate.Attribute($"Conditional(\"DEBUG\")", usings: ["System.Diagnostics"]);
+
+        Rewrites(pattern, template, CSharp(
+            "class C { [System.Obsolete] void M() { } }",
+            "using System.Diagnostics;\n\nclass C { [Conditional(\"DEBUG\")] void M() { } }"));
+
+        const string own = "class ConditionalAttribute : System.Attribute { } ";
+        Rewrites(pattern, template, CSharp(
+            own + "class C { [System.Obsolete] void M() { } }",
+            own + "class C { [global::System.Diagnostics.Conditional(\"DEBUG\")] void M() { } }"));
+    }
+
+    [Fact]
+    public void LeavesCapturedCodeAlone() => Rewrites(
+        CSharpPattern.Expression($"object.Equals({Value}, null)"),
+        CSharpTemplate.Expression($"Object.ReferenceEquals({Value}, null)"),
+        CSharp(
+            "class Object { } class C { bool b = object.Equals(new Object(), null); }",
+            "class Object { } class C { bool b = global::System.Object.ReferenceEquals(new Object(), null); }"));
+
+    [Fact]
+    public void LeavesCapturedVariadicArgumentsAlone()
+    {
+        var args = Capture.Expression(variadic: new());
+        Rewrites(
+            CSharpPattern.Expression($"string.Concat({args})"),
+            CSharpTemplate.Expression($"String.Join(\"\", {args})"),
+            CSharp(
+                "class String { } class C { string s = string.Concat(new String(), new String()); }",
+                "class String { } class C { string s = global::System.String.Join(\"\", new String(), new String()); }"));
+    }
+
+    [Fact]
+    public void KeepsTheUsingsOfAFileWithConditionalCodeWhoseProjectImportsTheNamespace()
+    {
+        const string source = "#if DEBUG\nclass A { }\n#endif\nclass C { object t = new TimeSpan(0); }";
+        RewriteRun(
+            spec => spec
+                .SetRecipe(new Rewriting(CSharpTemplate.Rewrite(
+                    CSharpPattern.Expression($"new TimeSpan(0)"), CSharpTemplate.Expression($"TimeSpan.Zero"))))
+                // only one of the branches is attributed, so the other one isn't rewritten
+                .SetValidations(new Validations { ParserShapedTrees = false }),
+            CSharp(source, source.Replace("new TimeSpan(0)", "TimeSpan.Zero")),
+            SharedSources.UsingSystem);
+    }
+
+    [Fact]
+    public void ApplyWithACursorAddsNothing() => RewriteRun(
+        spec => spec.SetRecipe(new Rewriting(new CursorVisitor())),
+        CSharp("class C { object t = new System.TimeSpan(0); }", "class C { object t = TimeSpan.Zero; }"));
+
+    private sealed class CursorVisitor : CSharpVisitor<ExecutionContext>
+    {
+        public override J VisitNewClass(NewClass creation, ExecutionContext ctx) =>
+            CSharpTemplate.Expression($"TimeSpan.Zero").Apply(Cursor)!;
+    }
+
+    private sealed class Rewriting(CSharpVisitor<ExecutionContext> visitor) : OpenRewrite.Core.Recipe
+    {
+        public override string DisplayName => "Rewrite";
+        public override string Description => "Rewrites with the visitor of the test.";
+        public override ITreeVisitor<ExecutionContext> GetVisitor() => visitor;
+    }
+}

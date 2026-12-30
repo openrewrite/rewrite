@@ -242,6 +242,33 @@ internal sealed class TestProjects
         return string.Join("/", segments);
     }
 
+    /// <summary>
+    /// The marker each source is parsed with, which has the <c>global using</c> directives of the sources that compile
+    /// with it. Sources in no project have one only if there are such directives. It then targets the framework of the
+    /// reference assemblies.
+    /// </summary>
+    public Dictionary<SourceSpec, DotNetProject> MarkersOf(IReadOnlyDictionary<SourceSpec, SyntaxTree> trees,
+        IEnumerable<SourceSpec> specs, string? referencedFramework)
+    {
+        var markers = new Dictionary<SourceSpec, DotNetProject>(ReferenceEqualityComparer.Instance);
+        foreach (var sources in specs.GroupBy(Of))
+        {
+            var globalUsings = sources.Where(trees.ContainsKey)
+                .SelectMany(spec => SolutionParser.GlobalUsingsIn(trees[spec])).Distinct().ToList();
+            if (sources.Key == null && globalUsings.Count == 0)
+            {
+                continue;
+            }
+            var project = sources.Key ?? Marker("Test", referencedFramework == null ? [] : [referencedFramework]);
+            var marker = project.WithGlobalUsings(globalUsings);
+            foreach (var spec in sources)
+            {
+                markers[spec] = marker;
+            }
+        }
+        return markers;
+    }
+
     /// <summary>The project marker of the spec's source, or null for a source in no project.</summary>
     public DotNetProject? Of(SourceSpec spec) => _bySpec.TryGetValue(spec, out var project) ? project.Marker : null;
 

@@ -1092,11 +1092,14 @@ public class SolutionParser
         variant.Documents
             .Select(doc => doc.FilePath is { } path && declaring.TryGetValue(path, out var text) ? text : null)
             .OfType<string>()
-            .SelectMany(text => CSharpSyntaxTree.ParseText(text, variant.ParseOptions as CSharpParseOptions)
-                .GetCompilationUnitRoot().Usings)
-            .Where(directive => directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
-            .Select(GlobalUsingText)
+            .SelectMany(text => GlobalUsingsIn(CSharpSyntaxTree.ParseText(text, variant.ParseOptions as CSharpParseOptions)))
             .Distinct();
+
+    /// <summary>The <c>global using</c> directives of a file, as <see cref="DotNetProject.GlobalUsings"/> has them.</summary>
+    internal static IEnumerable<string> GlobalUsingsIn(SyntaxTree tree) =>
+        tree.GetCompilationUnitRoot().Usings
+            .Where(directive => directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+            .Select(GlobalUsingText);
 
     private static string GlobalUsingText(UsingDirectiveSyntax directive)
     {
