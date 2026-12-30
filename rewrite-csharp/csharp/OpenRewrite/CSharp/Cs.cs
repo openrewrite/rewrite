@@ -1216,7 +1216,7 @@ public sealed class DefaultExpression(
     public DefaultExpression WithTypeOperator(JContainer<TypeTree>? typeOperator) =>
         ReferenceEquals(typeOperator, TypeOperator) ? this : new(Id, Prefix, Markers, typeOperator);
 
-    public JavaType? Type => null; // Type is derived from the TypeOperator elements on the Java side
+    public JavaType? Type => TypeOperator?.Elements[0].Element.Type;
 
     Tree Tree.WithId(Guid id) => WithId(id);
 

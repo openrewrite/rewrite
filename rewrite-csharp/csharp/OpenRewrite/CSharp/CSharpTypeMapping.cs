@@ -274,6 +274,9 @@ internal class CSharpTypeMapping
         return null;
     }
 
+    /// <summary>Gets the type variable a type parameter declares.</summary>
+    public JavaType? TypeParameterType(TypeParameterSyntax node) => MapType(_model.GetDeclaredSymbol(node));
+
     /// <summary>
     /// Gets the raw (unparameterized) type for a generic name, e.g., List for List&lt;int&gt;.
     /// Returns the type itself if it's not a generic instantiation.

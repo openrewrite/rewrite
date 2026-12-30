@@ -3129,7 +3129,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.VarKeyword.Span.End;
 
         // Create 'var' as the type
-        var varType = new Identifier(Tree.RandomId(), prefix, Markers.Empty, [], "var", null, null);
+        var varType = new Identifier(Tree.RandomId(), prefix, Markers.Empty, [], "var", _typeMapping?.Type(node), null);
 
         // Handle the designation (variable name or discard)
         NamedVariable? namedVar = null;
@@ -7566,13 +7566,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             // Parse the type parameter name
             var namePrefix = ExtractSpaceBefore(param.Identifier);
             _cursor = param.Identifier.Span.End;
+            var type = _typeMapping?.TypeParameterType(param);
             var name = new Identifier(
                 Tree.RandomId(),
                 namePrefix,
                 Markers.Empty,
                 [],
                 param.Identifier.Text,
-                null,
+                type,
                 null
             );
 
@@ -7600,7 +7601,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 name,
                 null, // WhereConstraint
                 null, // Constraints
-                null  // Type
+                type
             );
 
             // Wrap in J.TypeParameter with the ConstrainedTypeParameter in Bounds[0]
@@ -7657,7 +7658,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 clause.Name.Identifier.Text,
-                null,
+                _typeMapping?.Type(clause.Name),
                 null
             );
 
@@ -7708,7 +7709,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                             // synthetic type parameter entry so both where clauses round-trip
                             var dupCtp = new ConstrainedTypeParameter(
                                 Tree.RandomId(), Space.Empty, Markers.Empty,
-                                [], null, whereIdentifier, whereConstraint, constraintsContainer, null);
+                                [], null, whereIdentifier, whereConstraint, constraintsContainer, whereIdentifier.Type);
                             var syntheticTp = new TypeParameter(
                                 Tree.RandomId(), Space.Empty, Markers.Empty, [], [],
                                 new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], paramName, null, null),
@@ -7739,7 +7740,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 // Unmatched constraint — create a synthetic type parameter to hold it
                 var ctp = new ConstrainedTypeParameter(
                     Tree.RandomId(), Space.Empty, Markers.Empty,
-                    [], null, whereIdentifier, whereConstraint, constraintsContainer, null);
+                    [], null, whereIdentifier, whereConstraint, constraintsContainer, whereIdentifier.Type);
                 var syntheticTp = new TypeParameter(
                     Tree.RandomId(), Space.Empty, Markers.Empty, [], [],
                     new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], paramName, null, null),
@@ -8017,7 +8018,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         var typeExpr = VisitType(declExpr.Type);
 
         // Parse the variable designation
-        Expression variables = ParseVariableDesignation(declExpr.Designation);
+        Expression variables = ParseVariableDesignation(declExpr.Designation, _typeMapping?.Type(declExpr));
 
         return new DeclarationExpression(
             Tree.RandomId(),
@@ -8033,21 +8034,23 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return ParseDeclarationExpression(node);
     }
 
-    private Expression ParseVariableDesignation(VariableDesignationSyntax designation)
+    /// <param name="type">The type of the whole declaration, which a discard or a list of variables has no symbol for.</param>
+    private Expression ParseVariableDesignation(VariableDesignationSyntax designation, JavaType? type)
     {
         if (designation is SingleVariableDesignationSyntax singleVar)
         {
             var varPrefix = ExtractSpaceBefore(singleVar.Identifier);
             _cursor = singleVar.Identifier.Span.End;
 
+            var variable = _typeMapping?.VariableType(singleVar);
             var varName = new Identifier(
                 Tree.RandomId(),
                 Space.Empty,
                 Markers.Empty,
                 [],
                 singleVar.Identifier.Text,
-                null,
-                null
+                variable?.Type,
+                variable
             );
 
             return new SingleVariableDesignation(
@@ -8068,7 +8071,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 "_",
-                null,
+                type,
                 null
             );
 
@@ -8088,7 +8091,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             for (int i = 0; i < parenDesig.Variables.Count; i++)
             {
                 var v = parenDesig.Variables[i];
-                var varExpr = (VariableDesignation)ParseVariableDesignation(v);
+                var varExpr = (VariableDesignation)ParseVariableDesignation(v, null);
 
                 Space afterSpace = Space.Empty;
                 if (i < parenDesig.Variables.Count - 1)
@@ -8110,7 +8113,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 parenPrefix,
                 Markers.Empty,
                 new JContainer<VariableDesignation>(Space.Empty, variables, Markers.Empty),
-                null // type
+                type
             );
         }
         else
@@ -8705,7 +8708,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Markers.Empty,
                     [],
                     "var",
-                    null,
+                    _typeMapping?.Type(identifier),
                     null
                 );
             }
