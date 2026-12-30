@@ -421,7 +421,7 @@ public class CompilesTests : RewriteTest
             {
                 var visited = base.VisitMethodInvocation(method, ctx);
                 return visited is MethodInvocation call && call.Name.SimpleName == from
-                    ? call.WithName(call.Name.WithSimpleName(to))
+                    ? call.RenamedTo(to)
                     : visited;
             }
         }
@@ -445,9 +445,9 @@ public class CompilesTests : RewriteTest
                 var visited = base.VisitMethodInvocation(method, ctx);
                 return visited switch
                 {
-                    MethodInvocation { Name.SimpleName: "Foo" } call => call.WithName(call.Name.WithSimpleName("Combine")),
+                    MethodInvocation { Name.SimpleName: "Foo" } call => call.RenamedTo("Combine"),
                     MethodInvocation { Name.SimpleName: "Combine", MethodType: null } call =>
-                        call.WithName(call.Name.WithSimpleName("Foo")),
+                        call.RenamedTo("Foo"),
                     _ => visited
                 };
             }

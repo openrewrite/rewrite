@@ -363,7 +363,9 @@ internal static class TemplateEngine
                         // Always emit a field declaration for expression captures so Roslyn
                         // knows the placeholder is a variable, not a type. Without this,
                         // `__plh_x__ * __plh_y__` is misparsed as a pointer declaration.
-                        fields.Add($"{(string.IsNullOrEmpty(captureType) ? "object" : captureType)} {placeholder};");
+                        // It is static since the initializer of an Expression scaffold can't use an instance
+                        // field, and Roslyn gives an operator on one no type.
+                        fields.Add($"static {(string.IsNullOrEmpty(captureType) ? "object" : captureType)} {placeholder};");
                         break;
                     case CaptureKind.Type:
                         // TODO: emit scaffold that places placeholder in a type position
@@ -379,7 +381,7 @@ internal static class TemplateEngine
                 var captureType = kvp.Value.GetType().GetProperty("Type")?.GetValue(kvp.Value) as string;
                 if (!string.IsNullOrEmpty(captureType))
                 {
-                    fields.Add($"{captureType} {placeholder};");
+                    fields.Add($"static {captureType} {placeholder};");
                 }
             }
         }
@@ -690,59 +692,117 @@ internal static class TemplateEngine
     }
 
     /// <summary>
-    /// Parse the template with each bound variadic expression capture spelled out as one placeholder per captured
-    /// element, declared with that element's type, and substitute the captured values. Roslyn then binds the
-    /// overload the result calls, where a single placeholder standing for the whole list binds none.
+    /// Parse the template for the captured values and substitute them, so that Roslyn binds what the result calls and
+    /// the types of its operators. The placeholder of an expression is declared with the type of its value, a variadic
+    /// capture has one placeholder per element, and the name of a member stands in the code itself.
     /// <paramref name="resolveNames"/> sees the tree before the substitution.
-    /// Returns null when the template has no variadic expression capture bound in <paramref name="values"/>.
     /// </summary>
-    internal static J? ParseWithVariadicsExpanded(string code, IReadOnlyDictionary<string, object> captures,
+    internal static J ParseForValues(string code, IReadOnlyDictionary<string, object> captures,
         IReadOnlyList<string> usings, IReadOnlyList<string> context,
         IReadOnlyDictionary<string, string> dependencies, ScaffoldKind scaffoldKind, MatchResult values,
         Func<J, J> resolveNames)
     {
-        Dictionary<string, object>? expandedCaptures = null;
-        Dictionary<string, object>? expandedValues = null;
+        var typedCaptures = new Dictionary<string, object>(captures, StringComparer.Ordinal);
+        var typedValues = new Dictionary<string, object>(values.AsDict(), StringComparer.Ordinal);
         var ownPrefix = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var (name, capture) in captures)
         {
-            if (capture is not Capture<Expression> { IsVariadic: true, Kind: CaptureKind.Expression } variadic ||
-                !values.Has(name))
-            {
+            if (!values.Has(name))
                 continue;
-            }
 
-            expandedCaptures ??= new Dictionary<string, object>(captures, StringComparer.Ordinal);
-            expandedValues ??= new Dictionary<string, object>(values.AsDict(), StringComparer.Ordinal);
-            expandedCaptures.Remove(name);
-            expandedValues.Remove(name);
-
-            var elements = values.GetList<Expression>(name);
-            var placeholders = new List<string>(elements.Count);
-            for (var i = 0; i < elements.Count; i++)
+            if (capture is Capture<Expression> { IsVariadic: true, Kind: CaptureKind.Expression } variadic)
             {
-                var elementName = $"{name}__{i}";
-                var type = variadic.Type ?? SourceTypeName(TypeUtils.GetType(elements[i]), dependencies);
-                expandedCaptures[elementName] = new Capture<Expression>(elementName, type,
-                    variadic.Type != null ? variadic.TypeParameters : null);
-                expandedValues[elementName] = elements[i];
-                if (i > 0)
-                    ownPrefix.Add(elementName);
-                placeholders.Add(Placeholder.ToPlaceholder(elementName));
-            }
+                var elements = values.GetList<Expression>(name);
+                // An attribute without arguments drops its parentheses, and one that names an argument, as in
+                // [Test(Name = "x")], has no placeholder to stand for it. The substitution splices both.
+                if (scaffoldKind == ScaffoldKind.Attribute && (elements.Count == 0 || elements.Any(e => e is Assignment or NamedExpression)))
+                    continue;
 
-            var placeholder = Regex.Escape(Placeholder.ToPlaceholder(name));
-            code = placeholders.Count == 0
-                ? Regex.Replace(code, $@"\s*,\s*{placeholder}|{placeholder}\s*,\s*|{placeholder}", "")
-                : code.Replace(Placeholder.ToPlaceholder(name), string.Join(", ", placeholders), StringComparison.Ordinal);
+                typedCaptures.Remove(name);
+                typedValues.Remove(name);
+                var placeholders = new List<string>(elements.Count);
+                for (var i = 0; i < elements.Count; i++)
+                {
+                    var elementName = $"{name}__{i}";
+                    typedCaptures[elementName] = TypedAs(elements[i], elementName, variadic);
+                    typedValues[elementName] = elements[i];
+                    if (i > 0)
+                        ownPrefix.Add(elementName);
+                    placeholders.Add(Placeholder.ToPlaceholder(elementName));
+                }
+
+                var placeholder = Regex.Escape(Placeholder.ToPlaceholder(name));
+                code = placeholders.Count == 0
+                    ? Regex.Replace(code, $@"\s*,\s*{placeholder}|{placeholder}\s*,\s*|{placeholder}", "")
+                    : code.Replace(Placeholder.ToPlaceholder(name), string.Join(", ", placeholders), StringComparison.Ordinal);
+            }
+            else if (capture is Capture<Expression> { IsVariadic: false, Kind: CaptureKind.Expression } single &&
+                     values.Get<J>(name) is Expression value)
+            {
+                typedCaptures[name] = TypedAs(value, name, single);
+            }
+            else if (capture is Capture<Identifier> { IsVariadic: false } && values.Get<J>(name) is Identifier member &&
+                     !Cs.HasDirective(member.Prefix))
+            {
+                var spelled = new CSharpPrinter<int>().Print(member.WithPrefix(new Space("", member.Prefix.Comments)));
+                code = Regex.Replace(code, $@"(?<=\.\s*){Regex.Escape(Placeholder.ToPlaceholder(name))}", spelled.Replace("$", "$$"));
+            }
         }
 
-        if (expandedCaptures == null)
-            return null;
+        var tree = Parse(code, typedCaptures, usings, context, dependencies, scaffoldKind);
+        return ApplySubstitutions(resolveNames(tree), values.WithCaptures(typedValues), ownPrefix);
 
-        var tree = Parse(code, expandedCaptures, usings, context, dependencies, scaffoldKind);
-        return ApplySubstitutions(resolveNames(tree), values.WithCaptures(expandedValues!), ownPrefix);
+        // The type of the value decides over the declared one, since the overload is chosen by what is printed
+        Capture<Expression> TypedAs(Expression value, string name, Capture<Expression> declared) =>
+            new(name, SourceTypeName(TypeUtils.GetType(value), dependencies) ?? declared.Type, declared.TypeParameters);
+    }
+
+    /// <summary>
+    /// Give the members a template declares, and its uses of <c>this</c>, the class the template is applied in, where
+    /// the parser has the class of the scaffold.
+    /// </summary>
+    internal static J DeclareIn(J tree, JavaType.FullyQualified? enclosing) =>
+        enclosing == null ? tree : new ScaffoldClassReplacer(enclosing).VisitNonNull(tree, 0);
+
+    private sealed class ScaffoldClassReplacer(JavaType.FullyQualified enclosing) : CSharpVisitor<int>
+    {
+        // Nodes that share a type share its replacement
+        private readonly Dictionary<JavaType, JavaType> _replaced = new(ReferenceEqualityComparer.Instance);
+
+        public override JavaType? VisitType(JavaType? type, int p)
+        {
+            if (type == null)
+                return null;
+            if (_replaced.TryGetValue(type, out var replaced))
+                return replaced;
+            return _replaced[type] = type switch
+            {
+                JavaType.FullyQualified declaring when IsScaffoldClass(declaring) => enclosing,
+                JavaType.Method { DeclaringType: { } declaring } method when IsScaffoldClass(declaring) =>
+                    new JavaType.Method(enclosing, method.Name, method.FlagsBitMap, VisitType(method.ReturnType, p),
+                        method.ParameterNames, method.ParameterTypes, method.ThrownExceptions, method.Annotations,
+                        method.DefaultValue, method.DeclaredFormalTypeNames),
+                JavaType.Variable { Owner: { } owner } variable when VisitType(owner, p) is { } newOwner && newOwner != owner =>
+                    new JavaType.Variable(variable.Name, newOwner, VisitType(variable.Type, p), variable.Annotations)
+                    {
+                        FlagsBitMap = variable.FlagsBitMap
+                    },
+                _ => type
+            };
+        }
+
+        /// <summary>
+        /// Whether a type is the scaffold's class, or the class in it that stands for the enclosing one: a template
+        /// declares <c>class C(int value) { }</c> to make a primary constructor for <c>C</c>, and a class can't have a
+        /// member of its own name.
+        /// </summary>
+        private bool IsScaffoldClass(JavaType.FullyQualified type)
+        {
+            var name = TypeUtils.GetFullyQualifiedName(type)?.Split('`')[0];
+            return name == ScaffoldClassName ||
+                   name == ScaffoldClassName + "$" + TypeUtils.GetFullyQualifiedName(enclosing)?.Split('`')[0].Split('.', '$')[^1];
+        }
     }
 
     /// <summary>

@@ -57,12 +57,21 @@ public class TypesAndIdsTests : RewriteTest
             "The output of OpenRewrite.Tests.Core.TypesAndIdsTests+ChangeCall holds nodes with other types than the " +
             "compiler resolves for the text they print:\n" +
             "  source.cs:\n" +
-            "    Identifier `Bar` has void C.Foo() as Type where the compiler has void C.Bar()\n" +
             "    MethodInvocation `Bar()` has nothing as MethodType where the compiler has void C.Bar()\n" +
             "A recipe that runs after it, and a Java recipe that matches types, misses a node without its type. If " +
             "the output is meant to differ, opt out with " +
             "spec.SetValidations(new Validations { TypesAttributed = false }).",
             failure.Message);
+    }
+
+    [Fact]
+    public void ACallThatTheTestHasNoReferenceForPasses()
+    {
+        const string source = "class C { void M() { Foo(); } void Foo() { } }";
+        RewriteRun(
+            spec => spec.SetRecipe(new ChangeCall(call => call)).SetValidations(TypesAttributed),
+            CSharp(source, source.Replace("{ Foo();", "{ Bar();"))
+        );
     }
 
     [Fact]
@@ -139,7 +148,7 @@ public class TypesAndIdsTests : RewriteTest
             public override J VisitMethodInvocation(MethodInvocation method, ExecutionContext ctx)
             {
                 var call = (MethodInvocation)base.VisitMethodInvocation(method, ctx);
-                return call.Name.SimpleName == "Foo" ? change(call.WithName(call.Name.WithSimpleName("Bar"))) : call;
+                return call.Name.SimpleName == "Foo" ? change(call.RenamedTo("Bar")) : call;
             }
         }
     }
@@ -160,12 +169,7 @@ public class TypesAndIdsTests : RewriteTest
                 {
                     return method;
                 }
-                var renamed = new JavaType.Method
-                {
-                    Name = "Bar", DeclaringType = method.MethodType!.DeclaringType, ReturnType = method.MethodType.ReturnType,
-                    ParameterTypes = method.MethodType.ParameterTypes
-                };
-                return method.WithMethodType(renamed).WithName(method.Name.WithSimpleName("Bar").WithType(renamed));
+                return method.RenamedTo("Bar");
             }
         }
     }

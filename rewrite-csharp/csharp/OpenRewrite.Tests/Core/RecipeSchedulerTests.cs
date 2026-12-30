@@ -215,7 +215,7 @@ public class RecipeSchedulerTests
         {
             public override J VisitClassDeclaration(ClassDeclaration cd, ExecutionContext ctx)
             {
-                return cd.WithName(cd.Name.WithSimpleName(cd.Name.SimpleName + acc.Count));
+                return cd.RenamedTo(cd.Name.SimpleName + acc.Count);
             }
         }
     }
@@ -249,7 +249,7 @@ public class RecipeSchedulerTests
         {
             public override J VisitClassDeclaration(ClassDeclaration cd, ExecutionContext ctx)
             {
-                return cd.WithName(cd.Name.WithSimpleName(cd.Name.SimpleName + "_" + string.Join("", acc)));
+                return cd.RenamedTo(cd.Name.SimpleName + "_" + string.Join("", acc));
             }
         }
     }
@@ -275,7 +275,7 @@ public class RecipeSchedulerTests
         {
             public override J VisitClassDeclaration(ClassDeclaration cd, ExecutionContext ctx)
             {
-                return cd.Name.SimpleName == from ? cd.WithName(cd.Name.WithSimpleName(to)) : cd;
+                return cd.Name.SimpleName == from ? cd.RenamedTo(to) : cd;
             }
         }
     }

@@ -160,7 +160,7 @@ class RenameWriteLineRecipe : OpenRewrite.Core.Recipe
                 mi.Select?.Element is Identifier id &&
                 id.SimpleName == "Console")
             {
-                return mi.WithName(mi.Name.WithSimpleName("Write"));
+                return mi.RenamedTo("Write");
             }
 
             return mi;

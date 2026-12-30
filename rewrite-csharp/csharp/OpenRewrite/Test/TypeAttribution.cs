@@ -95,7 +95,8 @@ internal static class TypeAttribution
         foreach (var (_, after) in results)
         {
             if (after is CompilationUnit cu && fresh.TryGetValue(after, out var parse) && parse is { Unit: not null, Model: { } model } &&
-                Find(cu, model, owners: false).Where(d => !IsMadeFromItsName(d)).ToList() is { Count: > 0 } differences)
+                Find(cu, model, owners: false).Where(d => !IsMadeFromItsName(d)).ToList() is { Count: > 0 } all &&
+                WithoutUnresolved(all, model) is { Count: > 0 } differences)
             {
                 found.Append(Describe(cu, differences));
             }
@@ -119,6 +120,15 @@ internal static class TypeAttribution
     /// no type parameters.
     /// </summary>
     private static bool IsMadeFromItsName(Difference difference) => difference.Expected.StartsWith(difference.Actual + "<~", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Leaves out what the compiler can't tell of a file with an error, since a recipe can write code that needs a
+    /// reference the test doesn't have. An unresolved attribute, for one, leaves its arguments without a type.
+    /// </summary>
+    private static List<Difference> WithoutUnresolved(List<Difference> differences, SemanticModel model) =>
+        model.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error)
+            ? differences.Where(d => d.Expected != None && !d.Expected.Contains(Unresolved)).ToList()
+            : differences;
 
     private static string Describe(CompilationUnit cu, List<Difference> differences)
     {
