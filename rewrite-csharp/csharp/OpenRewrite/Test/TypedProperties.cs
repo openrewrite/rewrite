@@ -24,6 +24,7 @@ namespace OpenRewrite.Test;
 internal static class TypedProperties
 {
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> Properties = new();
+    private static readonly ConcurrentDictionary<(Type Type, string Property), bool> Stored = new();
 
     /// <summary>The types a node holds, by the name of the property that holds each, in name order.</summary>
     public static List<(string Property, JavaType? Type)> Of(Tree tree) =>
@@ -35,18 +36,7 @@ internal static class TypedProperties
             .Select(p => (p.Name, p.GetValue(tree) as JavaType))
             .ToList();
 
-    /// <summary>The type as a failure message names it, such as <c>C{name=Bar,return=void,parameters=[]}</c>.</summary>
-    public static string Signature(JavaType? type) => type switch
-    {
-        JavaType.Primitive p => p.Keyword,
-        JavaType.Class c => c.FullyQualifiedName,
-        JavaType.Parameterized p =>
-            $"{Signature(p.Type)}<{string.Join(", ", (p.TypeParameters ?? []).Select(Signature))}>",
-        JavaType.GenericTypeVariable g => $"Generic{{{g.Name}}}",
-        JavaType.Array a => $"{Signature(a.ElemType)}[]",
-        JavaType.Method m => $"{Signature(m.DeclaringType)}{{name={m.Name},return={Signature(m.ReturnType)}," +
-                             $"parameters=[{string.Join(",", (m.ParameterTypes ?? []).Select(Signature))}]}}",
-        JavaType.Variable v => $"{Signature(v.Owner)}{{name={v.Name},type={Signature(v.Type)}}}",
-        _ => "{undefined}"
-    };
+    /// <summary>Whether the node holds the type itself, rather than taking it from another of its parts.</summary>
+    public static bool IsStored(Tree tree, string property) =>
+        Stored.GetOrAdd((tree.GetType(), property), key => key.Type.GetMethod("With" + key.Property) != null);
 }

@@ -202,6 +202,11 @@ public abstract class RewriteTest
                         string.Join("\n", whitespaceViolations));
                 }
 
+                if (validations.ParsedTypes && semanticModel != null)
+                {
+                    TypeAttribution.AssertParsed(cu, semanticModel);
+                }
+
                 // Verify round-trip: printed should match input
                 var printed = PrintTree(source);
                 if (validations.PrintEqualsInput)
@@ -359,7 +364,7 @@ public abstract class RewriteTest
                 }
                 if (validations.TypesAttributed && fresh != null)
                 {
-                    TreeShapes.AssertTyped(recipeSpec.Recipe, results, fresh);
+                    TypeAttribution.AssertRecipeOutput(recipeSpec.Recipe, results, fresh);
                 }
                 if (validations.UniqueIds)
                 {
@@ -608,7 +613,8 @@ public abstract class RewriteTest
 
     /// <param name="SyntaxTree">Roslyn's parse of the printed text.</param>
     /// <param name="Unit">The LST of the printed text, or null when the parser doesn't print it back.</param>
-    internal sealed record FreshParse(SyntaxTree SyntaxTree, CompilationUnit? Unit);
+    /// <param name="Model">What the compiler says about the printed text, or null when the test doesn't compile its sources.</param>
+    internal sealed record FreshParse(SyntaxTree SyntaxTree, CompilationUnit? Unit, SemanticModel? Model);
 
     /// <summary>The printed text of each compilation unit the cycles left, parsed as the next run reads it.</summary>
     private static Dictionary<SourceFile, FreshParse> ParseAgain(List<SourceFile> finals, CompileSetup? setup,
@@ -632,10 +638,10 @@ public abstract class RewriteTest
         foreach (var (unit, text, tree) in units)
         {
             CompilationUnit? reparsed = null;
+            var model = compilations?[tree].GetSemanticModel(tree);
             try
             {
-                reparsed = parser.Parse(text, sourcePath: unit.SourcePath,
-                    semanticModel: compilations?[tree].GetSemanticModel(tree));
+                reparsed = parser.Parse(text, sourcePath: unit.SourcePath, semanticModel: model);
                 if (PrintTree(reparsed, MarkerPrinter.Sanitized) != text)
                 {
                     reparsed = null;
@@ -645,7 +651,7 @@ public abstract class RewriteTest
             {
                 // A file that does not parse again keeps the LST the recipe produced
             }
-            fresh[unit] = new FreshParse(tree, reparsed);
+            fresh[unit] = new FreshParse(tree, reparsed, model);
         }
         return fresh;
     }

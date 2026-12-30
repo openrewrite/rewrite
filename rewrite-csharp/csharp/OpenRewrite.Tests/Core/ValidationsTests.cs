@@ -38,7 +38,7 @@ public class ValidationsTests
     {
         var none = Validations.None;
         Assert.False(none.WhitespaceInSpaces || none.PrintEqualsInput || none.PrintIdempotence ||
-                     none.FormattingReconciliation || none.InputCompiles);
+                     none.FormattingReconciliation || none.InputCompiles || none.ParsedTypes);
         Assert.True(none.ReportingMarkersOnly && none.ExecutionContextUnchanged && none.NoEditsInScanningPhase &&
                     none.LightweightAccumulators && none.ParserShapedTrees && none.MinimalFormatting &&
                     none.UniqueIds);
