@@ -1148,6 +1148,31 @@ func TestRemoveUnusedImports_KeepsEveryImportWhenNothingIsAttributed(t *testing.
 	)
 }
 
+func TestRemoveUnusedImports_KeepsUnresolvedImportNamedUnlikeItsPath(t *testing.T) {
+	// `widget` is bound by no import's inferred name, so it can only come from
+	// the third-party import whose inferred name goes unused.
+	NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+		Golang(`
+			package main
+
+			import (
+				"strings"
+
+				"github.com/acme/widgets"
+			)
+
+			func main() { widget.Do() }
+		`, `
+			package main
+
+			import (
+				"github.com/acme/widgets"
+			)
+
+			func main() { widget.Do() }
+		`))
+}
+
 func TestRemoveUnusedImports_DropsUnreferencedRepoPrefixedPath(t *testing.T) {
 	// `go-yaml` binds `yaml`, which nothing here uses.
 	spec := NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{})
