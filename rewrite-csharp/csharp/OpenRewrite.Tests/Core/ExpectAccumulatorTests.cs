@@ -89,7 +89,7 @@ public class ExpectAccumulatorTests : RewriteTest
             {
                 var call = (MethodInvocation)base.VisitMethodInvocation(method, ctx);
                 return blocked.Reasons.Count == 0 && call.Name.SimpleName == "Foo"
-                    ? call.WithName(call.Name.WithSimpleName("Bar"))
+                    ? call.RenamedTo("Bar")
                     : call;
             }
         }

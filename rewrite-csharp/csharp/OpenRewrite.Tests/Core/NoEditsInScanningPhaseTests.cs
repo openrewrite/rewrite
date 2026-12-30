@@ -123,7 +123,7 @@ public class NoEditsInScanningPhaseTests : RewriteTest
         {
             var visited = base.VisitMethodInvocation(method, ctx);
             return visited is MethodInvocation { Name.SimpleName: "Foo" } call
-                ? call.WithName(call.Name.WithSimpleName("Bar"))
+                ? call.RenamedTo("Bar")
                 : visited;
         }
     }

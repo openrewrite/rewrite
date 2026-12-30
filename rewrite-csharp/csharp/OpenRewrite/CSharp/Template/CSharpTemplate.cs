@@ -201,20 +201,13 @@ public sealed class CSharpTemplate
         var cursorJ = UnwrapCursorValue(cursor.Value);
         J tree;
 
-        // Phase 1: placeholder substitution. An attribute's arguments don't decide its type, and an empty list
-        // drops its parentheses, so its variadic captures are spliced into the shared tree.
-        if (values == null)
-        {
-            tree = resolveNames(GetTree());
-        }
-        else
-        {
-            tree = (_scaffoldKind == ScaffoldKind.Attribute
-                       ? null
-                       : TemplateEngine.ParseWithVariadicsExpanded(_code, _captures, _usings, _context,
-                           _dependencies, _scaffoldKind, values, resolveNames))
-                   ?? TemplateEngine.ApplySubstitutions(resolveNames(GetTree()), values);
-        }
+        var enclosing = cursor.FirstEnclosing<ClassDeclaration>()?.Type as JavaType.FullyQualified;
+        J Resolve(J template) => TemplateEngine.DeclareIn(resolveNames(template), enclosing);
+
+        // Phase 1: placeholder substitution
+        tree = values == null
+            ? Resolve(GetTree())
+            : TemplateEngine.ParseForValues(_code, _captures, _usings, _context, _dependencies, _scaffoldKind, values, Resolve);
 
         // Before the parentheses: the parenthesizer finds a node's slot by its id, and a capture spliced into two
         // slots would otherwise have one id in both

@@ -139,7 +139,7 @@ public class LineEndingsTests : RewriteTest
                     ? method
                     : method
                         .WithPrefix(Space.FormatWithComments(prefix))
-                        .WithName(method.Name.WithSimpleName("N"));
+                        .RenamedTo("N");
         }
     }
 

@@ -166,7 +166,7 @@ public class EmptySourcesTests : RewriteTest
                     return cu;
                 }
                 return cu.WithMembers([
-                    first.WithElement(classDecl.WithName(classDecl.Name.WithSimpleName(newName))),
+                    first.WithElement(classDecl.RenamedTo(newName)),
                     .. cu.Members.Skip(1)
                 ]);
             }
