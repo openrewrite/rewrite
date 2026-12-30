@@ -54,7 +54,7 @@ class CSharpGenericArityRecipeTest implements RewriteTest {
     private static final String PROJECT = """
       <Project Sdk="Microsoft.NET.Sdk">
         <PropertyGroup>
-          <TargetFramework>net9.0</TargetFramework>
+          <TargetFramework>net11.0</TargetFramework>
         </PropertyGroup>
       </Project>
       """;

@@ -45,7 +45,28 @@ internal class PatternMatchingComparator
     {
         _bindings.Clear();
         _nullSafeBindings.Clear();
+        if (IsNameOfMatchingAccess(pattern, candidate, cursor))
+            return null;
         return MatchNode(pattern, candidate, cursor) ? new Dictionary<string, object>(_bindings) : null;
+    }
+
+    /// <summary>
+    /// Whether the candidate is the <c>Now</c> of a <c>DateTime.Now</c> that the pattern is compared with as a
+    /// whole. Matching the name too would report the access twice and replace the name with an expression.
+    /// </summary>
+    private static bool IsNameOfMatchingAccess(J pattern, J candidate, Cursor cursor)
+    {
+        if (candidate is not Identifier name
+            || cursor.PathToRoot().FirstOrDefault(c => c.Value is Tree)?.Value is not FieldAccess access
+            || access.Name.Element.Id != name.Id)
+            return false;
+        return UnwrapParentheses(pattern) switch
+        {
+            FieldAccess => true,
+            Identifier id => NameSameStaticMemberOrType(access, id),
+            Primitive keyword => IsKeywordAndClassName(keyword, access),
+            _ => false
+        };
     }
 
     /// <summary>
@@ -220,7 +241,9 @@ internal class PatternMatchingComparator
             {
                 var c = (Identifier)candidate;
                 return MatchValue(p.Annotations, c.Annotations, cursor)
-                    && (p.SimpleName == c.SimpleName || Cs.GetValueText(p) == Cs.GetValueText(c));
+                    && (p.SimpleName == c.SimpleName || Cs.GetValueText(p) == Cs.GetValueText(c)
+                        ? !NameDifferentSymbols(p, c)
+                        : IsKeywordAndClassName(p, c));
             }
             case Binary p:
             {
@@ -240,7 +263,8 @@ internal class PatternMatchingComparator
             case FieldAccess p:
             {
                 var c = (FieldAccess)candidate;
-                return MatchValue(p.Target, c.Target, cursor)
+                return NameSameStaticMemberOrType(p, c)
+                    || MatchValue(p.Target, c.Target, cursor)
                     && MatchValue(p.Name, c.Name, cursor);
             }
             case Block p:
@@ -429,11 +453,6 @@ internal class PatternMatchingComparator
     }
 
     /// <summary>
-    /// Handle cross-type equivalences (e.g. <c>== null</c> ↔ <c>is null</c>,
-    /// <c>Identifier</c> ↔ <c>FieldAccess</c> for static members).
-    /// Called when pattern and candidate have different node types.
-    /// </summary>
-    /// <summary>
     /// Returns <c>true</c> when the two node types form a pair that
     /// <see cref="MatchCrossType"/> knows how to compare. Used by
     /// <see cref="CSharpPattern.Match"/> to avoid rejecting these pairs
@@ -444,9 +463,16 @@ internal class PatternMatchingComparator
         return (pattern is Binary && candidate is IsPattern)
             || (pattern is IsPattern && candidate is Binary)
             || (pattern is FieldAccess && candidate is Identifier)
-            || (pattern is Identifier && candidate is FieldAccess);
+            || (pattern is Identifier && candidate is FieldAccess)
+            || (pattern is Primitive && candidate is Identifier or FieldAccess)
+            || (pattern is Identifier or FieldAccess && candidate is Primitive);
     }
 
+    /// <summary>
+    /// Handle cross-type equivalences (e.g. <c>== null</c> ↔ <c>is null</c>,
+    /// <c>Identifier</c> ↔ <c>FieldAccess</c> for static members).
+    /// Called when pattern and candidate have different node types.
+    /// </summary>
     private bool MatchCrossType(J pattern, J candidate, Cursor cursor)
     {
         // Binary(expr == null) pattern ↔ IsPattern(expr is null) candidate
@@ -457,53 +483,102 @@ internal class PatternMatchingComparator
             return MatchIsNullPatternToBinaryCandidate(patIsP, candBin, cursor);
 
         // Identifier ↔ FieldAccess for static members and type references
-        if (pattern is FieldAccess patFA && candidate is Identifier candId)
-            return MatchFieldAccessToIdentifier(patFA, candId);
-        if (pattern is Identifier patId2 && candidate is FieldAccess candFA)
-            return MatchIdentifierToFieldAccess(patId2, candFA);
+        if (pattern is FieldAccess && candidate is Identifier || pattern is Identifier && candidate is FieldAccess)
+            return NameSameStaticMemberOrType((Expression)pattern, (Expression)candidate);
 
-        return false;
+        // int, a Primitive node, ↔ Int32 or System.Int32
+        return IsKeywordAndClassName(pattern, candidate);
     }
 
     /// <summary>
-    /// Pattern is a FieldAccess (e.g. <c>Math.PI</c>), candidate is an Identifier
-    /// (e.g. <c>PI</c> via using static). Match if both reference the same static
-    /// variable (same owner FQN and name) or the same fully qualified type.
+    /// Whether two names, each an Identifier or a FieldAccess, resolve to the same static variable (same owner
+    /// FQN and name) or the same type, however they are qualified: <c>Math.PI</c> and <c>PI</c> via using
+    /// static, or <c>string.Empty</c> and <c>String.Empty</c>. A generic type or a member of one is not
+    /// recognized, since the type arguments are in the qualifier.
     /// </summary>
-    private static bool MatchFieldAccessToIdentifier(FieldAccess pattern, Identifier candidate)
+    private static bool NameSameStaticMemberOrType(Expression a, Expression b)
     {
-        // Static field/variable: Math.PI ↔ PI
-        if (pattern.Name.Element.FieldType is JavaType.Variable patVar
-            && candidate.FieldType is JavaType.Variable candVar
-            && IsStatic(patVar) && IsStatic(candVar)
-            && patVar.Name == candVar.Name
-            && patVar.Owner is JavaType.Class patOwner
-            && candVar.Owner is JavaType.Class candOwner
-            && patOwner.FullyQualifiedName == candOwner.FullyQualifiedName)
-        {
-            return true;
-        }
+        if (VariableOf(a) is { } aVar && VariableOf(b) is { } bVar)
+            return IsStatic(aVar) && IsStatic(bVar)
+                && aVar.Name == bVar.Name
+                && aVar.Owner is JavaType.Class aOwner
+                && bVar.Owner is JavaType.Class bOwner
+                && aOwner.FullyQualifiedName == bOwner.FullyQualifiedName;
 
-        // Type reference: System.Console ↔ Console (same FullyQualified type)
-        if (pattern.Type is JavaType.Class patTypeFq
-            && candidate.Type is JavaType.Class candTypeFq
-            && patTypeFq.FullyQualifiedName == candTypeFq.FullyQualifiedName
-            && candidate.FieldType == null && pattern.Name.Element.FieldType == null)
-        {
-            return true;
-        }
+        return VariableOf(a) == null && VariableOf(b) == null
+            && MayNameType(a) && MayNameType(b)
+            && a.Type is JavaType.Class or JavaType.Primitive
+            && b.Type is JavaType.Class or JavaType.Primitive
+            && TypeFqn(a.Type) is { } fqn && fqn == TypeFqn(b.Type);
+    }
 
-        return false;
+    // a member of a dynamic value has the type System.Object and no variable, but doesn't name the type
+    private static bool MayNameType(Expression name) =>
+        name is not FieldAccess access || IsTypeName(access.Name.Element);
+
+    private static JavaType.Variable? VariableOf(Expression name) =>
+        (name is FieldAccess access ? access.Name.Element : name as Identifier)?.FieldType as JavaType.Variable;
+
+    /// <summary>
+    /// Whether a pattern's identifier and a candidate's of the same simple name are known to name different
+    /// symbols. An identifier that did not resolve may name any symbol, so it never differs. Two instance
+    /// members are not told apart, because an override or an implementation has another declaring type than the
+    /// member it stands for.
+    /// </summary>
+    private static bool NameDifferentSymbols(Identifier pattern, Identifier candidate) =>
+        (pattern.FieldType ?? pattern.Type, candidate.FieldType ?? candidate.Type) switch
+        {
+            (JavaType.Variable x, JavaType.Variable y) =>
+                (IsStatic(x) || IsStatic(y)) && FqnsDiffer(x.Owner, y.Owner),
+            (JavaType.Method x, JavaType.Method y) =>
+                (IsStatic(x) || IsStatic(y)) && FqnsDiffer(x.DeclaringType, y.DeclaringType),
+            (JavaType.Variable, JavaType.Method) or (JavaType.Method, JavaType.Variable) => true,
+            (JavaType.Variable, _) => IsTypeName(candidate),
+            (_, JavaType.Variable) => IsTypeName(pattern),
+            // this, base and a query's range variable also have a type and no variable, but don't name the type
+            var (x, y) => (IsTypeName(pattern) || IsTypeName(candidate)) && FqnsDiffer(x, y)
+        };
+
+    // what the pattern itself declares is owned by its scaffold, which stands for any type
+    private static bool FqnsDiffer(JavaType? pattern, JavaType? candidate) =>
+        TypeFqn(pattern) is { } x && TypeFqn(candidate) is { } y && x != y
+        && !x.StartsWith(TemplateEngine.ScaffoldClassName, StringComparison.Ordinal);
+
+    /// <summary>Whether the identifier is spelled like the type it resolves to.</summary>
+    private static bool IsTypeName(Identifier id)
+    {
+        if (id.FieldType != null || TypeFqn(id.Type) is not { } fqn)
+            return false;
+        var typeName = TypeUtils.WithoutArity(fqn[(fqn.LastIndexOfAny(['.', '$']) + 1)..]);
+        var name = Cs.GetValueText(id);
+        return typeName == name || typeName == name + "Attribute";
     }
 
     /// <summary>
-    /// Pattern is an Identifier (e.g. <c>PI</c> via using static), candidate is
-    /// a FieldAccess (e.g. <c>Math.PI</c>). Symmetric to <see cref="MatchFieldAccessToIdentifier"/>.
+    /// Whether one node is a type keyword such as <c>uint</c> and the other the class name of that type.
     /// </summary>
-    private static bool MatchIdentifierToFieldAccess(Identifier pattern, FieldAccess candidate)
+    private static bool IsKeywordAndClassName(J a, J b) =>
+        KeywordFqn(a) is { } aFqn && IsClassName(b, aFqn) || KeywordFqn(b) is { } bFqn && IsClassName(a, bFqn);
+
+    // dynamic has the type System.Object as well, so the name has to agree with the type
+    private static bool IsClassName(J node, string fqn) =>
+        (node is FieldAccess access ? access.Name.Element : node) is Identifier id
+        && IsTypeName(id) && TypeFqn(id.Type) == fqn;
+
+    private static string? KeywordFqn(J node) => node switch
     {
-        return MatchFieldAccessToIdentifier(candidate, pattern);
-    }
+        Primitive primitive => TypeUtils.PrimitiveToFqn(primitive.Kind),
+        Identifier { SimpleName: "nint" } => "System.IntPtr",
+        Identifier { SimpleName: "nuint" } => "System.UIntPtr",
+        Identifier id => MethodMatcher.KeywordToFqn.GetValueOrDefault(id.SimpleName),
+        _ => null
+    };
+
+    /// <summary>The FQN of a type without its type arguments, or null if the type is unknown.</summary>
+    private static string? TypeFqn(JavaType? type) =>
+        type is JavaType.Primitive primitive
+            ? TypeUtils.PrimitiveToFqn(primitive.Kind)
+            : TypeUtils.AsClass(type) is { FullyQualifiedName: { Length: > 0 } fqn } ? fqn : null;
 
     /// <summary>
     /// Pattern is <c>expr == null</c> (Binary), candidate is <c>expr is null</c> (IsPattern).
@@ -529,11 +604,13 @@ internal class PatternMatchingComparator
 
     /// <summary>
     /// Pattern is <c>expr is null</c> (IsPattern), candidate is <c>expr == null</c> (Binary).
-    /// Also handles commuted candidate <c>null == expr</c>.
+    /// Also handles commuted candidate <c>null == expr</c>. A candidate whose <c>==</c> calls a
+    /// user-defined operator is not equivalent (see <see cref="TypeUtils.OverridesNullCheck"/>).
     /// </summary>
     private bool MatchIsNullPatternToBinaryCandidate(IsPattern patternIsPattern, Binary candidateBinary, Cursor cursor)
     {
-        if (candidateBinary.Operator.Element != Binary.OperatorType.Equal)
+        if (candidateBinary.Operator.Element != Binary.OperatorType.Equal ||
+            TypeUtils.OverridesNullCheck(candidateBinary))
             return false;
 
         if (patternIsPattern.Pattern?.Element is not ConstantPattern cp || !IsNullLiteral(cp.Value))

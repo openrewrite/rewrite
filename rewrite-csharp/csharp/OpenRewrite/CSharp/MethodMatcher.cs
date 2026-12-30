@@ -281,7 +281,7 @@ public class MethodMatcher
     }
 
     // C# keyword aliases to fully-qualified names
-    private static readonly Dictionary<string, string> KeywordToFqn = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, string> KeywordToFqn = new(StringComparer.Ordinal)
     {
         ["bool"] = "System.Boolean",
         ["byte"] = "System.Byte",

@@ -1233,6 +1233,45 @@ public class PatternMatchTests : RewriteTest
     }
 
     [Fact]
+    public void IsNullDoesNotMatchEqNullThatCallsAUserDefinedOperator()
+    {
+        var s = Capture.Of<Expression>("s");
+        RewriteRun(
+            spec => spec.SetRecipe(FindNullCheck($"{s} is null")),
+            CSharp(
+                """
+                class Base
+                {
+                    public static bool operator ==(Base a, Base b) => true;
+                    public static bool operator !=(Base a, Base b) => false;
+                }
+                class Custom : Base { }
+                class C { void M(Custom s) { var x = s == null; } }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void IsNullMatchesEqNullThatCallsARecordOrSystemOperator()
+    {
+        var s = Capture.Of<Expression>("s");
+        RewriteRun(
+            spec => spec.SetRecipe(FindNullCheck($"{s} is null")),
+            CSharp(
+                """
+                record R;
+                class C { void M(R r, System.Version v) { var x = r == null; var y = v == null; } }
+                """,
+                """
+                record R;
+                class C { void M(R r, System.Version v) { var x = /*~~>*/r == null; var y = /*~~>*/v == null; } }
+                """
+            )
+        );
+    }
+
+    [Fact]
     public void CommutedBinaryEqNullMatchesIsNull()
     {
         var s = Capture.Of<Expression>("s");

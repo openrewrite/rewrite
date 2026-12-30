@@ -31,22 +31,23 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/openrewrite/rewrite/rewrite-go/internal/gosum"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/golang"
 )
 
 // resolveTimeout bounds each `go` invocation so a hung proxy fetch can never
 // block the parse indefinitely. On timeout the command errors and the caller
-// falls back to go.sum-only.
+// falls back to go.mod.
 const resolveTimeout = 120 * time.Second
 
 // ResolveModuleGraph runs the Go toolchain in moduleDir to produce the resolved
-// build list (with graph edges) and the imported-package -> module map that
-// go.sum alone cannot provide. It is a pure function of the on-disk module: no
+// build list (with graph edges and go.sum hashes) and the imported-package -> module map that
+// go.mod and go.sum alone cannot provide. It is a pure function of the on-disk module: no
 // marker coupling, no mutation of go.mod/go.sum (readonly + -e).
 //
 // It degrades gracefully: any hard toolchain/network failure — including a
 // per-module lookup error that `-e` would otherwise mask as success — returns an
-// error so the caller can keep today's go.sum-only behavior.
+// error so the caller can keep the versions go.mod requires.
 func ResolveModuleGraph(moduleDir string) (mods []golang.GoResolvedDependency, pkgs PackageResolution, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -62,7 +63,7 @@ func ResolveModuleGraph(moduleDir string) (mods []golang.GoResolvedDependency, p
 	}
 
 	// The build list is mandatory: without it there is nothing to enrich, so a
-	// failure here propagates and the caller falls back to go.sum-only.
+	// failure here propagates and the caller falls back to go.mod.
 	mods, err = goListModules(r)
 	if err != nil {
 		return nil, PackageResolution{}, err
@@ -71,6 +72,9 @@ func ResolveModuleGraph(moduleDir string) (mods []golang.GoResolvedDependency, p
 	// still useful, so sub-failures are swallowed rather than discarding mods.
 	if edges, gerr := goModGraph(r); gerr == nil {
 		attachEdges(mods, edges)
+	}
+	if sumData, serr := os.ReadFile(filepath.Join(moduleDir, "go.sum")); serr == nil {
+		mods = gosum.AttachHashes(mods, ParseGoSum(string(sumData)))
 	}
 	pkgs = goListPackages(r)
 	return mods, pkgs, nil
@@ -186,7 +190,7 @@ func parseGoListModules(stdout []byte) ([]golang.GoResolvedDependency, error) {
 		// GOPROXY=off) into a per-module Error field with a zero exit rather than
 		// a process failure. A build list containing such a module is not the true
 		// MVS selection, so treat it as a hard resolution failure: the caller then
-		// falls back to go.sum-only and marks the result untrustworthy.
+		// falls back to go.mod and marks the result untrustworthy.
 		if m.Error != nil && !m.Main {
 			unresolved = append(unresolved, m.Path)
 			if e := strings.TrimSpace(m.Error.Err); e != "" && !seenErr[e] {
@@ -337,35 +341,4 @@ func (r goRunner) run(args ...string) ([]byte, error) {
 		return stdout.Bytes(), fmt.Errorf("go %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil
-}
-
-// MergeResolvedDependencies overlays the toolchain-resolved build list onto the
-// go.sum-derived hash rows, keyed by module@version. Build-list nodes are
-// authoritative (they carry the selected version, indirect/main flags, replace
-// info and graph edges) and inherit the go.sum content hashes for their version.
-// go.sum rows whose version is not in the selected build list (stale/extra
-// hashes) are preserved. Pure function — unit-testable without the toolchain.
-func MergeResolvedDependencies(fromSum, fromList []golang.GoResolvedDependency) []golang.GoResolvedDependency {
-	key := func(d golang.GoResolvedDependency) string { return d.ModulePath + "@" + d.Version }
-	sumByKey := make(map[string]golang.GoResolvedDependency, len(fromSum))
-	for _, d := range fromSum {
-		sumByKey[key(d)] = d
-	}
-	out := make([]golang.GoResolvedDependency, 0, len(fromList)+len(fromSum))
-	seen := make(map[string]bool, len(fromList))
-	for _, m := range fromList {
-		k := key(m)
-		if s, ok := sumByKey[k]; ok {
-			m.ModuleHash = s.ModuleHash
-			m.GoModHash = s.GoModHash
-		}
-		out = append(out, m)
-		seen[k] = true
-	}
-	for _, s := range fromSum {
-		if !seen[key(s)] {
-			out = append(out, s)
-		}
-	}
-	return out
 }
