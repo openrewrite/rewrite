@@ -1,0 +1,69 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  p:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  p2:
+    dependencies:
+      a:
+        specifier: 2.0.0
+        version: 2.0.0
+
+  q:
+    dependencies:
+      a:
+        specifier: 0.5.0
+        version: 0.5.0
+      c:
+        specifier: 2.0.0
+        version: 2.0.0
+
+packages:
+
+  a@0.5.0:
+    resolution: {integrity: sha512-PLXQGDQon3L091lovDfip5ur7NVm0YWUPdI1tXX08fkT+viHIfMTiGMv4Rmcci+kLGYWiM4mr8m/Z4xXq47kGw==}
+
+  a@1.0.0:
+    resolution: {integrity: sha512-hpyCRvAOfZQUGDlMonDYmoLtq1WpamJl9uCxa5CwbUXJFJk0UyDS4ENlxQ30mMg5+DWxJbzFZlUY5C2MGzgVfQ==}
+
+  a@2.0.0:
+    resolution: {integrity: sha512-5iawqzF/UiytGkDHkqQw7ZgtEwpEADVdOxK4m3EHlp8uv56vySEdtsN6yikrpIxXn9lSwD9hbYBX4kEzxGj3Cg==}
+
+  b@1.0.0:
+    resolution: {integrity: sha512-5rGYiRLgSZ9aLCKFua/RfA7jDqw4wu0HC3UQjQnebT6DenFYymWMdQwa0vFniRmuSSQlhYhMHUM/ycPGe2Znnw==}
+    peerDependencies:
+      c: ^1.0.0
+
+  c@2.0.0:
+    resolution: {integrity: sha512-KuHFTI7EQuvS3IcU2CJI76ROYvTcKHvMwnVbmjBtL1oFx2xyPQ2+YDmm1dOYYXDjJFIMhY/rrDrpFe+wQg0gog==}
+
+snapshots:
+
+  a@0.5.0: {}
+
+  a@1.0.0:
+    dependencies:
+      b: 1.0.0
+    transitivePeerDependencies:
+      - c
+
+  a@2.0.0:
+    dependencies:
+      b: 1.0.0
+    transitivePeerDependencies:
+      - c
+
+  b@1.0.0: {}
+
+  c@2.0.0: {}

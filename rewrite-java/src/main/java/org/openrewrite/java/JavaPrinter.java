@@ -217,9 +217,15 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         visit(arrayType.getAnnotations(), p);
         if (arrayType.getDimension() != null) {
             visitSpace(arrayType.getDimension().getBefore(), Space.Location.DIMENSION_PREFIX, p);
-            p.append('[');
-            visitSpace(arrayType.getDimension().getElement(), Space.Location.DIMENSION, p);
-            p.append(']');
+            if (arrayType.getMarkers().findFirst(Varargs.class).isPresent()) {
+                // Print varargs syntax
+                p.append("...");
+            } else {
+                // Print regular array brackets
+                p.append('[');
+                visitSpace(arrayType.getDimension().getElement(), Space.Location.DIMENSION, p);
+                p.append(']');
+            }
 
             if (arrayType.getElementType() instanceof J.ArrayType) {
                 printDimensions((ArrayType) arrayType.getElementType(), p);
@@ -233,9 +239,15 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         beforeSyntax(arrayType, Space.Location.ARRAY_TYPE_PREFIX, p);
         visit(arrayType.getAnnotations(), p);
         visitSpace(arrayType.getDimension().getBefore(), Space.Location.DIMENSION_PREFIX, p);
-        p.append('[');
-        visitSpace(arrayType.getDimension().getElement(), Space.Location.DIMENSION, p);
-        p.append(']');
+        if (arrayType.getMarkers().findFirst(Varargs.class).isPresent()) {
+            // Print varargs syntax
+            p.append("...");
+        } else {
+            // Print regular array brackets
+            p.append('[');
+            visitSpace(arrayType.getDimension().getElement(), Space.Location.DIMENSION, p);
+            p.append(']');
+        }
         if (arrayType.getElementType() instanceof J.ArrayType) {
             printDimensions((ArrayType) arrayType.getElementType(), p);
         }
@@ -1022,6 +1034,15 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
     }
 
     @Override
+    public J visitParenthesizedTypeTree(ParenthesizedTypeTree parTree, PrintOutputCapture<P> p) {
+        beforeSyntax(parTree, Space.Location.PARENTHESES_PREFIX, p);
+        visit(parTree.getAnnotations(), p);
+        visit(parTree.getParenthesizedType(), p);
+        afterSyntax(parTree, p);
+        return parTree;
+    }
+
+    @Override
     public J visitReturn(Return return_, PrintOutputCapture<P> p) {
         beforeSyntax(return_, Space.Location.RETURN_PREFIX, p);
         p.append("return");
@@ -1127,6 +1148,14 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
         visitContainer("extends", typeParam.getPadding().getBounds(), JContainer.Location.TYPE_BOUNDS, "&", "", p);
         afterSyntax(typeParam, p);
         return typeParam;
+    }
+
+    @Override
+    public J visitTypeBound(J.TypeBound typeBound, PrintOutputCapture<P> p) {
+        beforeSyntax(typeBound, Space.Location.TYPE_BOUND_PREFIX, p);
+        visit(typeBound.getBoundedType(), p);
+        afterSyntax(typeBound, p);
+        return typeBound;
     }
 
     @Override

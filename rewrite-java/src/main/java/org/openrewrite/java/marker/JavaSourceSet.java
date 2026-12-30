@@ -31,7 +31,6 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Heavyweight;
 import org.openrewrite.PathUtils;
 import org.openrewrite.SourceFile;
-import org.openrewrite.java.internal.JavaTypeCache;
 import org.openrewrite.java.internal.JavaTypeFactory;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.marker.SourceSet;
@@ -299,22 +298,6 @@ public class JavaSourceSet implements SourceSet, Heavyweight {
             return sf.withMarkers(sf.getMarkers().setByType(updated));
         }
         return sf;
-    }
-
-    /**
-     * Extract type information from the provided classpath.
-     *
-     * @param ignore              Not used, does not do anything, to be deleted
-     * @param fullTypeInformation Not used, does not do anything, to be deleted
-     * @deprecated Use {@link #build(String, Collection)} instead.
-     */
-    @Deprecated
-    public static JavaSourceSet build(String sourceSetName, Collection<Path> classpath,
-                                      JavaTypeCache ignore, boolean fullTypeInformation) {
-        if (fullTypeInformation) {
-            throw new UnsupportedOperationException();
-        }
-        return build(sourceSetName, classpath);
     }
 
     /**

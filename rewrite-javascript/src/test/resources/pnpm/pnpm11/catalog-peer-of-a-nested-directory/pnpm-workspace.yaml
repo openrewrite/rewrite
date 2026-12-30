@@ -1,0 +1,4 @@
+packages:
+  - a
+catalog:
+  peer: "^2.0.0"

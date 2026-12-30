@@ -31,6 +31,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static java.util.Collections.singletonList;
+import static java.util.Collections.singletonMap;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -94,6 +96,32 @@ class WorkspaceManifestWriterTest {
         assertThat(blankBeforeNew(11, packed, "publicHoistPattern")).isTrue();
         assertThat(blankBeforeNew(11, "packages:\n  - a\ncatalog:\n  x: 1.0.0\n", "nodeLinker")).isFalse();
         assertThat(blankBeforeNew(10, separated, "nodeLinker")).isFalse();
+    }
+
+    // 10.13.0 bundles @zkochan/js-yaml 0.0.7 and 10.14.0 0.0.9, which dump a manifest holding no resolution alike
+    @Test
+    void aRangeAcrossTwoJsYamlReleasesDumpsAManifestHoldingNoResolution() {
+        Map<String, @Nullable Object> manifest = new LinkedHashMap<>();
+        manifest.put("overrides", singletonMap("ms", "2.1.3"));
+        manifest.put("packages", singletonList("."));
+        assertThat(new WorkspaceManifestWriter(10, PnpmReleases.writes("10.13.0 - 10.14.0")).dump(manifest))
+          .isEqualTo("packages:\n  - .\n\noverrides:\n  ms: 2.1.3\n");
+    }
+
+    // 11.0.6 to 11.2.2 bundle yaml 2.8.3 and 2.9.0, neither of which is 2.8.1, so each writes -0 as it is
+    @Test
+    void aRangeAcrossTwoYamlReleasesWritesNegativeZeroAsItIs() {
+        YamlDocument document = YamlDocument.parse((Yaml.Documents) YamlParser.builder().build()
+          .parse("packages:\n  - a\nx: -0\n").findFirst().orElseThrow(IllegalStateException::new));
+        @SuppressWarnings("unchecked")
+        Map<String, @Nullable Object> manifest = new LinkedHashMap<>((Map<String, @Nullable Object>) document.toJs());
+        Map<String, @Nullable Object> original = new LinkedHashMap<>();
+        for (String existing : manifest.keySet()) {
+            original.put(existing, null);
+        }
+        manifest.put("nodeLinker", "hoisted");
+        new WorkspaceManifestWriter(11, PnpmReleases.installs("11.0.6 - 11.2.2")).write(document, original, manifest);
+        assertThat(document.toString()).isEqualTo("packages:\n  - a\nnodeLinker: hoisted\nx: -0\n");
     }
 
     // the blank line before key once the release's writer added it to the document yaml read

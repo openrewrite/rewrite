@@ -1,0 +1,51 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+  injectWorkspacePackages: true
+
+importers:
+
+  .: {}
+
+  packages/app:
+    dependencies:
+      lib-b:
+        specifier: workspace:*
+        version: file:packages/lib-b
+
+  packages/lib-a:
+    dependencies:
+      is-odd:
+        specifier: ^3.0.0
+        version: 3.0.1
+
+  packages/lib-b:
+    dependencies:
+      lib-a:
+        specifier: workspace:../lib-a
+        version: file:packages/lib-a
+
+packages:
+
+  is-odd@3.0.1:
+    resolution: {integrity: sha512-3DntRf/0SrVryWQ2ADmAzYqbx1phspYEn+tns85vMTIUiXAQYzgG1SNgc7wVvtWC9tSBEgp9GcInJEI7qcd+PQ==}
+
+  lib-a@file:packages/lib-a:
+    resolution: {directory: packages/lib-a, type: directory}
+
+  lib-b@file:packages/lib-b:
+    resolution: {directory: packages/lib-b, type: directory}
+
+snapshots:
+
+  is-odd@3.0.1: {}
+
+  lib-a@file:packages/lib-a:
+    dependencies:
+      is-odd: 3.0.1
+
+  lib-b@file:packages/lib-b:
+    dependencies:
+      lib-a: file:packages/lib-a

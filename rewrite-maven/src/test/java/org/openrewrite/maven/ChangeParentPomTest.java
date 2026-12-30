@@ -27,7 +27,9 @@ import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.maven.tree.Scope;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.xml.tree.Xml;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static java.util.Objects.requireNonNull;
@@ -92,11 +94,11 @@ class ChangeParentPomTest implements RewriteTest {
     void changeParentShouldResolveDependenciesManagementWithMavenProperties() {
         rewriteRun(
           spec -> spec.recipe(new ChangeParentPom(
-            "org.jenkins-ci.plugins",
-            "org.jenkins-ci.plugins",
-            "plugin",
-            "plugin",
-            "5.3",
+            "org.apache",
+            "org.apache",
+            "apache",
+            "apache",
+            "32",
             null,
             null,
             null,
@@ -106,90 +108,68 @@ class ChangeParentPomTest implements RewriteTest {
           pomXml(
             """
               <project>
+                  <modelVersion>4.0.0</modelVersion>
                   <parent>
-                      <groupId>org.jenkins-ci.plugins</groupId>
-                      <artifactId>plugin</artifactId>
-                      <version>4.86</version>
+                      <groupId>org.apache</groupId>
+                      <artifactId>apache</artifactId>
+                      <version>31</version>
                       <relativePath/>
                   </parent>
-                  <artifactId>example-plugin</artifactId>
-                  <version>0.8-SNAPSHOT</version>
+                  <artifactId>example</artifactId>
+                  <version>1.0</version>
                   <properties>
-                      <jenkins.baseline>2.462</jenkins.baseline>
-                      <jenkins.version>${jenkins.baseline}.3</jenkins.version>
+                      <bom.suffix>bom</bom.suffix>
                   </properties>
                   <dependencyManagement>
-                     <dependencies>
-                         <dependency>
-                             <groupId>io.jenkins.tools.bom</groupId>
-                             <artifactId>bom-${jenkins.baseline}.x</artifactId>
-                             <version>3722.vcc62e7311580</version>
-                             <type>pom</type>
-                             <scope>import</scope>
-                         </dependency>
-                     </dependencies>
-                 </dependencyManagement>
-                 <dependencies>
-                     <dependency>
-                         <groupId>org.jenkins-ci.plugins</groupId>
-                         <artifactId>scm-api</artifactId>
-                     </dependency>
-                 </dependencies>
-                  <repositories>
-                      <repository>
-                        <id>central</id>
-                        <name>Central Repository</name>
-                        <url>https://repo.maven.apache.org/maven2</url>
-                      </repository>
-                      <repository>
-                          <id>repo.jenkins-ci.org</id>
-                          <url>https://repo.jenkins-ci.org/public/</url>
-                      </repository>
-                  </repositories>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.junit</groupId>
+                              <artifactId>junit-${bom.suffix}</artifactId>
+                              <version>5.10.2</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.junit.jupiter</groupId>
+                          <artifactId>junit-jupiter-api</artifactId>
+                      </dependency>
+                  </dependencies>
               </project>
               """,
             """
               <project>
+                  <modelVersion>4.0.0</modelVersion>
                   <parent>
-                      <groupId>org.jenkins-ci.plugins</groupId>
-                      <artifactId>plugin</artifactId>
-                      <version>5.3</version>
+                      <groupId>org.apache</groupId>
+                      <artifactId>apache</artifactId>
+                      <version>32</version>
                       <relativePath/>
                   </parent>
-                  <artifactId>example-plugin</artifactId>
-                  <version>0.8-SNAPSHOT</version>
+                  <artifactId>example</artifactId>
+                  <version>1.0</version>
                   <properties>
-                      <jenkins.baseline>2.462</jenkins.baseline>
-                      <jenkins.version>${jenkins.baseline}.3</jenkins.version>
+                      <bom.suffix>bom</bom.suffix>
                   </properties>
                   <dependencyManagement>
-                     <dependencies>
-                         <dependency>
-                             <groupId>io.jenkins.tools.bom</groupId>
-                             <artifactId>bom-${jenkins.baseline}.x</artifactId>
-                             <version>3722.vcc62e7311580</version>
-                             <type>pom</type>
-                             <scope>import</scope>
-                         </dependency>
-                     </dependencies>
-                 </dependencyManagement>
-                 <dependencies>
-                     <dependency>
-                         <groupId>org.jenkins-ci.plugins</groupId>
-                         <artifactId>scm-api</artifactId>
-                     </dependency>
-                 </dependencies>
-                  <repositories>
-                      <repository>
-                        <id>central</id>
-                        <name>Central Repository</name>
-                        <url>https://repo.maven.apache.org/maven2</url>
-                      </repository>
-                      <repository>
-                          <id>repo.jenkins-ci.org</id>
-                          <url>https://repo.jenkins-ci.org/public/</url>
-                      </repository>
-                  </repositories>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.junit</groupId>
+                              <artifactId>junit-${bom.suffix}</artifactId>
+                              <version>5.10.2</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.junit.jupiter</groupId>
+                          <artifactId>junit-jupiter-api</artifactId>
+                      </dependency>
+                  </dependencies>
               </project>
               """
           )
@@ -350,6 +330,61 @@ class ChangeParentPomTest implements RewriteTest {
         );
     }
 
+    @CsvSource({
+      "../pom.xml,2.6.7", // the missing tag means ../pom.xml, so the root changes
+      "../*,2.6.7",
+      "'',2.5.0" // only <relativePath/> matches, so the root stays
+    })
+    @ParameterizedTest
+    void missingRelativePathOfAParentWithModules(String oldRelativePath, String expectedVersion) {
+        String root = """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.sample</groupId>
+            <artifactId>sample</artifactId>
+            <version>1.0.0</version>
+            <packaging>pom</packaging>
+            <parent>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-starter-parent</artifactId>
+              <version>%s</version>
+            </parent>
+            <modules>
+              <module>module1</module>
+            </modules>
+          </project>
+          """;
+        String before = root.formatted("2.5.0");
+        String after = root.formatted(expectedVersion);
+        rewriteRun(
+          spec -> spec.recipe(new ChangeParentPom("org.springframework.boot", null, "spring-boot-starter-parent", null,
+            "2.6.7", oldRelativePath, null, null, false, null)),
+          mavenProject("parent",
+            before.equals(after) ? pomXml(before) : pomXml(before, after),
+            mavenProject("module1",
+              pomXml(
+                """
+                  <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent>
+                      <groupId>org.sample</groupId>
+                      <artifactId>sample</artifactId>
+                      <version>1.0.0</version>
+                    </parent>
+                    <artifactId>module1</artifactId>
+                  </project>
+                  """,
+                spec -> spec.afterRecipe(doc -> {
+                    MavenResolutionResult parent = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getParent();
+                    assertThat(requireNonNull(requireNonNull(parent).getPom().getRequested().getParent()).getVersion())
+                      .isEqualTo(expectedVersion);
+                })
+              )
+            )
+          )
+        );
+    }
+
     @RepeatedTest(10)
     void multiModuleRelativePath() {
         var recipe = new ChangeParentPom(
@@ -373,6 +408,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -392,6 +428,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -499,6 +536,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -610,6 +648,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <modules>
                     <module>module1</module>
@@ -695,6 +734,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <modules>
                     <module>module1</module>
@@ -1459,6 +1499,125 @@ class ChangeParentPomTest implements RewriteTest {
         }
 
         @Test
+        void keepsRemovedPropertyEscaped() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeParentPom(
+                "com.mycompany", "org.springframework.boot",
+                "parent", "spring-boot-dependencies",
+                "3.2.4",
+                null, null, null, null, null)),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                      <packaging>pom</packaging>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                      </properties>
+                  </project>
+                  """
+              ),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>com.mycompany</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                      </parent>
+                      <properties>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-dependencies</artifactId>
+                          <version>3.2.4</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                spec -> spec.path("child/pom.xml")
+              )
+            );
+        }
+
+        @Test
+        void preservesOwnDefinedPropertyWithEscapedCharacters() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeParentPom(
+                "com.mycompany", "org.springframework.boot",
+                "parent", "spring-boot-dependencies",
+                "3.2.4",
+                null, null, null, null, null)),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.mycompany</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                      <packaging>pom</packaging>
+                      <properties>
+                          <db.url>jdbc:mysql://parent/db?a=1&amp;b=2</db.url>
+                      </properties>
+                  </project>
+                  """
+              ),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>com.mycompany</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://child/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <artifactId>child</artifactId>
+                      <version>1.0.0</version>
+                      <parent>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-dependencies</artifactId>
+                          <version>3.2.4</version>
+                      </parent>
+                      <properties>
+                          <db.url>jdbc:mysql://child/db?a=1&amp;b=2</db.url>
+                          <my.url>${db.url}</my.url>
+                      </properties>
+                  </project>
+                  """,
+                spec -> spec.path("child/pom.xml")
+              )
+            );
+        }
+
+        @Test
         void doesNotBringInMavenArguments() {
             rewriteRun(
               spec -> spec.recipe(new ChangeParentPom(
@@ -1466,7 +1625,7 @@ class ChangeParentPomTest implements RewriteTest {
                 null,
                 "spring-boot-starter-parent",
                 null,
-                "3.5.x",
+                "3.1.x",
                 null,
                 null,
                 null,
@@ -1487,7 +1646,7 @@ class ChangeParentPomTest implements RewriteTest {
                     <parent>
                       <groupId>org.springframework.boot</groupId>
                       <artifactId>spring-boot-starter-parent</artifactId>
-                      <version>3.5.7</version>
+                      <version>3.1.5</version>
                     </parent>
                   </project>
                   """,
@@ -1496,9 +1655,9 @@ class ChangeParentPomTest implements RewriteTest {
                       .as("Does not bring in Maven arguments.")
                       .contains("<maven.repo.local>${user.home}/.m2/repository</maven.repo.local>")
                       .contains("<owaspDb>${maven.repo.local}/blah</owaspDb>")
-                      .as("Any version of Spring boot parent above `3.5.7`")
-                      .doesNotContain("3.5.7")
-                      .containsPattern("<version>3\\.5\\.\\d+</version>")
+                      .as("Any version of Spring boot parent above `3.1.5`")
+                      .doesNotContain("3.1.5")
+                      .containsPattern("<version>3\\.1\\.\\d+</version>")
                       .actual()
                 )
               )
@@ -1908,6 +2067,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -1927,6 +2087,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -1970,7 +2131,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-dependencies</artifactId>
-                  <version>2.7.18</version>
+                  <version>3.1.12</version>
                 </parent>
               </project>
               """,
@@ -1984,7 +2145,7 @@ class ChangeParentPomTest implements RewriteTest {
                 <parent>
                   <groupId>org.springframework.boot</groupId>
                   <artifactId>spring-boot-starter-parent</artifactId>
-                  <version>2.7.18</version>
+                  <version>3.1.12</version>
                 </parent>
               </project>
               """
@@ -2053,117 +2214,80 @@ class ChangeParentPomTest implements RewriteTest {
     void shouldNotAddToDependencyManagement() {
         rewriteRun(
           spec -> spec.recipe(new ChangeParentPom(
-            "org.jenkins-ci.plugins",
-            "org.jenkins-ci.plugins",
-            "plugin",
-            "plugin",
-            "4.81",
+            "org.apache",
+            "org.apache",
+            "apache",
+            "apache",
+            "32",
             null,
             null,
             null,
             null,
-            null)),
-          // language=xml
+            null
+          )),
           pomXml(
             """
               <project>
-                  <artifactId>example</artifactId>
                   <modelVersion>4.0.0</modelVersion>
                   <parent>
-                      <groupId>org.jenkins-ci.plugins</groupId>
-                      <artifactId>plugin</artifactId>
-                      <version>4.75</version>
+                      <groupId>org.apache</groupId>
+                      <artifactId>apache</artifactId>
+                      <version>31</version>
                       <relativePath/>
                   </parent>
-                  <properties>
-                      <jenkins.version>2.387.3</jenkins.version>
-                  </properties>
-                  <repositories>
-                    <repository>
-                        <id>central</id>
-                        <name>Central Repository</name>
-                        <url>https://repo.maven.apache.org/maven2</url>
-                    </repository>
-                      <repository>
-                          <id>repo.jenkins-ci.org</id>
-                          <url>https://repo.jenkins-ci.org/public/</url>
-                      </repository>
-                  </repositories>
-                  <pluginRepositories>
-                      <pluginRepository>
-                          <id>repo.jenkins-ci.org</id>
-                          <url>https://repo.jenkins-ci.org/public/</url>
-                      </pluginRepository>
-                  </pluginRepositories>
+                  <artifactId>example</artifactId>
+                  <version>1.0</version>
                   <dependencyManagement>
-                    <dependencies>
-                        <dependency>
-                            <groupId>io.jenkins.tools.bom</groupId>
-                            <artifactId>bom-2.387.x</artifactId>
-                            <version>2516.v113cb_3d00317</version>
-                            <type>pom</type>
-                            <scope>import</scope>
-                        </dependency>
-                    </dependencies>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.junit</groupId>
+                              <artifactId>junit-bom</artifactId>
+                              <version>5.10.2</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
                   </dependencyManagement>
                   <dependencies>
                       <dependency>
-                          <groupId>org.jenkins-ci.plugins</groupId>
-                          <artifactId>junit</artifactId>
+                          <groupId>org.junit.jupiter</groupId>
+                          <artifactId>junit-jupiter-api</artifactId>
                       </dependency>
                   </dependencies>
               </project>
               """,
             """
               <project>
-                  <artifactId>example</artifactId>
                   <modelVersion>4.0.0</modelVersion>
                   <parent>
-                      <groupId>org.jenkins-ci.plugins</groupId>
-                      <artifactId>plugin</artifactId>
-                      <version>4.81</version>
+                      <groupId>org.apache</groupId>
+                      <artifactId>apache</artifactId>
+                      <version>32</version>
                       <relativePath/>
                   </parent>
-                  <properties>
-                      <jenkins.version>2.387.3</jenkins.version>
-                  </properties>
-                  <repositories>
-                    <repository>
-                        <id>central</id>
-                        <name>Central Repository</name>
-                        <url>https://repo.maven.apache.org/maven2</url>
-                    </repository>
-                      <repository>
-                          <id>repo.jenkins-ci.org</id>
-                          <url>https://repo.jenkins-ci.org/public/</url>
-                      </repository>
-                  </repositories>
-                  <pluginRepositories>
-                      <pluginRepository>
-                          <id>repo.jenkins-ci.org</id>
-                          <url>https://repo.jenkins-ci.org/public/</url>
-                      </pluginRepository>
-                  </pluginRepositories>
+                  <artifactId>example</artifactId>
+                  <version>1.0</version>
                   <dependencyManagement>
-                    <dependencies>
-                        <dependency>
-                            <groupId>io.jenkins.tools.bom</groupId>
-                            <artifactId>bom-2.387.x</artifactId>
-                            <version>2516.v113cb_3d00317</version>
-                            <type>pom</type>
-                            <scope>import</scope>
-                        </dependency>
-                    </dependencies>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.junit</groupId>
+                              <artifactId>junit-bom</artifactId>
+                              <version>5.10.2</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
                   </dependencyManagement>
                   <dependencies>
                       <dependency>
-                          <groupId>org.jenkins-ci.plugins</groupId>
-                          <artifactId>junit</artifactId>
+                          <groupId>org.junit.jupiter</groupId>
+                          <artifactId>junit-jupiter-api</artifactId>
                       </dependency>
                   </dependencies>
               </project>
               """
-          ));
+          )
+        );
     }
 
     @Test
@@ -2359,6 +2483,76 @@ class ChangeParentPomTest implements RewriteTest {
         );
     }
 
+    @Test
+    void modulesShareModelOfChangedParent() {
+        List<ResolvedPom> parentModels = new ArrayList<>();
+        String module = """
+          <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                  <groupId>com.mycompany</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+              </parent>
+              <artifactId>%s</artifactId>
+          </project>
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new ChangeParentPom("org.springframework.boot", null, "spring-boot-starter-parent", null, "2.7.18", null, null, null, false, null)),
+          mavenProject("parent",
+            pomXml(
+              """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>com.mycompany</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <parent>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-starter-parent</artifactId>
+                        <version>2.7.17</version>
+                        <relativePath/>
+                    </parent>
+                    <modules>
+                        <module>a</module>
+                        <module>b</module>
+                    </modules>
+                </project>
+                """,
+              """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>com.mycompany</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <parent>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-starter-parent</artifactId>
+                        <version>2.7.18</version>
+                        <relativePath/>
+                    </parent>
+                    <modules>
+                        <module>a</module>
+                        <module>b</module>
+                    </modules>
+                </project>
+                """
+            ),
+            mavenProject("a", pomXml(module.formatted("a"), spec -> spec.afterRecipe(doc -> parentModels.add(parentModel(doc))))),
+            mavenProject("b", pomXml(module.formatted("b"), spec -> spec.afterRecipe(doc -> parentModels.add(parentModel(doc)))))
+          )
+        );
+        assertThat(parentModels).hasSize(2);
+        assertThat(parentModels.get(0).getRequested().getParent().getVersion()).isEqualTo("2.7.18");
+        assertThat(parentModels.get(1)).isSameAs(parentModels.get(0));
+    }
+
+    private static ResolvedPom parentModel(Xml.Document doc) {
+        return doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getParent().getPom();
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/6463")
     @Test
     void multiModuleDownstreamMavenResolutionResultUpdated() {
@@ -2386,6 +2580,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -2404,6 +2599,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>sample</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -2499,6 +2695,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>root</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -2517,6 +2714,7 @@ class ChangeParentPomTest implements RewriteTest {
                   <groupId>org.sample</groupId>
                   <artifactId>root</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
 
                   <parent>
                     <groupId>org.springframework.boot</groupId>
@@ -2541,6 +2739,7 @@ class ChangeParentPomTest implements RewriteTest {
                       <version>1.0.0</version>
                     </parent>
                     <artifactId>intermediate</artifactId>
+                    <packaging>pom</packaging>
 
                     <modules>
                       <module>leaf</module>
@@ -2556,6 +2755,7 @@ class ChangeParentPomTest implements RewriteTest {
                       <version>1.0.0</version>
                     </parent>
                     <artifactId>intermediate</artifactId>
+                    <packaging>pom</packaging>
 
                     <modules>
                       <module>leaf</module>

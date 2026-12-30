@@ -118,7 +118,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
                 if (tree instanceof SourceFile) {
                     SourceFile sourceFile = (SourceFile) tree;
                     sourceFile.getMarkers().findFirst(NodeResolutionResult.class).ifPresent(resolution ->
-                            acc.getPackagesByDirectory().merge(directoryOf(sourceFile.getSourcePath()),
+                            acc.packagesByDirectory.merge(directoryOf(sourceFile.getSourcePath()),
                                     hasDependency(resolution, packageNameMatcher), Boolean::logicalOr));
                 }
                 return tree;
@@ -132,7 +132,7 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
             @Override
             public Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof SourceFile && belongsToMatchingPackage(((SourceFile) tree).getSourcePath(), acc)) {
-                    return SearchResult.found(tree, "Module has dependency: " + packageNamePattern + (version == null ? "" : "@" + version));
+                    return SearchResult.found(tree, "This module depends on `" + packageNamePattern + (version == null ? "" : "@" + version) + "`.");
                 }
                 return tree;
             }
@@ -217,12 +217,12 @@ public class ModuleHasDependency extends ScanningRecipe<ModuleHasDependency.Accu
     }
 
     private static boolean belongsToMatchingPackage(Path sourcePath, Accumulator acc) {
-        if (acc.getPackagesByDirectory().isEmpty()) {
+        if (acc.packagesByDirectory.isEmpty()) {
             return false;
         }
         Path directory = directoryOf(sourcePath);
         while (true) {
-            Boolean matches = acc.getPackagesByDirectory().get(directory);
+            Boolean matches = acc.packagesByDirectory.get(directory);
             if (matches != null) {
                 return matches;
             }

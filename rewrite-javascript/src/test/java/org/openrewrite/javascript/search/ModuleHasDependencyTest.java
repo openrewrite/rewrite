@@ -47,12 +47,12 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           json(
             PACKAGE_JSON,
-            "/*~~(Module has dependency: react@^17.0.0)~~>*/{}",
+            "/*~~(This module depends on `react@^17.0.0`.)~~>*/{}",
             spec -> spec.path("packages/web/package.json").markers(node(direct("react", "^17.0.1", resolved("react", "17.0.2"))))
           ),
           text(
             "export const a = 1;",
-            "~~(Module has dependency: react@^17.0.0)~~>export const a = 1;",
+            "~~(This module depends on `react@^17.0.0`.)~~>export const a = 1;",
             spec -> spec.path("packages/web/src/a.ts")
           ),
           json(
@@ -75,12 +75,12 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           json(
             PACKAGE_JSON,
-            "/*~~(Module has dependency: react@^17.0.0)~~>*/{}",
+            "/*~~(This module depends on `react@^17.0.0`.)~~>*/{}",
             spec -> spec.path("package.json").markers(node(direct("react", "^17.0.1", resolved("react", "17.0.2"))))
           ),
           text(
             "export const c = 1;",
-            "~~(Module has dependency: react@^17.0.0)~~>export const c = 1;",
+            "~~(This module depends on `react@^17.0.0`.)~~>export const c = 1;",
             spec -> spec.path("scripts/c.ts")
           ),
           json(
@@ -99,7 +99,7 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           json(
             PACKAGE_JSON,
-            "/*~~(Module has dependency: react@^17.0.0)~~>*/{}",
+            "/*~~(This module depends on `react@^17.0.0`.)~~>*/{}",
             spec -> spec.markers(node(direct("react", "~17.0.1", null)))
           )
         );
@@ -124,7 +124,7 @@ class ModuleHasDependencyTest implements RewriteTest {
         rewriteRun(
           json(
             PACKAGE_JSON,
-            "/*~~(Module has dependency: react@^17.0.0)~~>*/{}",
+            "/*~~(This module depends on `react@^17.0.0`.)~~>*/{}",
             spec -> spec.markers(marker)
           )
         );
@@ -153,7 +153,7 @@ class ModuleHasDependencyTest implements RewriteTest {
           spec -> spec.recipe(new ModuleHasDependency("jest", "devDependencies", null, null)),
           json(
             PACKAGE_JSON,
-            "/*~~(Module has dependency: jest)~~>*/{}",
+            "/*~~(This module depends on `jest`.)~~>*/{}",
             spec -> spec.markers(marker)
           )
         );
@@ -165,7 +165,7 @@ class ModuleHasDependencyTest implements RewriteTest {
           spec -> spec.recipe(new ModuleHasDependency("@angular/*", null, null, null)),
           json(
             PACKAGE_JSON,
-            "/*~~(Module has dependency: @angular/*)~~>*/{}",
+            "/*~~(This module depends on `@angular/*`.)~~>*/{}",
             spec -> spec.markers(node(direct("@angular/core", "^17.0.0", null)))
           )
         );

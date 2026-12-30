@@ -988,30 +988,30 @@ class BlankLinesTest implements RewriteTest {
           java(
             """
             public class Test {
-            
-            
-            
-            
+
+
+
+
                 //test
-            
-            
-            
-            
+
+
+
+
                 //Testing
-            
-            
-            
-            
-            
+
+
+
+
+
             }
             """,
             """
             public class Test {
-            
+
 
                 //test
-            
-            
+
+
                 //Testing
 
 

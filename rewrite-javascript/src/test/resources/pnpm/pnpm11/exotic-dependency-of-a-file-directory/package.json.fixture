@@ -1,0 +1,1 @@
+{"name": "root", "version": "1.0.0", "dependencies": {"lib": "file:./lib", "q": "1.0.0"}, "dependenciesMeta": {"lib": {"injected": true}}}

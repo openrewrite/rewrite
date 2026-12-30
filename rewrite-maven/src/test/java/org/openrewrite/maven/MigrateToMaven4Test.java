@@ -388,4 +388,52 @@ class MigrateToMaven4Test implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void infersTheParentOfAModule() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.1.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+              </project>
+              """,
+            spec -> spec.path("pom.xml")
+          ),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>com.example</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0.0</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.1.0</modelVersion>
+                  <parent/>
+                  <artifactId>child</artifactId>
+              </project>
+              """,
+            spec -> spec.path("child/pom.xml")
+          )
+        );
+    }
 }

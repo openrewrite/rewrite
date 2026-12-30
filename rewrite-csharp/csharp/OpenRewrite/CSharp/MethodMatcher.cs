@@ -28,6 +28,7 @@ namespace OpenRewrite.CSharp;
 ///
 ///   Examples:
 ///     System.Threading.Tasks.Task Delay(..)          — any overload
+///     System.Collections.Generic.List`1 Add(..)      — a generic type is named with its arity
 ///     System.String *(bool)                          — any method taking a bool
 ///     *..* *(..)                                     — any method on any type
 ///     System.IO.File WriteAllTextAsync(string, ..)   — first arg is string
@@ -53,7 +54,7 @@ public class MethodMatcher
         _matchOverrides = matchOverrides;
         var (declaringType, methodName, args) = ParsePattern(methodPattern);
 
-        _declaringTypePattern = GlobToRegex(declaringType);
+        _declaringTypePattern = GlobToRegex(KeywordToFqn.GetValueOrDefault(declaringType, declaringType));
         _methodNamePattern = GlobToRegex(methodName);
 
         if (args == "..")
@@ -80,7 +81,7 @@ public class MethodMatcher
                 }
                 else
                 {
-                    matchers.Add(new TypeArgMatcher(GlobToRegex(part), part));
+                    matchers.Add(TypeArgMatcher.Of(part));
                 }
             }
             _argMatchers = matchers.ToArray();
@@ -89,16 +90,9 @@ public class MethodMatcher
     }
 
     /// <summary>
-    /// Match against a <see cref="MethodInvocation"/>.
+    /// Match against a <see cref="MethodInvocation"/>. A call without a method type matches no pattern.
     /// </summary>
-    public bool Matches(MethodInvocation mi)
-    {
-        if (mi.MethodType != null)
-            return Matches(mi.MethodType);
-
-        // Fallback: name-only matching when type info is unavailable
-        return _methodNamePattern.IsMatch(mi.Name.SimpleName);
-    }
+    public bool Matches(MethodInvocation mi) => mi.MethodType != null && Matches(mi.MethodType);
 
     /// <summary>
     /// Match against a <see cref="JavaType.Method"/>.
@@ -121,25 +115,16 @@ public class MethodMatcher
     }
 
     /// <summary>
-    /// Match against a <see cref="MethodDeclaration"/>.
+    /// Match against a <see cref="MethodDeclaration"/>. One without a method type matches no pattern.
     /// </summary>
-    public bool Matches(MethodDeclaration md)
-    {
-        if (md.MethodType != null)
-            return Matches(md.MethodType);
-
-        return _methodNamePattern.IsMatch(md.Name.SimpleName);
-    }
+    public bool Matches(MethodDeclaration md) => md.MethodType != null && Matches(md.MethodType);
 
     private bool MatchesDeclaringType(JavaType.Method methodType)
     {
         var declaring = methodType.DeclaringType;
-        if (declaring == null)
-            return true; // Can't check — allow match
 
-        var fqn = TypeUtils.GetFullyQualifiedName(declaring);
-        if (fqn == null)
-            return true;
+        // The empty name of an unknown type matches only a pattern for any type
+        var fqn = TypeUtils.GetFullyQualifiedName(declaring) ?? "";
 
         if (_declaringTypePattern.IsMatch(fqn))
             return true;
@@ -280,7 +265,7 @@ public class MethodMatcher
     }
 
     // C# keyword aliases to fully-qualified names
-    private static readonly Dictionary<string, string> KeywordToFqn = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, string> KeywordToFqn = new(StringComparer.Ordinal)
     {
         ["bool"] = "System.Boolean",
         ["byte"] = "System.Byte",
@@ -308,18 +293,48 @@ public class MethodMatcher
     {
         private readonly Regex _pattern;
         private readonly Regex? _fqnPattern;
+        private readonly int _arrayDimensions;
 
-        public TypeArgMatcher(Regex pattern, string originalGlob)
+        private TypeArgMatcher(string elementGlob, int arrayDimensions)
         {
-            _pattern = pattern;
+            _pattern = GlobToRegex(elementGlob);
+            _arrayDimensions = arrayDimensions;
             // If the pattern is a C# keyword, also match the fully-qualified name
-            if (KeywordToFqn.TryGetValue(originalGlob, out var fqn))
+            if (KeywordToFqn.TryGetValue(elementGlob, out var fqn))
                 _fqnPattern = GlobToRegex(fqn);
+        }
+
+        public static TypeArgMatcher Of(string glob)
+        {
+            var dimensions = 0;
+            while (glob.EndsWith("[]", StringComparison.Ordinal))
+            {
+                glob = glob[..^2].TrimEnd();
+                dimensions++;
+            }
+            return new TypeArgMatcher(glob, dimensions);
         }
 
         public override bool Matches(JavaType paramType)
         {
+            for (var i = 0; i < _arrayDimensions; i++)
+            {
+                if (paramType is not JavaType.Array { ElemType: { } elemType })
+                    return false;
+                paramType = elemType;
+            }
+
+            return paramType is not JavaType.Array && MatchesElement(paramType);
+        }
+
+        private bool MatchesElement(JavaType paramType)
+        {
             var fqn = TypeUtils.GetFullyQualifiedName(paramType);
+            if (paramType is JavaType.Primitive primitive &&
+                KeywordToFqn.TryGetValue(primitive.Kind == JavaType.PrimitiveKind.Boolean ? "bool" : primitive.Keyword,
+                    out var primitiveFqn))
+                fqn = primitiveFqn;
+
             if (fqn != null)
             {
                 if (_pattern.IsMatch(fqn)) return true;

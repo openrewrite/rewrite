@@ -81,6 +81,11 @@ public class WrappingAndBracesVisitor<P> extends JsonIsoVisitor<P> {
     }
 
     @Override
+    public Json.Lines visitLines(Json.Lines lines, P p) {
+        return lines;
+    }
+
+    @Override
     public @Nullable Json postVisit(Json tree, P p) {
         if (tree instanceof Json.JsonObject || tree instanceof Json.Array) {
             String newIndent = getCurrentIndent() + this.singleIndent;

@@ -1,0 +1,31 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      o:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  b@https://codeload.github.com/o/r/tar.gz/0123456789abcdef0123456789abcdef01234567:
+    resolution: {gitHosted: true, integrity: sha512-bbZTiDFIN45kEuZObOpCxSj79q99YNdXM0XhhTIX5QOKF4ehm65ixMpNNSlXxGLHrT2yB0f7r6tk6JbmxPtRSA==, tarball: https://codeload.github.com/o/r/tar.gz/0123456789abcdef0123456789abcdef01234567}
+    version: 1.0.0
+
+  o@1.0.0:
+    resolution: {integrity: sha512-tUvtOZftMWwM/Dk/Yea+hWMTTuN0FwfccOvv6EfwlAy+YVlZEvxkOsFA3ra+seVB+b+tlAg3t05xSw53ACGFJQ==}
+
+snapshots:
+
+  b@https://codeload.github.com/o/r/tar.gz/0123456789abcdef0123456789abcdef01234567:
+    optional: true
+
+  o@1.0.0:
+    optionalDependencies:
+      b: https://codeload.github.com/o/r/tar.gz/0123456789abcdef0123456789abcdef01234567

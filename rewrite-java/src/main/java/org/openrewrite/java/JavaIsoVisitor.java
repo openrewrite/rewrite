@@ -346,6 +346,11 @@ public class JavaIsoVisitor<P> extends JavaVisitor<P> {
     }
 
     @Override
+    public J.TypeBound visitTypeBound(J.TypeBound typeBound, P p) {
+        return (J.TypeBound) super.visitTypeBound(typeBound, p);
+    }
+
+    @Override
     public J.TypeParameters visitTypeParameters(J.TypeParameters typeParameters, P p) {
         return (J.TypeParameters) super.visitTypeParameters(typeParameters, p);
     }

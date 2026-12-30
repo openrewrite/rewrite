@@ -109,7 +109,7 @@ class CSharpRecipeTest implements RewriteTest {
         String csprojContent =
           "<Project Sdk=\"Microsoft.NET.Sdk\">\n" +
           "  <PropertyGroup>\n" +
-          "    <TargetFramework>net10.0</TargetFramework>\n" +
+          "    <TargetFramework>net11.0</TargetFramework>\n" +
           "  </PropertyGroup>\n" +
           "  <ItemGroup>\n" +
           "    <PackageReference Include=\"" + packageName + "\" Version=\"" + packageVersion + "\" />\n" +
@@ -186,7 +186,7 @@ class CSharpRecipeTest implements RewriteTest {
         Path csproj = tempDir.resolve("Test.csproj");
         try (OutputStream os = Files.newOutputStream(csproj)) {
             os.write(("<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n" +
-              "    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n")
+              "    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n")
               .getBytes(StandardCharsets.UTF_8));
         }
         SourceFile sf = rpc.parseSolution(csproj, tempDir, new InMemoryExecutionContext())
@@ -238,7 +238,7 @@ class CSharpRecipeTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net9.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
@@ -279,7 +279,7 @@ class CSharpRecipeTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net9.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
@@ -320,7 +320,7 @@ class CSharpRecipeTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net9.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
@@ -350,6 +350,50 @@ class CSharpRecipeTest implements RewriteTest {
     }
 
     @Test
+    void findMethodOnTypeNestedInGenericType() {
+        rewriteRun(
+          spec -> spec.recipe(new FindMethods("Outer`1.Inner M(..)", null)),
+          csproj(
+            """
+              <Project Sdk="Microsoft.NET.Sdk">
+                <PropertyGroup>
+                  <TargetFramework>net11.0</TargetFramework>
+                </PropertyGroup>
+              </Project>
+              """
+          ),
+          csharp(
+            """
+              class Outer<T> {
+                  public class Inner {
+                      public static void M() {
+                      }
+                  }
+              }
+              class Foo {
+                  void Test() {
+                      Outer<int>.Inner.M();
+                  }
+              }
+              """,
+            """
+              class Outer<T> {
+                  public class Inner {
+                      public static void /*~~>*/M() {
+                      }
+                  }
+              }
+              class Foo {
+                  void Test() {
+                      /*~~>*/Outer<int>.Inner.M();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void deleteMethodArgument() {
         rewriteRun(
           spec -> spec
@@ -361,7 +405,7 @@ class CSharpRecipeTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net9.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
@@ -406,7 +450,7 @@ class CSharpRecipeTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net9.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
@@ -436,6 +480,31 @@ class CSharpRecipeTest implements RewriteTest {
     }
 
     @Test
+    void changeTypeOfAUnionsCase() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("Zoo.Cat", "Zoo.Lion", false)),
+          csharp(
+            """
+              namespace Zoo
+              {
+                  class Cat { }
+                  class Dog { }
+                  union Pet(Dog, Cat);
+              }
+              """,
+            """
+              namespace Zoo
+              {
+                  class Lion { }
+                  class Dog { }
+                  union Pet(Dog, Lion);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void changeType() {
         rewriteRun(
           spec -> spec
@@ -449,7 +518,7 @@ class CSharpRecipeTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net9.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
@@ -489,7 +558,7 @@ class CSharpRecipeTest implements RewriteTest {
             """
               <Project Sdk="Microsoft.NET.Sdk">
                 <PropertyGroup>
-                  <TargetFramework>net9.0</TargetFramework>
+                  <TargetFramework>net11.0</TargetFramework>
                 </PropertyGroup>
                 <ItemGroup>
                   <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />

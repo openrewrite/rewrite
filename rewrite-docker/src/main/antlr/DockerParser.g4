@@ -102,7 +102,7 @@ workdirInstruction
     ;
 
 argInstruction
-    : ARG argName ( EQUALS argValue )?
+    : ARG argName ( EQUALS argValue? )?
     ;
 
 onbuildInstruction

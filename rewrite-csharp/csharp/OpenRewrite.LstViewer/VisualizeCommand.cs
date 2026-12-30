@@ -54,9 +54,9 @@ internal sealed class VisualizeSettings : CommandSettings
     public bool NoSemantic { get; init; }
 
     [CommandOption("--framework <TFM>")]
-    [Description("Reference assemblies for attestation: net9, net10, net48, aspnet9 or aspnet10.")]
-    [DefaultValue("net9")]
-    public string Framework { get; init; } = "net9";
+    [Description("Reference assemblies for attestation: net9, net10, net11, net48, aspnet9, aspnet10 or aspnet11.")]
+    [DefaultValue("net11")]
+    public string Framework { get; init; } = "net11";
 
     [CommandOption("--width <CHARS>")]
     [Description("Characters of source to show per row before truncating.")]

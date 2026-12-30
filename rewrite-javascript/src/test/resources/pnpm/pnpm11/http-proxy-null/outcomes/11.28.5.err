@@ -1,0 +1,2 @@
+[ERROR] The "httpProxy" setting should be a string, but got null
+For help, run: pnpm help install

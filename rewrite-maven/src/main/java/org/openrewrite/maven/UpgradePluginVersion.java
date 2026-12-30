@@ -20,25 +20,25 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.maven.internal.DependencyPlan;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.search.FindPlugin;
 import org.openrewrite.maven.table.MavenMetadataFailures;
-import org.openrewrite.maven.tree.MavenMetadata;
+import org.openrewrite.maven.tree.GroupArtifact;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Plugin;
 import org.openrewrite.maven.tree.Profile;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.tree.Xml;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static java.util.Objects.requireNonNull;
 
 /**
  * Upgrade the version of a plugin using Node Semver
@@ -47,7 +47,7 @@ import static java.util.Objects.requireNonNull;
  */
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class UpgradePluginVersion extends Recipe {
+public class UpgradePluginVersion extends ScanningRecipe<UpgradePluginVersion.Accumulator> {
     @EqualsAndHashCode.Exclude
     MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
 
@@ -114,8 +114,31 @@ public class UpgradePluginVersion extends Recipe {
                "allowing more precise control over version updates to patch or minor releases.";
 
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor() {
-        VersionComparator versionComparator = requireNonNull(Semver.validate(newVersion, versionPattern).getValue());
+    public Accumulator getInitialValue(ExecutionContext ctx) {
+        return new Accumulator();
+    }
+
+    private DependencyPlan.SelectFrom selectPlanned() {
+        return (gav, mrr, ctx) -> VersionSelector.of(newVersion, versionPattern, null).upgrade(gav, MavenPomDownloader.of(mrr, ctx),
+                mrr.getPom().getPluginRepositories(), ctx);
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        return new MavenIsoVisitor<ExecutionContext>() {
+            @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null) {
+                    plan.upgradesPlugins(groupId, artifactId, newVersion, selectPlanned());
+                }
+                return document;
+            }
+        };
+    }
+
+    @Override
+    public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
         return Preconditions.check(new FindPlugin(groupId, artifactId), new MavenVisitor<ExecutionContext>() {
             @Override
             public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
@@ -144,13 +167,21 @@ public class UpgradePluginVersion extends Recipe {
                                 if (managedVersion != null && !overrideInheritedVersion) {
                                     return tag;
                                 }
-                                versionLookup = managedVersion == null ? "0.0.0" : resolvedPom.getValue(managedVersion);
-                                if (versionLookup == null) {
+                                versionLookup = resolvedPom.getValue(managedVersion);
+                                if (managedVersion != null && versionLookup == null) {
                                     return tag;
                                 }
                             }
 
-                            findNewerDependencyVersion(tagGroupId, tagArtifactId, versionLookup, ctx).ifPresent(newer ->
+                            Optional<String> selected = findNewerDependencyVersion(tagGroupId, tagArtifactId, versionLookup, ctx);
+                            DependencyPlan plan = DependencyPlan.current(ctx);
+                            if (plan != null && maybeVersionValue.isPresent() && plan.laterPluginVersion(
+                                    getCursor().firstEnclosingOrThrow(Xml.Document.class),
+                                    new GroupArtifactVersion(tagGroupId, tagArtifactId, versionLookup), getResolutionResult(),
+                                    c -> selected.orElse(null), ctx) != null) {
+                                return tag;
+                            }
+                            selected.ifPresent(newer ->
                                     doAfterVisit(new ChangePluginVersionVisitor(tagGroupId, tagArtifactId, newer,
                                             Boolean.TRUE.equals(addVersionIfMissing), overrideInheritedVersion, tag.getId()))
                             );
@@ -164,15 +195,12 @@ public class UpgradePluginVersion extends Recipe {
             }
 
             private Optional<String> findNewerDependencyVersion(String groupId, String artifactId,
-                                                                String currentVersion, ExecutionContext ctx) throws MavenDownloadingException {
-                MavenMetadata mavenMetadata = metadataFailures.insertRows(ctx, () -> downloadPluginMetadata(groupId, artifactId, ctx));
-                Collection<String> availableVersions = new ArrayList<>();
-                for (String v : mavenMetadata.getVersioning().getVersions()) {
-                    if (versionComparator.isValid(currentVersion, v)) {
-                        availableVersions.add(v);
-                    }
-                }
-                return versionComparator.upgrade(currentVersion, availableVersions);
+                                                                @Nullable String currentVersion, ExecutionContext ctx) throws MavenDownloadingException {
+                VersionSelector versions = VersionSelector.of(newVersion, versionPattern, metadataFailures);
+                List<MavenRepository> repositories = getResolutionResult().getPom().getPluginRepositories();
+                return Optional.ofNullable(currentVersion == null ?
+                        versions.select(new GroupArtifact(groupId, artifactId), null, pomDownloader(ctx), repositories, ctx) :
+                        versions.upgrade(new GroupArtifactVersion(groupId, artifactId, currentVersion), pomDownloader(ctx), repositories, ctx));
             }
         });
     }
@@ -251,5 +279,11 @@ public class UpgradePluginVersion extends Recipe {
             }
             return super.visitTag(tag, ctx);
         }
+    }
+
+    /**
+     * Holds nothing, since the scan only tells the plan what this recipe does.
+     */
+    public static class Accumulator {
     }
 }

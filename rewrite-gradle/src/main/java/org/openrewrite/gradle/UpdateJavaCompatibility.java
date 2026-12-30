@@ -45,8 +45,8 @@ import static org.openrewrite.Tree.randomId;
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class UpdateJavaCompatibility extends Recipe {
-    private static final MethodMatcher SOURCE_COMPATIBILITY_DSL = new MethodMatcher("org.gradle.api.Project setSourceCompatibility(..)", true);
-    private static final MethodMatcher TARGET_COMPATIBILITY_DSL = new MethodMatcher("org.gradle.api.Project setTargetCompatibility(..)", true);
+    private static final MethodMatcher SOURCE_COMPATIBILITY_DSL = new MethodMatcher("RewriteGradleProject setSourceCompatibility(..)", true);
+    private static final MethodMatcher TARGET_COMPATIBILITY_DSL = new MethodMatcher("RewriteGradleProject setTargetCompatibility(..)", true);
     private static final MethodMatcher SOURCE_COMPATIBILITY_METHOD = new MethodMatcher("org.gradle.api.Project sourceCompatibility(..)", true);
     private static final MethodMatcher TARGET_COMPATIBILITY_METHOD = new MethodMatcher("org.gradle.api.Project targetCompatibility(..)", true);
     private static final MethodMatcher ANDROID_SOURCE_COMPATIBILITY = new MethodMatcher("com.android.build.api.dsl.CompileOptions sourceCompatibility(..)");
@@ -319,8 +319,7 @@ public class UpdateJavaCompatibility extends Recipe {
                 }
             }
 
-            return SearchResult.found(m, "Attempted to update to Java version to " + version +
-                    "  but was unsuccessful, please update manually");
+            return SearchResult.found(m, "This couldn't be updated to Java " + version + " automatically. Change it by hand.");
         }
 
         // The property API spelling of `options.release = 8`
@@ -352,8 +351,7 @@ public class UpdateJavaCompatibility extends Recipe {
                 return m;
             }
 
-            return SearchResult.found(m, "Attempted to update to Java version to " + version +
-                    "  but was unsuccessful, please update manually");
+            return SearchResult.found(m, "This couldn't be updated to Java " + version + " automatically. Change it by hand.");
         }
 
         return m;

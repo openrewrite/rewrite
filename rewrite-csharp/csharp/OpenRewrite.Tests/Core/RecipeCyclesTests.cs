@@ -36,6 +36,9 @@ public class RecipeCyclesTests : RewriteTest
               {
                   {{name}}();
               }
+
+              void Foo() { }
+              void Bar() { }
           }
           """;
 
@@ -160,6 +163,23 @@ public class RecipeCyclesTests : RewriteTest
                     rows => Assert.Equal([new CalledMethod { Name = "Foo" }], rows)),
             CSharp(Calls("Foo"), Calls("Bar"))
         );
+    }
+
+    [Fact]
+    public void AFollowUpRunOnTheContextOfAnEarlierRunHasItsOwnDataTables()
+    {
+        var ctx = new ExecutionContext();
+        for (var run = 0; run < 2; run++)
+        {
+            RewriteRun(
+                spec => spec
+                    .SetRecipe(new RenameAndReportCalls())
+                    .SetExecutionContext(ctx)
+                    .ExpectDataTable<CalledMethod>(CalledMethods.Name, CalledMethods.InstanceName,
+                        rows => Assert.Equal([new CalledMethod { Name = "Foo" }], rows)),
+                CSharp(Calls("Foo"), Calls("Bar"))
+            );
+        }
     }
 
     /// <summary>

@@ -1,0 +1,41 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@acme/b':
+        specifier: zeta:^1.0.0
+        version: work:1.0.0
+      b2:
+        specifier: work:@acme/b@^1.0.0
+        version: '@acme/b@work:1.0.0'
+      b3:
+        specifier: npm:@acme/b@1.0.0
+        version: '@acme/b@1.0.0'
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  '@acme/b@1.0.0':
+    resolution: {integrity: sha512-OLPY40HDrR/8OCyLZQgtW0MDJLv96q+zrBkH72PalOtZ7L5MCwNqg2dSisaSesQpmMz4IuztkHK7wSjxYUl3Yg==, tarball: http://127.0.0.1:5454/@acme/b/-/b-1.0.0.tgz}
+
+  '@acme/b@work:1.0.0':
+    resolution: {integrity: sha512-OLPY40HDrR/8OCyLZQgtW0MDJLv96q+zrBkH72PalOtZ7L5MCwNqg2dSisaSesQpmMz4IuztkHK7wSjxYUl3Yg==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  '@acme/b@1.0.0': {}
+
+  '@acme/b@work:1.0.0': {}
+
+  z@1.0.0: {}

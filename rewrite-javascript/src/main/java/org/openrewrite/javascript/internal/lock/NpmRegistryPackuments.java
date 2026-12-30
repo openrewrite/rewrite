@@ -39,15 +39,15 @@ public final class NpmRegistryPackuments implements PackumentSource {
     private final NodeRegistries registries;
     private final NpmRegistryClient client;
     private final NpmRegistryClient unbound;
-    private final Map<String, String> environment;
+    private final Map<String, String> networkEnvironment;
     private final Map<String, Map<String, Object>> parsed = new HashMap<>();
 
     public NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient client) {
         this(registries, client, java.util.Collections.emptyMap());
     }
 
-    NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient client, Map<String, String> environment) {
-        this.environment = environment;
+    NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient client, Map<String, String> networkEnvironment) {
+        this.networkEnvironment = networkEnvironment;
         this.unbound = client;
         this.registries = registries;
         this.client = client.withTransport(new RegistryTransport(
@@ -57,16 +57,16 @@ public final class NpmRegistryPackuments implements PackumentSource {
     }
 
     private NpmRegistryPackuments(NodeRegistries registries, NpmRegistryClient unbound,
-                                  Map<String, String> environment, RegistryTransport transport) {
+                                  Map<String, String> networkEnvironment, RegistryTransport transport) {
         this.registries = registries;
         this.unbound = unbound;
-        this.environment = environment;
+        this.networkEnvironment = networkEnvironment;
         this.client = unbound.withTransport(transport);
     }
 
     @Override
     public PackumentSource withOptions(NpmOptions options) {
-        return new NpmRegistryPackuments(registries, unbound, environment, options.transport(environment));
+        return new NpmRegistryPackuments(registries, unbound, networkEnvironment, options.transport(networkEnvironment));
     }
 
     @Override

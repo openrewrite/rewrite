@@ -1,0 +1,1 @@
+{"name":"p","version":"1.0.0","devEngines":{"packageManager":{"name":"pnpm","version":"11.27.0","onFail":"download"}},"dependencies":{"foo":"^1.0.0"}}

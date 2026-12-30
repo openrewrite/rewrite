@@ -23,6 +23,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.properties.Assertions.properties;
 
 @SuppressWarnings("UnusedProperty")
@@ -139,5 +140,12 @@ class ChangePropertyKeyTest implements RewriteTest {
             "spring.resources.chain.strategy.content.enabled=true"
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ChangePropertyKey(
+          "datanucleus.autoCreateSchema", "datanucleus.schema.autoCreateAll", null, null).getInstanceName())
+          .isEqualTo("Change property key `datanucleus.autoCreateSchema` to `datanucleus.schema.autoCreateAll`");
     }
 }

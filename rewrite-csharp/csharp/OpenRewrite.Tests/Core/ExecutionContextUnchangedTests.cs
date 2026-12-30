@@ -36,6 +36,9 @@ public class ExecutionContextUnchangedTests : RewriteTest
               {
                   {{name}}();
               }
+
+              void Foo() { }
+              void Bar() { }
           }
           """;
 

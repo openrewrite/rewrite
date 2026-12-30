@@ -18,7 +18,8 @@
 import {Cursor, JavaScript, Recipe, RecipeMarketplace, rootCursor} from "../../src";
 import {RewriteRpc} from "../../src/rpc/rewrite-rpc";
 import {PlainText, text} from "../../src/text";
-import {json, Json} from "../../src/json";
+import {emptySpace, json, Json, rightPadded, space} from "../../src/json";
+import {emptyMarkers, randomId} from "../../src";
 import {xml, Xml} from "../../src/xml";
 import {RecipeSpec} from "../../src/test";
 import {PassThrough} from "node:stream";
@@ -232,17 +233,17 @@ describe("Rewrite RPC", () => {
     });
 
     test("prepareRecipe rejects a missing required option", async () => {
-        // The server validates required options when preparing a recipe. `text` is required, so
-        // omitting it must fail rather than silently preparing a broken recipe.
+        // The server reports the rejected option on its response node rather than failing the
+        // request, so refusing here is what keeps a broken recipe from being prepared.
         await expect(client.prepareRecipe("org.openrewrite.example.text.change-text", {}))
-            .rejects.toThrow("Missing required option `text`");
+            .rejects.toThrow("`text` is required");
     });
 
-    test("prepareRecipe validates required options of child recipes", async () => {
-        // The composite's child ChangeText is missing its required `text`. Validation recurses through
-        // the whole prepared tree (like the C# server), so preparing the composite must fail.
+    test("prepareRecipe rejects a child's missing required option", async () => {
+        // The composite's child ChangeText is missing its required `text`. Every node of the tree
+        // carries its own validations, so the client refuses on the child's behalf too.
         await expect(client.prepareRecipe("org.openrewrite.example.text.composite-with-invalid-child"))
-            .rejects.toThrow("Missing required option `text`");
+            .rejects.toThrow("`text` is required");
     });
 
     // TODO: Re-enable once @openrewrite/recipes-npm is updated to use RecipeMarketplace API
@@ -303,6 +304,24 @@ describe("Rewrite RPC", () => {
                 path: "package.json"
             }
         );
+    });
+
+    test("print JSON Lines sent over RPC", async () => {
+        const record = (prefix: string, source: string): Json.Literal => ({
+            kind: Json.Kind.Literal, id: randomId(), prefix: space(prefix), markers: emptyMarkers, source, value: source
+        });
+        const doc: Json.Document = {
+            kind: Json.Kind.Document, id: randomId(), prefix: emptySpace, markers: emptyMarkers,
+            sourcePath: "events.jsonl", eof: space("\n"),
+            value: {
+                kind: Json.Kind.Lines, id: randomId(), prefix: emptySpace, markers: emptyMarkers,
+                records: [
+                    rightPadded(record("", '"a"'), space("\r\n")),
+                    rightPadded(record("\n", '"b"'), emptySpace)
+                ]
+            }
+        };
+        expect(await client.print(doc)).toEqual('"a"\r\n\n"b"\n');
     });
 
     test("languages include XML", async () => {

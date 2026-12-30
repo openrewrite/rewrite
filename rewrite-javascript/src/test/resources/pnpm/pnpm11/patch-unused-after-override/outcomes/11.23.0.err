@@ -1,0 +1,6 @@
+? Verifying lockfile against supply-chain policies (5 entries)...
+✓ Lockfile passes supply-chain policies (5 entries in 17ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_UNUSED_PATCH] The following patches were not used: b@1.0.0
+
+Either remove them from "patchedDependencies" or update them to match packages in your dependencies.

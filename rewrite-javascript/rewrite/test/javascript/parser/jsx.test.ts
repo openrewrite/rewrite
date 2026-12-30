@@ -17,7 +17,7 @@ describe("jsx mapping", () => {
                         ...tsx(
                             `
                                 import Select from 'react-select';
-                                
+
                                 const App = () => {
                                   return <Select options={[]} />;
                                 };

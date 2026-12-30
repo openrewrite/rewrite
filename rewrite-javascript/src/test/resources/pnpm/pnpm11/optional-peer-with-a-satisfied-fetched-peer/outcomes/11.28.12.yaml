@@ -1,0 +1,86 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  p1:
+    dependencies:
+      has:
+        specifier: 1.0.0
+        version: 1.0.0(carrier@1.0.0(user@2.0.0(y@2.0.0)))
+      y:
+        specifier: 2.0.0
+        version: 2.0.0
+
+  p2:
+    dependencies:
+      carrier:
+        specifier: 1.0.0
+        version: 1.0.0(user@1.0.0)
+      user:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  carrier@1.0.0:
+    resolution: {integrity: sha512-LRvgiN6VlZMjHwGu4cfHhskcK/C+HKAXDFIt40RweS2Ud1qBdynn0/N2kv/k2ZEMbQ5xpXw8ZhfDg2ySxBcHDw==}
+    peerDependencies:
+      user: ^2.0.0
+
+  has@1.0.0:
+    resolution: {integrity: sha512-dbLAe+0YuTYDCTvpsK0xvZD8FtpucVJZ8LE0yBfuXjYP5f6vEfsWvJNNgBpiyWNa747nN3O/WbBlIqC2A3f5tw==}
+    peerDependencies:
+      carrier: ^1.0.0
+    peerDependenciesMeta:
+      carrier:
+        optional: true
+
+  user@1.0.0:
+    resolution: {integrity: sha512-fx7CzxjB0vfTv/KzvDVoYkKkLABV2Ry4u/KLh/mdRug81mWLSHydMMySD1F57hlk1RkoGss+IGilghBxRqNvJg==}
+
+  user@2.0.0:
+    resolution: {integrity: sha512-t3A63LcEX9gKNLPNXGhIAkKkW+usoqUjrHZENTS5Zc7yPO9jj34rsq/wPX71A/WQjE3fsW+yD4qGZ+0ecdzO6g==}
+    peerDependencies:
+      y: ^2.0.0
+
+  y@2.0.0:
+    resolution: {integrity: sha512-3BhagpFQ5tR+yI5otXtif3S1p5NlD9U4pyBJb7HUZ/MpHjmYOKmP9REfGw1IEp2InDwvNdQLAgrusS1jIFvfeg==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  carrier@1.0.0(user@1.0.0):
+    dependencies:
+      user: 1.0.0
+
+  carrier@1.0.0(user@2.0.0(y@2.0.0)):
+    dependencies:
+      user: 2.0.0(y@2.0.0)
+    optional: true
+
+  has@1.0.0(carrier@1.0.0(user@2.0.0(y@2.0.0))):
+    optionalDependencies:
+      carrier: 1.0.0(user@2.0.0(y@2.0.0))
+
+  user@1.0.0: {}
+
+  user@2.0.0(y@2.0.0):
+    dependencies:
+      y: 2.0.0
+    optional: true
+
+  y@2.0.0: {}
+
+  z@1.0.0: {}

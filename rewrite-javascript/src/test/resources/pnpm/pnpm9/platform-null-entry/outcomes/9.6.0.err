@@ -1,0 +1,16 @@
+Progress: resolved 1, reused 0, downloaded 0, added 0
+ ERROR  Cannot read properties of null (reading '0')
+
+This error happened while installing a direct dependency of /project
+
+pnpm: Cannot read properties of null (reading '0')
+    at checkList (/Users/greg/tmp/pnpm9-audit/tools/9.6.0/lib/node_modules/pnpm/dist/pnpm.cjs:42778:18)
+    at checkPlatform (/Users/greg/tmp/pnpm9-audit/tools/9.6.0/lib/node_modules/pnpm/dist/pnpm.cjs:42753:17)
+    at checkPackage (/Users/greg/tmp/pnpm9-audit/tools/9.6.0/lib/node_modules/pnpm/dist/pnpm.cjs:43122:48)
+    at packageIsInstallable (/Users/greg/tmp/pnpm9-audit/tools/9.6.0/lib/node_modules/pnpm/dist/pnpm.cjs:43096:20)
+    at resolveAndFetch (/Users/greg/tmp/pnpm9-audit/tools/9.6.0/lib/node_modules/pnpm/dist/pnpm.cjs:132874:130)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async resolveDependency (/Users/greg/tmp/pnpm9-audit/tools/9.6.0/lib/node_modules/pnpm/dist/pnpm.cjs:178590:23)
+    at async resolveDependenciesOfDependency (/Users/greg/tmp/pnpm9-audit/tools/9.6.0/lib/node_modules/pnpm/dist/pnpm.cjs:178357:39)
+    at async resolveDependenciesOfImporterDependency (/Users/greg/tmp/pnpm9-audit/tools/9.6.0/lib/node_modules/pnpm/dist/pnpm.cjs:178184:23)
+    at async Promise.all (index 1)

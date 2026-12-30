@@ -1,0 +1,4 @@
+[ERR_PNPM_INVALID_DEPENDENCY_NAME] The lockfile contains 1 dependency alias that are not valid package names:
+  ".bad"
+
+A dependency alias becomes a directory under node_modules, so it must be a valid npm package name — a single `name` or `@scope/name` with no leading `.` or `_`, and not a reserved name such as `node_modules`. An alias containing path-traversal segments or a reserved name such as `.bin` or `.pnpm` could make an install write outside the intended directory or overwrite pnpm-owned layout. This usually means the lockfile was tampered with — inspect recent changes to pnpm-lock.yaml before trusting it.

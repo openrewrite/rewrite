@@ -1,0 +1,11 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 12ms)
+[ERROR] importer.dependencies[alias]?.startsWith is not a function
+
+pnpm: importer.dependencies[alias]?.startsWith is not a function
+    at forgetResolutionsOfPrevWantedDeps (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.3/lib/node_modules/pnpm/dist/pnpm.mjs:224556:40)
+    at installCase (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.3/lib/node_modules/pnpm/dist/pnpm.mjs:228071:5)
+    at collectProjectToInstall (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.3/lib/node_modules/pnpm/dist/pnpm.mjs:228688:13)
+    at collectProjectsToInstall (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.3/lib/node_modules/pnpm/dist/pnpm.mjs:228668:11)
+    at runMutations (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.3/lib/node_modules/pnpm/dist/pnpm.mjs:230825:35)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)

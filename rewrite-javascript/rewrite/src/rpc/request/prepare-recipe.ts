@@ -97,9 +97,12 @@ export class PrepareRecipe {
         preparedRecipes.set(id, recipe);
 
         const descriptor = await recipe.descriptor();
+        // Reported on this node rather than thrown, so a host can name the rejected option
+        // instead of showing a traceback, and decides itself whether to refuse the run.
+        const validations: OptionValidation[] = [];
         for (const option of descriptor.options) {
             if ((option.required ?? true) && option.value == null) {
-                throw new Error(`Missing required option \`${option.name}\` for recipe \`${descriptor.name}\`.`);
+                validations.push({option: option.name, message: "is required"});
             }
         }
 
@@ -111,6 +114,9 @@ export class PrepareRecipe {
             scanVisitor: recipe instanceof ScanningRecipe ? `scan:${id}` : undefined,
             scanPreconditions: scanPreconditions
         };
+        if (validations.length > 0) {
+            response.validations = validations;
+        }
         if (acceptsCausesAnotherCycle && recipe.causesAnotherCycle === true) {
             response.causesAnotherCycle = true;
         }
@@ -160,24 +166,29 @@ export class PrepareRecipe {
      */
     private static async optimizePreconditions(recipe: Recipe, phase: "edit" | "scan", preconditions: Precondition[]): Promise<Recipe> {
         let visitor: TreeVisitor<any, ExecutionContext>;
-        if (phase === "edit") {
-            visitor = await recipe.editor();
-        } else if (phase === "scan") {
-            if (recipe instanceof ScanningRecipe) {
-                visitor = await recipe.scanner(undefined);
+        try {
+            if (phase === "edit") {
+                visitor = await recipe.editor();
+            } else if (recipe instanceof ScanningRecipe) {
+                visitor = await recipe.scanner(recipe.initialValue(new ExecutionContext()));
             } else {
                 return recipe;
             }
+        } catch {
+            // A visitor that can only be built during a run keeps its preconditions, which it then checks itself.
+            return recipe;
         }
 
         if (visitor! instanceof Check) {
-            const wireEntry = this.conditionWireEntry(visitor.check, phase);
+            const wireEntry = this.conditionWireEntry(visitor.check);
             if (wireEntry) {
                 preconditions.push(wireEntry);
                 if (phase === "edit") {
+                    const editor = recipe.editor;
                     recipe = PrepareRecipe.withOverrides(recipe, {
-                        async editor(): Promise<TreeVisitor<any, ExecutionContext>> {
-                            return visitor.v;
+                        async editor(this: Recipe): Promise<TreeVisitor<any, ExecutionContext>> {
+                            const editVisitor = await editor.call(this);
+                            return editVisitor instanceof Check ? editVisitor.v : editVisitor;
                         }
                     });
                 } else {
@@ -211,11 +222,11 @@ export class PrepareRecipe {
      * condition can't be serialized — the caller leaves the wrapper
      * intact so the gate runs in-process as a fallback.
      */
-    private static conditionWireEntry(condition: CheckArg, phase: "edit" | "scan"): Precondition | undefined {
+    private static conditionWireEntry(condition: CheckArg): Precondition | undefined {
         if (condition instanceof CompositePrecondition) {
             const operands: Precondition[] = [];
             for (const operand of condition.operands) {
-                const entry = this.conditionWireEntry(operand, phase);
+                const entry = this.conditionWireEntry(operand);
                 if (entry === undefined) {
                     return undefined;
                 }
@@ -232,7 +243,8 @@ export class PrepareRecipe {
             return {visitorName: ref.recipeName, visitorOptions: {...ref.options}};
         }
         if (condition instanceof RpcRecipe) {
-            return {visitorName: phase === "edit" ? condition.editVisitor : condition.scanVisitor!};
+            // A recipe gates with its editor in either phase, as Check evaluates it in-process.
+            return {visitorName: condition.editVisitor};
         }
         return undefined;
     }
@@ -289,6 +301,20 @@ export interface PrepareRecipeResponse {
      */
     recipeList?: PrepareRecipeResponse[]
     causesAnotherCycle?: boolean
+    /**
+     * The options of this node that this server rejected. A host resolves the offending value from
+     * this node's own descriptor, so nothing here repeats it.
+     */
+    validations?: OptionValidation[]
+}
+
+/**
+ * `message` completes "<option> was '<value>' but it ...", the form a host renders, so it reads
+ * "is required" rather than as a sentence.
+ */
+export interface OptionValidation {
+    option: string
+    message: string
 }
 
 /**

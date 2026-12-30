@@ -199,7 +199,7 @@ public class UseMavenCompilerPluginReleaseConfiguration extends ScanningRecipe<U
                     String releaseVal;
                     if (existingPropertyRef != null) {
                         releaseVal = existingPropertyRef;
-                    } else if (hasJavaVersionProperty(getCursor().firstEnclosingOrThrow(Xml.Document.class))) {
+                    } else if (getResolutionResult().getPom().getProperties().get("java.version") != null) {
                         releaseVal = "${java.version}";
                     } else {
                         releaseVal = releaseVersion.toString();
@@ -323,11 +323,5 @@ public class UseMavenCompilerPluginReleaseConfiguration extends ScanningRecipe<U
             }
         }
         return null;
-    }
-
-    private boolean hasJavaVersionProperty(Xml.Document xml) {
-        return xml.getMarkers().findFirst(MavenResolutionResult.class)
-                .map(r -> r.getPom().getProperties().get("java.version") != null)
-                .orElse(false);
     }
 }

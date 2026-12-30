@@ -1,0 +1,10 @@
+Scope: all 3 workspace projects
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 15ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+/project/app:
+[ERR_PNPM_NO_MATCHING_VERSION_INSIDE_WORKSPACE] In app: No matching version found for b@workspace:* inside the workspace. Available versions: 1.0
+
+This error happened while installing a direct dependency of /project/app
+
+Available workspace versions for "b": 1.0

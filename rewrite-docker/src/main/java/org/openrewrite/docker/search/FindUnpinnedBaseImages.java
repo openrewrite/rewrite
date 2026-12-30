@@ -52,8 +52,8 @@ public class FindUnpinnedBaseImages extends Recipe {
                 .asVisitor(image -> {
                     String message = image.getUnpinnedReason()
                             .filter(reason -> reason == DockerImageReference.UnpinnedReason.IMPLICIT_LATEST)
-                            .map(reason -> "Uses implicit 'latest' tag")
-                            .orElse("Uses 'latest' tag");
+                            .map(reason -> "Without a tag, this uses `latest`, which changes over time. Pin a version or a digest.")
+                            .orElse("`latest` changes over time, so two builds can differ. Pin a version or a digest.");
                     return SearchResult.found(image.getTree(), message);
                 });
     }

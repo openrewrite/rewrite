@@ -34,7 +34,8 @@ public class AttributeMatcher
     /// <summary>
     /// Create an <see cref="AttributeMatcher"/> from an attribute name pattern.
     /// The name can be simple (e.g. <c>"Obsolete"</c>) or fully qualified
-    /// (e.g. <c>"System.ObsoleteAttribute"</c>).
+    /// (e.g. <c>"System.ObsoleteAttribute"</c>). A generic attribute is named with its arity
+    /// (e.g. <c>"N.Gen`1"</c>).
     /// </summary>
     public AttributeMatcher(string pattern)
     {
@@ -85,9 +86,11 @@ public class AttributeMatcher
     /// <summary>
     /// Check if an <see cref="AnnotatedStatement"/> has any attribute matching this pattern.
     /// </summary>
-    public bool Matches(AnnotatedStatement annotated)
+    public bool Matches(AnnotatedStatement annotated) => Matches(annotated.AttributeLists);
+
+    private bool Matches(IList<AttributeList> attributeLists)
     {
-        foreach (var attrList in annotated.AttributeLists)
+        foreach (var attrList in attributeLists)
         {
             foreach (var attr in attrList.Attributes)
             {
@@ -100,30 +103,66 @@ public class AttributeMatcher
     }
 
     /// <summary>
-    /// Check if the nearest enclosing <see cref="AnnotatedStatement"/> has a matching attribute.
+    /// Check if the declaration at the cursor, or else the nearest one around it, has a matching attribute.
+    /// The attributes of a type are not those of its members.
     /// </summary>
     public bool Matches(Cursor cursor)
     {
-        var annotated = cursor.FirstEnclosing<AnnotatedStatement>();
-        return annotated != null && Matches(annotated);
+        for (var c = cursor; c != null; c = c.Parent)
+        {
+            if (c.Value is AnnotatedStatement annotated)
+                return Matches(annotated);
+            if (OwnAttributes(c.Value) is { } own && Matches(own))
+                return true;
+            if (IsDeclaration(c) && c.ParentTree.Value is not AnnotatedStatement)
+                return false;
+        }
+        return false;
     }
 
+    /// <summary>The attributes of a declaration that holds them itself, not in an <see cref="AnnotatedStatement"/>.</summary>
+    private static IList<AttributeList>? OwnAttributes(object? value) => value switch
+    {
+        DelegateDeclaration type => type.Attributes,
+        EnumDeclaration type => type.AttributeLists,
+        EnumMemberDeclaration member => member.AttributeLists,
+        PropertyDeclaration property => property.AttributeLists,
+        AccessorDeclaration accessor => accessor.AttributeLists,
+        EventDeclaration @event => @event.AttributeLists,
+        OperatorDeclaration @operator => @operator.AttributeLists,
+        _ => null
+    };
+
+    /// <summary>Whether the cursor is at a declaration that can have attributes, which a local variable can't.</summary>
+    private static bool IsDeclaration(Cursor cursor) => cursor.Value switch
+    {
+        ClassDeclaration or EnumDeclaration or EnumMemberDeclaration or DelegateDeclaration or MethodDeclaration
+            or PropertyDeclaration or IndexerDeclaration or EventDeclaration or OperatorDeclaration or ConversionOperatorDeclaration => true,
+        VariableDeclarations => cursor.ParentTree is var parent &&
+                                (parent.Value is MethodDeclaration or DelegateDeclaration or StatementExpression ||
+                                 parent.Value is Block && parent.ParentTree.Value is ClassDeclaration),
+        _ => false
+    };
+
     /// <summary>
-    /// Strip the conventional <c>Attribute</c> suffix from a C# attribute name.
+    /// Strip the conventional <c>Attribute</c> suffix from a C# attribute name, keeping the arity
+    /// that follows it in a generic attribute's name (<c>N.GenAttribute`1</c> becomes <c>N.Gen`1</c>).
     /// </summary>
     internal static string NormalizeAttributeName(string name)
     {
         const string suffix = "Attribute";
-        if (!name.EndsWith(suffix, StringComparison.Ordinal))
+        var tick = name.LastIndexOf('`');
+        var end = tick > name.LastIndexOfAny(['.', '$']) ? tick : name.Length;
+        if (!name.AsSpan(0, end).EndsWith(suffix, StringComparison.Ordinal))
             return name;
 
         // For FQNs, only strip the suffix from the last segment
-        var lastDot = name.LastIndexOf('.');
-        var segment = lastDot >= 0 ? name[(lastDot + 1)..] : name;
+        var lastDot = name.LastIndexOf('.', end - 1);
+        var segmentLength = end - (lastDot + 1);
 
         // Don't strip if the segment IS "Attribute" (nothing would remain)
-        return segment.Length > suffix.Length
-            ? name[..^suffix.Length]
+        return segmentLength > suffix.Length
+            ? name[..(end - suffix.Length)] + name[end..]
             : name;
     }
 }

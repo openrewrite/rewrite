@@ -62,6 +62,12 @@ public class JsonReceiver extends JsonVisitor<RpcReceiveQueue> {
     }
 
     @Override
+    public Json visitLines(Json.Lines lines, RpcReceiveQueue q) {
+        return lines.getPadding().withRecords(
+                q.receiveList(lines.getPadding().getRecords(), j -> visitRightPadded(j, q)));
+    }
+
+    @Override
     public Json visitIdentifier(Json.Identifier identifier, RpcReceiveQueue q) {
         return identifier.withName(q.receive(identifier.getName()));
     }

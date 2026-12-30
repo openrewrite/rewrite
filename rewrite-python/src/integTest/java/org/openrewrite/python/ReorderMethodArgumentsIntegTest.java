@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.java.ReorderMethodArguments;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import java.nio.file.Path;
 
@@ -56,7 +55,6 @@ class ReorderMethodArgumentsIntegTest implements RewriteTest {
         // actual parameter names from the type system, avoiding infinite loops.
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ReorderMethodArguments("str split(..)",
               new String[]{"maxsplit", "sep"},  // new order
               null,  // let recipe use type's actual parameter names
@@ -76,7 +74,6 @@ class ReorderMethodArgumentsIntegTest implements RewriteTest {
     void noChangeWhenNoMatch() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ReorderMethodArguments("str nonexistent(..)",
               new String[]{"b", "a"},
               new String[]{"a", "b"},
@@ -95,7 +92,6 @@ class ReorderMethodArgumentsIntegTest implements RewriteTest {
         // list.append should not match str pattern
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ReorderMethodArguments("str append(..)",
               new String[]{"b", "a"},
               new String[]{"a", "b"},

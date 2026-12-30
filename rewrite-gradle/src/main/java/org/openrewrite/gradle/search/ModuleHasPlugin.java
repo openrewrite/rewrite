@@ -73,7 +73,7 @@ public class ModuleHasPlugin extends ScanningRecipe<ModuleHasPlugin.Accumulator>
                         .ifPresent(jp -> {
                             Tree t = new FindPlugins(pluginId, pluginClass).getVisitor().visit(tree, ctx);
                             if (t != tree) {
-                                acc.getProjectsWithDependency().add(jp);
+                                acc.projectsWithDependency.add(jp);
                             }
                         });
                 return tree;
@@ -92,8 +92,8 @@ public class ModuleHasPlugin extends ScanningRecipe<ModuleHasPlugin.Accumulator>
                     return tree;
                 }
                 JavaProject jp = maybeJp.get();
-                if (acc.getProjectsWithDependency().contains(jp)) {
-                    return SearchResult.found(tree, "Module has plugin: " + pluginId);
+                if (acc.projectsWithDependency.contains(jp)) {
+                    return SearchResult.found(tree, "This module uses the `" + pluginId + "` plugin.");
                 }
                 return tree;
             }

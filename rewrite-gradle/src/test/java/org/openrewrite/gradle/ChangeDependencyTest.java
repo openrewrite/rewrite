@@ -34,16 +34,72 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
+import static org.openrewrite.gradle.toolingapi.Assertions.notComparedWithRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.java.Assertions.mavenProject;
+import static org.openrewrite.maven.MavenCentralMirrorExtension.withMavenCentralMirror;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.toml.Assertions.toml;
 
 class ChangeDependencyTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi());
+    }
+
+    @Test
+    void selectsVersionFromSubprojectRepositoriesInRootSubprojectsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("org.springframework.cloud", "spring-cloud-starter-aws-secrets-manager-config",
+              "io.awspring.cloud", "spring-cloud-aws-starter-secrets-manager", "3.3.x", null, null, null))
+            // Without Maven settings, so that only the projects' own repositories are searched
+            .executionContext(withMavenCentralMirror(new InMemoryExecutionContext(t -> {
+                throw new AssertionError(t);
+            }))),
+          settingsGradle(
+            """
+              rootProject.name = 'root'
+              include 'app'
+              """
+          ),
+          buildGradle(
+            """
+              subprojects {
+                  apply plugin: 'java-library'
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies {
+                      implementation 'org.springframework.cloud:spring-cloud-starter-aws-secrets-manager-config:2.2.6.RELEASE'
+                  }
+              }
+              """,
+            """
+              subprojects {
+                  apply plugin: 'java-library'
+
+                  repositories {
+                      mavenCentral()
+                  }
+
+                  dependencies {
+                      implementation 'io.awspring.cloud:spring-cloud-aws-starter-secrets-manager:3.3.1'
+                  }
+              }
+              """
+          ),
+          buildGradle(
+            """
+              description = 'app'
+              """,
+            spec -> spec.path("app/build.gradle")
+          )
+        );
     }
 
     @Test
@@ -398,7 +454,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void relocateDependency() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradle(
             """
               plugins {
@@ -424,8 +480,8 @@ class ChangeDependencyTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation "org.apache.commons:commons-lang3:3.11"
-                  implementation group: "org.apache.commons", name: "commons-lang3", version: "3.11"
+                  implementation "org.apache.commons:commons-lang3:3.10"
+                  implementation group: "org.apache.commons", name: "commons-lang3", version: "3.10"
               }
               """
           )
@@ -435,7 +491,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void relocateOnlyMatchingNotationsOfSeveralInOneCall() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradle(
             """
               plugins {
@@ -463,9 +519,9 @@ class ChangeDependencyTest implements RewriteTest {
               }
 
               def sharedVersion = '2.6'
-              def langVersion = '3.11'
+              def langVersion = '3.10'
               dependencies {
-                  implementation "org.apache.commons:commons-lang3:3.11", "com.google.guava:guava:${sharedVersion}"
+                  implementation "org.apache.commons:commons-lang3:3.10", "com.google.guava:guava:${sharedVersion}"
                   testImplementation "junit:junit:4.13.2", "org.apache.commons:commons-lang3:${langVersion}"
               }
               """
@@ -606,7 +662,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void worksWithPlatform() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradle(
             """
               plugins {
@@ -631,7 +687,7 @@ class ChangeDependencyTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation platform("org.apache.commons:commons-lang3:3.11")
+                  implementation platform("org.apache.commons:commons-lang3:3.10")
               }
               """
           )
@@ -641,7 +697,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void worksWithGString() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradle(
             """
               plugins {
@@ -666,7 +722,7 @@ class ChangeDependencyTest implements RewriteTest {
                   mavenCentral()
               }
 
-              def version = '3.11'
+              def version = '3.10'
               dependencies {
                   implementation platform("org.apache.commons:commons-lang3:${version}")
               }
@@ -678,13 +734,13 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void worksWithGStringFromGradleProperties() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           properties(
             """
               commonsLangVersion=2.6
               """,
             """
-              commonsLangVersion=3.11
+              commonsLangVersion=3.10
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -722,13 +778,13 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void kotlinDslStringInterpolationFromGradleProperties() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           properties(
             """
               commonsLangVersion=2.6
               """,
             """
-              commonsLangVersion=3.11
+              commonsLangVersion=3.10
               """,
             spec -> spec.path("gradle.properties")
           ),
@@ -799,7 +855,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void warPluginProvidedConfigurations() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradle(
             """
               plugins {
@@ -826,9 +882,9 @@ class ChangeDependencyTest implements RewriteTest {
               }
 
               dependencies {
-                  providedCompile "org.apache.commons:commons-lang3:3.11"
-                  providedRuntime "org.apache.commons:commons-lang3:3.11"
-                  implementation group: "org.apache.commons", name: "commons-lang3", version: "3.11"
+                  providedCompile "org.apache.commons:commons-lang3:3.10"
+                  providedRuntime "org.apache.commons:commons-lang3:3.10"
+                  implementation group: "org.apache.commons", name: "commons-lang3", version: "3.10"
               }
               """
           )
@@ -838,7 +894,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void relocateDependencyInJvmTestSuite() {
         rewriteRun(
-            spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+            spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
             buildGradle(
                 """
                   plugins {
@@ -874,7 +930,7 @@ class ChangeDependencyTest implements RewriteTest {
                       suites {
                           test {
                               dependencies {
-                                  implementation "org.apache.commons:commons-lang3:3.11"
+                                  implementation "org.apache.commons:commons-lang3:3.10"
                               }
                           }
                       }
@@ -887,7 +943,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void kotlinDsl() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradleKts(
             """
               plugins {
@@ -913,8 +969,8 @@ class ChangeDependencyTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation("org.apache.commons:commons-lang3:3.11")
-                  implementation(group = "org.apache.commons", name = "commons-lang3", version = "3.11")
+                  implementation("org.apache.commons:commons-lang3:3.10")
+                  implementation(group = "org.apache.commons", name = "commons-lang3", version = "3.10")
               }
               """
           )
@@ -924,7 +980,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void kotlinDslStringInterpolation() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradleKts(
             """
               plugins {
@@ -950,7 +1006,7 @@ class ChangeDependencyTest implements RewriteTest {
               }
 
               dependencies {
-                  val commonsLangVersion = "3.11"
+                  val commonsLangVersion = "3.10"
                   implementation("org.apache.commons:commons-lang3:${commonsLangVersion}")
               }
               """
@@ -1089,7 +1145,8 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void makeChangesInDependencyManagementImports() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("io.moderne.recipe", "*", "org.openrewrite", "rewrite-core", "8.44.1", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("io.moderne.recipe", "*", "org.openrewrite", "rewrite-core", "8.44.1", null, null, true))
+            .beforeRecipe(notComparedWithRealGradle("rewrite-core is not a BOM")),
           buildGradle(
             """
               plugins {
@@ -1134,7 +1191,8 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void makeChangesInKotlinDependencyManagementImports() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("io.moderne.recipe", "*", "org.openrewrite", "rewrite-core", "8.44.1", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("io.moderne.recipe", "*", "org.openrewrite", "rewrite-core", "8.44.1", null, null, true))
+            .beforeRecipe(notComparedWithRealGradle("rewrite-core is not a BOM")),
           buildGradleKts(
             """
               plugins {
@@ -1187,7 +1245,7 @@ class ChangeDependencyTest implements RewriteTest {
                 "commons-lang",
                 "org.apache.commons",
                 "commons-lang3",
-                "3.11.x",
+                "3.10.x",
                 null,
                 null,
                 null
@@ -1244,7 +1302,7 @@ class ChangeDependencyTest implements RewriteTest {
               repositories {
                   mavenCentral()
               }
-              def commonsVersion = "3.11"
+              def commonsVersion = "3.10"
               dependencies {
                   implementation "org.apache.commons:commons-lang3:${commonsVersion}"
                   implementation "commons-lang:commons-lang:2.6"
@@ -1290,7 +1348,7 @@ class ChangeDependencyTest implements RewriteTest {
                   mavenCentral()
               }
               dependencies {
-                  implementation("org.apache.commons:commons-lang3:3.11")
+                  implementation("org.apache.commons:commons-lang3:3.10")
                   implementation("commons-lang:commons-lang:2.6")
               }
               """,
@@ -1303,6 +1361,92 @@ class ChangeDependencyTest implements RewriteTest {
               }
               dependencies {
                   implementation("org.apache.commons:commons-lang3:3.14.0")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void dedupesAndUpgradesSurvivorWhenNewGroupIdOmitted() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(new ChangeDependency(
+                "org.hibernate",
+                "hibernate-entitymanager",
+                null,
+                "hibernate-core",
+                "5.5.x",
+                null,
+                null,
+                null
+            )),
+          buildGradle(
+            //language=gradle
+            """
+              plugins {
+                  id("java-library")
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation("org.hibernate:hibernate-core:5.1.17.Final")
+                  implementation("org.hibernate:hibernate-entitymanager:5.1.17.Final")
+              }
+              """,
+            """
+              plugins {
+                  id("java-library")
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation("org.hibernate:hibernate-core:5.5.9.Final")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void dedupesAndUpgradesSurvivorWhenNewArtifactIdOmitted() {
+        rewriteRun(
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(new ChangeDependency(
+                "org.codehaus.groovy",
+                "groovy",
+                "org.apache.groovy",
+                null,
+                "4.0.20",
+                null,
+                null,
+                null
+            )),
+          buildGradle(
+            //language=gradle
+            """
+              plugins {
+                  id("java-library")
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation("org.apache.groovy:groovy:4.0.0")
+                  implementation("org.codehaus.groovy:groovy:3.0.9")
+              }
+              """,
+            """
+              plugins {
+                  id("java-library")
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation("org.apache.groovy:groovy:4.0.20")
               }
               """
           )
@@ -1331,9 +1475,9 @@ class ChangeDependencyTest implements RewriteTest {
               repositories {
                   mavenCentral()
               }
-              def commonsVersion = "3.11"
+              def commonsVersion = "3.10"
               dependencies {
-                  implementation 'com.google.guava:guava:29.0-jre', 'commons-lang:commons-lang:2.6', 'org.apache.commons:commons-lang3:3.11'
+                  implementation 'com.google.guava:guava:29.0-jre', 'commons-lang:commons-lang:2.6', 'org.apache.commons:commons-lang3:3.10'
                   testImplementation 'junit:junit:4.13.2', 'commons-lang:commons-lang:2.6', "org.apache.commons:commons-lang3:${commonsVersion}"
               }
               """,
@@ -1431,7 +1575,7 @@ class ChangeDependencyTest implements RewriteTest {
                   mavenCentral()
               }
               dependencies {
-                  implementation("org.apache.commons:commons-lang3:3.11")
+                  implementation("org.apache.commons:commons-lang3:3.10")
                   implementation("commons-lang:commons-lang:2.6")
               }
               """,
@@ -1443,7 +1587,7 @@ class ChangeDependencyTest implements RewriteTest {
                   mavenCentral()
               }
               dependencies {
-                  implementation("org.apache.commons:commons-lang3:3.11")
+                  implementation("org.apache.commons:commons-lang3:3.10")
               }
               """
           )
@@ -1575,7 +1719,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void sharedGStringVersionVariableCollapsesToLiteral() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradle(
             """
               plugins {
@@ -1603,7 +1747,7 @@ class ChangeDependencyTest implements RewriteTest {
 
               def version = '2.6'
               dependencies {
-                  implementation "org.apache.commons:commons-lang3:3.11"
+                  implementation "org.apache.commons:commons-lang3:3.10"
                   implementation "com.google.guava:guava:${version}"
               }
               """
@@ -1614,7 +1758,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void sharedGradlePropertiesVersionVariableCollapsesToLiteral() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           properties(
             """
               sharedVersion=2.6
@@ -1646,7 +1790,7 @@ class ChangeDependencyTest implements RewriteTest {
               }
 
               dependencies {
-                  implementation "org.apache.commons:commons-lang3:3.11"
+                  implementation "org.apache.commons:commons-lang3:3.10"
                   implementation "com.google.guava:guava:${sharedVersion}"
               }
               """
@@ -1657,7 +1801,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void sharedKotlinDslStringTemplateVersionVariableCollapsesToLiteral() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradleKts(
             """
               plugins {
@@ -1685,7 +1829,7 @@ class ChangeDependencyTest implements RewriteTest {
 
               dependencies {
                   val version = "2.6"
-                  implementation("org.apache.commons:commons-lang3:3.11")
+                  implementation("org.apache.commons:commons-lang3:3.10")
                   implementation("com.google.guava:guava:${version}")
               }
               """
@@ -1696,7 +1840,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void sharedMapNotationVersionVariableCollapsesToLiteral() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradle(
             """
               plugins {
@@ -1728,11 +1872,11 @@ class ChangeDependencyTest implements RewriteTest {
 
               def sharedVersion = '2.6'
               dependencies {
-                  implementation group: 'org.apache.commons', name: 'commons-lang3', version: '3.11'
-                  testImplementation([group: 'org.apache.commons', name: 'commons-lang3', version: '3.11'])
-                  compileOnly transitive: false, group: 'org.apache.commons', name: 'commons-lang3', version: '3.11'
-                  runtimeOnly group: 'org.apache.commons', version: '3.11', name: 'commons-lang3'
-                  testRuntimeOnly group: "org.apache.commons", name: "commons-lang3", version: "3.11"
+                  implementation group: 'org.apache.commons', name: 'commons-lang3', version: '3.10'
+                  testImplementation([group: 'org.apache.commons', name: 'commons-lang3', version: '3.10'])
+                  compileOnly transitive: false, group: 'org.apache.commons', name: 'commons-lang3', version: '3.10'
+                  runtimeOnly group: 'org.apache.commons', version: '3.10', name: 'commons-lang3'
+                  testRuntimeOnly group: "org.apache.commons", name: "commons-lang3", version: "3.10"
                   implementation group: 'com.google.guava', name: 'guava', version: sharedVersion
               }
               """
@@ -1743,7 +1887,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void sharedKotlinDslNamedArgumentsVersionVariableCollapsesToLiteral() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           buildGradleKts(
             """
               plugins {
@@ -1772,8 +1916,8 @@ class ChangeDependencyTest implements RewriteTest {
 
               dependencies {
                   val sharedVersion = "2.6"
-                  implementation(group = "org.apache.commons", name = "commons-lang3", version = "3.11")
-                  testImplementation(group = "org.apache.commons", version = "3.11", name = "commons-lang3")
+                  implementation(group = "org.apache.commons", name = "commons-lang3", version = "3.10")
+                  testImplementation(group = "org.apache.commons", version = "3.10", name = "commons-lang3")
                   implementation(group = "com.google.guava", name = "guava", version = sharedVersion)
               }
               """
@@ -1858,7 +2002,7 @@ class ChangeDependencyTest implements RewriteTest {
     @Test
     void changeDependencyWhenJavaSourcesPresent() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.11.x", null, null, true)),
+          spec -> spec.recipe(new ChangeDependency("commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.10.x", null, null, true)),
           mavenProject("sample",
             buildGradle(
               """
@@ -1884,7 +2028,7 @@ class ChangeDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "org.apache.commons:commons-lang3:3.11"
+                    implementation "org.apache.commons:commons-lang3:3.10"
                 }
                 """
             ),
@@ -1907,91 +2051,15 @@ class ChangeDependencyTest implements RewriteTest {
         // Spring Boot 2's Gradle plugin calls Configuration#getUploadTaskName, which Gradle 9 removed
         @Override
         public void defaults(RecipeSpec spec) {
+            spec.afterRecipe(matchesRealGradle());
             spec.beforeRecipe(withToolingApi("8.14.5"));
-        }
-
-        @Test
-        void doNotPinWhenNotVersionedOnMap() {
-            rewriteRun(
-              spec -> spec.recipe(new ChangeDependency("mysql", "mysql-connector-java", "com.mysql", "mysql-connector-j", "8.0.x", null, null, true)),
-              buildGradle(
-                """
-                  plugins {
-                    id 'java'
-                    id 'org.springframework.boot' version '2.6.1'
-                    id 'io.spring.dependency-management' version '1.0.11.RELEASE'
-                  }
-
-                  repositories {
-                     mavenCentral()
-                  }
-
-                  dependencies {
-                      runtimeOnly group: 'mysql', name: 'mysql-connector-java'
-                  }
-                  """,
-                """
-                  plugins {
-                    id 'java'
-                    id 'org.springframework.boot' version '2.6.1'
-                    id 'io.spring.dependency-management' version '1.0.11.RELEASE'
-                  }
-
-                  repositories {
-                     mavenCentral()
-                  }
-
-                  dependencies {
-                      runtimeOnly group: 'com.mysql', name: 'mysql-connector-j'
-                  }
-                  """
-              )
-            );
-        }
-
-        @Test
-        void doNotPinWhenNotVersioned() {
-            rewriteRun(
-              spec -> spec.recipe(new ChangeDependency("mysql", "mysql-connector-java", "com.mysql", "mysql-connector-j", "8.0.x", null, null, true)),
-              buildGradle(
-                """
-                  plugins {
-                    id 'java'
-                    id 'org.springframework.boot' version '2.6.1'
-                    id 'io.spring.dependency-management' version '1.0.11.RELEASE'
-                  }
-
-                  repositories {
-                     mavenCentral()
-                  }
-
-                  dependencies {
-                      runtimeOnly 'mysql:mysql-connector-java'
-                  }
-                  """,
-                """
-                  plugins {
-                    id 'java'
-                    id 'org.springframework.boot' version '2.6.1'
-                    id 'io.spring.dependency-management' version '1.0.11.RELEASE'
-                  }
-
-                  repositories {
-                     mavenCentral()
-                  }
-
-                  dependencies {
-                      runtimeOnly 'com.mysql:mysql-connector-j'
-                  }
-                  """
-              )
-            );
         }
 
         @Test
         void pinWhenOverrideManagedVersion() {
             rewriteRun(
-              spec -> spec.recipe(new ChangeDependency("mysql", "mysql-connector-java", "com.mysql", "mysql-connector-j", "8.0.x", null, true, true)),
+              spec -> spec.recipe(new ChangeDependency("mysql", "mysql-connector-java", "com.mysql", "mysql-connector-j", "8.3.x", null, true, true))
+                .beforeRecipe(notComparedWithRealGradle("the marker keeps the exclusion the BOM has for the old coordinates")),
               buildGradle(
                 """
                   plugins {
@@ -2020,9 +2088,364 @@ class ChangeDependencyTest implements RewriteTest {
                   }
 
                   dependencies {
-                      runtimeOnly 'com.mysql:mysql-connector-j:8.0.33'
+                      runtimeOnly 'com.mysql:mysql-connector-j:8.3.0'
                   }
                   """
+              )
+            );
+        }
+    }
+
+    @Nested
+    class ExtraPropertyVersionVariable {
+        private static final String COMMONS_LANG_3_VERSION = "3\\.\\d+\\.\\d+";
+
+        private final ChangeDependency commonsLangToLang3 = new ChangeDependency(
+          "commons-lang", "commons-lang", "org.apache.commons", "commons-lang3", "3.x", null, null, null);
+
+        @Test
+        void extBlock() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  ext {
+                      commonsLangVersion = '2.6'
+                  }
+                  dependencies {
+                      implementation "commons-lang:commons-lang:$commonsLangVersion"
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("commonsLangVersion = '" + COMMONS_LANG_3_VERSION + "'")
+                  .contains("implementation \"org.apache.commons:commons-lang3:$commonsLangVersion\"")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void extFieldAccess() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  ext.commonsLangVersion = '2.6'
+                  dependencies {
+                      implementation "commons-lang:commons-lang:$commonsLangVersion"
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("ext.commonsLangVersion = '" + COMMONS_LANG_3_VERSION + "'")
+                  .contains("implementation \"org.apache.commons:commons-lang3:$commonsLangVersion\"")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void gradleProperties() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              properties(
+                """
+                  commonsLangVersion=2.6
+                  """,
+                spec -> spec.path("gradle.properties")
+                  .after(actual -> assertThat(actual)
+                    .containsPattern("commonsLangVersion=" + COMMONS_LANG_3_VERSION)
+                    .actual())
+              ),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  dependencies {
+                      implementation "commons-lang:commons-lang:$commonsLangVersion"
+                  }
+                  """,
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  dependencies {
+                      implementation "org.apache.commons:commons-lang3:$commonsLangVersion"
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void kotlinDslExtraDelegate() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              buildGradleKts(
+                """
+                  plugins {
+                      `java-library`
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  val commonsLangVersion by extra("2.6")
+                  dependencies {
+                      implementation("commons-lang:commons-lang:$commonsLangVersion")
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("val commonsLangVersion by extra\\(\"" + COMMONS_LANG_3_VERSION + "\"\\)")
+                  .contains("implementation(\"org.apache.commons:commons-lang3:$commonsLangVersion\")")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void sharedWithUnrelatedDependencyGetsLiteralVersion() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  ext {
+                      sharedVersion = '2.6'
+                  }
+                  dependencies {
+                      implementation "commons-lang:commons-lang:$sharedVersion"
+                      implementation "commons-io:commons-io:$sharedVersion"
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .contains("sharedVersion = '2.6'")
+                  .containsPattern("implementation \"org.apache.commons:commons-lang3:" + COMMONS_LANG_3_VERSION + "\"")
+                  .contains("implementation \"commons-io:commons-io:$sharedVersion\"")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void declaredInRootProjectUsedInSubproject() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              settingsGradle(
+                """
+                  rootProject.name = 'root'
+                  include 'app'
+                  """
+              ),
+              buildGradle(
+                """
+                  ext {
+                      commonsLangVersion = '2.6'
+                  }
+                  subprojects {
+                      repositories {
+                          mavenCentral()
+                      }
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("commonsLangVersion = '" + COMMONS_LANG_3_VERSION + "'")
+                  .actual())
+              ),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  dependencies {
+                      implementation "commons-lang:commons-lang:$commonsLangVersion"
+                  }
+                  """,
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  dependencies {
+                      implementation "org.apache.commons:commons-lang3:$commonsLangVersion"
+                  }
+                  """,
+                spec -> spec.path("app/build.gradle")
+              )
+            );
+        }
+
+        @Test
+        void extSetMethod() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  ext.set('commonsLangVersion', '2.6')
+                  dependencies {
+                      implementation "commons-lang:commons-lang:$commonsLangVersion"
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("ext.set\\('commonsLangVersion', '" + COMMONS_LANG_3_VERSION + "'\\)")
+                  .contains("implementation \"org.apache.commons:commons-lang3:$commonsLangVersion\"")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void extSubscriptAccess() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  ext['commonsLangVersion'] = '2.6'
+                  dependencies {
+                      implementation "commons-lang:commons-lang:$commonsLangVersion"
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("ext\\['commonsLangVersion'\\] = '" + COMMONS_LANG_3_VERSION + "'")
+                  .contains("implementation \"org.apache.commons:commons-lang3:$commonsLangVersion\"")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void kotlinDslExtraSubscript() {
+            rewriteRun(
+              spec -> spec.recipe(commonsLangToLang3),
+              buildGradleKts(
+                """
+                  plugins {
+                      `java-library`
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  extra["commonsLangVersion"] = "2.6"
+                  val commonsLangVersion: String by extra
+                  dependencies {
+                      implementation("commons-lang:commons-lang:$commonsLangVersion")
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("extra\\[\"commonsLangVersion\"\\] = \"" + COMMONS_LANG_3_VERSION + "\"")
+                  .contains("val commonsLangVersion: String by extra\n")
+                  .contains("implementation(\"org.apache.commons:commons-lang3:$commonsLangVersion\")")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void warnOnExtraPropertyWhenResolutionFails() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeDependency(
+                "commons-lang", "commons-lang", "org.openrewrite.nonexistent", "does-not-exist", "1.x", null, null, null)),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  repositories {
+                      mavenCentral()
+                  }
+                  ext {
+                      commonsLangVersion = '2.6'
+                  }
+                  dependencies {
+                      implementation "commons-lang:commons-lang:$commonsLangVersion"
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .contains("/*~~(org.openrewrite.nonexistent:does-not-exist failed. Unable to download metadata.")
+                  .containsPattern("~~>\\*/commonsLangVersion = '2.6'")
+                  .actual())
+              )
+            );
+        }
+
+        @Test
+        void survivorVersionDeclaredInRootProject() {
+            rewriteRun(
+              spec -> spec.recipe(new ChangeDependency(
+                "org.hibernate", "hibernate-entitymanager", "org.hibernate", "hibernate-core", "5.5.x", null, null, null)),
+              settingsGradle(
+                """
+                  rootProject.name = 'root'
+                  include 'app'
+                  """
+              ),
+              buildGradle(
+                """
+                  ext {
+                      hibernateVersion = '5.1.17.Final'
+                  }
+                  subprojects {
+                      repositories {
+                          mavenCentral()
+                      }
+                  }
+                  """,
+                spec -> spec.after(actual -> assertThat(actual)
+                  .containsPattern("hibernateVersion = '5\\.5\\.\\d+\\.Final'")
+                  .actual())
+              ),
+              buildGradle(
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  dependencies {
+                      implementation "org.hibernate:hibernate-core:$hibernateVersion"
+                      implementation "org.hibernate:hibernate-entitymanager:$hibernateVersion"
+                  }
+                  """,
+                """
+                  plugins {
+                      id 'java-library'
+                  }
+                  dependencies {
+                      implementation "org.hibernate:hibernate-core:$hibernateVersion"
+                  }
+                  """,
+                spec -> spec.path("app/build.gradle")
               )
             );
         }

@@ -1,0 +1,26 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      pkg:
+        specifier: file:./pkgs/pkg
+        version: file:pkgs/pkg
+
+  a: {}
+
+packages:
+
+  pkg@file:pkgs/pkg:
+    resolution: {directory: pkgs/pkg, type: directory}
+
+snapshots:
+
+  pkg@file:pkgs/pkg:
+    dependencies:
+      x: link:sub

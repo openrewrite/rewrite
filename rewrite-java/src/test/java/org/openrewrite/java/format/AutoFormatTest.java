@@ -89,7 +89,7 @@ class AutoFormatTest implements RewriteTest {
               )))
             .dependsOn("""
               package com.example;
-              
+
               public class MyObject {
                   public MyObject(String... x) {}
                   public static Builder builder() { return new Builder(); }
@@ -101,7 +101,7 @@ class AutoFormatTest implements RewriteTest {
                       Builder nested(MyObject nested) { return this; }
                       MyObject build() { return new MyObject(); }
                   }
-              
+
                   public static void outerMethod(String... x) {}
                   public static String innerMethod(String... x) { return ""; }
                   public static String veryLongMethodNameThatExceedsTheMaxLimit(String... x) { return ""; }
@@ -508,7 +508,7 @@ class AutoFormatTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -521,7 +521,7 @@ class AutoFormatTest implements RewriteTest {
             """
               @Foo @Foo class Test {
                   @Foo @Foo int field;
-              
+
                   @Foo @Foo void method(
                           @Foo
                           @Foo
@@ -531,13 +531,13 @@ class AutoFormatTest implements RewriteTest {
                       int localVar;
                   }
               }
-              
+
               enum MyEnum {
                   @Foo
                   @Foo
                   VALUE
               }
-              
+
               record someRecord(
                       @Foo
                       @Foo
@@ -551,18 +551,18 @@ class AutoFormatTest implements RewriteTest {
                   @Foo
                   @Foo
                   int field;
-              
+
                   @Foo
                   @Foo
                   void method(@Foo @Foo int param) {
                       @Foo @Foo int localVar;
                   }
               }
-              
+
               enum MyEnum {
                   @Foo @Foo VALUE
               }
-              
+
               record someRecord(@Foo @Foo String name) {
               }
               """
@@ -576,7 +576,7 @@ class AutoFormatTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -593,18 +593,18 @@ class AutoFormatTest implements RewriteTest {
                   @Foo
                   @Foo
                   int field;
-              
+
                   @Foo
                   @Foo
                   void method(@Foo @Foo int param) {
                       @Foo @Foo int localVar;
                   }
               }
-              
+
               enum MyEnum {
                   @Foo @Foo VALUE
               }
-              
+
               record someRecord(
                       @Foo @Foo String name) {
               }
@@ -616,18 +616,18 @@ class AutoFormatTest implements RewriteTest {
                   @Foo
                   @Foo
                   int field;
-              
+
                   @Foo
                   @Foo
                   void method(@Foo @Foo int param) {
                       @Foo @Foo int localVar;
                   }
               }
-              
+
               enum MyEnum {
                   @Foo @Foo VALUE
               }
-              
+
               record someRecord(@Foo @Foo String name) {
               }
               """
@@ -641,7 +641,7 @@ class AutoFormatTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -654,7 +654,7 @@ class AutoFormatTest implements RewriteTest {
             """
               @Foo @Foo final class Test {
                   @Foo @Foo private int field;
-              
+
                   @Foo @Foo public void method(
                           @Foo
                           @Foo
@@ -672,7 +672,7 @@ class AutoFormatTest implements RewriteTest {
                   @Foo
                   @Foo
                   private int field;
-              
+
                   @Foo
                   @Foo
                   public void method(@Foo @Foo final int param) {
@@ -690,7 +690,7 @@ class AutoFormatTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -707,7 +707,7 @@ class AutoFormatTest implements RewriteTest {
                   @Foo
                   @Foo
                   private int field;
-              
+
                   @Foo
                   @Foo
                   public void method(@Foo @Foo final int param) {
@@ -725,7 +725,7 @@ class AutoFormatTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -738,11 +738,11 @@ class AutoFormatTest implements RewriteTest {
             """
               @Foo @Foo class Test<T> {
                   @Foo @Foo private int field;
-              
+
                   @Foo @Foo Test(int field) {
                       this.field = field;
                   }
-              
+
                   @Foo @Foo T method(
                           @Foo
                           @Foo
@@ -761,13 +761,13 @@ class AutoFormatTest implements RewriteTest {
                   @Foo
                   @Foo
                   private int field;
-              
+
                   @Foo
                   @Foo
                   Test(int field) {
                       this.field = field;
                   }
-              
+
                   @Foo
                   @Foo
                   T method(@Foo @Foo T param) {
@@ -786,7 +786,7 @@ class AutoFormatTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -803,13 +803,13 @@ class AutoFormatTest implements RewriteTest {
                   @Foo
                   @Foo
                   private int field;
-              
+
                   @Foo
                   @Foo
                   Test(int field) {
                       this.field = field;
                   }
-              
+
                   @Foo
                   @Foo
                   T method(@Foo @Foo T param) {
@@ -828,7 +828,7 @@ class AutoFormatTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -844,20 +844,20 @@ class AutoFormatTest implements RewriteTest {
                   String method1() {
                       return "test";
                   }
-              
+
                   @Foo /* comment
                   on multiple
                   lines */
                   String method2() {
                       return "test";
                   }
-              
+
                   @Foo
                   //comment
                   String method3() {
                       return "test";
                   }
-              
+
                   @Foo
                   /* comment
                   on multiple
@@ -877,7 +877,7 @@ class AutoFormatTest implements RewriteTest {
           java(
             """
               import java.lang.annotation.Repeatable;
-              
+
               @Repeatable(Foo.Foos.class)
               @interface Foo {
                   @interface Foos {
@@ -893,20 +893,20 @@ class AutoFormatTest implements RewriteTest {
                   final String method1() {
                       return "test";
                   }
-              
+
                   @Foo /* comment
                   on multiple
                   lines */
                   final String method2() {
                       return "test";
                   }
-              
+
                   @Foo
                   //comment
                   final String method3() {
                       return "test";
                   }
-              
+
                   @Foo
                   /* comment
                   on multiple
@@ -922,19 +922,19 @@ class AutoFormatTest implements RewriteTest {
                   final String method1() {
                       return "test";
                   }
-              
+
                   @Foo /* comment
                   on multiple
                   lines */ final String method2() {
                       return "test";
                   }
-              
+
                   @Foo
                   //comment
                   final String method3() {
                       return "test";
                   }
-              
+
                   @Foo
                   /* comment
                   on multiple
@@ -986,7 +986,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder().name("test").age(25).build();
@@ -995,7 +995,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1015,7 +1015,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.newBuilder().name("test").age(25).build();
@@ -1024,7 +1024,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.newBuilder()
@@ -1044,7 +1044,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1064,7 +1064,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1076,7 +1076,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1096,7 +1096,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1108,7 +1108,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1128,7 +1128,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder().name("test").nested(MyObject.builder().name("nested").build()).build();
@@ -1137,7 +1137,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1159,14 +1159,14 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       private final MyObject value = MyObject.builder().name("hello").age(30).build();
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       private final MyObject value = MyObject.builder()
                               .name("hello")
@@ -1184,7 +1184,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       MyObject test() {
                           return MyObject.builder().name("hello").age(30).build();
@@ -1193,7 +1193,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       MyObject test() {
                           return MyObject.builder()
@@ -1213,7 +1213,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder().build();
@@ -1222,7 +1222,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1240,7 +1240,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder().name("hello") /* comment */ .age(30).build();
@@ -1249,7 +1249,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1269,9 +1269,9 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.function.Supplier;
-                  
+
                   class Test {
                       void test() {
                           Supplier<MyObject> supplier = () -> MyObject.builder().name("hello").age(30).build();
@@ -1280,9 +1280,9 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.function.Supplier;
-                  
+
                   class Test {
                       void test() {
                           Supplier<MyObject> supplier = () -> MyObject.builder()
@@ -1302,7 +1302,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           String result = "hello".toUpperCase().substring(1).trim();
@@ -1312,7 +1312,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           String result = "hello".toUpperCase()
@@ -1334,7 +1334,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject s1 = MyObject.builder().name("a").age(1).build();
@@ -1344,7 +1344,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject s1 = MyObject.builder()
@@ -1368,9 +1368,9 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.Arrays;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder().name("test").items(Arrays.asList("a", "b", "c")).build();
@@ -1379,9 +1379,9 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.Arrays;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1401,7 +1401,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder().name("test").nested(MyObject.builder().build()).age(30).build();
@@ -1410,7 +1410,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = MyObject.builder()
@@ -1432,10 +1432,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       void test(List<String> list) {
                           List<String> result = list.stream().filter(s -> s.length() > 3)
@@ -1446,10 +1446,10 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       void test(List<String> list) {
                           List<String> result = list.stream()
@@ -1470,7 +1470,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject root = MyObject.builder().name("root").nested(
@@ -1488,7 +1488,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject root = MyObject.builder()
@@ -1519,10 +1519,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.Collection;
                   import java.util.Optional;
-                  
+
                   class Test {
                       Optional<Item> findItem(Collection<Item> collection) {
                           return collection.stream().filter(item -> {
@@ -1534,20 +1534,20 @@ class AutoFormatTest implements RewriteTest {
                               return false;
                           }).findFirst();
                       }
-                  
+
                       boolean someCondition(Item item) { return true; }
                       boolean otherCondition(Item item) { return false; }
-                  
+
                       static class Item {
                       }
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.Collection;
                   import java.util.Optional;
-                  
+
                   class Test {
                       Optional<Item> findItem(Collection<Item> collection) {
                           return collection.stream()
@@ -1561,15 +1561,15 @@ class AutoFormatTest implements RewriteTest {
                                   })
                                   .findFirst();
                       }
-                  
+
                       boolean someCondition(Item item) {
                           return true;
                       }
-                  
+
                       boolean otherCondition(Item item) {
                           return false;
                       }
-                  
+
                       static class Item {
                       }
                   }
@@ -1584,10 +1584,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<String> process(List<Item> items) {
                           return items.stream().filter(item -> {
@@ -1602,7 +1602,7 @@ class AutoFormatTest implements RewriteTest {
                               return result.toUpperCase();
                           }).collect(Collectors.toList());
                       }
-                  
+
                       static class Item {
                           boolean isValid() { return true; }
                       }
@@ -1610,10 +1610,10 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<String> process(List<Item> items) {
                           return items.stream()
@@ -1631,7 +1631,7 @@ class AutoFormatTest implements RewriteTest {
                                   })
                                   .collect(Collectors.toList());
                       }
-                  
+
                       static class Item {
                           boolean isValid() {
                               return true;
@@ -1649,10 +1649,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<Integer> process(List<String> items) {
                           return items.stream().filter(s -> s.length() > 3).map(s -> {
@@ -1667,10 +1667,10 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<Integer> process(List<String> items) {
                           return items.stream()
@@ -1698,10 +1698,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<String> process(List<Department> departments) {
                           return departments.stream().flatMap(dept -> {
@@ -1711,12 +1711,12 @@ class AutoFormatTest implements RewriteTest {
                                   .map(emp -> dept.name + ": " + emp.name);
                           }).sorted().distinct().collect(Collectors.toList());
                       }
-                  
+
                       static class Department {
                           String name;
                           List<Employee> employees;
                       }
-                  
+
                       static class Employee {
                           String name;
                           boolean active;
@@ -1725,10 +1725,10 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<String> process(List<Department> departments) {
                           return departments.stream()
@@ -1742,12 +1742,12 @@ class AutoFormatTest implements RewriteTest {
                                   .distinct()
                                   .collect(Collectors.toList());
                       }
-                  
+
                       static class Department {
                           String name;
                           List<Employee> employees;
                       }
-                  
+
                       static class Employee {
                           String name;
                           boolean active;
@@ -1764,10 +1764,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<String> process(List<String> items) {
                           return items.stream().filter(this::isValid).map(s -> {
@@ -1775,17 +1775,17 @@ class AutoFormatTest implements RewriteTest {
                               return processed.toUpperCase();
                           }).sorted(String::compareTo).collect(Collectors.toList());
                       }
-                  
+
                       boolean isValid(String s) { return s != null && !s.isEmpty(); }
                       String preprocess(String s) { return s.trim(); }
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<String> process(List<String> items) {
                           return items.stream()
@@ -1797,11 +1797,11 @@ class AutoFormatTest implements RewriteTest {
                                   .sorted(String::compareTo)
                                   .collect(Collectors.toList());
                       }
-                  
+
                       boolean isValid(String s) {
                           return s != null && !s.isEmpty();
                       }
-                  
+
                       String preprocess(String s) {
                           return s.trim();
                       }
@@ -1817,10 +1817,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<String> process(List<String> items) {
                           return items.stream().peek(item -> {
@@ -1834,10 +1834,10 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       List<String> process(List<String> items) {
                           return items.stream()
@@ -1863,10 +1863,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.Collection;
                   import java.util.Optional;
-                  
+
                   class Test {
                       Optional<Item> findItem(Collection<Item> collection) {
                           return collection.stream()
@@ -1880,15 +1880,15 @@ class AutoFormatTest implements RewriteTest {
                                   })
                                   .findFirst();
                       }
-                  
+
                       boolean someCondition(Item item) {
                           return true;
                       }
-                  
+
                       boolean otherCondition(Item item) {
                           return false;
                       }
-                  
+
                       static class Item {
                       }
                   }
@@ -1903,9 +1903,9 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
-                  
+
                   class Test {
                       Integer sum(List<Integer> numbers) {
                           return numbers.stream().filter(n -> n > 0).reduce(0, (a, b) -> {
@@ -1918,9 +1918,9 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
-                  
+
                   class Test {
                       Integer sum(List<Integer> numbers) {
                           return numbers.stream()
@@ -1943,10 +1943,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       MyObject process(List<String> items) {
                           return MyObject.builder().items(items.stream().filter(s -> s.length() > 3).map(String::toUpperCase).collect(Collectors.toList())).name("name").build();
@@ -1955,10 +1955,10 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.stream.Collectors;
-                  
+
                   class Test {
                       MyObject process(List<String> items) {
                           return MyObject.builder()
@@ -1981,7 +1981,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test1 {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -1992,7 +1992,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test1 {
                       void test() {
                           MyObject.outerMethod("arg1", MyObject.innerMethod("nested1", "nested2", "nested3"), "arg3");
@@ -2003,7 +2003,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test2 {
                       void test() {
                           MyObject.outerMethod(
@@ -2020,7 +2020,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test2 {
                       void test() {
                           MyObject.outerMethod("arg1", MyObject.innerMethod("nested1", "nested2", "nested3"), "arg3");
@@ -2031,7 +2031,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test3 {
                       void test() {
                           MyObject.outerMethod("arg1", MyObject.innerMethod("nested1", "nested2", "nested3"), "arg3");
@@ -2072,15 +2072,15 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test1 {
-                      private static final StringBuilder sb = new StringBuilder().append("testing long methods").append(" get wrapped").append(" and receive correct indentation");              
+                      private static final StringBuilder sb = new StringBuilder().append("testing long methods").append(" get wrapped").append(" and receive correct indentation");
                       private final MyObject value = MyObject.builder().name("hello").age(30).build();
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   class Test1 {
                       private static final StringBuilder sb = new StringBuilder().append("testing long methods").append(" get wrapped").append(" and receive correct indentation");
                       private final MyObject value = MyObject.builder()
@@ -2120,7 +2120,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test1 {
                       private static final StringBuilder sb = new StringBuilder().append("testing long methods").append(" get wrapped").append(" and receive correct indentation");
                       private static final StringBuilder sb1 =
@@ -2130,7 +2130,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test1 {
                       private static final StringBuilder sb = new StringBuilder().append("testing long methods")
                                                                                  .append(" get wrapped")
@@ -2160,7 +2160,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name, int age, boolean active) {
                       }
@@ -2168,7 +2168,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                                   int age,
@@ -2187,14 +2187,14 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   interface Test {
                       void method(String name, int age, boolean active);
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   interface Test {
                       void method(String name,
                                   int age,
@@ -2212,7 +2212,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name, int age) {
                       }
@@ -2220,7 +2220,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                                   int age) {
@@ -2238,7 +2238,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name) {
                       }
@@ -2246,7 +2246,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name) {
                       }
@@ -2263,7 +2263,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                                   int age,
@@ -2273,7 +2273,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                                   int age,
@@ -2292,10 +2292,10 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.Map;
-                  
+
                   class Test {
                       void method(List<String> names, Map<String, Integer> ages) {
                       }
@@ -2303,10 +2303,10 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.Map;
-                  
+
                   class Test {
                       void method(List<String> names,
                                   Map<String, Integer> ages) {
@@ -2324,7 +2324,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String[] names, int[] ages, boolean[][] flags) {
                       }
@@ -2332,7 +2332,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String[] names,
                                   int[] ages,
@@ -2351,7 +2351,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name, int... values) {
                       }
@@ -2359,7 +2359,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                                   int... values) {
@@ -2377,7 +2377,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       Test(String name, int age, boolean active) {
                       }
@@ -2385,7 +2385,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       Test(String name,
                            int age,
@@ -2404,7 +2404,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name, /* age parameter */ int age, boolean active) {
                       }
@@ -2412,7 +2412,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name, /* age parameter */
                                   int age,
@@ -2431,7 +2431,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       String method(String name, int age) {
                           return name;
@@ -2440,7 +2440,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       String method(String name,
                                     int age) {
@@ -2460,9 +2460,9 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.io.IOException;
-                  
+
                   class Test {
                       void method(String name, int age) throws IOException {
                       }
@@ -2470,9 +2470,9 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.io.IOException;
-                  
+
                   class Test {
                       void method(String name,
                                   int age) throws IOException {
@@ -2490,7 +2490,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       public void method(String name, int age) {
                       }
@@ -2498,7 +2498,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       public void method(String name,
                                          int age) {
@@ -2516,7 +2516,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       static void method(String name, int age) {
                       }
@@ -2524,7 +2524,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       static void method(String name,
                                          int age) {
@@ -2542,14 +2542,14 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   abstract class Test {
                       abstract void method(String name, int age);
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   abstract class Test {
                       abstract void method(String name,
                                            int age);
@@ -2566,14 +2566,14 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   interface Test {
                       void method(String name, int age);
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   interface Test {
                       void method(String name,
                                   int age);
@@ -2590,11 +2590,11 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.Map;
                   import java.util.function.Function;
-                  
+
                   class Test {
                       <T, R> Map<T, List<R>> method(List<T> input, Function<T, List<R>> mapper) {
                           return null;
@@ -2603,11 +2603,11 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
                   import java.util.Map;
                   import java.util.function.Function;
-                  
+
                   class Test {
                       <T, R> Map<T, List<R>> method(List<T> input,
                                                     Function<T, List<R>> mapper) {
@@ -2626,7 +2626,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method() {
                       }
@@ -2634,7 +2634,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method() {
                       }
@@ -2651,23 +2651,23 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method1(String name, int age) {
                       }
-                  
+
                       void method2(boolean active, double value) {
                       }
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method1(String name,
                                    int age) {
                       }
-                  
+
                       void method2(boolean active,
                                    double value) {
                       }
@@ -2684,7 +2684,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       static class Inner {
                           void method(String name, int age) {
@@ -2694,7 +2694,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       static class Inner {
                           void method(String name,
@@ -2714,7 +2714,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(final String name, final int age) {
                       }
@@ -2722,7 +2722,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(final String name,
                                   final int age) {
@@ -2740,9 +2740,9 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.List;
-                  
+
                   class Test {
                       void method(String name, int age, List<String> items, boolean active, double[] values) {
                       }
@@ -2750,9 +2750,9 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.List;
-                  
+
                   class Test {
                       void method(String name,
                                   int age,
@@ -2773,22 +2773,22 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void shortMethod(String n, int a) {
                       }
-                  
+
                       void veryLongMethodNameThatExceedsTheLimit(String name, int age, boolean active) {
                       }
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void shortMethod(String n, int a) {
                       }
-                  
+
                       void veryLongMethodNameThatExceedsTheLimit(String name,
                                                                  int age,
                                                                  boolean active) {
@@ -2806,7 +2806,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name, int age) {
                       }
@@ -2814,7 +2814,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name, int age) {
                       }
@@ -2831,7 +2831,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                           int age) {
@@ -2840,7 +2840,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                                   int age) {
@@ -2858,7 +2858,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                           int age, boolean active) {
@@ -2867,7 +2867,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void method(String name,
                                   int age,
@@ -2938,7 +2938,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", "arg2", "arg3");
@@ -2947,7 +2947,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -2967,7 +2967,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", "arg2");
@@ -2976,7 +2976,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -2995,7 +2995,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1");
@@ -3013,7 +3013,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = new MyObject("arg1", "arg2", "arg3");
@@ -3022,7 +3022,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject obj = new MyObject("arg1",
@@ -3042,7 +3042,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -3062,7 +3062,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", /* comment */ "arg2", "arg3");
@@ -3071,7 +3071,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", /* comment */
@@ -3091,7 +3091,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", MyObject.innerMethod("nested1", "nested2", "nested3"), "arg3");
@@ -3100,7 +3100,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -3122,14 +3122,14 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       private final String value = MyObject.innerMethod("arg1", "arg2", "arg3");
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       private final String value = MyObject.innerMethod("arg1",
                               "arg2",
@@ -3147,7 +3147,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       String test() {
                           return MyObject.innerMethod("arg1", "arg2", "arg3");
@@ -3156,7 +3156,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       String test() {
                           return MyObject.innerMethod("arg1",
@@ -3176,7 +3176,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -3186,7 +3186,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -3212,20 +3212,20 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           short1("a", "b");
                           MyObject.veryLongMethodNameThatExceedsTheMaxLimit("arg1", "arg2", "arg3");
                       }
-                  
+
                       private static void short1(String a, String b) {
                       }
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           short1("a", "b");
@@ -3233,7 +3233,7 @@ class AutoFormatTest implements RewriteTest {
                                   "arg2",
                                   "arg3");
                       }
-                  
+
                       private static void short1(String a, String b) {
                       }
                   }
@@ -3255,7 +3255,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", "arg2");
@@ -3279,7 +3279,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", "arg2", "arg3");
@@ -3288,7 +3288,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod(
@@ -3315,7 +3315,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", "arg2", "arg3");
@@ -3324,7 +3324,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -3352,7 +3352,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1", "arg2", "arg3");
@@ -3361,7 +3361,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod(
@@ -3383,12 +3383,12 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test1() {
                           MyObject.outerMethod("a", "b", "c");
                       }
-                  
+
                       void test2() {
                           MyObject.innerMethod("x", "y", "z");
                       }
@@ -3396,14 +3396,14 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test1() {
                           MyObject.outerMethod("a",
                                   "b",
                                   "c");
                       }
-                  
+
                       void test2() {
                           MyObject.innerMethod("x",
                                   "y",
@@ -3422,30 +3422,30 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.function.Function;
-                  
+
                   class Test {
                       void test() {
                           process("arg1", x -> x.toUpperCase(), "arg3");
                       }
-                  
+
                       void process(String a, Function<String, String> f, String c) {
                       }
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.function.Function;
-                  
+
                   class Test {
                       void test() {
                           process("arg1",
                                   x -> x.toUpperCase(),
                                   "arg3");
                       }
-                  
+
                       void process(String a, Function<String, String> f, String c) {
                       }
                   }
@@ -3461,25 +3461,25 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.function.Function;
-                  
+
                   class Test {
                       void test() {
                           process("arg1", x -> {
                               return x.toUpperCase();
                           }, "arg3");
                       }
-                  
+
                       void process(String a, Function<String, String> f, String c) {
                       }
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.function.Function;
-                  
+
                   class Test {
                       void test() {
                           process("arg1",
@@ -3488,7 +3488,7 @@ class AutoFormatTest implements RewriteTest {
                                   },
                                   "arg3");
                       }
-                  
+
                       void process(String a, Function<String, String> f, String c) {
                       }
                   }
@@ -3504,7 +3504,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod(
@@ -3516,7 +3516,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           MyObject.outerMethod("arg1",
@@ -3536,20 +3536,20 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   import java.util.ArrayList;
                   import java.util.List;
-                  
+
                   class Test {
                       private final MyObject obj = new MyObject("a", "b", "c");
                   }
                   """,
                 """
                   package com.example;
-                  
+
                   import java.util.ArrayList;
                   import java.util.List;
-                  
+
                   class Test {
                       private final MyObject obj = new MyObject("a",
                               "b",
@@ -3567,7 +3567,7 @@ class AutoFormatTest implements RewriteTest {
               java(
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           String result = "hello"
@@ -3578,7 +3578,7 @@ class AutoFormatTest implements RewriteTest {
                   """,
                 """
                   package com.example;
-                  
+
                   class Test {
                       void test() {
                           String result = "hello".substring(1,

@@ -154,10 +154,10 @@ def test_uses_type_matches_a_subtype_of_the_named_type():
 
 
 def test_uses_type_with_check_assignability_matches_types_of_called_methods():
-    # `tzinfo` appears only as the type of `now`'s `tz` parameter.
-    implicit_only = _parse_attributed("from datetime import datetime\nnow = datetime.now()\n")
-    assert not _matches(uses_type("datetime.tzinfo").local_visitor, implicit_only)
-    assert _matches(uses_type("datetime.tzinfo", check_assignability=True).local_visitor, implicit_only)
+    # `PathLike` appears only in the type of `stat`'s `path` parameter.
+    implicit_only = _parse_attributed("import os\nos.stat('setup.py')\n")
+    assert not _matches(uses_type("os.PathLike").local_visitor, implicit_only)
+    assert _matches(uses_type("os.PathLike", check_assignability=True).local_visitor, implicit_only)
 
 
 def test_uses_type_with_check_assignability_reads_a_call_whose_method_has_no_parameter_types():

@@ -1,0 +1,7 @@
+Scope: all 2 workspace projects
+(node:62126) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+/project/a:
+ ERR_PNPM_NO_MATCHING_VERSION_INSIDE_WORKSPACE  In a: No matching version found for nope@^1.0.0 inside the workspace
+
+This error happened while installing a direct dependency of /project/a

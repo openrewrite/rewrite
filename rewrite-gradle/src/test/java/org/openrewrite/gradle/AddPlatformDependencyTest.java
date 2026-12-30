@@ -26,12 +26,15 @@ import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
+import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.toolingapi.Assertions.matchesRealGradle;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.java.Assertions.*;
 
 class AddPlatformDependencyTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
+        spec.afterRecipe(matchesRealGradle());
         spec.beforeRecipe(withToolingApi())
           .parser(JavaParser.fromJavaVersion().classpath(
             "junit-jupiter-api",
@@ -214,8 +217,7 @@ class AddPlatformDependencyTest implements RewriteTest {
     @Test
     void addsToImplementationScopeWhenNoConfigurationSpecified() {
         rewriteRun(
-          spec -> spec.recipe(new AddPlatformDependency("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, null, null))
-            .typeValidationOptions(TypeValidation.none()),
+          spec -> spec.recipe(new AddPlatformDependency("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, null, null)),
           mavenProject("project",
             srcMainJava(java(usingGuavaIntMath)),
             buildGradle(
@@ -250,7 +252,8 @@ class AddPlatformDependencyTest implements RewriteTest {
     void onlyAddsToParentConfigurationWhenNoConfigurationSpecified() {
         rewriteRun(
           spec -> spec.recipe(new AddPlatformDependency("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, null, null))
-            .typeValidationOptions(TypeValidation.none()),
+            .typeValidationOptions(TypeValidation.all()
+              .classDeclarations(false).identifiers(false).methodDeclarations(false)),
           mavenProject("project",
             srcMainJava(java(usingGuavaIntMath)),
             srcTestJava(java(usingGuavaIntMath)),
@@ -403,6 +406,94 @@ class AddPlatformDependencyTest implements RewriteTest {
                     }
                 }
                 """.formatted(gradleConfiguration)
+            )));
+    }
+
+    @Test
+    void annotatedDependenciesBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new AddPlatformDependency("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, "implementation", null)),
+          mavenProject("project",
+            srcMainJava(java(usingGuavaIntMath)),
+            buildGradleKts(
+              """
+                plugins {
+                    `java-library`
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                @Suppress("UnstableApiUsage")
+                dependencies {
+                    implementation("com.google.guava:guava:29.0-jre")
+                }
+                """,
+              """
+                plugins {
+                    `java-library`
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                @Suppress("UnstableApiUsage")
+                dependencies {
+                    implementation(platform("org.springframework.boot:spring-boot-dependencies:3.2.4"))
+                    implementation("com.google.guava:guava:29.0-jre")
+                }
+                """
+            )));
+    }
+
+    @Test
+    void conditionalBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new AddPlatformDependency("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, "implementation", null)),
+          mavenProject("project",
+            srcMainJava(java(usingGuavaIntMath)),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation 'com.google.guava:guava:29.0-jre'
+                }
+
+                if (project.hasProperty('x')) {
+                    java {
+                        withSourcesJar()
+                    }
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.4')
+                    implementation 'com.google.guava:guava:29.0-jre'
+                }
+
+                if (project.hasProperty('x')) {
+                    java {
+                        withSourcesJar()
+                    }
+                }
+                """
             )));
     }
 }

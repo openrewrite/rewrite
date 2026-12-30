@@ -1,0 +1,43 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      other:
+        specifier: 1.0.0
+        version: 1.0.0
+      tango:
+        specifier: npm:tangotango@1.0.0
+        version: tangotango@1.0.0(tangotango@1.0.0)
+
+packages:
+
+  hastango@1.0.0:
+    resolution: {integrity: sha512-RnUQ7ahJUVdiOlQm6oR0oAmKa9AwNbIecBI6YjvNr9vSplW9MzfCYg/OXMBl3JXibSBPQbKRul/BMzV6hzTX1g==}
+    peerDependencies:
+      tango: ^1.0.0
+
+  other@1.0.0:
+    resolution: {integrity: sha512-wOX2brBZd1sUhZ4oD7pMJG63yJhG2A0D+5lfooJf+Cv5OIsEiPBiFdkuSfAqqCDC/kATZr0GL5p7Wihea7Hr9w==}
+
+  tangotango@1.0.0:
+    resolution: {integrity: sha512-25dl+LG17xcz0R5gL2K1N020xohJ6WuhmM9gZRsCH6Jri12/JvfBeYqbRkcIcyZ5emRccAvYolWZAP74mTL+KA==}
+
+snapshots:
+
+  hastango@1.0.0(tangotango@1.0.0(tangotango@1.0.0)):
+    dependencies:
+      tango: tangotango@1.0.0(tangotango@1.0.0)
+
+  other@1.0.0: {}
+
+  tangotango@1.0.0(tangotango@1.0.0):
+    dependencies:
+      hastango: 1.0.0(tangotango@1.0.0(tangotango@1.0.0))
+    transitivePeerDependencies:
+      - tango

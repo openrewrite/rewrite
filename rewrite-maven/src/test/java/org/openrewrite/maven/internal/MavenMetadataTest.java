@@ -53,6 +53,15 @@ class MavenMetadataTest {
         assertThat(versioning.getRelease()).isEqualTo("2.4.2");
     }
 
+    @Test
+    void latestAndReleaseWithoutVersions() throws Exception {
+        MavenMetadata.Versioning versioning = MavenMetadata.parse(
+          "<metadata><versioning><latest>2.0-rc-1</latest><release>1.0</release></versioning></metadata>".getBytes()).getVersioning();
+        assertThat(versioning.getLatest()).isEqualTo("2.0-rc-1");
+        assertThat(versioning.getRelease()).isEqualTo("1.0");
+        assertThat(versioning.getVersions()).isEmpty();
+    }
+
     @SuppressWarnings("ConstantConditions")
     @Test
     void deserializeSnapshotMetadata() throws Exception {

@@ -16,6 +16,8 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
+import org.openrewrite.javascript.internal.lock.JsError;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -63,6 +65,22 @@ class WorkspaceManifestTest {
     }
 
     @Test
+    void pnpm8BeforeValidationTakesThePackagesAsTheyAre() {
+        PnpmRelease release = PnpmRelease.of("8.10.2");
+        assertThat(json(WorkspaceManifest.readWorkspaceManifest("overrides:\n  foo: 1.0.0\n", release)))
+          .isEqualTo("{'overrides':{'foo':'1.0.0'}}");
+        assertThat(WorkspaceManifest.readWorkspaceManifest("- \"pkg\"\n", release)).isNull();
+        assertThat(WorkspaceManifest.readWorkspaceManifest("---\n", release)).isNull();
+        assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest("packages: \"pkg\"\n", release))
+          .isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest("packages:\n  - 1\n", release))
+          .isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest("---\n", PnpmRelease.of("8.10.3")))
+          .isInstanceOf(PnpmError.class)
+          .hasMessageContaining("Expected object but found - null");
+    }
+
+    @Test
     void catalogField() {
         assertThat(json(WorkspaceManifest.readWorkspaceManifest(PACKAGES + "catalog:\n  foo: ^1.0.0\n")))
           .isEqualTo("{'packages':['packages/**','types'],'catalog':{'foo':'^1.0.0'}}");
@@ -86,5 +104,31 @@ class WorkspaceManifestTest {
         invalid(PACKAGES + "catalogs:\n  foo: null\n", "Expected named catalog foo to be an object, but found - null");
         invalid(PACKAGES + "catalogs:\n  foo:\n    bar: {}\n",
           "Catalog 'foo' has invalid entry 'bar'. Expected string specifier, but found: object");
+    }
+
+    /**
+     * pnpm reads the catalogs from 9.5.0, and rejects a null one from 11.0.1.
+     */
+    @Test
+    void aNamedCatalogThatIsNullBefore1101() {
+        for (String version : new String[]{"9.5.0", "10.34.9", "11.0.0"}) {
+            assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest(PACKAGES + "catalogs:\n  foo: null\n",
+              PnpmRelease.of(version)))
+              .isInstanceOf(JsError.class)
+              .hasMessageContaining("Cannot convert undefined or null to object");
+        }
+        assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest(PACKAGES + "catalogs:\n  foo: null\n",
+          PnpmRelease.of("11.0.1")))
+          .isInstanceOf(PnpmError.class);
+    }
+
+    @Test
+    void catalogsAreNotValidatedBefore950() {
+        for (String catalogs : new String[]{"catalog: 5\n", "catalogs: 5\n", "catalogs:\n  foo: null\n"}) {
+            assertThat(WorkspaceManifest.readWorkspaceManifest(PACKAGES + catalogs, PnpmRelease.of("9.4.0")))
+              .isNotNull();
+            assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest(PACKAGES + catalogs,
+              PnpmRelease.of("9.5.0"))).isNotInstanceOf(CannotKnow.class);
+        }
     }
 }

@@ -1,0 +1,2 @@
+[ERROR] High-risk trust downgrade for "pnpm@11.28.7" (possible package takeover)
+Trust checks are based solely on publish date, not semver. A package cannot be installed if any earlier-published version had stronger trust evidence. Earlier versions had staged publish, but this version has no trust evidence. A trust downgrade may indicate a supply chain incident.

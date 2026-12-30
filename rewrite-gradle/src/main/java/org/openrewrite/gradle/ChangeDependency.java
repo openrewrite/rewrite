@@ -20,15 +20,20 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.gradle.internal.ChangeStringLiteral;
+import org.openrewrite.gradle.internal.DependencyPlan;
 import org.openrewrite.gradle.internal.ProjectRepositories;
+import org.openrewrite.gradle.internal.RequestedVersion;
+import org.openrewrite.gradle.internal.SharedDeclarations;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindGradleProject;
+import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
+import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
 import org.openrewrite.gradle.trait.VersionCatalog;
 import org.openrewrite.groovy.tree.G;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
@@ -38,17 +43,23 @@ import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.VersionSelector;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.properties.PropertiesVisitor;
 import org.openrewrite.properties.tree.Properties;
 import org.openrewrite.semver.DependencyMatcher;
 import org.openrewrite.semver.Semver;
 
+import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 
 import static java.util.Objects.requireNonNull;
 
@@ -160,6 +171,32 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         ));
     }
 
+    private String newGroupPattern() {
+        return StringUtils.isBlank(newGroupId) ? oldGroupId : newGroupId;
+    }
+
+    private String newArtifactPattern() {
+        return StringUtils.isBlank(newArtifactId) ? oldArtifactId : newArtifactId;
+    }
+
+    private DependencyMatcher oldDependencyMatcher() {
+        return requireNonNull(DependencyMatcher.build(oldGroupId + ":" + oldArtifactId).getValue());
+    }
+
+    private DependencyMatcher newDependencyMatcher() {
+        return requireNonNull(DependencyMatcher.build(newGroupPattern() + ":" + newArtifactPattern()).getValue());
+    }
+
+    private static boolean requestsOldAndNew(GradleDependencyConfiguration configuration, DependencyMatcher oldMatcher, DependencyMatcher newMatcher) {
+        boolean oldFound = false;
+        boolean newFound = false;
+        for (Dependency d : configuration.getRequested()) {
+            oldFound |= oldMatcher.matches(d.getGroupId(), d.getArtifactId());
+            newFound |= newMatcher.matches(d.getGroupId(), d.getArtifactId());
+        }
+        return oldFound && newFound;
+    }
+
     private boolean isGlobPattern() {
         return oldGroupId.contains("*") || oldGroupId.contains("?") ||
                 oldArtifactId.contains("*") || oldArtifactId.contains("?");
@@ -171,10 +208,29 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         Set<GroupArtifact> failedResolutions = new HashSet<>();
 
         /**
+         * Version variables of an existing new-coordinate dependency that survives deduplication, in whichever
+         * build file they are used, so a definition in another file is updated along with it.
+         */
+        Set<String> survivorVersionVariables = new HashSet<>();
+
+        /**
          * The root project's repositories if it was scanned, otherwise the first one's, which a catalog resolves
          * against.
          */
         AtomicReference<@Nullable ProjectRepositories> repositories = new AtomicReference<>();
+
+        SharedDeclarations declarations = new SharedDeclarations();
+
+        /**
+         * What the version catalogs declare, which a build file requests by alias.
+         */
+        Set<GroupArtifact> catalogLibraries = new HashSet<>();
+
+        /**
+         * The repositories of every project but the root, which a root {@code subprojects} or {@code allprojects}
+         * block's dependencies resolve from.
+         */
+        Set<MavenRepository> subprojectRepositories = Collections.synchronizedSet(new LinkedHashSet<>());
     }
 
     @Override
@@ -184,7 +240,39 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        TreeVisitor<?, ExecutionContext> scanCatalog = new VersionCatalog.Matcher().asVisitor((catalog, ctx) -> {
+            acc.catalogLibraries.addAll(catalog.getLibraryVersions().keySet());
+            return catalog.getTree();
+        });
+        TreeVisitor<?, ExecutionContext> scanGradle = scanGradle(acc);
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+                return scanGradle.isAcceptable(sourceFile, ctx) || scanCatalog.isAcceptable(sourceFile, ctx);
+            }
+
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                DependencyPlan plan = DependencyPlan.current(ctx);
+                if (plan != null && tree instanceof SourceFile && isAcceptable((SourceFile) tree, ctx)) {
+                    plan.renames((SourceFile) tree, DependencyPlan.DEPENDENCY, oldGroupId, oldArtifactId);
+                }
+                if (tree instanceof SourceFile && scanCatalog.isAcceptable((SourceFile) tree, ctx)) {
+                    scanCatalog.visit(tree, ctx);
+                }
+                if (tree instanceof SourceFile && scanGradle.isAcceptable((SourceFile) tree, ctx)) {
+                    scanGradle.visit(tree, ctx);
+                }
+                return tree;
+            }
+        };
+    }
+
+    private TreeVisitor<?, ExecutionContext> scanGradle(Accumulator acc) {
         return new JavaVisitor<ExecutionContext>() {
+            final DependencyMatcher depMatcher = oldDependencyMatcher();
+            final DependencyMatcher existingMatcher = newDependencyMatcher();
+
             @Nullable
             GradleProject gradleProject;
 
@@ -201,8 +289,12 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     if (gradleProject == null) {
                         return (J) tree;
                     }
+                    acc.declarations.record((JavaSourceFile) tree, (JavaSourceFile) tree);
                     if (acc.repositories.get() == null || ":".equals(gradleProject.getPath())) {
                         acc.repositories.set(ProjectRepositories.of(gradleProject));
+                    }
+                    if (!":".equals(gradleProject.getPath())) {
+                        acc.subprojectRepositories.addAll(gradleProject.getMavenRepositories());
                     }
                 }
                 return super.visit(tree, ctx);
@@ -231,10 +323,17 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     // Also resolve for NEW-coord deps so survivor-upgrade can rewrite a variable that
                     // only the survivor references (the OLD dep might use a literal version).
                     new GradleDependency.Matcher()
-                            .groupId(newGroupId)
-                            .artifactId(newArtifactId)
+                            .groupId(newGroupPattern())
+                            .artifactId(newArtifactPattern())
                             .get(dep.getCursor())
-                            .ifPresent(newDep -> resolveAndRecordVersion(varName, m, newDep, ctx));
+                            .ifPresent(newDep -> {
+                                GradleDependencyConfiguration configuration = gradleProject == null ? null :
+                                        gradleProject.getConfiguration(newDep.getConfigurationName());
+                                if (configuration != null && requestsOldAndNew(configuration, depMatcher, existingMatcher)) {
+                                    acc.survivorVersionVariables.add(varName);
+                                }
+                                resolveAndRecordVersion(varName, m, newDep, ctx);
+                            });
                 }));
 
                 return m;
@@ -244,8 +343,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 String resolvedGroupId = !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId();
                 String resolvedArtifactId = !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId();
                 try {
-                    String resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                            .select(new GroupArtifact(resolvedGroupId, resolvedArtifactId), m.getSimpleName(), newVersion, versionPattern, ctx);
+                    String resolvedVersion = selectRequested(new GroupArtifact(resolvedGroupId, resolvedArtifactId), m.getSimpleName(), gradleProject, ctx);
                     if (resolvedVersion != null) {
                         acc.versionVariableUpdates.put(varName, resolvedVersion);
                     }
@@ -266,13 +364,25 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
         TreeVisitor<?, ExecutionContext> gradleVisitor = Preconditions.check(new FindGradleProject(FindGradleProject.SearchCriteria.Marker).getVisitor(), new JavaIsoVisitor<ExecutionContext>() {
-            final DependencyMatcher depMatcher = requireNonNull(DependencyMatcher.build(oldGroupId + ":" + oldArtifactId).getValue());
-            final DependencyMatcher existingMatcher = requireNonNull(DependencyMatcher.build(newGroupId + ":" + newArtifactId).getValue());
+            final DependencyMatcher depMatcher = oldDependencyMatcher();
+            final DependencyMatcher existingMatcher = newDependencyMatcher();
+            final ExtraProperty.Matcher extraPropertyMatcher = new ExtraProperty.Matcher();
 
             @SuppressWarnings("NotNullFieldNotInitialized")
             GradleProject gradleProject;
 
             final Set<String> configurationsWithSurvivorUpgrade = new HashSet<>();
+
+            /**
+             * The version written on each renamed dependency whose new coordinates nothing manages, by the configuration
+             * that declares it, or null where the rename was declined.
+             */
+            final Map<String, @Nullable String> unmanagedRenames = new HashMap<>();
+
+            /**
+             * Whether the build's own Spring dependency management entry for the old coordinates moves with them.
+             */
+            boolean managementEntryMoves;
 
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -289,6 +399,9 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                         return sourceFile;
                     }
                     gradleProject = maybeGp.get();
+                    unmanagedRenames.clear();
+                    managementEntryMoves = (changeManagedDependency == null || changeManagedDependency) &&
+                                           hasManagementEntry(sourceFile, ctx);
 
                     sourceFile = (JavaSourceFile) super.visit(sourceFile, ctx);
                     if (sourceFile != null && sourceFile != tree) {
@@ -297,11 +410,36 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                             doAfterVisit(new ChangeManagedDependency(oldGroupId, oldArtifactId, newGroupId, newArtifactId, newVersion, versionPattern).getVisitor());
                         }
                         JavaSourceSet.markDirty(ctx, sourceFile);
+                    } else if (sourceFile != null) {
+                        GradleProject followed = followChangesElsewhere(sourceFile.getSourcePath(), ctx);
+                        if (followed != gradleProject) {
+                            sourceFile = sourceFile.withMarkers(sourceFile.getMarkers().setByType(followed));
+                            JavaSourceSet.markDirty(ctx, sourceFile);
+                        }
                     }
 
                     return super.visit(sourceFile, ctx);
                 }
                 return super.visit(tree, ctx);
+            }
+
+            private boolean hasManagementEntry(JavaSourceFile sourceFile, ExecutionContext ctx) {
+                if (gradleProject.getSpringDependencyManagementPlugin() == null) {
+                    return false;
+                }
+                SpringDependencyManagementPluginEntry.Matcher entries = new SpringDependencyManagementPluginEntry.Matcher()
+                        .groupId(oldGroupId).artifactId(oldArtifactId);
+                AtomicBoolean found = new AtomicBoolean();
+                new JavaIsoVisitor<ExecutionContext>() {
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                        if (!"mavenBom".equals(method.getSimpleName()) && entries.get(getCursor()).isPresent()) {
+                            found.set(true);
+                        }
+                        return super.visitMethodInvocation(method, ctx);
+                    }
+                }.visit(sourceFile, ctx);
+                return found.get();
             }
 
             private JavaSourceFile maybeRemoveDuplicateTargetDependency(JavaSourceFile sourceFile, ExecutionContext ctx) {
@@ -310,13 +448,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     return sourceFile;
                 }
                 for (GradleDependencyConfiguration c : maybeGp.get().getConfigurations()) {
-                    boolean oldFound = false;
-                    boolean newFound = false;
-                    for (Dependency d : c.getRequested()) {
-                        oldFound |= depMatcher.matches(d.getGroupId(), d.getArtifactId());
-                        newFound |= existingMatcher.matches(d.getGroupId(), d.getArtifactId());
-                    }
-                    if (oldFound && newFound) {
+                    if (requestsOldAndNew(c, depMatcher, existingMatcher)) {
                         sourceFile = (JavaSourceFile) new RemoveDependency(oldGroupId, oldArtifactId, c.getName())
                                 .getVisitor()
                                 .visitNonNull(sourceFile, ctx);
@@ -351,8 +483,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 // configuration where dedupe removed the old coord, upgrade its version to newVersion.
                 if (!StringUtils.isBlank(newVersion) && !configurationsWithSurvivorUpgrade.isEmpty()) {
                     Optional<GradleDependency> maybeSurvivor = new GradleDependency.Matcher()
-                            .groupId(newGroupId)
-                            .artifactId(newArtifactId)
+                            .groupId(newGroupPattern())
+                            .artifactId(newArtifactPattern())
                             .get(notation.getCursor());
                     if (maybeSurvivor.isPresent() &&
                             configurationsWithSurvivorUpgrade.contains(maybeSurvivor.get().getConfigurationName())) {
@@ -367,8 +499,9 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 String varName = dep.getVersionVariable();
                 if (varName != null) {
                     // Variable-backed: if the variable is safe to update (used only by OLD or NEW/survivor coords),
-                    // let visitVariable rewrite the shared variable value. Otherwise write a literal override
-                    // to this method invocation so we don't drag unrelated deps along with the variable change.
+                    // let postVisit rewrite its definition, whether a local variable or an extra property. Otherwise
+                    // write a literal override to this method invocation so we don't drag unrelated deps along with
+                    // the variable change.
                     if (canSafelyUpdateVariable(varName, depMatcher, existingMatcher, acc)) {
                         return m;
                     }
@@ -386,9 +519,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     return m;
                 }
                 try {
-                    String resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                            .select(new GroupArtifact(dep.getGroupId(), dep.getArtifactId()),
-                                    dep.getConfigurationName(), newVersion, versionPattern, ctx);
+                    String resolvedVersion = selectFor(dep, new GroupArtifact(dep.getGroupId(), dep.getArtifactId()), ctx);
                     if (resolvedVersion != null && !resolvedVersion.equals(declaredVersion) &&
                             !isDowngrade(declaredVersion, resolvedVersion)) {
                         return dep.withDeclaredVersion(resolvedVersion).getTree();
@@ -399,33 +530,71 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 return m;
             }
 
+            private @Nullable String selectFor(GradleDependency dep, GroupArtifact ga, ExecutionContext ctx) throws MavenDownloadingException {
+                return selectVersion(ga, RequestedVersion.find(ga, dep.getConfigurationName(), gradleProject, null),
+                        repositories(dep.getCursor(), dep.getConfigurationName()), ctx);
+            }
+
+            /**
+             * Gradle resolves a dependency declared in the root's {@code subprojects} or {@code allprojects} block in each
+             * subproject, against that subproject's repositories, which the root project often does not declare itself.
+             */
+            private List<MavenRepository> repositories(Cursor cursor, @Nullable String configuration) {
+                String block = enclosingProjectsBlock(cursor);
+                if ("classpath".equals(configuration) || block == null || !":".equals(gradleProject.getPath()) || acc.subprojectRepositories.isEmpty()) {
+                    return ProjectRepositories.of(gradleProject).forConfiguration(configuration);
+                }
+                Set<MavenRepository> repositories = new LinkedHashSet<>();
+                if ("allprojects".equals(block)) {
+                    repositories.addAll(gradleProject.getMavenRepositories());
+                }
+                synchronized (acc.subprojectRepositories) {
+                    repositories.addAll(acc.subprojectRepositories);
+                }
+                return new ArrayList<>(repositories);
+            }
+
+            private @Nullable String enclosingProjectsBlock(Cursor cursor) {
+                for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
+                    if (c.getValue() instanceof J.MethodInvocation) {
+                        String name = ((J.MethodInvocation) c.getValue()).getSimpleName();
+                        if ("subprojects".equals(name) || "allprojects".equals(name)) {
+                            return name;
+                        }
+                    }
+                }
+                return null;
+            }
+
             private boolean isDowngrade(@Nullable String currentVersion, String candidateVersion) {
                 return !StringUtils.isBlank(currentVersion) &&
                         Semver.compare(candidateVersion, currentVersion, Semver.Ecosystem.MAVEN) < 0;
             }
 
-            private @Nullable DependencyMatcher survivorAlsoAllowed() {
-                return configurationsWithSurvivorUpgrade.isEmpty() ? null : existingMatcher;
+            private @Nullable DependencyMatcher survivorAlsoAllowed(String varName) {
+                return acc.survivorVersionVariables.contains(varName) ? existingMatcher : null;
             }
 
             @Override
-            public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext ctx) {
-                J.VariableDeclarations.NamedVariable v = super.visitVariable(variable, ctx);
-                if (!canSafelyUpdateVariable(v.getSimpleName(), depMatcher, survivorAlsoAllowed(), acc)) {
-                    return v;
+            public @Nullable J postVisit(J tree, ExecutionContext ctx) {
+                J t = super.postVisit(tree, ctx);
+                if (t == null || acc.versionVariableUpdates.isEmpty()) {
+                    return t;
                 }
-                Object scanResult = acc.versionVariableUpdates.get(v.getSimpleName());
+                ExtraProperty property = extraPropertyMatcher.get(new Cursor(getCursor().getParent(), t)).orElse(null);
+                String name = property != null ? property.getName() :
+                        t instanceof J.VariableDeclarations.NamedVariable ? ((J.VariableDeclarations.NamedVariable) t).getSimpleName() : null;
+                if (name == null || !canSafelyUpdateVariable(name, depMatcher, survivorAlsoAllowed(name), acc)) {
+                    return t;
+                }
+                Object scanResult = acc.versionVariableUpdates.get(name);
                 if (scanResult instanceof MavenDownloadingException) {
-                    return Markup.warn(v, (MavenDownloadingException) scanResult);
+                    return Markup.warn(t, (MavenDownloadingException) scanResult);
                 }
-                if (scanResult instanceof String && v.getInitializer() instanceof J.Literal) {
-                    String resolvedVersion = (String) scanResult;
-                    J.Literal initializer = (J.Literal) v.getInitializer();
-                    if (initializer.getValue() instanceof String && !resolvedVersion.equals(initializer.getValue())) {
-                        v = v.withInitializer(ChangeStringLiteral.withStringValue(initializer, resolvedVersion));
-                    }
+                if (scanResult instanceof String && property != null) {
+                    return property.withValue((String) scanResult).getTree();
                 }
-                return v;
+                return t;
             }
 
             private J.MethodInvocation updateDependency(J.MethodInvocation m, GradleDependency dep, ExecutionContext ctx) {
@@ -443,7 +612,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 }
 
                 String varName = dep.getVersionVariable();
-                if (varName != null && !canSafelyUpdateVariable(varName, depMatcher, survivorAlsoAllowed(), acc)) {
+                if (varName != null && !canSafelyUpdateVariable(varName, depMatcher, survivorAlsoAllowed(varName), acc)) {
                     Object scanResult = acc.versionVariableUpdates.get(varName);
                     if (scanResult instanceof MavenDownloadingException) {
                         return ((MavenDownloadingException) scanResult).warn(m);
@@ -453,16 +622,25 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     }
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
-                    if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) || Boolean.TRUE.equals(overrideManagedVersion))) {
+                    boolean unmanaged = !StringUtils.isBlank(newVersion) && StringUtils.isBlank(declaredVersion) &&
+                                        !Boolean.TRUE.equals(overrideManagedVersion) && !resolvesWithoutVersion(dep.getConfigurationName(),
+                                                newCoordinates(dep.getGroupId(), dep.getArtifactId()), ctx);
+                    if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) ||
+                            Boolean.TRUE.equals(overrideManagedVersion) || unmanaged)) {
                         String resolvedVersion;
                         try {
-                            resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                                    .select(new GroupArtifact(
-                                                    !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId(),
-                                                    !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId()),
-                                            dep.getConfigurationName(), newVersion, versionPattern, ctx);
+                            resolvedVersion = selectFor(dep, new GroupArtifact(
+                                    !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId(),
+                                    !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId()), ctx);
                         } catch (MavenDownloadingException e) {
                             return e.warn(m);
+                        }
+                        if (unmanaged) {
+                            unmanagedRenames.put(dep.getConfigurationName(), resolvedVersion);
+                            if (resolvedVersion == null) {
+                                // Without a version of its own the new dependency would not resolve
+                                return m;
+                            }
                         }
                         if (resolvedVersion != null && !resolvedVersion.equals(declaredVersion)) {
                             updated = updated.withDeclaredVersion(resolvedVersion);
@@ -473,8 +651,137 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 return updated.getTree();
             }
 
+            private GroupArtifact newCoordinates(String groupId, String artifactId) {
+                return new GroupArtifact(StringUtils.isBlank(newGroupId) ? groupId : newGroupId,
+                        StringUtils.isBlank(newArtifactId) ? artifactId : newArtifactId);
+            }
+
+            /**
+             * The marker of a build file whose old dependency is renamed only in another file, such as a script it applies
+             * or a version catalog.
+             */
+            private GradleProject followChangesElsewhere(Path buildFile, ExecutionContext ctx) {
+                Map<GroupArtifact, Set<String>> elsewhere = acc.declarations.declaredElsewhere(buildFile);
+                elsewhere.keySet().removeIf(ga -> !depMatcher.matches(ga.getGroupId(), ga.getArtifactId()) ||
+                        acc.failedResolutions.contains(ga));
+                Set<GroupArtifact> catalog = new HashSet<>(acc.catalogLibraries);
+                catalog.removeIf(ga -> !depMatcher.matches(ga.getGroupId(), ga.getArtifactId()));
+                if (elsewhere.isEmpty() && catalog.isEmpty()) {
+                    return gradleProject;
+                }
+                GradleProject project = gradleProject;
+                return project.mapConfigurations(c -> followChangesElsewhere(c, elsewhere, catalog, project.getMavenRepositories(), ctx), ctx)
+                        .mapBuildscriptConfigurations(c -> followChangesElsewhere(c, Collections.emptyMap(), catalog,
+                                project.getBuildscript().getMavenRepositories(), ctx), ctx);
+            }
+
+            private GradleDependencyConfiguration followChangesElsewhere(GradleDependencyConfiguration configuration,
+                                                                         Map<GroupArtifact, Set<String>> elsewhere,
+                                                                         Set<GroupArtifact> catalog,
+                                                                         List<MavenRepository> repositories, ExecutionContext ctx) {
+                return configuration.mapDependencies(requested -> {
+                    if (requested.getGroupId() == null || !depMatcher.matches(requested.getGroupId(), requested.getArtifactId())) {
+                        return requested;
+                    }
+                    GroupArtifact old = new GroupArtifact(requested.getGroupId(), requested.getArtifactId());
+                    String declaring = declaringConfiguration(configuration, elsewhere.getOrDefault(old, Collections.emptySet()));
+                    if (declaring == null && !catalog.contains(old)) {
+                        return requested;
+                    }
+                    if (configurationsWithSurvivorUpgrade.contains(configuration.getName())) {
+                        return null;
+                    }
+                    GroupArtifact renamed = newCoordinates(old.getGroupId(), old.getArtifactId());
+                    String version = requested.getVersion();
+                    boolean versionless = StringUtils.isBlank(version);
+                    if (!StringUtils.isBlank(newVersion) && (!versionless || Boolean.TRUE.equals(overrideManagedVersion) ||
+                            declaring != null && !resolvesWithoutVersion(declaring, renamed, ctx))) {
+                        String selected = null;
+                        try {
+                            selected = selectRequested(renamed, configuration.getName(), gradleProject, ctx);
+                        } catch (MavenDownloadingException e) {
+                            if (declaring != null) {
+                                // The rename was declined. A catalog's isn't.
+                                return requested;
+                            }
+                        }
+                        if (selected == null && versionless && declaring != null) {
+                            return requested;
+                        }
+                        version = selected == null ? version : selected;
+                    }
+                    return requested.withGav(new GroupArtifactVersion(renamed.getGroupId(), renamed.getArtifactId(), version));
+                }, repositories, ctx);
+            }
+
+            /**
+             * Which of the configurations is this one, or one it extends.
+             */
+            private @Nullable String declaringConfiguration(GradleDependencyConfiguration configuration, Set<String> declaring) {
+                if (declaring.contains(configuration.getName())) {
+                    return configuration.getName();
+                }
+                for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
+                    if (declaring.contains(parent.getName())) {
+                        return parent.getName();
+                    }
+                }
+                return null;
+            }
+
+            /**
+             * Whether the new coordinates resolve with no version of their own, as when a platform or the Spring
+             * dependency management plugin manages them, or the build's Spring entry for the old ones moves with them.
+             * When nothing resolves the configuration, they count as managed.
+             */
+            private boolean resolvesWithoutVersion(String configuration, GroupArtifact renamedTo, ExecutionContext ctx) {
+                GradleDependencyConfiguration declared = gradleProject.getConfiguration(configuration);
+                if (managementEntryMoves || declared == null) {
+                    return true;
+                }
+                List<String> resolvable = new ArrayList<>();
+                for (GradleDependencyConfiguration c : ListUtils.concat(gradleProject.configurationsExtendingFrom(declared, true), declared)) {
+                    if (c.isCanBeResolved()) {
+                        resolvable.add(c.getName());
+                    }
+                }
+                if (resolvable.isEmpty()) {
+                    return true;
+                }
+                String groupId = renamedTo.getGroupId();
+                String artifactId = renamedTo.getArtifactId();
+                // Each configuration that extends the declaring one requests the dependency too
+                GradleProject renamed = gradleProject.mapConfiguration(declared.getName(), c -> c.mapDependencies(requested ->
+                                depMatcher.matches(requested.getGroupId(), requested.getArtifactId()) ?
+                                        requested.withGav(new GroupArtifactVersion(groupId, artifactId, null)) : requested,
+                        gradleProject.getMavenRepositories(), ctx), ctx);
+                for (String name : resolvable) {
+                    GradleDependencyConfiguration c = renamed.getConfiguration(name);
+                    if (c != null && c.findResolvedDependency(groupId, artifactId) != null) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            /**
+             * The configuration that declares a dependency this one requests, through extending it, and whose rename
+             * found the new coordinates unmanaged.
+             */
+            private @Nullable String unmanagedRenameDeclaredIn(GradleDependencyConfiguration configuration) {
+                if (unmanagedRenames.containsKey(configuration.getName())) {
+                    return configuration.getName();
+                }
+                for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
+                    if (unmanagedRenames.containsKey(parent.getName())) {
+                        return parent.getName();
+                    }
+                }
+                return null;
+            }
+
             private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {
-                return gp.mapConfigurations(configuration -> {
+                BiFunction<GradleDependencyConfiguration, List<MavenRepository>, GradleDependencyConfiguration> change = (configuration, repositories) -> {
                     boolean isSurvivorConfig = configurationsWithSurvivorUpgrade.contains(configuration.getName());
                     return configuration.mapDependencies(requested -> {
                         boolean matchesOld = depMatcher.matches(requested.getGroupId(), requested.getArtifactId());
@@ -490,6 +797,12 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                             return requested;
                         }
 
+                        String unmanagedIn = matchesOld && StringUtils.isBlank(requested.getVersion()) ?
+                                unmanagedRenameDeclaredIn(configuration) : null;
+                        if (unmanagedIn != null && unmanagedRenames.get(unmanagedIn) == null) {
+                            // The rename was declined
+                            return requested;
+                        }
                         GroupArtifactVersion gav = requested.getGav();
                         if (matchesOld) {
                             if (newGroupId != null) {
@@ -499,12 +812,13 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                                 gav = gav.withArtifactId(newArtifactId);
                             }
                         }
-                        if (!StringUtils.isBlank(newVersion) &&
+                        if (unmanagedIn != null) {
+                            gav = gav.withVersion(unmanagedRenames.get(unmanagedIn));
+                        } else if (!StringUtils.isBlank(newVersion) &&
                                 (!StringUtils.isBlank(gav.getVersion()) || Boolean.TRUE.equals(overrideManagedVersion))) {
                             try {
-                                String resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                                        .select(new GroupArtifact(gav.getGroupId(), gav.getArtifactId()), configuration.getName(),
-                                                newVersion, versionPattern, ctx);
+                                String resolvedVersion = selectRequested(new GroupArtifact(gav.getGroupId(), gav.getArtifactId()),
+                                        configuration.getName(), gradleProject, ctx);
                                 // Survivor entries carry a pre-existing version the user chose — don't downgrade.
                                 if (resolvedVersion != null && !resolvedVersion.equals(gav.getVersion()) &&
                                         !(matchesNew && !matchesOld && isDowngrade(gav.getVersion(), resolvedVersion))) {
@@ -515,8 +829,11 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                             }
                         }
                         return gav == requested.getGav() ? requested : requested.withGav(gav);
-                    }, gp.getMavenRepositories(), ctx);
-                }, ctx);
+                    }, repositories, ctx);
+                };
+                return gp.mapConfigurations(c -> change.apply(c, gp.getMavenRepositories()), ctx)
+                        // The build script's classpath requests what its dependencies block declares
+                        .mapBuildscriptConfigurations(c -> change.apply(c, gp.getBuildscript().getMavenRepositories()), ctx);
             }
         });
 
@@ -524,9 +841,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         DependencyMatcher catalogDependencyMatcher = new DependencyMatcher(oldGroupId, oldArtifactId, null);
         TreeVisitor<?, ExecutionContext> updateVersionCatalog = new VersionCatalog.Matcher().asVisitor((catalog, ctx) -> {
             ProjectRepositories repositories = acc.repositories.get();
-            return changeVersionCatalog(catalog, catalogDependencyMatcher, repositories == null ?
-                    new DependencyVersionSelector(metadataFailures, null, null) :
-                    repositories.selector(metadataFailures), ctx);
+            return changeVersionCatalog(catalog, catalogDependencyMatcher, repositories == null ? null : repositories.getRepositories(), ctx);
         });
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override
@@ -577,7 +892,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
     }
 
     private Tree changeVersionCatalog(VersionCatalog catalog, DependencyMatcher dependencyMatcher,
-                                      DependencyVersionSelector versionSelector, ExecutionContext ctx) {
+                                      @Nullable List<MavenRepository> repositories, ExecutionContext ctx) {
         Map<GroupArtifact, VersionCatalog.Entry> libraries = catalog.getLibraryVersions();
         Map<String, String> declarations = catalog.getVersionDeclarations();
         Map<GroupArtifact, GroupArtifact> coordinateChanges = new LinkedHashMap<>();
@@ -599,8 +914,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
             if (shouldSelectCatalogVersion(currentVersion)) {
                 try {
                     // The old artifact's version does not bound the version of a relocated one.
-                    selectedVersion = selectCatalogVersion(versionSelector, newCoordinates,
-                            coordinatesChanged ? null : currentVersion, ctx);
+                    selectedVersion = selectVersion(newCoordinates,
+                            coordinatesChanged ? null : currentVersion, repositories, ctx);
                 } catch (MavenDownloadingException e) {
                     failures.add(e);
                 }
@@ -630,18 +945,25 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         return tree;
     }
 
-    private @Nullable String selectCatalogVersion(
-            DependencyVersionSelector versionSelector,
-            GroupArtifact newCoordinates,
-            @Nullable String currentVersion,
-            ExecutionContext ctx) throws MavenDownloadingException {
-        if (currentVersion == null) {
-            return versionSelector.select(newCoordinates, null, newVersion, versionPattern, ctx);
-        }
-        return versionSelector.select(
-                new GroupArtifactVersion(
-                        newCoordinates.getGroupId(), newCoordinates.getArtifactId(), currentVersion),
-                null, newVersion, versionPattern, ctx);
+    /**
+     * Selects from what the configuration already requests of the dependency, if anything, so as not to downgrade it.
+     */
+    private @Nullable String selectRequested(GroupArtifact ga, String configuration, @Nullable GradleProject gradleProject,
+                                             ExecutionContext ctx) throws MavenDownloadingException {
+        return selectVersion(ga, RequestedVersion.find(ga, configuration, gradleProject, null),
+                gradleProject == null ? null : ProjectRepositories.of(gradleProject).forConfiguration(configuration), ctx);
+    }
+
+    /**
+     * The best match newer than the current version, or the best match when there is no current version.
+     */
+    private @Nullable String selectVersion(GroupArtifact ga, @Nullable String currentVersion,
+                                           @Nullable List<MavenRepository> repositories, ExecutionContext ctx) throws MavenDownloadingException {
+        VersionSelector versions = VersionSelector.of(newVersion, versionPattern, metadataFailures).withExactAsGiven(true);
+        return currentVersion == null ?
+                versions.select(ga, null, new MavenPomDownloader(ctx), repositories, ctx) :
+                versions.upgrade(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion),
+                        new MavenPomDownloader(ctx), repositories, ctx);
     }
 
     private boolean shouldSelectCatalogVersion(@Nullable String currentVersion) {

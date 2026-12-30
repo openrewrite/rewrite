@@ -41,7 +41,8 @@ public class FindDeprecatedUses extends Recipe {
     Boolean matchInherited;
 
     @Option(displayName = "Ignore deprecated scopes",
-            description = "When a deprecated type is used in a deprecated method or class, ignore it.",
+            description = "When enabled, ignore deprecated types, methods and fields used inside a deprecated class, " +
+                          "method, field or enum constant.",
             required = false)
     @Nullable
     Boolean ignoreDeprecatedScopes;

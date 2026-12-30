@@ -10,5 +10,7 @@
     {"modulePath": "github.com/bad", "version": "v0.0.1"}
   ],
   "retracts": [],
-  "resolvedDependencies": []
+  "resolvedDependencies": [
+    {"modulePath": "github.com/x/y", "version": "v1.0.0", "moduleHash": null, "goModHash": null, "replacePath": null, "replaceVersion": null}
+  ]
 }

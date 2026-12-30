@@ -98,6 +98,171 @@ class NpmLockRegeneratorTest {
         assertThat(result.getLockFileContent()).isNull();
     }
 
+    // ngx-bootstrap@19.0.2 against UpgradeToAngular20: the library peers the old @angular/common, which npm installs
+    // for it and which peers the old @angular/core. npm's ERESOLVE names the edge from @angular/common; the package to
+    // upgrade is the direct dependency the upgrade leaves alone.
+    private static final String BLOCKED_THROUGH_A_PEER_REGISTRY =
+      "{\"core\":{\"latest\":\"2.0.0\",\"versions\":{\"1.0.0\":{},\"2.0.0\":{}}}," +
+      "\"build\":{\"latest\":\"2.0.0\",\"versions\":{" +
+      "\"1.0.0\":{\"peerDependencies\":{\"core\":\"1\"}}," +
+      "\"2.0.0\":{\"peerDependencies\":{\"core\":\"2\"}}}}," +
+      "\"common\":{\"latest\":\"2.0.0\",\"versions\":{" +
+      "\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\"}}," +
+      "\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\"}}}}," +
+      "\"third-party\":{\"latest\":\"1.0.0\",\"versions\":{" +
+      "\"1.0.0\":{\"peerDependencies\":{\"common\":\"^1.0.0\"}}}}}";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"7.24.2", "8.19.4", "9.9.4", "10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateNamesTheDirectDependencyThatHoldsTheOldPeerThroughAnother(String release) {
+        PackumentSource registry = localRegistry(BLOCKED_THROUGH_A_PEER_REGISTRY);
+        Result original = new NpmLockRegenerator(NpmLockRegenerator.Inputs.builder().release(NpmRelease.of(release))
+          .lock(ROOT_ONLY_LOCK).manifest("", blockedThroughAPeerManifest("1.0.0")).now(Instant.EPOCH).build(), registry)
+          .regenerate();
+        assertThat(original.isSuccess()).as(original.getErrorMessage()).isTrue();
+        Result result = new NpmLockRegenerator(NpmLockRegenerator.Inputs.builder().release(NpmRelease.of(release))
+          .lock(original.getLockFileContent()).manifest("", blockedThroughAPeerManifest("2.0.0"))
+          .now(Instant.EPOCH).build(), registry).regenerateForUpdate();
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.PEER_CONFLICT);
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage()).isEqualTo("third-party");
+        assertThat(result.getLockFileContent()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"7.24.2", "8.19.4", "9.9.4", "10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateNamesTheBlockingDirectDependency(String release) {
+        PackumentSource registry = localRegistry(UPDATE_REGISTRY);
+        Result original = new NpmLockRegenerator(NpmLockRegenerator.Inputs.builder().release(NpmRelease.of(release))
+          .lock(ROOT_ONLY_LOCK).manifest("", updateManifest("1.0.0", true)).now(Instant.EPOCH).build(), registry).regenerate();
+        assertThat(original.isSuccess()).as(original.getErrorMessage()).isTrue();
+        Result result = new NpmLockRegenerator(NpmLockRegenerator.Inputs.builder().release(NpmRelease.of(release))
+          .lock(original.getLockFileContent()).manifest("", updateManifest("2.0.0", true))
+          .now(Instant.EPOCH).build(), registry).regenerateForUpdate();
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage()).isEqualTo("legacy-consumer");
+    }
+
+    private static final String BLOCKED_TRANSITIVELY_REGISTRY = UPDATE_REGISTRY.substring(0, UPDATE_REGISTRY.length() - 1) +
+      ",\"internal-lib\":{\"latest\":\"1.0.0\",\"versions\":{" +
+      "\"1.0.0\":{\"peerDependencies\":{\"legacy-consumer\":\"1.0.0\"}}}}" +
+      ",\"other-consumer\":{\"latest\":\"1.0.0\",\"versions\":{" +
+      "\"1.0.0\":{\"peerDependencies\":{\"compiler\":\"1\"}}}}}";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"7.24.2", "8.19.4", "9.9.4", "10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateNamesTheDirectDependencyThatPullsInTheBlocker(String release) {
+        Result result = blockedUpdate(release, BLOCKED_TRANSITIVELY_REGISTRY,
+          Map.of("", updateManifest("1.0.0", "\"internal-lib\":\"1.0.0\"")),
+          Map.of("", updateManifest("2.0.0", "\"internal-lib\":\"1.0.0\"")));
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage()).isEqualTo("internal-lib");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"7.24.2", "8.19.4", "9.9.4", "10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateNamesTheBlockingDependencyOfAWorkspace(String release) {
+        Result result = blockedUpdate(release, UPDATE_REGISTRY,
+          Map.of("", workspaceRoot("1.0.0"), "packages/app", workspaceManifest("1.0.0")),
+          Map.of("", workspaceRoot("2.0.0"), "packages/app", workspaceManifest("2.0.0")));
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage()).isEqualTo("legacy-consumer");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"7.24.2", "8.19.4", "9.9.4", "10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateWithTwoBlockersNamesOneOfThem(String release) {
+        String blockers = "\"legacy-consumer\":\"1.0.0\",\"other-consumer\":\"1.0.0\"";
+        Result result = blockedUpdate(release, BLOCKED_TRANSITIVELY_REGISTRY,
+          Map.of("", updateManifest("1.0.0", blockers)), Map.of("", updateManifest("2.0.0", blockers)));
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage())
+          .isIn("legacy-consumer", "other-consumer");
+    }
+
+    // ngx-bootstrap@19.0.2 in a workspace member against UpgradeToAngular20 at the root. Every @angular/animations after
+    // 20.1.8 is deprecated, so over the existing lock the forced install pins the set to two releases and the plain
+    // install that follows conflicts within the set alone; the conflict over the original lock names the blocker.
+    private static final String DEPRECATED_IN_SET_REGISTRY =
+      "{\"core\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{},\"2.0.0\":{},\"2.1.0\":{}}}" +
+      ",\"common\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\"}},\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\"}},\"2.1.0\":{\"peerDependencies\":{\"core\":\"2.1.0\"}}}}" +
+      ",\"animations\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\",\"common\":\"1.0.0\"}},\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\",\"common\":\"2.0.0\"}},\"2.1.0\":{\"peerDependencies\":{\"core\":\"2.1.0\"},\"deprecated\":\"deprecated\"}}}" +
+      ",\"platform-browser\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\",\"common\":\"1.0.0\",\"animations\":\"1.0.0\"},\"peerDependenciesMeta\":{\"animations\":{\"optional\":true}}},\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\",\"common\":\"2.0.0\",\"animations\":\"2.0.0\"},\"peerDependenciesMeta\":{\"animations\":{\"optional\":true}}},\"2.1.0\":{\"peerDependencies\":{\"core\":\"2.1.0\",\"common\":\"2.1.0\",\"animations\":\"2.1.0\"},\"peerDependenciesMeta\":{\"animations\":{\"optional\":true}}}}}" +
+      ",\"forms\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\",\"common\":\"1.0.0\",\"platform-browser\":\"1.0.0\"}},\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\",\"common\":\"2.0.0\",\"platform-browser\":\"2.0.0\"}},\"2.1.0\":{\"peerDependencies\":{\"core\":\"2.1.0\",\"common\":\"2.1.0\",\"platform-browser\":\"2.1.0\"}}}}" +
+      ",\"third-party\":{\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"^1.0.0\",\"forms\":\"^1.0.0\",\"common\":\"^1.0.0\",\"animations\":\"^1.0.0\"}}}}}";
+
+    // npm 9 and earlier resolve this update
+    @ParameterizedTest
+    @ValueSource(strings = {"10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateNamesTheBlockerWhenTheForcedLockConflictsWithinTheUpgradedSet(String release) {
+        String app = "{\"name\":\"app\",\"version\":\"1.0.0\",\"dependencies\":{\"third-party\":\"1.0.0\"}}";
+        Result result = blockedUpdate(release, DEPRECATED_IN_SET_REGISTRY,
+          Map.of("", upgradedSetRoot("^1.0.0"), "packages/app", app),
+          Map.of("", upgradedSetRoot("^2.0.0"), "packages/app", app));
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage()).isEqualTo("third-party");
+    }
+
+    private static String upgradedSetRoot(String range) {
+        return "{\"name\":\"root\",\"version\":\"1.0.0\",\"workspaces\":[\"packages/app\"],\"dependencies\":{" +
+          "\"animations\":\"" + range + "\",\"common\":\"" + range + "\",\"core\":\"" + range + "\"," +
+          "\"forms\":\"" + range + "\",\"platform-browser\":\"" + range + "\"}}";
+    }
+
+    // react-beautiful-dnd@13.1.1 against React 19: the first install over the lock passes, and the second one rejects it
+    private static final String REJECTED_BY_SECOND_INSTALL_REGISTRY =
+      "{\"react\":{\"latest\":\"19.0.0\",\"versions\":{\"18.0.0\":{},\"19.0.0\":{}}}," +
+      "\"react-dom\":{\"latest\":\"19.0.0\",\"versions\":{" +
+      "\"18.0.0\":{\"peerDependencies\":{\"react\":\"^18.0.0\"}}," +
+      "\"19.0.0\":{\"peerDependencies\":{\"react\":\"^19.0.0\"}}}}," +
+      "\"dnd\":{\"latest\":\"1.0.0\",\"versions\":{" +
+      "\"1.0.0\":{\"peerDependencies\":{\"react\":\"^17.0.0 || ^18.0.0\",\"react-dom\":\"^17.0.0 || ^18.0.0\"}}}}}";
+
+    // npm 7 resolves this update
+    @ParameterizedTest
+    @ValueSource(strings = {"8.19.4", "9.9.4", "10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateNamesTheBlockerWhenTheSecondInstallRejectsTheLock(String release) {
+        Result result = blockedUpdate(release, REJECTED_BY_SECOND_INSTALL_REGISTRY,
+          Map.of("", reactRoot("^18.0.0")), Map.of("", reactRoot("^19.0.0")));
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage()).isEqualTo("dnd");
+    }
+
+    private static String reactRoot(String range) {
+        return "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{" +
+          "\"dnd\":\"1.0.0\",\"react\":\"" + range + "\",\"react-dom\":\"" + range + "\"}}";
+    }
+
+    private static Result blockedUpdate(String release, String registryJson, Map<String, String> before,
+                                        Map<String, String> after) {
+        PackumentSource registry = localRegistry(registryJson);
+        Result original = new NpmLockRegenerator(NpmLockRegenerator.Inputs.builder().release(NpmRelease.of(release))
+          .lock(ROOT_ONLY_LOCK).manifests(before).now(Instant.EPOCH).build(), registry).regenerate();
+        assertThat(original.isSuccess()).as(original.getErrorMessage()).isTrue();
+        Result result = new NpmLockRegenerator(NpmLockRegenerator.Inputs.builder().release(NpmRelease.of(release))
+          .lock(original.getLockFileContent()).manifests(after).now(Instant.EPOCH).build(), registry)
+          .regenerateForUpdate();
+        assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
+        assertThat(result.getFailure().getReason()).isEqualTo(Reason.PEER_CONFLICT);
+        assertThat(result.getLockFileContent()).isNull();
+        return result;
+    }
+
+    private static String updateManifest(String version, String extraDependencies) {
+        return "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{" +
+          "\"builder\":\"" + version + "\",\"compiler\":\"" + version + "\"," + extraDependencies + "}}";
+    }
+
+    private static String workspaceRoot(String version) {
+        return "{\"name\":\"root\",\"version\":\"1.0.0\",\"workspaces\":[\"packages/app\"]," +
+          "\"devDependencies\":{\"compiler\":\"" + version + "\"}}";
+    }
+
+    private static String workspaceManifest(String version) {
+        return "{\"name\":\"app\",\"version\":\"1.0.0\",\"dependencies\":{" +
+          "\"builder\":\"" + version + "\",\"compiler\":\"" + version + "\",\"legacy-consumer\":\"1.0.0\"}}";
+    }
+
+    private static String blockedThroughAPeerManifest(String version) {
+        return "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{" +
+          "\"core\":\"" + version + "\",\"third-party\":\"1.0.0\"},\"devDependencies\":{\"build\":\"" + version + "\"}}";
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "not JSON"})
     void coordinatedUpdateDoesNotRetryMissingOrMalformedLocks(String lock) {
