@@ -227,6 +227,14 @@ public class TemplateUsingsTests : RewriteTest
     }
 
     [Fact]
+    public void ResolvesNamesWhereAGivenCursorIs() => RewriteRun(
+        spec => Compiles(spec, new Rewriting(new ReturnedZeroVisitor())),
+        CSharp("class C { object M() { return /*zero*/ new System.TimeSpan(0); } }",
+            "using System;\n\nclass C { object M() { return /*zero*/ TimeSpan.Zero; } }"),
+        CSharp("class D { class TimeSpan { } object M() { return new System.TimeSpan(0); } }",
+            "class D { class TimeSpan { } object M() { return global::System.TimeSpan.Zero; } }"));
+
+    [Fact]
     public void ApplyWithACursorAddsNothing() => RewriteRun(
         spec => spec.SetRecipe(new Rewriting(new CursorVisitor())),
         CSharp("class C { object t = new System.TimeSpan(0); }", "class C { object t = TimeSpan.Zero; }"));
@@ -235,6 +243,15 @@ public class TemplateUsingsTests : RewriteTest
     {
         public override J VisitNewClass(NewClass creation, ExecutionContext ctx) =>
             CSharpTemplate.Expression($"TimeSpan.Zero").Apply(Cursor)!;
+    }
+
+    private sealed class ReturnedZeroVisitor : CSharpVisitor<ExecutionContext>
+    {
+        public override J VisitReturn(Return ret, ExecutionContext ctx) =>
+            ret.Expression is NewClass creation
+                ? ret.WithExpression((Expression)CSharpTemplate.Expression($"TimeSpan.Zero")
+                    .Apply(this, cursor: new Cursor(Cursor, creation))!)
+                : ret;
     }
 
     private sealed class ZeroVisitor : CSharpVisitor<ExecutionContext>

@@ -28,12 +28,12 @@ namespace OpenRewrite.CSharp.Template;
 /// <code>
 /// // Simple template (no captures)
 /// var tmpl = CSharpTemplate.Expression($"Console.WriteLine(\"hello\")");
-/// var result = tmpl.Apply(cursor);
+/// var result = tmpl.Apply(this);
 ///
 /// // Template with captures from pattern match
 /// var expr = Capture.Of&lt;Expression&gt;("expr");
 /// var tmpl = CSharpTemplate.Expression($"Console.WriteLine({expr})");
-/// var result = tmpl.Apply(cursor, values: match);
+/// var result = tmpl.Apply(this, values: match);
 ///
 /// // Template with usings
 /// var tmpl = CSharpTemplate.Expression(
@@ -161,30 +161,36 @@ public sealed class CSharpTemplate
     /// and returning the generated AST node.
     /// </summary>
     /// <param name="cursor">The cursor pointing to the current location in the tree.</param>
-    /// <param name="values">Optional match result providing values for captures.</param>
-    /// <param name="coordinates">Optional coordinates specifying where to apply (defaults to Replace).</param>
-    /// <returns>The generated AST node with substitutions and prefix applied, but not formatted.
-    /// The caller is responsible for formatting, e.g. via
-    /// <see cref="CSharpVisitor{P}.AutoFormat{T}"/> (deferred batch) or
-    /// <see cref="Format.AutoFormatVisitor{P}.Format"/> (immediate).</returns>
+    /// <inheritdoc cref="Apply{P}(CSharpVisitor{P}, MatchResult?, CSharpCoordinates?, Cursor?)" path="/param[@name='values' or @name='coordinates']|/returns"/>
+    [Obsolete("Use Apply(this, ...), which also makes the names of the template's types resolve in the file. " +
+              "Pass a cursor other than the visitor's as its cursor argument.")]
     public J? Apply(Cursor cursor, MatchResult? values = null,
         CSharpCoordinates? coordinates = null) =>
         Apply(cursor, values, coordinates, tree => tree);
 
     /// <summary>
-    /// Apply this template where <paramref name="visitor"/> is, and make the names of the types it writes resolve in
-    /// that file. A type whose namespace the file doesn't import gets a using, once the visitor is done with the file.
-    /// A type whose short name means something else in the file is written as <c>global::Namespace.Type</c>.
-    /// Captured code stays as it is.
+    /// Apply this template where <paramref name="visitor"/> or the given cursor is, and make the names of the types it
+    /// writes resolve in that file. A type whose namespace the file doesn't import gets a using, once the visitor is
+    /// done with the file. A type whose short name means something else in the file is written as
+    /// <c>global::Namespace.Type</c>. Captured code stays as it is.
     /// </summary>
-    /// <inheritdoc cref="Apply(Cursor, MatchResult?, CSharpCoordinates?)" path="/param[@name='values' or @name='coordinates']|/returns"/>
-    public J? Apply<P>(CSharpVisitor<P> visitor, MatchResult? values = null, CSharpCoordinates? coordinates = null) =>
-        Apply(visitor, values, coordinates, visitor.MaybeAddUsing);
+    /// <param name="visitor">The visitor that applies the template, usually <c>this</c>.</param>
+    /// <param name="values">Optional match result providing values for captures.</param>
+    /// <param name="coordinates">Optional coordinates specifying where to apply (defaults to Replace).</param>
+    /// <param name="cursor">Where the result goes, such as <c>new Cursor(Cursor, child)</c> for a child of the visited
+    /// node. Defaults to the visitor's cursor.</param>
+    /// <returns>The generated AST node with substitutions and prefix applied, but not formatted.
+    /// The caller is responsible for formatting, e.g. via
+    /// <see cref="CSharpVisitor{P}.AutoFormat{T}"/> (deferred batch) or
+    /// <see cref="Format.AutoFormatVisitor{P}.Format"/> (immediate).</returns>
+    public J? Apply<P>(CSharpVisitor<P> visitor, MatchResult? values = null, CSharpCoordinates? coordinates = null,
+        Cursor? cursor = null) =>
+        Apply(visitor, values, coordinates, cursor ?? visitor.Cursor, visitor.MaybeAddUsing);
 
-    private J Apply<P>(CSharpVisitor<P> visitor, MatchResult? values, CSharpCoordinates? coordinates,
+    private J Apply<P>(CSharpVisitor<P> visitor, MatchResult? values, CSharpCoordinates? coordinates, Cursor cursor,
         Action<string, bool> addUsing) =>
-        Apply(visitor.Cursor, values, coordinates,
-            tree => TemplateUsings.Resolve(tree, visitor.Cursor, _dependencies,
+        Apply(cursor, values, coordinates,
+            tree => TemplateUsings.Resolve(tree, cursor, _dependencies,
                 visitor.GetAfterVisit().OfType<AddUsing<P>>().Select(add => add.FullyQualifiedTypeName).ToList(),
                 addUsing));
 
@@ -336,7 +342,7 @@ public sealed class CSharpTemplate
                         return tree;
                     }
                     var usings = new List<(string Type, bool OnlyIfReferenced)>();
-                    var result = after.Apply(this, match, null, (type, onlyIfReferenced) => usings.Add((type, onlyIfReferenced)));
+                    var result = after.Apply(this, match, null, Cursor, (type, onlyIfReferenced) => usings.Add((type, onlyIfReferenced)));
                     if (result == null)
                     {
                         return null;
