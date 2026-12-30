@@ -593,6 +593,16 @@ internal class CSharpTypeMapping
             : null;
 
     /// <summary>
+    /// The type of the value a method group stands for, which is the delegate its conversion creates: the
+    /// <c>Action&lt;string&gt;</c> of <c>Action&lt;string&gt; a = Console.WriteLine</c>, or <c>Func&lt;int, int&gt;</c> for a
+    /// method passed as a <c>Delegate</c>. A group that nothing converts, as in <c>nameof(C.M)</c>, stands for its method.
+    /// </summary>
+    public JavaType? MethodGroupType(SyntaxNode node) =>
+        _model.GetOperation(node) is IMethodReferenceOperation { Parent: IDelegateCreationOperation { Type: { } created } }
+            ? MapType(created)
+            : MethodGroup(node);
+
+    /// <summary>
     /// The method of a group that converts to <c>Delegate</c> or <c>object</c>, which name no signature to choose an
     /// overload by. The compiler accepts that only for a single method, and doesn't report it as the group's symbol.
     /// </summary>
@@ -613,13 +623,45 @@ internal class CSharpTypeMapping
         {
             IFieldSymbol f => MapVariable(f, f.Name, DeclaringType(f.ContainingType), MapType(f.Type)),
             ILocalSymbol l => MapVariable(l, l.Name, null, MapType(l.Type)),
-            IParameterSymbol p => MapVariable(p, p.Name,
-                p.ContainingSymbol is IMethodSymbol method ? MapMethod(method) : null, MapType(p.Type)),
+            IRangeVariableSymbol v => MapRangeVariable(v),
+            IParameterSymbol p => MapVariable(p, p.Name, Declarer(p), MapType(p.Type)),
             IPropertySymbol prop => MapVariable(prop, MemberName(prop), DeclaringType(prop.ContainingType), MapType(prop.Type)),
             IEventSymbol evt => MapVariable(evt, MemberName(evt), DeclaringType(evt.ContainingType), MapType(evt.Type)),
             _ => null
         };
     }
+
+    /// <summary>
+    /// The method, lambda or accessor that declares a parameter. An indexer's parameter belongs to its accessor, as its
+    /// uses in the accessor's body do.
+    /// </summary>
+    private JavaType? Declarer(IParameterSymbol parameter) => parameter.ContainingSymbol switch
+    {
+        IMethodSymbol method => MapMethod(method),
+        IPropertySymbol indexer when (indexer.GetMethod ?? indexer.SetMethod) is { } accessor => MapMethod(accessor),
+        _ => null
+    };
+
+    /// <summary>
+    /// The variable of a query, such as <c>w</c> in <c>from w in words</c>, whose symbol has no type. The query
+    /// translates to method calls. There a <c>let</c> variable holds its expression, and every other one is a lambda
+    /// parameter declared where the variable is.
+    /// </summary>
+    private JavaType.Variable MapRangeVariable(IRangeVariableSymbol symbol)
+    {
+        if (_rangeVariables.TryGetValue(symbol, out var cached))
+            return cached;
+        var declaration = symbol.DeclaringSyntaxReferences[0].GetSyntax();
+        var type = declaration is LetClauseSyntax let
+            ? _model.GetTypeInfo(let.Expression).Type
+            : _model.GetOperation(declaration.FirstAncestorOrSelf<QueryExpressionSyntax>()!)?.Descendants()
+                .OfType<IAnonymousFunctionOperation>()
+                .SelectMany(lambda => lambda.Symbol.Parameters)
+                .FirstOrDefault(parameter => parameter.Locations.SequenceEqual(symbol.Locations))?.Type;
+        return _rangeVariables[symbol] = MapVariable(symbol, symbol.Name, null, MapType(type));
+    }
+
+    private readonly Dictionary<IRangeVariableSymbol, JavaType.Variable> _rangeVariables = new(SymbolEqualityComparer.Default);
 
     /// <summary>
     /// Maps a Roslyn ITypeSymbol to a JavaType.
@@ -659,6 +701,10 @@ internal class CSharpTypeMapping
         // Check cache
         if (cache.TryGetValue(symbol, out var cached))
             return cached;
+
+        // Dictionary<,> in typeof names the definition, and has error symbols for its type arguments
+        if (symbol.IsUnboundGenericType)
+            return MapType(symbol.OriginalDefinition)!;
 
         // Handle generic instantiations as Parameterized
         if (symbol.IsGenericType && !symbol.IsDefinition)

@@ -272,9 +272,9 @@ internal static class TypeAttribution
             (Identifier, _) when parent is TypeParameter && source.First.Parent is not TypeParameterSyntax => None,
             // in grid[0, 1] the node of grid[0 is no expression
             (ArrayAccess, _) when parent is ArrayAccess && parent.Markers.FindFirst<MultiDimensionalArray>() != null => None,
-            (Identifier name, "FieldType") => Named(name, parent) is var (symbol, _) ? Variable(symbol, owners) : DeclaresNothing ? None : Unmatched,
+            (Identifier name, "FieldType") => Named(name, parent) is var (symbol, _) ? Variable(symbol) : DeclaresNothing ? None : Unmatched,
             (Identifier name, _) => TypeOfName(name, parent),
-            (MemberReference, "VariableType") => Variable(Symbol, owners),
+            (MemberReference, "VariableType") => Variable(Symbol),
             (MemberReference, "MethodType") => Method(Symbol as IMethodSymbol),
             (MethodInvocation, "MethodType") => Method(Called()),
             (NewClass, "ConstructorType") => Method(Called()),
@@ -283,8 +283,6 @@ internal static class TypeAttribution
             (NamedExpression or RefExpression or NullSafeExpression or CheckedExpression or StackAllocExpression or PositionalPattern, _) => None,
             (_, "Type") when IsParentheses(node) || IsControlParentheses(node) => None,
             (FieldAccess, _) when parent is ParameterizedType generic && generic.Clazz.Id == node.Id => RawType(),
-            // it names a method, which its method type has
-            (MemberReference { MethodType: not null }, "Type") => None,
             (SpreadExpression, _) => source.Whole.OfType<SpreadElementSyntax>().LastOrDefault() is { } spread ? TypeOfExpression(spread.Expression) : Unmatched,
             (Assignment, _) when source.Whole.OfType<AnonymousObjectMemberDeclaratorSyntax>().LastOrDefault() is { } member => TypeOf(model.GetDeclaredSymbol(member)),
             (ArrayType, _) when source.Whole.Count == 0 => InnerArray((ArrayType)node),
@@ -485,14 +483,14 @@ internal static class TypeAttribution
         private string Unnamed(bool holdsVariable)
         {
             var receiver = source.First.Parent is ExtensionBlockDeclarationSyntax { ParameterList.Parameters: [var parameter, ..] } ? model.GetDeclaredSymbol(parameter) : null;
-            return holdsVariable ? Variable(receiver, owners) : TypeOf(receiver);
+            return holdsVariable ? Variable(receiver) : TypeOf(receiver);
         }
 
         private string DeclaredVariable()
         {
             if (Declares(source.First) is { } symbol)
             {
-                return Variable(symbol, owners);
+                return Variable(symbol);
             }
             return DeclaresNothing ? None : Unmatched;
         }
@@ -606,12 +604,35 @@ internal static class TypeAttribution
             {
                 return Name(info.Type);
             }
+            if (model.GetOperation(expression) is IMethodReferenceOperation { Parent: IDelegateCreationOperation { Type: { } created } })
+            {
+                return Name(created);
+            }
             return Bound(expression) is { } symbol and not IMethodSymbol { MethodKind: MethodKind.AnonymousFunction }
                 ? TypeOf(symbol)
                 : info.ConvertedType != null ? Name(info.ConvertedType) : None;
         }
 
-        private static string TypeOf(ISymbol? symbol) => symbol switch
+        private string Variable(ISymbol? symbol) =>
+            TypeAttribution.Variable(symbol, symbol is IRangeVariableSymbol variable ? RangeType(variable) : null, owners);
+
+        /// <summary>
+        /// The type of a query's variable, which its symbol doesn't have. Its uses have it, and without one so does the
+        /// parameter of the lambda that the query passes it to.
+        /// </summary>
+        private ITypeSymbol? RangeType(IRangeVariableSymbol variable)
+        {
+            var declaration = variable.DeclaringSyntaxReferences[0].GetSyntax();
+            var query = declaration.AncestorsAndSelf().OfType<QueryExpressionSyntax>().First();
+            return query.DescendantNodes().OfType<IdentifierNameSyntax>()
+                       .Where(name => name.Identifier.ValueText == variable.Name && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, variable))
+                       .Select(name => model.GetTypeInfo(name).Type).FirstOrDefault()
+                   ?? (declaration is LetClauseSyntax let ? model.GetTypeInfo(let.Expression).Type : null)
+                   ?? model.GetOperation(query)?.Descendants().OfType<IAnonymousFunctionOperation>().SelectMany(lambda => lambda.Symbol.Parameters)
+                       .FirstOrDefault(parameter => parameter.Name == variable.Name && parameter.Locations.SequenceEqual(variable.Locations))?.Type;
+        }
+
+        private string TypeOf(ISymbol? symbol) => symbol switch
         {
             ITypeSymbol t => Name(t),
             IMethodSymbol m => Method(m),
@@ -620,11 +641,13 @@ internal static class TypeAttribution
             IParameterSymbol p => Name(p.Type),
             IPropertySymbol p => Name(p.Type),
             IEventSymbol e => Name(e.Type),
+            IRangeVariableSymbol v => RangeType(v) is { } type ? Name(type) : Unresolved,
             _ => None
         };
     }
 
-    private static string Variable(ISymbol? symbol, bool owners)
+    /// <param name="rangeType">The type of a query's variable.</param>
+    private static string Variable(ISymbol? symbol, ITypeSymbol? rangeType, bool owners)
     {
         var (type, owner) = symbol switch
         {
@@ -632,11 +655,23 @@ internal static class TypeAttribution
             IPropertySymbol p => (p.Type, Owner(p)),
             IEventSymbol e => (e.Type, Owner(e)),
             ILocalSymbol l => (l.Type, None),
-            IParameterSymbol { IsThis: false } p => (p.Type, p.ContainingSymbol is IMethodSymbol m ? Method(m) : None),
+            IRangeVariableSymbol => (rangeType, None),
+            IParameterSymbol { IsThis: false } p => (p.Type, Declarer(p)),
             _ => ((ITypeSymbol?)null, None)
         };
         return type == null ? None : $"{Name(type)} {(owners && owner != None ? owner + "." : "")}{NameOf(symbol!)}";
     }
+
+    /// <summary>
+    /// The method, lambda or accessor that declares a parameter. The parameters of an indexer are those of its getter,
+    /// or else of its setter.
+    /// </summary>
+    private static string Declarer(IParameterSymbol parameter) => parameter.ContainingSymbol switch
+    {
+        IMethodSymbol method => Method(method),
+        IPropertySymbol indexer => Method(indexer.GetMethod ?? indexer.SetMethod),
+        _ => None
+    };
 
     private static string Variable(JavaType.Variable variable, bool owners) =>
         $"{Name(variable.Type)} {(owners && variable.Owner != null ? Name(variable.Owner) + "." : "")}{variable.Name}";
@@ -690,6 +725,8 @@ internal static class TypeAttribution
         ITypeParameterSymbol parameter => "~" + parameter.Name,
         IPointerTypeSymbol or IFunctionPointerTypeSymbol => Unknown,
         INamedTypeSymbol named when !declaring && Keyword(named.SpecialType) is { } keyword => keyword,
+        // typeof(List<>)
+        INamedTypeSymbol { IsUnboundGenericType: true } unbound => Name(unbound.OriginalDefinition),
         INamedTypeSymbol named => QualifiedName(named) + (named.TypeArguments.Length > 0
             ? $"<{string.Join(", ", named.TypeArguments.Select(a => Name(a)))}>"
             : ""),
