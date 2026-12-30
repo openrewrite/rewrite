@@ -71,6 +71,29 @@ public class AddUsingTests : RewriteTest
             """, after);
     }
 
+    [Theory]
+    // the only usings are global
+    [InlineData(
+        "global using System.Threading;\nglobal using Xunit;\n\n",
+        "global using System.Threading;\nglobal using Xunit;\nusing System.IO;\n\n")]
+    // the using sorts before those that follow the global ones, and takes the place of the first of them
+    [InlineData(
+        "global using System.Threading;\n\n// more\nusing System.Text;\nusing Xunit;\n\n",
+        "global using System.Threading;\n\n// more\nusing System.IO;\nusing System.Text;\nusing Xunit;\n\n")]
+    // global usings that are out of order don't keep the others from being sorted
+    [InlineData(
+        "global using Xunit;\nglobal using System.Threading;\nusing System;\nusing System.Text;\n\n",
+        "global using Xunit;\nglobal using System.Threading;\nusing System;\nusing System.IO;\nusing System.Text;\n\n")]
+    [InlineData(
+        "global using Xunit;\nusing static System.Math;\n\n",
+        "global using Xunit;\nusing System.IO;\nusing static System.Math;\n\n")]
+    public void AddsBelowGlobalUsings(string usings, string expected)
+    {
+        const string declaration = "class C { TextWriter w; }";
+
+        Assert.Equal(expected + declaration, ApplyAddUsing(usings + declaration, "System.IO.TextWriter"));
+    }
+
     [Fact]
     public void GenericTypeNamedWithItsArity()
     {
