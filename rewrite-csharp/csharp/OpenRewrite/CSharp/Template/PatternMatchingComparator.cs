@@ -284,7 +284,7 @@ internal class PatternMatchingComparator
             {
                 var c = (NewClass)candidate;
                 return MatchValue(p.Enclosing, c.Enclosing, cursor)
-                    && MatchValue(p.Clazz, c.Clazz, cursor)
+                    && (IsTargetTypedNewOf(p, c) || MatchValue(p.Clazz, c.Clazz, cursor))
                     && MatchValue(p.Arguments, c.Arguments, cursor)
                     && MatchValue(p.Body, c.Body, cursor);
             }
@@ -385,6 +385,16 @@ internal class PatternMatchingComparator
         }
         return true;
     }
+
+    /// <summary>
+    /// Whether the candidate is a <c>new()</c> that creates the type the pattern names, as in
+    /// <c>Guid id = new();</c> for <c>new Guid()</c>.
+    /// </summary>
+    private static bool IsTargetTypedNewOf(NewClass pattern, NewClass candidate) =>
+        candidate.Clazz == null
+        // an untyped capture as an argument leaves the pattern's constructor unresolved
+        && pattern.Clazz is Expression { Type: { } type }
+        && TypeUtils.AreEquivalent(type, candidate.ConstructorType?.DeclaringType);
 
     /// <summary>
     /// For Binary == and != where one side is a literal, try matching with
