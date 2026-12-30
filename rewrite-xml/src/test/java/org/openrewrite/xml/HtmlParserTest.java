@@ -704,6 +704,10 @@ class HtmlParserTest implements RewriteTest {
       "<option <#if a == \"b\">selected</#if>>x</option>",
       "<option #if ($a == \"b\") selected #end>x</option>",
       "<a title=\"a > b\" href=\"{{ \"x\" }}\">x</a>",
+      "<a class=\"<%= f(\"x\") %>\" href=\"{{ \"y\" }}\">x</a>",
+      "<option <c:if test=\"${x}\">selected</c:if> value=\"{{ \"y\" }}\">x</option>",
+      "<option ${a > b ? \"selected\" : \"\"} value=\"{{ \"y\" }}\">x</option>",
+      "<div data-<?php echo \"x\" ?>=\"y\">z</div>",
     })
     void templateSyntaxInAMalformedStartTagMakesThePagePlainText(String source) {
         assertPlainText(parse("a.html", source), source);

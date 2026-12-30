@@ -798,7 +798,11 @@ describe("HTML parsing", () => {
         `<option <?php if ($a == "b") { ?>selected<?php } ?>>x</option>`,
         `<option <#if a == "b">selected</#if>>x</option>`,
         `<option #if ($a == "b") selected #end>x</option>`,
-        `<a title="a > b" href="{{ "x" }}">x</a>`
+        `<a title="a > b" href="{{ "x" }}">x</a>`,
+        `<a class="<%= f("x") %>" href="{{ "y" }}">x</a>`,
+        `<option <c:if test="\${x}">selected</c:if> value="{{ "y" }}">x</option>`,
+        `<option \${a > b ? "selected" : ""} value="{{ "y" }}">x</option>`,
+        `<div data-<?php echo "x" ?>="y">z</div>`
     ])("template syntax in the malformed start tag of %j makes the page plain text", async source => {
         await expectPlainText(source, "a.html");
     });

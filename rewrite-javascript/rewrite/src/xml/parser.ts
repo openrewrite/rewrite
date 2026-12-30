@@ -182,10 +182,20 @@ const HTML_END_TAG_REST = new RegExp(`${NO_TOKEN}(?:(?:${NAME}|[/=](?!>))${NO_TO
  */
 const HTML_DELIMITED = [["<!--", "-->"], ["<![CDATA[", "]]>"], ["<%--", "--%>"], ["<%", "%>"]];
 /**
- * A start tag before its `>`, skipping any `>` in a quoted value. A value that would end in `=` is not skipped,
- * because its closing quote is missing and the quote found is the opening one of a later attribute.
+ * A JSP element, custom tag or EL expression, which {@link HtmlParserReader} reads as a unit in a start tag.
  */
-const HTML_START_TAG = /<(?:[^>=]+|=\s*(?:"[^"]*(?<!=)"|'[^']*(?<!=)')|=)*/y;
+const JSP_IN_TAG = "(?:<%(?:[^%]|%(?!>))*%>|" +
+    `</?[a-zA-Z][-_.a-zA-Z0-9]*:(?:[^"'>]|"[^"]*"|'[^']*')*>|` +
+    `[$#]\\{(?:[^"'}\\\\]|\\\\[^]|"(?:[^"\\\\]|\\\\[^])*"|'(?:[^'\\\\]|\\\\[^])*')*\\})`;
+/**
+ * A start tag before its `>`, skipping any `>` in a quoted value or in {@link JSP_IN_TAG}. A value that would end in
+ * `=` is not skipped, because its closing quote is missing and the quote found is the opening one of a later
+ * attribute. The alternatives in a value exclude each other, since a failed match would otherwise backtrack through
+ * every way to split it.
+ */
+const HTML_START_TAG = new RegExp(`<(?:[^<>=$#]+|${JSP_IN_TAG}|=\\s*(?:` +
+    `"(?:[^"<$#]|${JSP_IN_TAG}|(?!${JSP_IN_TAG})[<$#])*(?<!=)"|` +
+    `'(?:[^'<$#]|${JSP_IN_TAG}|(?!${JSP_IN_TAG})[<$#])*(?<!=)')|[<=$#])*`, "y");
 /**
  * How Jinja, Go, Liquid, Twig, PHP, FreeMarker and Velocity begin a directive or an expression. JSP elements and
  * `${...}` are absent because {@link HtmlParserReader} reads them in a start tag.

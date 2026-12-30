@@ -482,7 +482,10 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                         skip(tagDelimiter);
                     }
                     // Before the content, so that the first malformed start tag is the one reported
-                    requireWellFormedAttribute(isXmlWhitespace(beforeTagDelimiterPrefix), c);
+                    requireWellFormedAttribute(isXmlWhitespace(beforeTagDelimiterPrefix) &&
+                                               // ANTLR may recover without the `>`, as for `<a b<?php echo "c" ?>>`
+                                               (isSourceToken(tagDelimiter) || !htmlMode ||
+                                                !isTemplated(c.getStart())), c);
 
                     if (ctx.voidClose() != null) {
                         // HTML void element written without a self-closing slash, e.g. <br>.
@@ -649,10 +652,19 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         }
     }
 
-    /// A start tag up to its `>`, skipping any `>` in a quoted value. A value that would end in `=` is not skipped,
-    /// because its closing quote is missing and the quote found is the opening one of a later attribute.
+    /// A JSP element, custom tag or EL expression, which [HtmlXmlLexer] reads as a unit in a start tag.
+    private static final String JSP_IN_TAG =
+            "(?:<%(?:[^%]|%(?!>))*+%>|" +
+            "</?[a-zA-Z][-_.a-zA-Z0-9]*+:(?:[^\"'>]|\"[^\"]*+\"|'[^']*+')*+>|" +
+            "[$#]\\{(?:[^\"'}\\\\]|\\\\[\\s\\S]|\"(?:[^\"\\\\]|\\\\[\\s\\S])*+\"|'(?:[^'\\\\]|\\\\[\\s\\S])*+')*+})";
+
+    /// A start tag up to its `>`, skipping any `>` in a quoted value or in [#JSP_IN_TAG]. A value that would end in `=`
+    /// is not skipped, because its closing quote is missing and the quote found is the opening one of a later
+    /// attribute.
     private static final Pattern START_TAG = Pattern.compile(
-            "<(?:[^>=]++|=\\s*+(?:\"[^\"]*+(?<!=)\"|'[^']*+(?<!=)')|=)*+>");
+            "<(?:[^<>=$#]++|" + JSP_IN_TAG + "|=\\s*+(?:" +
+            "\"(?:[^\"<$#]++|" + JSP_IN_TAG + "|[<$#])*+(?<!=)\"|" +
+            "'(?:[^'<$#]++|" + JSP_IN_TAG + "|[<$#])*+(?<!=)')|[<=$#])*+>");
 
     /// How Jinja, Go, Liquid, Twig, PHP, FreeMarker and Velocity begin a directive or an expression. JSP elements and
     /// `${...}` are absent because [HtmlXmlLexer] reads them in a start tag.
