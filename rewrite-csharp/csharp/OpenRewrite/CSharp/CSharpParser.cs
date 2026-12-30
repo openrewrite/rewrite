@@ -3130,7 +3130,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         if (node.Designation is ParenthesizedVariableDesignationSyntax)
         {
-            var type = _typeMapping?.Type(node);
+            var type = _typeMapping?.PatternType(node.Designation);
             return new DeclarationExpression(Tree.RandomId(), prefix, Markers.Empty,
                 new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], "var", type, null),
                 ParseVariableDesignation(node.Designation, type));
@@ -3230,7 +3230,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
         _cursor = node.UnderscoreToken.Span.End;
-        return new DiscardPattern(Tree.RandomId(), prefix, Markers.Empty, null);
+        return new DiscardPattern(Tree.RandomId(), prefix, Markers.Empty, _typeMapping?.PatternType(node));
     }
 
     public override J VisitTypePattern(TypePatternSyntax node)
@@ -3279,7 +3279,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             left,
             new JLeftPadded<CsBinary.OperatorType>(operatorPrefix, operatorType),
             right,
-            null
+            JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean)
         );
     }
 
@@ -3316,7 +3316,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Markers.Empty,
             new JLeftPadded<CsUnary.OperatorKind>(operatorPrefix, CsUnary.OperatorKind.Not),
             patternExpr,
-            null  // type
+            JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean)
         );
     }
 
@@ -3399,20 +3399,21 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 ? te
                 : new Empty(Tree.RandomId(), Space.Empty, Markers.Empty);
 
+            var type = _typeMapping?.PatternType(node);
             if (node.PropertyPatternClause == null && node.Designation == null)
             {
-                return new DeconstructionPattern(Tree.RandomId(), prefix, Markers.Empty, deconstructor, nested, null);
+                return new DeconstructionPattern(Tree.RandomId(), prefix, Markers.Empty, deconstructor, nested, type);
             }
 
             return new PositionalPattern(
                 Tree.RandomId(),
                 prefix,
                 Markers.Empty,
-                new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, null),
+                new DeconstructionPattern(Tree.RandomId(), Space.Empty, Markers.Empty, deconstructor, nested, type),
                 node.PropertyPatternClause != null
                     ? new PropertyPattern(Tree.RandomId(), Space.Empty, Markers.Empty, null, ParseSubpatterns(node.PropertyPatternClause))
                     : null,
-                ParseDesignation(node.Designation)
+                ParseDesignation(node.Designation, type)
             );
         }
 
@@ -3432,14 +3433,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Tree.RandomId(), desigPrefix, Markers.Empty,
                 [],
                 varDesignation.Identifier.Text, desigVarType?.Type,
-                null
+                desigVarType
                 );
         }
         else if (node.Designation is DiscardDesignationSyntax discard)
         {
             var discardPrefix = ExtractSpaceBefore(discard.UnderscoreToken);
             _cursor = discard.UnderscoreToken.Span.End;
-            designation = new Identifier(Tree.RandomId(), discardPrefix, Markers.Empty, [], "_", null, null);
+            designation = new Identifier(Tree.RandomId(), discardPrefix, Markers.Empty, [], "_", _typeMapping?.PatternType(node), null);
         }
 
         return new PropertyPattern(
@@ -8056,8 +8057,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return ParseDeclarationExpression(node);
     }
 
-    private VariableDesignation? ParseDesignation(VariableDesignationSyntax? designation) =>
-        designation != null ? (VariableDesignation)ParseVariableDesignation(designation, null) : null;
+    private VariableDesignation? ParseDesignation(VariableDesignationSyntax? designation, JavaType? type) =>
+        designation != null ? (VariableDesignation)ParseVariableDesignation(designation, type) : null;
 
     /// <param name="type">The type of the whole declaration, which a discard or a list of variables has no symbol for.</param>
     private Expression ParseVariableDesignation(VariableDesignationSyntax designation, JavaType? type)
@@ -8116,7 +8117,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             for (int i = 0; i < parenDesig.Variables.Count; i++)
             {
                 var v = parenDesig.Variables[i];
-                var varExpr = (VariableDesignation)ParseVariableDesignation(v, null);
+                var varExpr = (VariableDesignation)ParseVariableDesignation(v, _typeMapping?.PatternType(v));
 
                 Space afterSpace = Space.Empty;
                 if (i < parenDesig.Variables.Count - 1)
@@ -10372,7 +10373,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         _cursor = node.CloseBracketToken.Span.End;
         return new ListPattern(Tree.RandomId(), prefix, Markers.Empty, new JContainer<Pattern>(bracketPrefix, patterns, Markers.Empty),
-            ParseDesignation(node.Designation));
+            ParseDesignation(node.Designation, _typeMapping?.PatternType(node)));
     }
 
     public override J VisitAliasQualifiedName(AliasQualifiedNameSyntax node)

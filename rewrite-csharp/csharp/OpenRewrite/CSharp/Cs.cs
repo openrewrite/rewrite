@@ -995,7 +995,7 @@ public sealed class RelationalPattern(
     public RelationalPattern WithValue(Expression value) =>
         ReferenceEquals(value, Value) ? this : new(Id, Prefix, Markers, Operator, value);
 
-    JavaType? Expression.Type => null;
+    JavaType? Expression.Type => JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean);
 
     public enum Type
     {
@@ -3350,7 +3350,7 @@ public sealed class ListPattern(
     public ListPattern WithDesignation(VariableDesignation? designation) =>
         ReferenceEquals(designation, Designation) ? this : new(Id, Prefix, Markers, Patterns, designation);
 
-    public JavaType? Type => null;
+    public JavaType? Type => JavaType.Primitive.Of(JavaType.PrimitiveKind.Boolean);
 
     Tree Tree.WithId(Guid id) => WithId(id);
 

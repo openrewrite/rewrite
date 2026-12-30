@@ -17,6 +17,7 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 using OpenRewrite.Java;
 
 namespace OpenRewrite.CSharp;
@@ -273,6 +274,13 @@ internal class CSharpTypeMapping
         }
         return null;
     }
+
+    /// <summary>
+    /// Gets the type of the values a pattern, or a designation within a <c>var</c> pattern, matches, such as
+    /// <c>Point</c> for <c>Point(1, 2)</c>.
+    /// </summary>
+    public JavaType? PatternType(SyntaxNode node) =>
+        MapType(_model.GetTypeInfo(node).ConvertedType ?? (_model.GetOperation(node) as IPatternOperation)?.NarrowedType);
 
     /// <summary>Gets the type variable a type parameter declares.</summary>
     public JavaType? TypeParameterType(TypeParameterSyntax node) => MapType(_model.GetDeclaredSymbol(node));
